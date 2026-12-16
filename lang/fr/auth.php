@@ -104,6 +104,7 @@ return [
         'password' => 'Nouveau mot de passe',
         'confirm' => 'Confirmer le nouveau mot de passe',
         'submit' => 'Enregistrer',
+        'ask_again' => 'Demander un nouveau lien',
     ],
 
     'failed' => 'Ces identifiants ne correspondent à aucun compte.',

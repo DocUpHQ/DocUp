@@ -164,6 +164,31 @@ final class AccountSecurityTest extends TestCase
         $this->get('/_test/step-up')->assertOk()->assertSee('through');
     }
 
+    /**
+     * RM-280: the page posts with Inertia, and the person may have been on
+     * their way to a file. A redirect would have Inertia read it as a page.
+     */
+    public function test_confirming_from_the_page_goes_on_with_a_full_page_load(): void
+    {
+        Route::middleware(['web', 'auth', 'stepup'])->get('/_test/step-up', static fn (): string => 'through');
+
+        $this->actingAs(User::factory()->create())
+            ->withSession($this->staleConfirmation())
+            ->get('/_test/step-up')
+            ->assertRedirect(route('password.confirm'));
+
+        $this->post('/user/confirm-password', ['password' => 'password'], ['X-Inertia' => 'true'])
+            ->assertStatus(409)
+            ->assertHeader('X-Inertia-Location', url('/_test/step-up'));
+    }
+
+    public function test_the_reset_page_says_a_link_was_sent(): void
+    {
+        $this->withSession(['status' => __('auth.forgot.sent')])
+            ->get('/forgot-password')
+            ->assertInertia(static fn ($page) => $page->where('status', __('auth.forgot.sent')));
+    }
+
     public function test_fortifys_own_confirmation_window_is_the_sensitive_five_minutes(): void
     {
         // Disabling two-factor authentication and reading recovery codes are

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 import { computed, reactive } from 'vue'
-import { router, usePage } from '@inertiajs/vue3'
+import { Head, router, usePage } from '@inertiajs/vue3'
 import CodedText from '../../Components/CodedText.vue'
 import { fill } from '../../messages.js'
 
@@ -61,6 +61,8 @@ function save() {
 </script>
 
 <template>
+  <Head :title="`${t.title} — ${project.name}`" />
+
   <main class="mx-auto max-w-4xl p-8">
     <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
     <p class="mt-2 text-sm text-gray-600">
@@ -139,7 +141,7 @@ function save() {
           id="search-selector"
           v-model="form.addons_search_selector"
           type="text"
-          class="w-full rounded border border-gray-300 p-1 font-mono text-sm"
+          class="w-full rounded border border-gray-500 p-1 font-mono text-sm"
           spellcheck="false"
         />
       </fieldset>
@@ -156,7 +158,7 @@ function save() {
         <select
           id="comparator"
           v-model="form.version_comparator"
-          class="rounded border border-gray-300 p-1 text-sm"
+          class="rounded border border-gray-500 p-1 text-sm"
         >
           <option v-for="comparator in comparators" :key="comparator" :value="comparator">
             {{ comparator }}

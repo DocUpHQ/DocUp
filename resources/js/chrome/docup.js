@@ -179,6 +179,7 @@ ${RESET.map(([property, value]) => `  ${property}: ${value} !important;`).join('
 * { box-sizing: border-box; margin: 0; }
 
 .bar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -240,9 +241,15 @@ button, .control {
 
 [hidden] { display: none !important; }
 
+/*
+ * Placed against the bar's end, not against its own button. The button sits at
+ * that end, so a list that started where the button does ran off the page and
+ * made every page scroll sideways (§9.5.1, WCAG 1.4.10).
+ */
 .listbox {
   position: absolute;
-  inset-inline-start: auto;
+  inset-inline-end: calc(var(--docup-space-unit) * 4);
+  max-inline-size: calc(100% - var(--docup-space-unit) * 8);
   margin-block-start: calc(var(--docup-space-unit) * 1);
   min-inline-size: 12rem;
   max-block-size: 60vh;
@@ -349,18 +356,18 @@ button, .control {
 .results .option.active .excerpt { color: var(--docup-color-brand-on-primary); }
 
 /*
- * 🛑 The marked run of a match, and it is 'currentColor' on a tinted
- * background rather than a colour pair of its own. A highlight has to stay
- * legible against the plain background AND against the selected option's brand
- * fill, and the one thing guaranteed to contrast with the text behind it is the
- * text colour already in force — §8.14's token set has no "highlight on brand"
- * pair, and inventing one would be a token the operator cannot see or change.
+ * 🛑 The marked run of a match is bold and underlined, and has no colour of its
+ * own. §8.14.5's gate judges the text against the plain background and against
+ * the selected option's brand fill, for every theme. A tint behind the text
+ * would be a third background that nothing judges: the one that used to be here
+ * took the default theme to 3.2:1.
  */
 .results mark {
-  background: color-mix(in srgb, var(--docup-color-brand-accent) 35%, transparent);
-  color: currentColor;
-  border-radius: calc(var(--docup-radius-small) / 2);
-  padding-inline: 1px;
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
 }
 
 .status {
@@ -731,12 +738,14 @@ class VersionSwitcher {
                 'aria-expanded': 'false',
                 'aria-haspopup': 'listbox',
                 'aria-controls': 'docup-versions',
+                // "latest" on its own does not say what the button changes.
+                ...(this.current ? { 'aria-label': `${t(payload, 'version')}: ${label}` } : {}),
                 'data-docup-switcher': '',
             },
             label,
         )
 
-        this.list = el('ul', { id: 'docup-versions', role: 'listbox', class: 'listbox', hidden: true })
+        this.list = el('ul', { id: 'docup-versions', role: 'listbox', 'aria-label': t(payload, 'version'), class: 'listbox', hidden: true })
         this.options = this.versions.map((version, position) => {
             const option = el('li', {
                 role: 'option',
@@ -770,7 +779,7 @@ class VersionSwitcher {
             this.list.appendChild(option)
         }
 
-        this.wrapper = el('div', { class: 'control-group', style: 'position:relative' })
+        this.wrapper = el('div', { class: 'control-group' })
         this.wrapper.append(this.button, this.list)
 
         this.button.addEventListener('click', () => this.toggle())

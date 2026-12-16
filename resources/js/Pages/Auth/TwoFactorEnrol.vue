@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 import { ref } from 'vue'
-import { router } from '@inertiajs/vue3'
+import { Head, router } from '@inertiajs/vue3'
 
 defineProps({
   // Whether SPEC 8.13.4 obliges this person, as opposed to their enrolling by
@@ -111,6 +111,8 @@ function done() {
 </script>
 
 <template>
+  <Head :title="t.title" />
+
   <main class="mx-auto max-w-xl p-8">
     <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
 
@@ -165,7 +167,7 @@ function done() {
             <span class="text-gray-500">{{ t.code }}</span>
             <input
               v-model="code"
-              class="mt-1 w-32 rounded border-gray-300 font-mono text-sm"
+              class="mt-1 w-32 rounded border border-gray-500 font-mono text-sm"
               inputmode="numeric"
               autocomplete="one-time-code"
               name="code"
@@ -184,7 +186,7 @@ function done() {
       </div>
 
       <div v-else data-testid="recovery-codes">
-        <p class="rounded bg-green-50 p-4 text-sm text-green-900">
+        <p role="status" class="rounded bg-green-50 p-4 text-sm text-green-900">
           {{ t.enabled }}
         </p>
 
@@ -210,7 +212,12 @@ function done() {
       </div>
     </section>
 
-    <p v-if="error" class="mt-6 rounded bg-red-50 p-4 text-sm text-red-900" data-testid="error">
+    <p
+      v-if="error"
+      role="alert"
+      class="mt-6 rounded bg-red-50 p-4 text-sm text-red-900"
+      data-testid="error"
+    >
       {{ error }}
     </p>
   </main>

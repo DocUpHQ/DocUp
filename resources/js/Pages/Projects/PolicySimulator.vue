@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 import { computed, reactive } from 'vue'
-import { router } from '@inertiajs/vue3'
+import { Head, router } from '@inertiajs/vue3'
 import { fill } from '../../messages.js'
 
 const props = defineProps({
@@ -77,6 +77,8 @@ function ask() {
 </script>
 
 <template>
+  <Head :title="`${t.title} — ${project.name}`" />
+
   <main class="mx-auto max-w-3xl p-8">
     <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
     <p class="mt-2 text-sm text-gray-600">
@@ -89,7 +91,7 @@ function ask() {
           <span class="text-gray-500">{{ t.host }}</span>
           <select
             v-model="form.host"
-            class="mt-1 w-full rounded border-gray-300 text-sm"
+            class="mt-1 w-full rounded border border-gray-500 text-sm"
             name="host"
           >
             <option v-for="host in hosts" :key="host.host" :value="host.host">
@@ -102,7 +104,7 @@ function ask() {
           <span class="text-gray-500">{{ t.path }}</span>
           <input
             v-model="form.path"
-            class="mt-1 w-full rounded border-gray-300 font-mono text-sm"
+            class="mt-1 w-full rounded border border-gray-500 font-mono text-sm"
             name="path"
             :placeholder="PATH_EXAMPLE"
           />
@@ -114,7 +116,7 @@ function ask() {
           <span class="text-gray-500">{{ t.identity }}</span>
           <select
             v-model="form.identity"
-            class="mt-1 w-full rounded border-gray-300 text-sm"
+            class="mt-1 w-full rounded border border-gray-500 text-sm"
             name="identity"
           >
             <!-- 🛑 Anonymous first and selected by default: SPEC 19/40's
@@ -130,7 +132,7 @@ function ask() {
           <span class="text-gray-500">{{ t.who }}</span>
           <select
             v-model="form.subject"
-            class="mt-1 w-full rounded border-gray-300 text-sm"
+            class="mt-1 w-full rounded border border-gray-500 text-sm"
             name="subject"
           >
             <option value="">{{ t.choose }}</option>
@@ -147,7 +149,7 @@ function ask() {
           <span class="text-gray-500">{{ t.address }}</span>
           <input
             v-model="form.address"
-            class="mt-1 w-full rounded border-gray-300 font-mono text-sm"
+            class="mt-1 w-full rounded border border-gray-500 font-mono text-sm"
             name="address"
             placeholder="198.51.100.4"
           />
@@ -159,7 +161,7 @@ function ask() {
           <span class="text-gray-500">{{ t.surface }}</span>
           <select
             v-model="form.surface"
-            class="mt-1 rounded border-gray-300 text-sm"
+            class="mt-1 rounded border border-gray-500 text-sm"
             name="surface"
           >
             <!-- SPEC 8.12.21's four. `search` legitimately answers differently

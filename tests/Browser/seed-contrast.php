@@ -30,6 +30,7 @@ declare(strict_types=1);
 | which records what moving the `require` above them broke.
 */
 
+use App\Artifacts\Publisher;
 use App\Audit\AuditExports;
 use App\Auth\Invitations;
 use App\Auth\OrganisationContext;
@@ -38,6 +39,8 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
+use App\Search\Indexer;
+use App\Support\Origins;
 use App\Support\Uuid;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
@@ -115,6 +118,10 @@ $version->forceFill([
     'visibility' => 'public',
 ])->save();
 
+// A second version, so the reader's version menu has something to switch to.
+$older = $version->replicate()->forceFill(['id' => Uuid::v7(), 'slug' => 'v1', 'kind' => 'release']);
+$older->save();
+
 // SPEC 8.6.14: an explicit stored pointer, never derived.
 $project->forceFill(['default_version_id' => $version->id])->save();
 
@@ -122,7 +129,50 @@ $project->forceFill(['default_version_id' => $version->id])->save();
 // code is a 404, and the page has its own dark scheme to check.
 [, $invitation] = app(Invitations::class)->issue($organisation, 'invited-'.$suffix.'@example.com', Role::OrgMember, $person);
 
+// And a published page at the project's own address, with DocUp's version menu
+// and search on it, for tests/Browser/reader-chrome.test.mjs.
+$domainId = Uuid::v7();
+$readerHost = $project->slug.'.'.Origins::normalise((string) config('docup.origins.docs'));
+
+DB::table('domains')->insert([
+    'id' => $domainId,
+    'organisation_id' => $organisation->id,
+    'host' => $readerHost,
+    'kind' => 'default_subdomain',
+    'state' => 'active',
+    'verified_at' => now(),
+    'created_at' => now(),
+    'updated_at' => now(),
+]);
+
+DB::table('domain_mounts')->insert([
+    'id' => Uuid::v7(),
+    'organisation_id' => $organisation->id,
+    'domain_id' => $domainId,
+    'project_id' => $project->id,
+    'path_prefix' => '',
+    'mode' => 'canonical',
+    'mount_exposure' => 'inherit',
+    'position' => 0,
+    'created_at' => now(),
+    'updated_at' => now(),
+]);
+
+$archive = sys_get_temp_dir().'/docup-chrome-'.$suffix.'.tar';
+$tar = new PharData($archive);
+$tar->addFromString('html/index.html', '<!doctype html><html lang="en"><head><title>Handbook</title></head><body><main><h1>Handbook</h1>'
+    .'<h2 id="install">Install</h2><p>How to install the handbook, and what to do next.</p></main></body></html>');
+unset($tar);
+
+foreach ([$version, $older] as $published) {
+    app(Publisher::class)->publishUpload($published, $archive);
+}
+
+unlink($archive);
+app(Indexer::class)->indexProject($project->refresh());
+
 echo json_encode([
+    'reader' => $readerHost,
     'email' => $person->email,
     'password' => $password,
     'organisation' => ['slug' => $organisation->slug],

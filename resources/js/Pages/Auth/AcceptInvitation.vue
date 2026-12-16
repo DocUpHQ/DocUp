@@ -132,7 +132,7 @@ function accept() {
               autocomplete="name"
               required
               :aria-invalid="form.errors.name ? 'true' : undefined"
-              class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-900 shadow-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              class="mt-1 block w-full rounded-md border border-slate-500 px-3 py-2 text-slate-900 shadow-sm dark:border-slate-500 dark:bg-slate-950 dark:text-slate-100"
             />
             <p
               v-if="form.errors.name"
@@ -156,7 +156,7 @@ function accept() {
               autocomplete="new-password"
               required
               :aria-invalid="form.errors.password ? 'true' : undefined"
-              class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-900 shadow-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              class="mt-1 block w-full rounded-md border border-slate-500 px-3 py-2 text-slate-900 shadow-sm dark:border-slate-500 dark:bg-slate-950 dark:text-slate-100"
             />
             <p
               v-if="form.errors.password"
@@ -179,7 +179,7 @@ function accept() {
               type="password"
               autocomplete="new-password"
               required
-              class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-900 shadow-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              class="mt-1 block w-full rounded-md border border-slate-500 px-3 py-2 text-slate-900 shadow-sm dark:border-slate-500 dark:bg-slate-950 dark:text-slate-100"
             />
           </div>
           <button

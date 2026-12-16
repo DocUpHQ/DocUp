@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 import { computed, reactive } from 'vue'
-import { router } from '@inertiajs/vue3'
+import { Head, router } from '@inertiajs/vue3'
 import CodedText from '../../Components/CodedText.vue'
 import { fill } from '../../messages.js'
+import ScrollTable from '../../Components/ScrollTable.vue'
 
 const props = defineProps({
   project: { type: Object, required: true },
@@ -72,6 +73,8 @@ function save() {
 </script>
 
 <template>
+  <Head :title="`${t.title} — ${project.name}`" />
+
   <main class="mx-auto max-w-4xl p-8">
     <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
     <p class="mt-2 text-sm text-gray-600">
@@ -195,48 +198,52 @@ function save() {
           {{ t.by_domain_intro }}
         </p>
 
-        <table class="mt-3 w-full text-sm">
-          <thead class="text-left text-gray-600">
-            <tr>
-              <th class="py-1">{{ t.col_host }}</th>
-              <th class="py-1 text-right">{{ t.col_views }}</th>
-              <th class="py-1 text-right" :title="t.visitor_days_note">
-                {{ t.col_visitor_days }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in domains" :key="row.host" class="border-t">
-              <td class="py-1">{{ row.host }}</td>
-              <td class="py-1 text-right">{{ row.views }}</td>
-              <td class="py-1 text-right">{{ row.visitor_days }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <ScrollTable :label="t.by_domain">
+          <table class="mt-3 w-full text-sm">
+            <thead class="text-left text-gray-600">
+              <tr>
+                <th scope="col" class="py-1">{{ t.col_host }}</th>
+                <th scope="col" class="py-1 text-right">{{ t.col_views }}</th>
+                <th scope="col" class="py-1 text-right" :title="t.visitor_days_note">
+                  {{ t.col_visitor_days }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in domains" :key="row.host" class="border-t">
+                <td class="py-1">{{ row.host }}</td>
+                <td class="py-1 text-right">{{ row.views }}</td>
+                <td class="py-1 text-right">{{ row.visitor_days }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </ScrollTable>
       </section>
 
       <!-- ───────────────────────────────────────────────────── top pages -->
       <section v-if="pages.length" class="mt-10" data-testid="analytics-pages">
         <h2 class="text-lg font-medium">{{ t.pages }}</h2>
 
-        <table class="mt-3 w-full text-sm">
-          <thead class="text-left text-gray-600">
-            <tr>
-              <th class="py-1">{{ t.col_path }}</th>
-              <th class="py-1 text-right">{{ t.col_views }}</th>
-              <th class="py-1 text-right" :title="t.visitor_days_note">
-                {{ t.col_visitor_days }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in pages" :key="row.path" class="border-t">
-              <td class="py-1 font-mono text-xs">{{ row.path }}</td>
-              <td class="py-1 text-right">{{ row.views }}</td>
-              <td class="py-1 text-right">{{ row.visitor_days }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <ScrollTable :label="t.pages">
+          <table class="mt-3 w-full text-sm">
+            <thead class="text-left text-gray-600">
+              <tr>
+                <th scope="col" class="py-1">{{ t.col_path }}</th>
+                <th scope="col" class="py-1 text-right">{{ t.col_views }}</th>
+                <th scope="col" class="py-1 text-right" :title="t.visitor_days_note">
+                  {{ t.col_visitor_days }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in pages" :key="row.path" class="border-t">
+                <td class="py-1 font-mono text-xs">{{ row.path }}</td>
+                <td class="py-1 text-right">{{ row.views }}</td>
+                <td class="py-1 text-right">{{ row.visitor_days }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </ScrollTable>
       </section>
 
       <!-- ─────────────────────────────── SPEC 8.17.5's k-anonymous queries -->
@@ -247,31 +254,33 @@ function save() {
           {{ t.searches_intro_after }}
         </p>
 
-        <table v-if="queries.length" class="mt-3 w-full text-sm">
-          <thead class="text-left text-gray-600">
-            <tr>
-              <th class="py-1">{{ t.col_query }}</th>
-              <th class="py-1 text-right">{{ t.col_searches }}</th>
-              <th class="py-1 text-right" :title="t.peak_note">
-                {{ t.col_peak }}
-              </th>
-              <th class="py-1 text-right">{{ t.col_no_results }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in queries" :key="row.query" class="border-t">
-              <td class="py-1">{{ row.query }}</td>
-              <td class="py-1 text-right">{{ row.searches }}</td>
-              <td class="py-1 text-right">{{ row.peak_daily_visitors }}</td>
-              <td
-                class="py-1 text-right"
-                :class="row.zero_result_searches ? 'font-semibold text-amber-700' : ''"
-              >
-                {{ row.zero_result_searches }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <ScrollTable v-if="queries.length" :label="t.searches">
+          <table class="mt-3 w-full text-sm">
+            <thead class="text-left text-gray-600">
+              <tr>
+                <th scope="col" class="py-1">{{ t.col_query }}</th>
+                <th scope="col" class="py-1 text-right">{{ t.col_searches }}</th>
+                <th scope="col" class="py-1 text-right" :title="t.peak_note">
+                  {{ t.col_peak }}
+                </th>
+                <th scope="col" class="py-1 text-right">{{ t.col_no_results }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in queries" :key="row.query" class="border-t">
+                <td class="py-1">{{ row.query }}</td>
+                <td class="py-1 text-right">{{ row.searches }}</td>
+                <td class="py-1 text-right">{{ row.peak_daily_visitors }}</td>
+                <td
+                  class="py-1 text-right"
+                  :class="row.zero_result_searches ? 'font-semibold text-amber-700' : ''"
+                >
+                  {{ row.zero_result_searches }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </ScrollTable>
 
         <p v-else class="mt-3 text-sm text-gray-500">
           {{ fill(t.no_queries, { k: k_anonymity }) }}
@@ -298,22 +307,24 @@ function save() {
           {{ t.feedback_intro }}
         </p>
 
-        <table class="mt-3 w-full text-sm">
-          <thead class="text-left text-gray-600">
-            <tr>
-              <th class="py-1">{{ t.col_path }}</th>
-              <th class="py-1 text-right">{{ t.col_helpful }}</th>
-              <th class="py-1 text-right">{{ t.col_unhelpful }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in feedback" :key="row.path" class="border-t">
-              <td class="py-1 font-mono text-xs">{{ row.path }}</td>
-              <td class="py-1 text-right">{{ row.helpful }}</td>
-              <td class="py-1 text-right font-semibold">{{ row.unhelpful }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <ScrollTable :label="t.feedback">
+          <table class="mt-3 w-full text-sm">
+            <thead class="text-left text-gray-600">
+              <tr>
+                <th scope="col" class="py-1">{{ t.col_path }}</th>
+                <th scope="col" class="py-1 text-right">{{ t.col_helpful }}</th>
+                <th scope="col" class="py-1 text-right">{{ t.col_unhelpful }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in feedback" :key="row.path" class="border-t">
+                <td class="py-1 font-mono text-xs">{{ row.path }}</td>
+                <td class="py-1 text-right">{{ row.helpful }}</td>
+                <td class="py-1 text-right font-semibold">{{ row.unhelpful }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </ScrollTable>
       </section>
     </template>
 
@@ -328,22 +339,24 @@ function save() {
         {{ t.broken_intro }}
       </p>
 
-      <table class="mt-3 w-full text-sm">
-        <thead class="text-left text-gray-600">
-          <tr>
-            <th class="py-1">{{ t.col_missing }}</th>
-            <th class="py-1">{{ t.col_linked_from }}</th>
-            <th class="py-1 text-right">{{ t.col_hits }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in broken_links" :key="`${row.path}:${row.referer}`" class="border-t">
-            <td class="py-1 font-mono text-xs">{{ row.path }}</td>
-            <td class="py-1 font-mono text-xs">{{ row.referer ?? '—' }}</td>
-            <td class="py-1 text-right">{{ row.hits }}</td>
-          </tr>
-        </tbody>
-      </table>
+      <ScrollTable :label="t.broken_links">
+        <table class="mt-3 w-full text-sm">
+          <thead class="text-left text-gray-600">
+            <tr>
+              <th scope="col" class="py-1">{{ t.col_missing }}</th>
+              <th scope="col" class="py-1">{{ t.col_linked_from }}</th>
+              <th scope="col" class="py-1 text-right">{{ t.col_hits }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in broken_links" :key="`${row.path}:${row.referer}`" class="border-t">
+              <td class="py-1 font-mono text-xs">{{ row.path }}</td>
+              <td class="py-1 font-mono text-xs">{{ row.referer ?? '—' }}</td>
+              <td class="py-1 text-right">{{ row.hits }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </ScrollTable>
     </section>
   </main>
 </template>

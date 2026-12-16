@@ -101,7 +101,7 @@ function submit() {
               autofocus
               :aria-invalid="form.errors.email ? 'true' : undefined"
               :aria-describedby="form.errors.email ? 'email-error' : undefined"
-              class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-900 shadow-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              class="mt-1 block w-full rounded-md border border-slate-500 px-3 py-2 text-slate-900 shadow-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:border-slate-500 dark:bg-slate-950 dark:text-slate-100"
             />
             <p
               v-if="form.errors.email"
@@ -129,7 +129,7 @@ function submit() {
               required
               :aria-invalid="form.errors.password ? 'true' : undefined"
               :aria-describedby="form.errors.password ? 'password-error' : undefined"
-              class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-slate-900 shadow-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              class="mt-1 block w-full rounded-md border border-slate-500 px-3 py-2 text-slate-900 shadow-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:border-slate-500 dark:bg-slate-950 dark:text-slate-100"
             />
             <p
               v-if="form.errors.password"

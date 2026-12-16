@@ -1,9 +1,12 @@
 <script setup>
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
+
+import { Head } from '@inertiajs/vue3'
 import { computed } from 'vue'
 import CodedText from '../../Components/CodedText.vue'
 import { fill } from '../../messages.js'
+import ScrollTable from '../../Components/ScrollTable.vue'
 
 const props = defineProps({
   project: { type: Object, required: true },
@@ -48,6 +51,8 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
 </script>
 
 <template>
+  <Head :title="`${t.title} — ${project.name}`" />
+
   <main class="mx-auto max-w-3xl p-8">
     <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
     <p class="mt-2 text-sm text-gray-600">
@@ -132,38 +137,40 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
            every example a well-meaning author reaches for (api, ssl, jwt) works
            and the surprise is never met until a reader reports it. ADR 0004
            calls "Why can't I find go?" the real first support question. -->
-      <table class="mt-6 w-full text-left text-sm" data-testid="search-illustrations">
-        <caption class="sr-only">
-          {{
-            t.examples_caption
-          }}
-        </caption>
-        <thead>
-          <tr class="border-b text-gray-500">
-            <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_searching }}</th>
-            <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_returns }}</th>
-            <th scope="col" class="py-1 font-medium">{{ t.col_why }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="row in limits.illustrations"
-            :key="row.term"
-            class="border-b border-gray-100 align-top"
-          >
-            <th scope="row" class="py-2 pr-4 font-mono font-normal">{{ row.term }}</th>
-            <td class="py-2 pr-4">{{ row.outcome }}</td>
-            <td class="py-2 text-gray-600">
-              {{ row.why }}
-              <!-- 🛑 A measurement is labelled as one. ADR 0004's figure was
+      <ScrollTable :label="t.examples_caption">
+        <table class="mt-6 w-full text-left text-sm" data-testid="search-illustrations">
+          <caption class="sr-only">
+            {{
+              t.examples_caption
+            }}
+          </caption>
+          <thead>
+            <tr class="border-b text-gray-500">
+              <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_searching }}</th>
+              <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_returns }}</th>
+              <th scope="col" class="py-1 font-medium">{{ t.col_why }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="row in limits.illustrations"
+              :key="row.term"
+              class="border-b border-gray-100 align-top"
+            >
+              <th scope="row" class="py-2 pr-4 font-mono font-normal">{{ row.term }}</th>
+              <td class="py-2 pr-4">{{ row.outcome }}</td>
+              <td class="py-2 text-gray-600">
+                {{ row.why }}
+                <!-- 🛑 A measurement is labelled as one. ADR 0004's figure was
                    measured at 200,000 sections and no page render can repeat
                    it; presenting it as a live reading would over-claim a
                    precision this page does not have. -->
-              <span v-if="!row.live" class="text-gray-500">{{ t.measured }}</span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+                <span v-if="!row.live" class="text-gray-500">{{ t.measured }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </ScrollTable>
     </section>
 
     <!-- ──────────────────────────── SPEC 8.16.12's capability matrix -->
@@ -198,33 +205,35 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
         <CodedText :text="t.indexed_intro" />
       </p>
 
-      <table class="mt-4 w-full text-left text-sm">
-        <thead>
-          <tr class="border-b text-gray-500">
-            <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_channel }}</th>
-            <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_version }}</th>
-            <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_extracted }}</th>
-            <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_sections }}</th>
-            <th scope="col" class="py-1 font-medium">{{ t.col_skipped }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in versions" :key="row.channel" class="border-b border-gray-100">
-            <th scope="row" class="py-2 pr-4 font-mono font-normal">{{ row.channel }}</th>
-            <td class="py-2 pr-4">
-              {{ row.slug ?? '—' }}
-              <span v-if="row.slug && !row.indexed" class="text-amber-700">
-                {{ t.not_indexed }}
-              </span>
-            </td>
-            <td class="py-2 pr-4">{{ row.report?.extracted_from ?? '—' }}</td>
-            <td class="py-2 pr-4">{{ row.report?.sections ?? '—' }}</td>
-            <!-- A skipped page is a page that is not findable, so it is a
+      <ScrollTable :label="t.indexed_title">
+        <table class="mt-4 w-full text-left text-sm">
+          <thead>
+            <tr class="border-b text-gray-500">
+              <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_channel }}</th>
+              <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_version }}</th>
+              <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_extracted }}</th>
+              <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_sections }}</th>
+              <th scope="col" class="py-1 font-medium">{{ t.col_skipped }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in versions" :key="row.channel" class="border-b border-gray-100">
+              <th scope="row" class="py-2 pr-4 font-mono font-normal">{{ row.channel }}</th>
+              <td class="py-2 pr-4">
+                {{ row.slug ?? '—' }}
+                <span v-if="row.slug && !row.indexed" class="text-amber-700">
+                  {{ t.not_indexed }}
+                </span>
+              </td>
+              <td class="py-2 pr-4">{{ row.report?.extracted_from ?? '—' }}</td>
+              <td class="py-2 pr-4">{{ row.report?.sections ?? '—' }}</td>
+              <!-- A skipped page is a page that is not findable, so it is a
                  number an operator needs rather than a detail. -->
-            <td class="py-2">{{ row.report?.skipped ?? '—' }}</td>
-          </tr>
-        </tbody>
-      </table>
+              <td class="py-2">{{ row.report?.skipped ?? '—' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </ScrollTable>
     </section>
 
     <!-- ────────────────────────────────────── SPEC 8.16.3's ranking -->
