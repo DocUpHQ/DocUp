@@ -10,6 +10,9 @@ namespace Tests\Feature\Seo;
 use App\Access\ReaderPolicies;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Composition\Navigation\LayoutTree;
+use App\Composition\Navigation\NavFragment;
+use App\Composition\Navigation\NavNode;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Models\Domain;
 use App\Models\DomainMount;
@@ -194,6 +197,44 @@ final class GeneratedArtifactsTest extends TestCase
          */
         $this->assertStringContainsString('guides/install/', $llms);
         $this->assertStringContainsString('guides/upgrade/', $llms);
+    }
+
+    /**
+     * 🛑 RM-297: the tree as a publish stores it, not as a test writes it.
+     *
+     * Both files looked for a `title`, and the stored tree has a `label`, so on
+     * a real site they listed the version and none of its pages. This one is
+     * built by the code a publish runs.
+     */
+    public function test_the_generated_files_list_the_pages_of_a_published_tree(): void
+    {
+        $version = $this->version('v1');
+        $tree = LayoutTree::splice(
+            [['label' => 'Guides', 'children' => [['include' => 'manual']]], ['include' => 'cover']],
+            [
+                'manual' => NavFragment::normalise([
+                    ['label' => 'Installing', 'href' => 'install/'],
+                    ['label' => 'On Windows', 'href' => 'install/#windows'],
+                ])->withPrefix('guides'),
+                'cover' => NavFragment::empty(),
+            ],
+            ['manual' => true, 'cover' => true],
+            ['manual' => 'guides', 'cover' => ''],
+        );
+        $this->navigationFor($version, array_map(static fn (NavNode $node): array => $node->toArray(), $tree));
+
+        $mount = $this->mount('docs.example.test', indexable: true);
+        app(GeneratedArtifacts::class)->regenerate($this->project);
+
+        $page = 'https://docs.example.test/en/v1/guides/install/';
+
+        $sitemap = $this->read($mount, 'sitemap.xml');
+        $this->assertStringContainsString($page.'</loc>', $sitemap);
+        $this->assertSame(2, substr_count($sitemap, '<loc>'), 'the version and the page, each once');
+
+        foreach (['llms.txt', 'llms-full.txt'] as $file) {
+            $this->assertStringContainsString('[Installing]('.$page.')', $this->read($mount, $file), $file);
+        }
     }
 
     /**
