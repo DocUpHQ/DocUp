@@ -417,7 +417,7 @@ final class DriftApprovalTest extends TestCase
             'clone_url' => 'https://github.com/docup/handbook.git',
             'normalised_url' => 'https://github.com/docup/handbook',
             'default_branch' => 'main',
-            'provider_repo_id' => (string) random_int(1000, 99999),
+            'provider_repo_id' => (string) random_int(1000, PHP_INT_MAX),
             'created_at' => now(),
             'updated_at' => now(),
         ]);
