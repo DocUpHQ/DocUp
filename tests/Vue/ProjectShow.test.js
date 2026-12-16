@@ -10,6 +10,7 @@ const destroy = vi.fn()
 let form
 
 vi.mock('@inertiajs/vue3', () => ({
+  Head: { render: () => null },
   router: { delete: (...args) => destroy(...args) },
   useForm: (fields) => {
     form = reactive({

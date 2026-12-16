@@ -243,6 +243,8 @@ test('the version switcher is a button-and-listbox with full keyboard support (Â
     const switcher = context.shadow.querySelector('[data-docup-switcher]')
 
     assert.equal(switcher.getAttribute('aria-expanded'), 'false')
+    assert.equal(switcher.getAttribute('aria-label'), `version: ${switcher.textContent}`, 'the button says what it changes, and to what')
+    assert.equal(context.shadow.querySelector('#docup-versions').getAttribute('aria-label'), 'version', 'the list has a name')
     assert.equal(switcher.getAttribute('aria-haspopup'), 'listbox')
     assert.equal(switcher.textContent, 'v1', 'the button names the version being read')
 

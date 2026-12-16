@@ -1,6 +1,8 @@
 <script setup>
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
+
+import { Head } from '@inertiajs/vue3'
 //
 // §8.12.16's reader credential page, for the `ldap` driver.
 //
@@ -43,6 +45,8 @@ defineProps({
 </script>
 
 <template>
+  <Head :title="t.title" />
+
   <main class="mx-auto max-w-sm p-8">
     <p class="text-sm text-gray-500">{{ installationName }}</p>
     <h1 class="mt-1 text-xl font-semibold">{{ t.title }}</h1>

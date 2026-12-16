@@ -1,6 +1,8 @@
 <script setup>
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
+
+import { Head } from '@inertiajs/vue3'
 //
 // Plain by intention: §8.14 makes branding a closed registry of design tokens,
 // and anything invented here would sit outside it. The forms
@@ -13,6 +15,8 @@ defineProps({
 </script>
 
 <template>
+  <Head :title="t.title" />
+
   <main class="mx-auto max-w-sm p-8">
     <h1 class="text-xl font-semibold">{{ t.title }}</h1>
 

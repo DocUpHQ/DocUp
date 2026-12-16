@@ -1,8 +1,9 @@
 <script setup>
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
-import { router, useForm } from '@inertiajs/vue3'
+import { Head, router, useForm } from '@inertiajs/vue3'
 import { fill } from '../../messages.js'
+import ScrollTable from '../../Components/ScrollTable.vue'
 
 const props = defineProps({
   organisation: { type: Object, required: true },
@@ -56,6 +57,8 @@ function wait(seconds) {
 </script>
 
 <template>
+  <Head :title="project.name" />
+
   <main class="mx-auto max-w-3xl p-8">
     <h1 class="text-2xl font-semibold">{{ project.name }}</h1>
     <p v-if="project.description" class="mt-2 text-gray-600">{{ project.description }}</p>
@@ -75,7 +78,7 @@ function wait(seconds) {
       find is one they cannot discharge — and the same page is where they
       read the k-threshold in force and the retention actually applied.
     -->
-    <nav class="mt-6 flex gap-4 text-sm" :aria-label="t.nav_label">
+    <nav class="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-sm" :aria-label="t.nav_label">
       <a
         class="text-blue-700 underline"
         :href="`/o/${props.organisation.slug}/projects/${props.project.slug}/access`"
@@ -124,35 +127,37 @@ function wait(seconds) {
     <section class="mt-10" data-testid="builds">
       <h2 class="text-lg font-semibold">{{ t.builds }}</h2>
       <p v-if="!builds.length" class="mt-2 text-sm text-gray-600">{{ t.no_builds }}</p>
-      <table v-else class="mt-4 w-full text-left text-sm">
-        <thead class="text-gray-500">
-          <tr>
-            <th class="py-1">{{ t.col_version }}</th>
-            <th>{{ t.col_state }}</th>
-            <th>{{ t.col_queue }}</th>
-            <th>{{ t.col_started }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="build in builds" :key="build.id" class="border-t border-gray-200">
-            <td class="py-1">{{ build.version }}</td>
-            <td>{{ build.state }}</td>
-            <td :data-testid="`queue-${build.id}`">
-              <template v-if="build.queue_position !== null">
-                {{
-                  fill(t.queue_position, {
-                    position: build.queue_position,
-                    running: build.running,
-                    wait: wait(build.estimated_wait_seconds),
-                  })
-                }}
-              </template>
-              <template v-else>-</template>
-            </td>
-            <td>{{ build.started_at ?? '-' }}</td>
-          </tr>
-        </tbody>
-      </table>
+      <ScrollTable v-else :label="t.builds">
+        <table class="mt-4 w-full text-left text-sm">
+          <thead class="text-gray-500">
+            <tr>
+              <th scope="col" class="py-1">{{ t.col_version }}</th>
+              <th scope="col">{{ t.col_state }}</th>
+              <th scope="col">{{ t.col_queue }}</th>
+              <th scope="col">{{ t.col_started }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="build in builds" :key="build.id" class="border-t border-gray-200">
+              <td class="py-1">{{ build.version }}</td>
+              <td>{{ build.state }}</td>
+              <td :data-testid="`queue-${build.id}`">
+                <template v-if="build.queue_position !== null">
+                  {{
+                    fill(t.queue_position, {
+                      position: build.queue_position,
+                      running: build.running,
+                      wait: wait(build.estimated_wait_seconds),
+                    })
+                  }}
+                </template>
+                <template v-else>-</template>
+              </td>
+              <td>{{ build.started_at ?? '-' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </ScrollTable>
     </section>
 
     <section v-if="composition.length" class="mt-10">

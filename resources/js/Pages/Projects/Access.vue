@@ -21,6 +21,7 @@
 import { Head, useForm, router, usePage } from '@inertiajs/vue3'
 import { computed, ref } from 'vue'
 import { fill } from '../../messages.js'
+import ScrollTable from '../../Components/ScrollTable.vue'
 
 const props = defineProps({
   organisation: { type: Object, required: true },
@@ -185,72 +186,80 @@ const nextStates = {
         {{ errors.binding }}
       </p>
 
-      <table v-if="bindings.length" class="mt-3 w-full text-left text-sm">
-        <thead>
-          <tr>
-            <th>{{ t.col_name }}</th>
-            <th>{{ t.type }}</th>
-            <th>{{ t.col_state }}</th>
-            <th>{{ t.probe }}</th>
-            <th>{{ t.col_verified }}</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="binding in bindings" :key="binding.id" :data-binding="binding.name">
-            <td>{{ binding.name }}</td>
-            <td>{{ binding.type }}</td>
-            <td :data-testid="`binding-state-${binding.name}`">{{ binding.state }}</td>
-            <td>
-              {{
-                binding.probe?.passed === true
-                  ? t.probe_passed
-                  : binding.probe?.passed === false
-                    ? t.probe_failed
-                    : '—'
-              }}
-            </td>
-            <td>{{ binding.verified_at ? t.yes : t.no }}</td>
-            <td class="space-x-2 whitespace-nowrap">
-              <button type="button" class="underline" @click="probe(binding)">{{ t.probe }}</button>
-              <button
-                v-if="binding.type === 'oidc' && binding.state === 'verifying'"
-                type="button"
-                class="underline"
-                :data-testid="`test-login-${binding.name}`"
-                @click="testLogin(binding)"
-              >
-                {{ t.test_login }}
-              </button>
-              <button
-                v-if="
-                  ['shared_link', 'reader_token', 'password'].includes(binding.type) &&
-                  binding.state === 'verifying'
-                "
-                type="button"
-                class="underline"
-                :data-testid="`test-login-${binding.name}`"
-                @click="testing = binding.id"
-              >
-                {{ t.test_login }}
-              </button>
-              <button
-                v-for="next in nextStates[binding.state] ?? []"
-                :key="next"
-                type="button"
-                class="underline"
-                :data-testid="`transition-${binding.name}-${next}`"
-                @click="transition(binding, next)"
-              >
-                {{ next }}
-              </button>
-              <button type="button" class="text-red-700 underline" @click="removeBinding(binding)">
-                {{ t.delete }}
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <ScrollTable v-if="bindings.length" :label="t.bindings_heading">
+        <table class="mt-3 w-full text-left text-sm">
+          <thead>
+            <tr>
+              <th scope="col">{{ t.col_name }}</th>
+              <th scope="col">{{ t.type }}</th>
+              <th scope="col">{{ t.col_state }}</th>
+              <th scope="col">{{ t.probe }}</th>
+              <th scope="col">{{ t.col_verified }}</th>
+              <th scope="col"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="binding in bindings" :key="binding.id" :data-binding="binding.name">
+              <td>{{ binding.name }}</td>
+              <td>{{ binding.type }}</td>
+              <td :data-testid="`binding-state-${binding.name}`">{{ binding.state }}</td>
+              <td>
+                {{
+                  binding.probe?.passed === true
+                    ? t.probe_passed
+                    : binding.probe?.passed === false
+                      ? t.probe_failed
+                      : '—'
+                }}
+              </td>
+              <td>{{ binding.verified_at ? t.yes : t.no }}</td>
+              <td class="space-x-2 whitespace-nowrap">
+                <button type="button" class="underline" @click="probe(binding)">
+                  {{ t.probe }}
+                </button>
+                <button
+                  v-if="binding.type === 'oidc' && binding.state === 'verifying'"
+                  type="button"
+                  class="underline"
+                  :data-testid="`test-login-${binding.name}`"
+                  @click="testLogin(binding)"
+                >
+                  {{ t.test_login }}
+                </button>
+                <button
+                  v-if="
+                    ['shared_link', 'reader_token', 'password'].includes(binding.type) &&
+                    binding.state === 'verifying'
+                  "
+                  type="button"
+                  class="underline"
+                  :data-testid="`test-login-${binding.name}`"
+                  @click="testing = binding.id"
+                >
+                  {{ t.test_login }}
+                </button>
+                <button
+                  v-for="next in nextStates[binding.state] ?? []"
+                  :key="next"
+                  type="button"
+                  class="underline"
+                  :data-testid="`transition-${binding.name}-${next}`"
+                  @click="transition(binding, next)"
+                >
+                  {{ next }}
+                </button>
+                <button
+                  type="button"
+                  class="text-red-700 underline"
+                  @click="removeBinding(binding)"
+                >
+                  {{ t.delete }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </ScrollTable>
       <p v-else class="mt-2 text-sm text-gray-600">{{ t.no_bindings }}</p>
 
       <form
@@ -518,40 +527,42 @@ const nextStates = {
         {{ errors.share }}
       </p>
 
-      <table v-if="shareLinks.length" class="mt-3 w-full text-left text-sm">
-        <thead>
-          <tr>
-            <th>{{ t.label }}</th>
-            <th>{{ t.kind }}</th>
-            <th>{{ t.expires }}</th>
-            <th>{{ t.uses }}</th>
-            <th>{{ t.col_status }}</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="link in shareLinks" :key="link.id" :data-share="link.label">
-            <td>{{ link.label }}</td>
-            <td>{{ link.kind }}</td>
-            <td>{{ link.expires_at ?? '—' }}</td>
-            <td>
-              {{ link.uses }}<template v-if="link.max_uses"> / {{ link.max_uses }}</template>
-            </td>
-            <td>{{ link.revoked_at ? t.revoked : t.live }}</td>
-            <td>
-              <button
-                v-if="!link.revoked_at"
-                type="button"
-                class="text-red-700 underline"
-                :data-testid="`revoke-${link.label}`"
-                @click="revoke(link)"
-              >
-                {{ t.revoke }}
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <ScrollTable v-if="shareLinks.length" :label="t.share_heading">
+        <table class="mt-3 w-full text-left text-sm">
+          <thead>
+            <tr>
+              <th scope="col">{{ t.label }}</th>
+              <th scope="col">{{ t.kind }}</th>
+              <th scope="col">{{ t.expires }}</th>
+              <th scope="col">{{ t.uses }}</th>
+              <th scope="col">{{ t.col_status }}</th>
+              <th scope="col"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="link in shareLinks" :key="link.id" :data-share="link.label">
+              <td>{{ link.label }}</td>
+              <td>{{ link.kind }}</td>
+              <td>{{ link.expires_at ?? '—' }}</td>
+              <td>
+                {{ link.uses }}<template v-if="link.max_uses"> / {{ link.max_uses }}</template>
+              </td>
+              <td>{{ link.revoked_at ? t.revoked : t.live }}</td>
+              <td>
+                <button
+                  v-if="!link.revoked_at"
+                  type="button"
+                  class="text-red-700 underline"
+                  :data-testid="`revoke-${link.label}`"
+                  @click="revoke(link)"
+                >
+                  {{ t.revoke }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </ScrollTable>
 
       <form
         v-if="shareBindings.length"

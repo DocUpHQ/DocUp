@@ -1,6 +1,8 @@
 <script setup>
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
+
+import { Head } from '@inertiajs/vue3'
 //
 // §8.13.5 step-up. The form posts nowhere yet: Fortify owns the confirmation
 // endpoint and arrives with the rest of the authentication scaffolding. What
@@ -13,6 +15,8 @@ defineProps({
 </script>
 
 <template>
+  <Head :title="t.title" />
+
   <main class="mx-auto max-w-sm p-8">
     <h1 class="text-xl font-semibold">{{ t.title }}</h1>
     <p class="mt-2 text-sm text-gray-600">{{ t.intro }}</p>

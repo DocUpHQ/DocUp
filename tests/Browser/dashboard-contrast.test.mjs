@@ -16,63 +16,16 @@
  * least one element. Zero checked elements means the rule did not run on the
  * page (an error page, an empty render), which is no evidence either way.
  *
- * Environment, as tests/Browser/sign-in.test.mjs:
- *
- *   DOCUP_BROWSER_BASE     the dashboard origin.
- *   DOCUP_CONTRAST_SEED    a command printing tests/Browser/seed-contrast.php's JSON.
- *
- * Without them the tests SKIP, and with DOCUP_E2E=1 they FAIL instead.
+ * Environment: see tests/Browser/dashboard-pages.mjs.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { chromium } from 'playwright-core'
+import { launch, pagesFor, seedFixture, signIn, skip, url } from './dashboard-pages.mjs'
 
 const require = createRequire(import.meta.url)
 const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8')
-
-const base = process.env.DOCUP_BROWSER_BASE
-const seed = process.env.DOCUP_CONTRAST_SEED
-const required = process.env.DOCUP_E2E === '1'
-const skip = !required && (!base || !seed) ? 'DOCUP_BROWSER_BASE and DOCUP_CONTRAST_SEED are not set' : false
-
-const url = (path) => new URL(path, base).href
-
-function fixture() {
-    assert.ok(base && seed, 'DOCUP_E2E=1 needs DOCUP_BROWSER_BASE and DOCUP_CONTRAST_SEED')
-
-    const lines = execSync(seed, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim().split('\n')
-
-    return JSON.parse(lines[lines.length - 1])
-}
-
-/*
- * Every dashboard page reachable with this fixture. The guest pages come
- * first, before the session exists. A page answering anything but 200 fails
- * the test rather than being skipped: a sweep that drops a page quietly
- * shrinks to whatever still renders.
- */
-const GUEST = ['/login', '/forgot-password']
-
-const signedIn = (person) => {
-    const org = `/o/${person.organisation.slug}`
-    const project = `${org}/projects/${person.project.slug}`
-
-    return [
-        '/dashboard',
-        '/account/two-factor',
-        '/installation/audit-export',
-        `${org}/projects`,
-        project,
-        `${project}/access`,
-        `${project}/analytics`,
-        `${project}/reader-chrome`,
-        `${project}/search`,
-        `${project}/theme`,
-    ]
-}
 
 async function contrastOf(page, path) {
     const response = await page.goto(url(path))
@@ -197,27 +150,21 @@ for (const colorScheme of ['light', 'dark']) {
 }
 
 async function sweep(colorScheme) {
-    const person = fixture()
-    const executablePath = process.env.DOCUP_BROWSER_EXECUTABLE
-    const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' })
+    const person = seedFixture()
+    const { guest, signedIn } = pagesFor(person)
+    const browser = await launch()
     const report = []
 
     try {
         const page = await (await browser.newContext({ colorScheme })).newPage()
 
-        for (const path of [...GUEST, `/invitations/${person.invitation}`]) {
+        for (const path of guest) {
             report.push([path.startsWith('/invitations/') ? '/invitations/{code}' : path, await contrastOf(page, path)])
         }
 
-        await page.goto(url('/login'))
-        await page.fill('#email', person.email)
-        await page.fill('#password', person.password)
-        await Promise.all([
-            page.waitForURL((target) => target.pathname === '/dashboard', { timeout: 30_000 }),
-            page.click('button[type=submit]'),
-        ])
+        await signIn(page, person)
 
-        for (const path of signedIn(person)) {
+        for (const path of signedIn) {
             report.push([path, await contrastOf(page, path)])
         }
     } finally {

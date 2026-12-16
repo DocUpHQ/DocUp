@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, settle } from './mount.js'
 
 const get = vi.fn()
-vi.mock('@inertiajs/vue3', () => ({ router: { get: (...args) => get(...args) } }))
+vi.mock('@inertiajs/vue3', () => ({
+  Head: { render: () => null },
+  router: { get: (...args) => get(...args) },
+}))
 
 const { default: PolicySimulator } =
   await import('../../resources/js/Pages/Projects/PolicySimulator.vue')

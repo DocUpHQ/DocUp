@@ -4,7 +4,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, settle } from './mount.js'
 
-vi.mock('@inertiajs/vue3', () => ({ router: { visit: vi.fn() } }))
+vi.mock('@inertiajs/vue3', () => ({
+  Head: { render: () => null },
+  router: { visit: vi.fn() },
+}))
 
 const { default: TwoFactorEnrol } = await import('../../resources/js/Pages/Auth/TwoFactorEnrol.vue')
 

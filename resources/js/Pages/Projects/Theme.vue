@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 import { computed, reactive, ref } from 'vue'
-import { router, usePage } from '@inertiajs/vue3'
+import { Head, router, usePage } from '@inertiajs/vue3'
 import CodedText from '../../Components/CodedText.vue'
 import { fill } from '../../messages.js'
+import ScrollTable from '../../Components/ScrollTable.vue'
 
 // 🛑 SPEC 8.14.6's draft, preview and publish, and SPEC 8.14.11's upload (RM-19,
 // D1-01). Every rule is the server's: a draft is validated when it is
@@ -88,6 +89,8 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
 </script>
 
 <template>
+  <Head :title="`${t.title} — ${project.name}`" />
+
   <main class="mx-auto max-w-5xl p-8">
     <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
     <p class="mt-2 text-sm text-gray-600">
@@ -117,7 +120,7 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
           id="theme-tokens"
           v-model="draft.tokens"
           rows="12"
-          class="w-full rounded border border-gray-300 p-2 font-mono text-sm"
+          class="w-full rounded border border-gray-500 p-2 font-mono text-sm"
           :aria-invalid="errors.tokens ? 'true' : 'false'"
           aria-describedby="theme-tokens-error"
           spellcheck="false"
@@ -137,7 +140,7 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
         <select
           id="theme-version"
           v-model="draft.version"
-          class="rounded border border-gray-300 p-1 text-sm"
+          class="rounded border border-gray-500 p-1 text-sm"
         >
           <option
             v-for="version in versions"
@@ -198,27 +201,29 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
         </span>
       </div>
 
-      <table class="mt-4 w-full text-left text-sm">
-        <caption class="sr-only">
-          {{
-            t.resolved_tokens
-          }}
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col" class="py-1">{{ t.col_token }}</th>
-            <th scope="col" class="py-1">{{ t.col_light }}</th>
-            <th scope="col" class="py-1">{{ t.col_dark }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in previewRows" :key="row.name" class="border-t border-gray-200">
-            <td class="py-1 font-mono">{{ row.name }}</td>
-            <td class="py-1 font-mono">{{ row.light }}</td>
-            <td class="py-1 font-mono">{{ row.dark }}</td>
-          </tr>
-        </tbody>
-      </table>
+      <ScrollTable :label="t.resolved_tokens">
+        <table class="mt-4 w-full text-left text-sm">
+          <caption class="sr-only">
+            {{
+              t.resolved_tokens
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col" class="py-1">{{ t.col_token }}</th>
+              <th scope="col" class="py-1">{{ t.col_light }}</th>
+              <th scope="col" class="py-1">{{ t.col_dark }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in previewRows" :key="row.name" class="border-t border-gray-200">
+              <td class="py-1 font-mono">{{ row.name }}</td>
+              <td class="py-1 font-mono">{{ row.light }}</td>
+              <td class="py-1 font-mono">{{ row.dark }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </ScrollTable>
 
       <form
         v-if="preview.state === 'draft'"
@@ -242,7 +247,7 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
           id="theme-reason"
           v-model="publishing.reason"
           type="text"
-          class="w-full rounded border border-gray-300 p-1 text-sm"
+          class="w-full rounded border border-gray-500 p-1 text-sm"
         />
         <p v-if="errors.publish" class="text-sm text-red-700" data-testid="theme-publish-error">
           {{ errors.publish }}
@@ -263,42 +268,44 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
       <p v-if="revisions.length === 0" class="mt-2 text-sm text-gray-600">
         {{ t.no_revisions }}
       </p>
-      <table v-else class="mt-4 w-full text-left text-sm">
-        <caption class="sr-only">
-          {{
-            t.revisions_caption
-          }}
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col" class="py-1">{{ t.col_revision }}</th>
-            <th scope="col" class="py-1">{{ t.col_state }}</th>
-            <th scope="col" class="py-1">{{ t.col_contrast }}</th>
-            <th scope="col" class="py-1">
-              <span class="sr-only">{{ t.col_actions }}</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="revision in revisions" :key="revision.id" class="border-t border-gray-200">
-            <td class="py-1">{{ revision.revision_number }}</td>
-            <td class="py-1">{{ revision.state }}</td>
-            <td class="py-1">
-              {{ revision.contrast_verdict
-              }}<span v-if="revision.contrast_override"> {{ t.overridden }}</span>
-            </td>
-            <td class="py-1">
-              <button
-                type="button"
-                class="underline"
-                @click="previewOn(revision.id, draft.version)"
-              >
-                {{ t.preview }}
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <ScrollTable v-else :label="t.revisions">
+        <table class="mt-4 w-full text-left text-sm">
+          <caption class="sr-only">
+            {{
+              t.revisions_caption
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col" class="py-1">{{ t.col_revision }}</th>
+              <th scope="col" class="py-1">{{ t.col_state }}</th>
+              <th scope="col" class="py-1">{{ t.col_contrast }}</th>
+              <th scope="col" class="py-1">
+                <span class="sr-only">{{ t.col_actions }}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="revision in revisions" :key="revision.id" class="border-t border-gray-200">
+              <td class="py-1">{{ revision.revision_number }}</td>
+              <td class="py-1">{{ revision.state }}</td>
+              <td class="py-1">
+                {{ revision.contrast_verdict
+                }}<span v-if="revision.contrast_override"> {{ t.overridden }}</span>
+              </td>
+              <td class="py-1">
+                <button
+                  type="button"
+                  class="underline"
+                  @click="previewOn(revision.id, draft.version)"
+                >
+                  {{ t.preview }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </ScrollTable>
     </section>
 
     <!-- ───────────────────────────────────────────── SPEC 8.14.11's upload -->
@@ -310,7 +317,7 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
       <form class="mt-4 flex flex-wrap items-end gap-3" @submit.prevent="sendUpload">
         <label class="text-sm" for="asset-kind">
           <strong class="block">{{ t.kind }}</strong>
-          <select id="asset-kind" v-model="upload.kind" class="rounded border border-gray-300 p-1">
+          <select id="asset-kind" v-model="upload.kind" class="rounded border border-gray-500 p-1">
             <option v-for="kind in asset_kinds" :key="kind" :value="kind">{{ kind }}</option>
           </select>
         </label>
@@ -320,12 +327,17 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
             id="asset-label"
             v-model="upload.label"
             type="text"
-            class="rounded border border-gray-300 p-1"
+            class="rounded border border-gray-500 p-1"
           />
         </label>
         <label class="text-sm" for="asset-file">
           <strong class="block">{{ t.file }}</strong>
-          <input id="asset-file" ref="file" type="file" />
+          <input
+            id="asset-file"
+            ref="file"
+            type="file"
+            class="rounded border border-gray-500 p-1"
+          />
         </label>
         <button
           type="submit"

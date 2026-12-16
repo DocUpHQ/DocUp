@@ -1,6 +1,8 @@
 <script setup>
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
+
+import { Head } from '@inertiajs/vue3'
 //
 // Deliberately plain. Branding is a closed token registry (SPEC 8.14), and
 // anything invented here would sit outside it.
@@ -12,6 +14,8 @@ defineProps({
 </script>
 
 <template>
+  <Head :title="organisation.name" />
+
   <main class="mx-auto max-w-3xl p-8">
     <h1 class="text-2xl font-semibold">{{ organisation.name }}</h1>
 
