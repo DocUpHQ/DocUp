@@ -446,6 +446,10 @@ services:
     depends_on:
       db: { condition: service_healthy }
       cache: { condition: service_started }
+      # RM-292: Docker fills a new volume from the image as it creates a
+      # container, so two created at once copy over each other and one is
+      # refused. The application goes first, and fills `storage`.
+      app: { condition: service_started }
     command: ["php", "artisan", "queue:work", "--tries=1", "--max-time=3600"]
     # 🛑 This override is load-bearing. The FrankenPHP base image declares its
     # own HEALTHCHECK against Caddy's admin API on port 2019, and the worker
@@ -497,6 +501,8 @@ services:
     depends_on:
       db: { condition: service_healthy }
       cache: { condition: service_started }
+      # The application fills `storage` first, as for the worker.
+      app: { condition: service_started }
     command: ["php", "artisan", "schedule:work"]
     # The same override, for the same reason the worker needs it: the
     # FrankenPHP base image's HEALTHCHECK probes Caddy's admin API, and this
