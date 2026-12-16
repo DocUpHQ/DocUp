@@ -80,9 +80,10 @@ final class RtdApiSource implements RtdSource
         private readonly string $host = self::COMMUNITY_HOST,
         /**
          * 🛑 Nullable, and an anonymous import is a real mode rather than an
-         * oversight: a public project's resources are readable without a
-         * credential, and an operator migrating public documentation should
-         * not have to mint a token to do it. The rate limit is five requests a
+         * oversight: all but one of a public project's resources are readable
+         * without a credential, and an operator can see what would arrive
+         * before minting a token. The one is its redirects
+         * ({@see self::redirects()}). The rate limit is five requests a
          * minute rather than sixty, which {@see self::pace()} honours.
          */
         private readonly ?string $token = null,
@@ -115,15 +116,19 @@ final class RtdApiSource implements RtdSource
         return $out;
     }
 
-    public function redirects(string $slug): array
+    public function redirects(string $slug): ?array
     {
-        $out = [];
+        try {
+            $rows = $this->all('/api/v3/projects/'.$slug.'/redirects/');
+        } catch (PortabilityRefused $refused) {
+            if ($refused->rejection === PortabilityRejection::SourceDenied) {
+                return null;
+            }
 
-        foreach ($this->all('/api/v3/projects/'.$slug.'/redirects/') as $row) {
-            $out[] = RtdRedirect::fromApi($row);
+            throw $refused;
         }
 
-        return $out;
+        return array_map(RtdRedirect::fromApi(...), $rows);
     }
 
     public function subprojects(string $slug): array
@@ -213,12 +218,12 @@ final class RtdApiSource implements RtdSource
         }
 
         if (! $response->successful()) {
+            $denied = in_array($response->status, [401, 403], true);
+
             throw PortabilityRefused::of(
-                PortabilityRejection::SourceUnreachable,
+                $denied ? PortabilityRejection::SourceDenied : PortabilityRejection::SourceUnreachable,
                 $path.' answered '.$response->status
-                    .($response->status === 403 && $this->token === null
-                        ? ' (anonymous; a private project or the unauthenticated rate limit needs a token)'
-                        : ''),
+                    .($denied && $this->token === null ? ' (anonymous; set DOCUP_RTD_TOKEN)' : ''),
             );
         }
 

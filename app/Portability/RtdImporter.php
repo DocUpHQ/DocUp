@@ -244,6 +244,17 @@ final readonly class RtdImporter
 
         $this->inviteMaintainers($organisation, $project, $rtd, $options, $report);
 
+        /*
+         * 🛑 §8.2.10, §8.6.3 — who may read it is the operator's decision, and
+         * the source having been public does not make it for them. Said out
+         * loud, because until they do every old URL is a 404 to a reader.
+         */
+        $report->finding(
+            $rtd->slug,
+            'imported private, so no old URL works for a reader yet: make the project public, publish its pages, '
+                .'then make each version public',
+        );
+
         $report->project([
             'rtd' => $rtd->slug,
             'project' => $project->slug,
@@ -468,6 +479,16 @@ final readonly class RtdImporter
         ImportReport $report,
     ): void {
         $ordered = $source->redirects($rtd->slug);
+
+        if ($ordered === null) {
+            $report->finding(
+                $rtd->slug,
+                'redirects not imported: Read the Docs shows them only to a signed-in maintainer of the project. '
+                    .'If it has any, set DOCUP_RTD_TOKEN to a maintainer\'s token and import again, or their old URLs will 404',
+            );
+
+            return;
+        }
 
         usort($ordered, static fn (RtdRedirect $a, RtdRedirect $b): int => $a->position <=> $b->position);
 

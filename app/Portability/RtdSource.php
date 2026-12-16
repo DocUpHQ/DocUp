@@ -17,7 +17,7 @@ namespace App\Portability;
  * point the same way:
  *
  *  - A migration is run **once**, against someone else's API, under a
- *    deadline. `--capture` then `--from` lets the operator fetch once, read
+ *    deadline. `--capture` lets the operator save the answers once, read
  *    what they are about to import, dry-run it as often as they like, and
  *    import without the network — rather than discovering on attempt four that
  *    they have spent their rate limit.
@@ -28,9 +28,10 @@ namespace App\Portability;
  *  - It makes Phase 34's exit criterion — "importing a **real** Read the Docs
  *    project reproduces its version list, its `stable`/`latest` pointers, its
  *    redirects and its subproject URLs" — assertable in CI against a real
- *    project's real responses, with no network in the job. A capture committed
- *    under `tests/Fixtures/rtd` is evidence; a hand-written array is an
- *    assumption about somebody else's API.
+ *    project's real responses, with no network in the job. The capture
+ *    under `tests/Fixtures/rtd-live` is evidence; the hand-written one under
+ *    `tests/Fixtures/rtd` is an assumption about somebody else's API, and
+ *    was wrong about the redirects (RM-193).
  *
  * Both land in the same value objects, so a field name is spelled once
  * ({@see RtdProject}).
@@ -48,11 +49,16 @@ interface RtdSource
     public function versions(string $slug): array;
 
     /**
-     * @return list<RtdRedirect>
+     * 🛑 Null is "Read the Docs will not show them", and is not an empty list.
+     * It shows a project's redirects only to a signed-in maintainer, so a read
+     * without a token cannot know whether there are any, and every link that
+     * depends on one is at stake. The importer reports it.
+     *
+     * @return list<RtdRedirect>|null
      *
      * @throws PortabilityRefused
      */
-    public function redirects(string $slug): array;
+    public function redirects(string $slug): ?array;
 
     /**
      * @return list<RtdSubproject>

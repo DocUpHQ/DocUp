@@ -131,20 +131,61 @@ installation did not do.
 
 Read the Docs rate-limits at 60 requests a minute with a token and 5 without
 one, so a project with many versions takes a while to read. Save the responses
-once and rehearse against them:
+once and rehearse against them. The importer reads five files for each project:
 
 ```
+mkdir -p /tmp/acme-capture
+for part in project versions redirects subprojects translations; do
+  path="$part/?limit=50"; [ "$part" = project ] && path=""
+  printf 'header = "Authorization: Token %s"\n' "$DOCUP_RTD_TOKEN" |
+    curl -sS --config - "https://app.readthedocs.org/api/v3/projects/acme-sdk/$path" \
+    > "/tmp/acme-capture/acme-sdk.$part.json"
+done
 php artisan docup:import:rtd acme-sdk --capture=/tmp/acme-capture
 ```
 
-Set `DOCUP_RTD_TOKEN` in your environment for the higher limit. There is no
+Save the same five for each subproject and translation, under its own slug. A
+saved file holds one page, so for a project with more than 50 versions let the
+importer read Read the Docs itself.
+
+🛑 **Without a token the redirects do not arrive.** Read the Docs shows a
+project's redirects only to somebody signed in who maintains it. Everything
+else about a public project can be read by anyone, so the import runs without a
+token and says in its findings that the redirects are missing. If the project
+has any, old links that rely on them will not work until you import with one.
+
+Set `DOCUP_RTD_TOKEN` in your environment. It also raises the limit. There is no
 `--token` flag: an argument is visible in `ps`, in your shell history and in
 the logs of whatever ran the command.
 
 ### After the import
 
-Your URLs resolve on the project's default subdomain immediately. The custom
-domain does **not**: it arrives as a claim with a fresh verification token, and
+🛑 **The project arrives private, whatever it was on Read the Docs.** Who may
+read it is your decision and not something an import takes from another
+service, so no old URL works for a reader until you open it. Do it in this
+order. The token is made as in [Your first project](first-project.md).
+
+First, the project. Its versions are still closed, so nobody can read anything
+yet:
+
+```
+DOCUP=https://docs-admin.example.com
+PROJECT=$(curl -s "$DOCUP/api/v3/projects" -H "Authorization: Bearer $TOKEN" | jq -r '.data[] | select(.slug == "acme-sdk") | .id')
+curl -s -X PUT "$DOCUP/api/v3/projects/$PROJECT/visibility" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"visibility":"public"}'
+```
+
+Next, publish the pages and look at them. Pages keep the access level their
+project had when they were first published, which is why the project comes
+first. Last, open the versions:
+
+```
+for VERSION in $(curl -s "$DOCUP/api/v3/projects/$PROJECT/versions" -H "Authorization: Bearer $TOKEN" | jq -r '.data[].id'); do
+  curl -s -X PUT "$DOCUP/api/v3/projects/$PROJECT/versions/$VERSION/visibility" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"visibility":"public"}'
+done
+```
+
+Your URLs then resolve on the project's default subdomain. The custom domain
+does **not** yet: it arrives as a claim with a fresh verification token, and
 serves nothing until you publish the DNS record and verify it. That is the
 point — your host is still pointed at Read the Docs while you check this one,
 and an installation that served a hostname on the strength of an API response
