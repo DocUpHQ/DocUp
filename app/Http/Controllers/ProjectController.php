@@ -17,6 +17,7 @@ use App\Models\BreakGlassGrant;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
+use App\Projects\ProjectNavigation;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -87,6 +88,7 @@ final class ProjectController
         abort_unless($request->user()?->can(Capability::ProjectView->value, $project) === true, 404);
 
         return Inertia::render('Projects/Show', [
+            'nav' => ProjectNavigation::for($request->user(), $organisationSlug, $project, 'project'),
             /*
              * 🛑 The organisation slug, so the page can LINK to the
              * project's own sub-pages.

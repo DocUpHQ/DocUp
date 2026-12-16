@@ -2,21 +2,27 @@
   SPDX-FileCopyrightText: 2026 The DocUp contributors
   SPDX-License-Identifier: Apache-2.0
 
-  §9.5.1 (WCAG 2.2.1): a person is told before §8.13.3's idle limit signs them
-  out, and one key press keeps them in. Nothing they have typed is lost: the
-  page reloads its data and keeps its state.
+  §9.5.1 (WCAG 2.2.1): a person is told before either of §8.13.3's limits signs
+  them out. Nothing they have typed is lost by answering: the page reloads its
+  data and keeps its state.
 
-  The server's clock restarts with every request, and so does this one. A
-  request made in another tab is not seen here, so the warning can come early.
-  It is never late.
+  - **Idle.** One key press keeps them in. The server's clock restarts with
+    every request, and so does this one. A request made in another tab is not
+    seen here, so the warning can come early. It is never late.
+  - **Absolute (RM-281).** Nothing here moves it: it is what ends a stolen
+    session that is kept busy. So it is announced while there is still time to
+    save, once, and the button only closes the message.
 -->
 <script setup>
 import { router, usePage } from '@inertiajs/vue3'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { fill } from '../messages.js'
 
-/** How long before the end the warning comes. WCAG asks for 20 seconds. */
+/** How long before the idle limit the warning comes. WCAG asks for 20 seconds. */
 const NOTICE_SECONDS = 120
+
+/** And before the absolute one, which needs time to finish something. */
+const ENDING_NOTICE_SECONDS = 600
 
 const page = usePage()
 const limit = computed(() => page.props.session?.idle_seconds ?? null)
@@ -24,12 +30,37 @@ const t = computed(() => page.props.session?.t ?? {})
 
 const dialog = ref(null)
 const state = ref('quiet')
+const minutes = ref(0)
 let restartedAt = Date.now()
+let endsAt = Infinity
+let told = false
 let timer
 let stopListening
 
+// Only when the server has sent a new figure. A partial reload keeps the old
+// one, and counting it again from now would put the end too late.
+watch(
+  () => page.props.session?.ends_in_seconds ?? null,
+  (left) => {
+    const end = left === null ? Infinity : Date.now() + left * 1000
+
+    // More than a minute later is another session, which gets its own notice.
+    if (end > endsAt + 60_000) {
+      told = false
+    }
+
+    endsAt = end
+  },
+  { immediate: true },
+)
+
 function restart() {
   restartedAt = Date.now()
+
+  // The notice of the absolute limit is still true after a request.
+  if (state.value === 'ending') {
+    return
+  }
 
   if (state.value === 'warned') {
     dialog.value?.close()
@@ -38,14 +69,39 @@ function restart() {
   state.value = 'quiet'
 }
 
+function due() {
+  // Over is over, until a request succeeds again.
+  if (state.value === 'ended' || state.value === 'expired') {
+    return state.value
+  }
+
+  // From the clock, not by counting: a sleeping laptop runs no timers.
+  const idle = limit.value - (Date.now() - restartedAt) / 1000
+  const end = (endsAt - Date.now()) / 1000
+
+  if (Math.min(idle, end) <= 0) {
+    return end <= 0 ? 'expired' : 'ended'
+  }
+
+  if (idle <= NOTICE_SECONDS && idle < end) {
+    return 'warned'
+  }
+
+  if (end <= ENDING_NOTICE_SECONDS && !told) {
+    minutes.value = Math.ceil(end / 60)
+
+    return 'ending'
+  }
+
+  return 'quiet'
+}
+
 async function tick() {
   if (limit.value === null) {
     return
   }
 
-  // From the clock, not by counting: a sleeping laptop runs no timers.
-  const left = limit.value - (Date.now() - restartedAt) / 1000
-  const next = left <= 0 ? 'ended' : left <= NOTICE_SECONDS ? 'warned' : 'quiet'
+  const next = due()
 
   if (next === state.value) {
     return
@@ -60,6 +116,34 @@ async function tick() {
 }
 
 const stay = () => router.reload({ only: ['session'] })
+
+// Escape closes the dialog too, so this is where the notice counts as read.
+function closed() {
+  if (state.value === 'ending') {
+    told = true
+    state.value = 'quiet'
+  }
+}
+
+const title = computed(
+  () =>
+    ({
+      warned: t.value.title,
+      ending: t.value.ending_title,
+      ended: t.value.ended_title,
+      expired: t.value.ended_title,
+    })[state.value] ?? t.value.title,
+)
+
+const text = computed(
+  () =>
+    ({
+      warned: t.value.text,
+      ending: fill(t.value.ending ?? '', { minutes: minutes.value }),
+      ended: fill(t.value.ended ?? '', { minutes: limit.value / 60 }),
+      expired: t.value.expired,
+    })[state.value] ?? t.value.text,
+)
 
 onMounted(() => {
   stopListening = router.on('success', restart)
@@ -79,20 +163,21 @@ onBeforeUnmount(() => {
     role="alertdialog"
     aria-labelledby="session-title"
     aria-describedby="session-text"
+    @close="closed"
     class="m-auto max-w-sm rounded-lg bg-white p-6 text-slate-900 shadow-xl backdrop:bg-slate-900/60"
   >
     <h2 id="session-title" class="text-lg font-semibold">
-      {{ state === 'ended' ? t.ended_title : t.title }}
+      {{ title }}
     </h2>
     <p id="session-text" class="mt-2 text-sm text-slate-700">
-      {{ state === 'ended' ? fill(t.ended, { minutes: limit / 60 }) : t.text }}
+      {{ text }}
     </p>
     <button
       type="button"
       class="mt-4 rounded bg-gray-900 px-4 py-2 text-sm font-medium text-white"
-      @click="state === 'ended' ? dialog.close() : stay()"
+      @click="state === 'warned' ? stay() : dialog.close()"
     >
-      {{ state === 'ended' ? t.close : t.stay }}
+      {{ state === 'warned' ? t.stay : t.close }}
     </button>
   </dialog>
 </template>

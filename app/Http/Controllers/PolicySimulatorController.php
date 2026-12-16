@@ -22,6 +22,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ReaderIdentity;
 use App\Models\User;
+use App\Projects\ProjectNavigation;
 use App\Support\Uuid;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -145,6 +146,7 @@ final class PolicySimulatorController
         }
 
         return Inertia::render('Projects/PolicySimulator', [
+            'nav' => ProjectNavigation::for($request->user(), $organisationSlug, $project, 'policy-simulator'),
             'organisation' => ['slug' => $organisation->slug, 'name' => $organisation->name],
             'project' => [
                 'uuid' => $project->uuid,

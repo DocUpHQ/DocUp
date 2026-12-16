@@ -191,6 +191,8 @@ generator's own search is left completely alone.
 Chrome is operable by keyboard throughout, and the behaviour is tested rather
 than asserted:
 
+- **The first stop** is a button that leads past the bar, so a keyboard user
+  does not go through it on every page. It is shown only while it has focus.
 - The version switcher is a button and a listbox. Arrow keys move, `Home` and
   `End` jump, both wrap. `Escape` closes it and returns focus to the button.
 - The search control is an ARIA combobox. Arrow keys move the active option

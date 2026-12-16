@@ -86,6 +86,7 @@ function accept() {
       >
         <p
           v-if="form.errors.invitation"
+          lang="en"
           class="mb-4 text-sm text-red-700 dark:text-red-400"
           role="alert"
         >

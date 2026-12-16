@@ -14,6 +14,7 @@ use App\Auth\Providers\Bindings;
 use App\Auth\Providers\ReaderCredentials;
 use App\Http\Controllers\Projects\Concerns\AuthorisesAccessConfiguration;
 use App\Models\Project;
+use App\Projects\ProjectNavigation;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -61,6 +62,7 @@ final class AccessController
         $policy = $policies->policyRow($project);
 
         return Inertia::render('Projects/Access', [
+            'nav' => ProjectNavigation::for($request->user(), $organisationSlug, $project, 'access'),
             'organisation' => ['slug' => $organisationSlug],
             'project' => [
                 'uuid' => $project->uuid,

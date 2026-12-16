@@ -12,6 +12,7 @@ use App\Auth\Capability;
 use App\Http\Middleware\ResolveOrganisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Projects\ProjectNavigation;
 use App\Search\EngineLimits;
 use App\Search\SearchBuildIndex;
 use App\Search\SearchEngine;
@@ -91,6 +92,7 @@ final class SearchSettingsController
         $capabilities = $engine->capabilities();
 
         return Inertia::render('Projects/SearchSettings', [
+            'nav' => ProjectNavigation::for($request->user(), $organisationSlug, $project, 'search'),
             'project' => [
                 'uuid' => $project->uuid,
                 'slug' => $project->slug,

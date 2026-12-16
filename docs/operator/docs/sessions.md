@@ -32,8 +32,11 @@ which is the reason the absolute ceiling exists at all.
 
 Two minutes before the idle limit the dashboard asks whether you are still
 there, and one key press or click keeps you signed in. What you had typed stays
-on the page either way. The twelve-hour limit has no warning, and nothing
-extends it.
+on the page either way.
+
+Ten minutes before the twelve-hour limit the dashboard says so once, with the
+time left, so that work can be saved. Nothing on the page extends that limit;
+signing out and in again starts a new session.
 
 ### Why the idle limit is not the cookie's lifetime
 

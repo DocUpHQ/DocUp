@@ -4,10 +4,12 @@
 import { computed, reactive } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
 import { fill } from '../../messages.js'
+import ProjectNav from '../../Components/ProjectNav.vue'
 
 const props = defineProps({
   organisation: { type: Object, required: true },
   project: { type: Object, required: true },
+  nav: { type: Object, required: true },
 
   // The hosts this project is served on and the identities that exist, both
   // from the server. 🛑 SPEC 8.9.3 resolves a project from the host and path,
@@ -78,6 +80,8 @@ function ask() {
 
 <template>
   <Head :title="`${t.title} — ${project.name}`" />
+
+  <ProjectNav :nav="nav" />
 
   <main class="mx-auto max-w-3xl p-8">
     <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
@@ -215,7 +219,7 @@ function ask() {
 
         <!-- The decision header's own vocabulary, so this page and a reader's
              own response say the same thing in the same words. -->
-        <code class="mt-1 block text-xs" data-testid="summary">{{ answer.summary }}</code>
+        <code class="mt-1 block text-xs" lang="en" data-testid="summary">{{ answer.summary }}</code>
       </div>
 
       <dl v-if="answer.resolved" class="mt-6 grid grid-cols-3 gap-2 text-sm">
