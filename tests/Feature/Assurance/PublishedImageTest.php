@@ -58,6 +58,41 @@ final class PublishedImageTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 No service but the runner starts as root (RM-288).
+     *
+     * A service says who it is in the compose file, or runs an image of
+     * DocUp's whose last `USER` says it. CI's `install` job reads the same
+     * from every running container.
+     */
+    public function test_no_service_but_the_runner_starts_as_root(): void
+    {
+        $images = [
+            'ghcr.io/docuphq/docup:' => 'deploy/Dockerfile',
+            'ghcr.io/docuphq/docup-proxy:' => 'deploy/Dockerfile.proxy',
+        ];
+
+        foreach (self::services('compose.yaml') as $name => $service) {
+            if ($name === 'runner') {
+                continue;
+            }
+
+            $user = $service['user'] ?? null;
+
+            foreach ($images as $image => $dockerfile) {
+                if ($user === null && str_starts_with((string) $service['image'], $image)) {
+                    preg_match_all('/^USER (\S+)$/m', (string) file_get_contents(base_path($dockerfile)), $users);
+                    $user = end($users[1]);
+                }
+            }
+
+            $this->assertIsString($user, "{$name} does not say who it runs as, so its image may start it as root");
+            $this->assertMatchesRegularExpression('/^[1-9]\d*:[1-9]\d*$/', $user, "{$name} starts as root");
+            $this->assertSame(['ALL'], $service['cap_drop'] ?? null, "{$name} keeps Docker's default capabilities");
+            $this->assertContains('no-new-privileges:true', $service['security_opt'] ?? [], $name);
+        }
+    }
+
     /** 🛑 Every container with the application's credentials is an ordinary user who can write nothing. */
     public function test_the_application_is_unprivileged_and_read_only(): void
     {

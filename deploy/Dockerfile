@@ -114,18 +114,19 @@ RUN apt-mark showauto > /tmp/base-auto \
 # library this misses a failed build, rather than an extension that cannot
 # load.
 #
-# 🛑 Then six packages are upgraded by name from trixie-security, because no
+# 🛑 Then eight packages are upgraded by name from trixie-security, because no
 # newer base carries their fixes yet. On 2026-12-11 both application bases
 # still resolved to the digests pinned on 2026-12-10, and both were built
 # before glibc's fix (DSA-6693-1, 2026-12-08). In this image
 # install-php-extensions had already upgraded OpenSSL and zstd: each
 # development package it builds against is the archive's newest, and requires
 # its library at the same version. That is a side effect, not a decision, so
-# they are named here as well, and Dockerfile.fpm names the same six. After the
-# purge nothing else from glibc, OpenSSL or zstd is installed, and nothing
-# installed requires one of the six at its old version.
+# they are named here as well, and Dockerfile.fpm names the same eight. After
+# the purge nothing else from glibc, OpenSSL or zstd is installed, and nothing
+# installed requires one of the eight at its old version. `passwd` and
+# `login.defs` are shadow's, for CVE-2026-150246 (RM-290).
 #
-# What that costs: these six come from the archive on the day of the build,
+# What that costs: these eight come from the archive on the day of the build,
 # not from the reviewed digest. That is the trade workflow-lint.yml already
 # accepts for every unpinned apt package (DL3008): apt checks Debian's
 # signatures, and the image scan reads what each build installed. They are
@@ -165,6 +166,8 @@ RUN find "$(php-config --extension-dir)" -name '*.so' -exec ldd '{}' + \
         openssl \
         openssl-provider-legacy \
         libzstd1 \
+        passwd \
+        login.defs \
     && rm -rf /var/lib/apt/lists/*
 
 # 🛑 Asserted rather than assumed, as Dockerfile.fpm asserts its own build:

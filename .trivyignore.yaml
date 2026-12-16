@@ -176,6 +176,41 @@ vulnerabilities:
     statement: *npm-tar
     expired_at: 2027-01-31
 
+  # The Go runtime inside FrankenPHP: five advisories, one statement.
+  - id: CVE-2026-97044
+    paths:
+      - usr/local/bin/frankenphp
+    statement: &frankenphp-go >-
+      Go 1.27.4, which the FrankenPHP image is built with; Go 1.27.5 fixes it,
+      and upstream had not rebuilt the image on 2026-12-16 (RM-290). Of the five
+      accepted here only CVE-2026-97044 can be reached: certmagic passes the
+      host name of a TLS handshake to the function it is in, so a visitor can
+      spend the edge's processor time. Nothing is read or changed by it. The
+      other four are in the reverse proxy, the multipart parser and the
+      proxied HTTP client, and DocUp's Caddyfile uses none of them. Two weeks,
+      so that a rebuilt base or a build of our own replaces this.
+    expired_at: 2026-12-30
+  - id: CVE-2026-97047
+    paths:
+      - usr/local/bin/frankenphp
+    statement: *frankenphp-go
+    expired_at: 2026-12-30
+  - id: CVE-2026-97048
+    paths:
+      - usr/local/bin/frankenphp
+    statement: *frankenphp-go
+    expired_at: 2026-12-30
+  - id: CVE-2026-97049
+    paths:
+      - usr/local/bin/frankenphp
+    statement: *frankenphp-go
+    expired_at: 2026-12-30
+  - id: CVE-2026-97053
+    paths:
+      - usr/local/bin/frankenphp
+    statement: *frankenphp-go
+    expired_at: 2026-12-30
+
 misconfigurations:
   - id: DS-0002
     paths:
