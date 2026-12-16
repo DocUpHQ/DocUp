@@ -207,7 +207,7 @@ final class SearchIndexCommand extends Command
             $this->components->warn(sprintf(
                 'The index holds about %s sections, above §8.16.1\'s %s threshold. '
                 .'Meilisearch is recommended above this size: §8.16.6 measured the filtered query at p95 80 ms '
-                .'against 10 ms unfiltered, and the cost scales with match-set size rather than result limit.',
+                .'against 10 ms unfiltered, and a search wider than one project ranks every match it can reach.',
                 number_format($count),
                 number_format($threshold),
             ));

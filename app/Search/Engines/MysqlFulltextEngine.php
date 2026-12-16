@@ -115,14 +115,16 @@ final readonly class MysqlFulltextEngine implements SearchEngine
      * The largest scope, in sections, that a search starts from (RM-284).
      *
      * MySQL either reads every row the term matches and keeps those in scope,
-     * or reads every row in scope and keeps those that match. Measured over
-     * 500,000 sections with 10,000 in scope, the second took 45 ms against 87
-     * for a term in 5% of the corpus, 660 ms against 1,580 for one in nearly
-     * all of it, and 15 ms against 5 for a rare one. It reads the scope
-     * whatever the term, so the loss on a rare term grows with the scope; at
-     * this size it is about 20 ms, and a larger scope starts from the term.
+     * or reads every row in scope and keeps those that match. The second costs
+     * the same whatever the term, so it wins on a common one and loses a
+     * little on a rare one, and both differences grow with the scope.
+     *
+     * Ten thousand is the scope both were measured at, over 500,000 sections
+     * on GitHub-hosted runners. From the term, the p95 was 48 ms for a rare
+     * one, 204 ms for one in 5% of the corpus and 3.0 s for one in nearly all
+     * of it. From the scope it was 80 ms, 118 ms and 1.2 s.
      */
-    private const int SCOPE_FIRST_SECTIONS = 20_000;
+    private const int SCOPE_FIRST_SECTIONS = 10_000;
 
     /** @param  int  $scopeFirstSections  the largest scope a search starts from; the default is the measured one */
     public function __construct(private int $scopeFirstSections = self::SCOPE_FIRST_SECTIONS) {}

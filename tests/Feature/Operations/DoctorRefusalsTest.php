@@ -112,7 +112,7 @@ final class DoctorRefusalsTest extends TestCase
         config(['docup.search.meilisearch_recommended_above_sections' => $sections - 1]);
         $row = $this->row('Search index size');
         $this->assertSame('warn', $row['status'], '🛑 §8.16.1: no warning above the threshold');
-        $this->assertStringContainsString('95% of searches for a word in about 5% of them finished within 135 ms', $row['detail']);
+        $this->assertStringContainsString('10,000 sections finished within 118 ms for a word in about 5% of them', $row['detail']);
 
         config(['docup.search.meilisearch_recommended_above_sections' => $sections]);
         $this->assertSame('pass', $this->row('Search index size')['status'], 'a count at the threshold is not above it');

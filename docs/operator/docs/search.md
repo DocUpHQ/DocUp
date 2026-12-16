@@ -60,22 +60,26 @@ the corpus. At 200,000 sections the default engine answered an unfiltered query
 in about 10 ms and a **filtered** one — which every real search is, because
 DocUp applies visibility filtering server-side — in about 80 ms at the 95th
 percentile. At 500,000 sections the answer depends on the word. Measured on a
-GitHub-hosted runner, 95% of searches finished within:
+GitHub-hosted runner, 95% of searches of one 10,000-section project finished
+within:
 
 | The word appears in | Time |
 |---|--:|
-| fewer than 1% of sections | 25 ms |
-| about 5% of sections | 135 ms |
-| nearly every section | 2.3 s |
+| fewer than 1% of sections | 80 ms |
+| about 5% of sections | 118 ms |
+| nearly every section | 1.2 s |
 
-So on a very large site, a search for one very common word takes seconds on the
-default engine. Meilisearch has not been measured at this size.
+So on a very large site, a search for one very common word takes a second or
+more on the default engine, and a search across many projects takes several.
+Meilisearch has not been measured at this size.
 
-Narrowing what a reader may search does not help. One project of 10,000
-sections inside that corpus measured the same as the whole of it, because MySQL
-cannot combine a FULLTEXT index with a secondary index: the filter is applied
-after the match, and the cost tracks the index, not the scope or the number of
-results you asked for. A smaller result limit does not make a broad query cheap.
+MySQL cannot combine a FULLTEXT index with a secondary index, so it reads either
+every section that holds the word, or every section the reader may search. DocUp
+picks the second when the reader's search covers 10,000 sections or fewer, which
+is the usual search of one project. A common word then costs what that project
+costs, not what the whole site costs. A wider search, such as one across every
+project a reader can see, still reads every section that holds the word. A
+smaller result limit does not make a broad query cheap.
 
 `php artisan docup:doctor` warns when an installation crosses the threshold.
 
