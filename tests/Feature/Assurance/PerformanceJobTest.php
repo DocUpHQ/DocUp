@@ -221,6 +221,26 @@ final class PerformanceJobTest extends TestCase
     }
 
     /**
+     * 🛑 RM-284: a p95 from forty samples is decided by two of them, so only
+     * the band whose queries take seconds is held to forty. In the job, which
+     * asks for 200, the 200 ms budget is judged on the 190th.
+     */
+    #[Test]
+    public function only_the_corpus_wide_band_is_held_to_forty_samples(): void
+    {
+        /** @var array<string, list<string>> $bands */
+        $bands = (new \ReflectionClass(PerfMeasureCommand::class))->getConstant('SEARCH_BANDS');
+        $samples = static fn (int $asked): array => array_map(
+            static fn (string $band): int => PerfMeasureCommand::searchSamples($band, $asked),
+            array_keys($bands),
+        );
+
+        $this->assertSame([200, 200, 40], $samples(200));
+        $this->assertSame([400, 400, 40], $samples(2000), 'and an unattended default still ends');
+        $this->assertSame([20, 20, 20], $samples(1), 'below which a percentile means nothing');
+    }
+
+    /**
      * 🛑 The workflow measures at the seeder's full scale, judges with the
      * script, keeps the figures, and raises an issue on an unwatched failure.
      */

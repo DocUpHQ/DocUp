@@ -119,6 +119,12 @@ final class PerfMeasureCommand extends Command
         'search_documents' => 500_000,
     ];
 
+    /** How long to wait for the seed to reach the disk, in seconds. */
+    private const int SETTLE_SECONDS = 120;
+
+    /** The share of the buffer pool that may still be waiting to be written. */
+    private const float SETTLED_SHARE = 0.01;
+
     /** @param  ReaderPolicies  $policies  each project's reader policy */
     public function __construct(private readonly ReaderPolicies $policies)
     {
@@ -142,6 +148,8 @@ final class PerfMeasureCommand extends Command
 
             return self::FAILURE;
         }
+
+        $this->letTheDatabaseSettle();
 
         $results = [
             'resolution' => $this->measureResolution($loader, $hosts, $iterations, $warmup),
@@ -799,16 +807,7 @@ final class PerfMeasureCommand extends Command
                 $search->forMount($terms[$i % count($terms)], $mount, null, 20, $snapshot);
             }
 
-            /*
-             * Nested outer-min rather than outer-max on purpose. The retention
-             * architecture test finds clamps written with a literal lower bound
-             * first, and it scans source text - comments included - so a file
-             * mentioning retention anywhere trips it. This one does, in the
-             * note about the decision-log write. The arithmetic is identical
-             * either way; an allowlist entry would have blunted the invariant
-             * for the whole file.
-             */
-            $runs = min(max($iterations, 20), 40);
+            $runs = self::searchSamples($label, $iterations);
             $samples = [];
 
             for ($i = 0; $i < $runs; $i++) {
@@ -826,6 +825,28 @@ final class PerfMeasureCommand extends Command
         }
 
         return $results;
+    }
+
+    /**
+     * How many times one band is timed.
+     *
+     * 🛑 Forty for the corpus-wide term only, which takes seconds a query. All
+     * three bands once stopped at forty, where the p95 is the 38th sample and
+     * two slow queries decide it: the same code measured anywhere from 135 to
+     * 212 ms against a budget of 200 (RM-284).
+     *
+     * Nested outer-min rather than outer-max on purpose. The retention
+     * architecture test finds clamps written with a literal lower bound
+     * first, and it scans source text - comments included - so a file
+     * mentioning retention anywhere trips it. This one does, in the note
+     * about the decision-log write. The arithmetic is identical either way;
+     * an allowlist entry would have blunted the invariant for the whole file.
+     *
+     * @param  int  $iterations  what the operator asked for
+     */
+    public static function searchSamples(string $band, int $iterations): int
+    {
+        return min(max($iterations, 20), $band === self::COMMON_BAND ? 40 : 400);
     }
 
     /**
@@ -894,6 +915,42 @@ final class PerfMeasureCommand extends Command
         sort($counts);
 
         return $counts[intdiv(count($counts), 2)];
+    }
+
+    /**
+     * Wait until the database has written out what the seed left in memory.
+     *
+     * 500,000 sections are still being flushed for a while after the seeder
+     * returns, and a query timed then is timed against that. Bounded, and it
+     * measures anyway when the time is up: a busy database is a worse place to
+     * measure, not a reason to report nothing. What it did is printed, so a
+     * slow figure can be read beside it.
+     */
+    private function letTheDatabaseSettle(): void
+    {
+        $began = hrtime(true);
+
+        do {
+            $pages = [];
+
+            foreach (DB::select("SHOW GLOBAL STATUS WHERE Variable_name IN ('Innodb_buffer_pool_pages_dirty', 'Innodb_buffer_pool_pages_total')") as $row) {
+                $pages[$row->Variable_name] = (int) $row->Value;
+            }
+
+            $dirty = ($pages['Innodb_buffer_pool_pages_dirty'] ?? 0) / max($pages['Innodb_buffer_pool_pages_total'] ?? 1, 1);
+            $waited = (hrtime(true) - $began) / 1e9;
+
+            if ($dirty <= self::SETTLED_SHARE || $waited >= self::SETTLE_SECONDS) {
+                break;
+            }
+
+            usleep(500_000);
+        } while (true);
+
+        $this->components->twoColumnDetail(
+            'waited for the database',
+            sprintf('after %.1f s, %.1f%% of the buffer pool still to be written', $waited, $dirty * 100),
+        );
     }
 
     /**
