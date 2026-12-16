@@ -21,7 +21,6 @@ use App\Models\User;
 use App\Support\Origins;
 use App\Unsafe\UnsafeMode;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -153,7 +152,7 @@ final class InstallCommand extends Command
             return $this->keyMissing('APP_KEY', 'sed -i "s|^APP_KEY=.*|APP_KEY=base64:$(openssl rand -base64 32)|" .env');
         }
 
-        Artisan::call('key:generate', ['--force' => true]);
+        $this->callSilently('key:generate', ['--force' => true]);
         $this->line('  <fg=yellow>made</>  APP_KEY generated');
 
         // 🛑 SPEC 15.2: losing APP_KEY makes every provider secret
@@ -327,7 +326,14 @@ DOCUP_AUDIT_KEY='.$key.'
             return false;
         }
 
-        Artisan::call('migrate', ['--force' => true]);
+        /*
+         * 🛑 `callSilently` and never `Artisan::call`. Both hide the other
+         * command's output, and only this one gives the terminal back. After
+         * the facade, every question below is drawn into the hidden output,
+         * and the installer waits at an empty line for an answer to something
+         * nobody was asked.
+         */
+        $this->callSilently('migrate', ['--force' => true]);
         $this->line('  <fg=green>ok</>    migrations applied');
 
         return true;

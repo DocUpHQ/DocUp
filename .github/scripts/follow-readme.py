@@ -17,6 +17,11 @@ the edge, and fails if the whole of it took longer than the README promises.
 Two lines are skipped, `git clone` and `cd DocUp`, because the checkout under
 test is already here.
 
+A command that says nothing for three minutes is stopped, and the question it
+was expected to ask is named. The installer once asked its questions where
+nobody could see them, and the first run of this script waited with it until
+the job was cancelled.
+
 The password is made for this run and is never printed. The terminal's output
 is, and the installer does not echo it.
 """
@@ -26,6 +31,8 @@ import os
 import pty
 import re
 import secrets
+import select
+import signal
 import struct
 import sys
 import termios
@@ -38,6 +45,7 @@ EDGE = "http://127.0.0.1:8080"
 HOST = "docup.localhost:8080"
 NAME = "Read Me"
 EMAIL = "readme@example.com"
+SILENCE = 180  # Seconds. The slowest quiet step, the migrations, takes eight.
 
 
 def commands(text):
@@ -67,6 +75,11 @@ def run(command, answers):
     unanswered = ""
 
     while True:
+        if not select.select([terminal], [], [], SILENCE)[0]:
+            os.kill(pid, signal.SIGKILL)
+            expected = f", and never asked for: {waiting[0][0]}" if waiting else ""
+            raise SystemExit(f"::error::{command} said nothing for {SILENCE} seconds{expected}")
+
         try:
             data = os.read(terminal, 65536)
         except OSError:  # The other end closed: the command is over.
