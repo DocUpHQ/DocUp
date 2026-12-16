@@ -476,7 +476,7 @@ return [
         'add_connection' => 'Connecter le compte',
         'remove' => 'Supprimer',
         'remove_named' => 'Supprimer :name',
-        'remove_question' => 'Supprimer le compte « :name » ? DocUp efface son jeton, et les dépôts privés connectés avec lui ne sont plus compilés. Cette action est définitive.',
+        'remove_question' => 'Supprimer le compte « :name » ? DocUp efface son jeton. Cette action est définitive.',
         'cancel' => 'Annuler',
         'browse' => 'Choisir un dépôt',
         'browse_named' => 'Choisir un dépôt de :name',

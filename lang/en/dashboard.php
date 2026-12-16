@@ -480,7 +480,7 @@ return [
         'add_connection' => 'Connect the account',
         'remove' => 'Remove',
         'remove_named' => 'Remove :name',
-        'remove_question' => 'Remove the account “:name”? DocUp deletes its token, and private repositories connected with it stop building. This cannot be undone.',
+        'remove_question' => 'Remove the account “:name”? DocUp deletes its token. This cannot be undone.',
         'cancel' => 'Cancel',
         'browse' => 'Choose a repository',
         'browse_named' => 'Choose a repository from :name',
