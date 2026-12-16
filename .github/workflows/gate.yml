@@ -952,6 +952,18 @@ jobs:
           ARTISAN='docker compose exec -T app php artisan' \
             sh deploy/containment-self-test.sh
 
+      # 🛑 SPEC 8.9.5 (RM-288): what a client
+      # sends in `X-Accel-Redirect` or `X-DocUp-Project` never reaches PHP, in
+      # either spelling PHP reads as the same name. The application is made
+      # again with a recorder in front of it, and then again without.
+      - name: A trusted header forged by a client never reaches the application (SPEC 8.9.5)
+        run: |
+          set -euo pipefail
+          COMPOSE_FILE="${COMPOSE_FILE}:tests/Edge/compose.headers.yaml" \
+            docker compose up -d --no-deps --wait app
+          bash tests/Edge/forged-headers.sh '${{ matrix.base }}' docup-docs.localhost
+          docker compose up -d --no-deps --wait app
+
       # 🛑 Phase 42's first exit criterion (RM-21, RM-24): a real browser signs
       # in through the RENDERED login page and lands on a page that answers
       # 200, with no redirect cycle. SignInJourneyTest follows the redirects
@@ -1052,6 +1064,27 @@ jobs:
             if touch /app/app/planted 2> /dev/null; then exit 1; fi
             if env | cut -d= -f1 | grep -E "^(DB_|APP_KEY|DOCUP_AUDIT_KEY|REDIS_)"; then exit 1; fi
           ' || { echo "::error::the runner holds a credential, or code somebody can change"; exit 1; }
+
+      # 🛑 SPEC 11.2 (RM-288), over every service there is, so
+      # one added later is held to it. The runner is the one exception, and
+      # SPEC §19 (48) says why: it holds the Docker socket, which is root on
+      # the host whatever its own user is.
+      - name: No service but the runner runs as root
+        run: |
+          set -euo pipefail
+          services="$(docker compose ps --services)"
+          [ "$(wc -l <<< "$services")" -ge 7 ] || { echo "::error::not every service is running: ${services}"; exit 1; }
+          failed=0
+          for service in $services; do
+            shell="$(docker compose exec -T "$service" id -u < /dev/null | tr -d '\r')"
+            first="$(docker compose exec -T "$service" awk '/^Uid/{print $2}' /proc/1/status < /dev/null | tr -d '\r')"
+            echo "${service}: first process ${first}, a shell ${shell}"
+            if [ "$service" != runner ] && { [ "$shell" = 0 ] || [ "$first" = 0 ]; }; then
+              echo "::error::${service} runs as root"
+              failed=1
+            fi
+          done
+          exit "$failed"
 
       # The runner starts only once its sandbox has passed the self-test of
       # SPEC 8.5.12, so a healthy one proves the build images are here (RM-283).

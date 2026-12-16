@@ -138,6 +138,34 @@ final class SandboxRefusalsTest extends TestCase
     }
 
     /**
+     * 🛑 RM-96 (S2-06, §8.5.9): a build cannot name an address to the proxy
+     * instead of a host.
+     *
+     * `EgressProxyConfigTest` proves the allowlist never looks an address
+     * up. This asks the running proxy, from inside a build. A 403 is the
+     * allowlist's own answer. An address it had let past would be a 503
+     * after a wait, because nothing answers at a documentation address. The
+     * allowlisted host is asked first, so a proxy that refuses everything
+     * does not pass.
+     */
+    public function test_a_connect_to_an_address_is_refused(): void
+    {
+        AbuseCorpus::expect('sandbox-011');
+
+        // One line, because a command argument may not hold a line break.
+        $outcome = $this->runInSandbox('python3 -c '.escapeshellarg(
+            'import os,socket,urllib.parse as u;'
+            .'p=u.urlparse(os.environ["https_proxy"]);'
+            .'ask=lambda t,s:(s.sendall(("CONNECT "+t+" HTTP/1.1"+chr(13)+chr(10)+"Host: "+t+(chr(13)+chr(10))*2).encode()),s.recv(64).split()[1].decode())[1];'
+            .'[print("CONNECT",t,ask(t,socket.create_connection((p.hostname,p.port),20))) for t in ("pypi.org:443","203.0.113.7:443")]',
+        ));
+
+        $log = implode("\n", $outcome->log);
+        $this->assertStringContainsString('CONNECT pypi.org:443 200', $log, 'the allowlisted host was not reachable, so a refusal proves nothing');
+        $this->assertStringContainsString('CONNECT 203.0.113.7:443 403', $log);
+    }
+
+    /**
      * 🛑 The cloud metadata endpoint gets its own identifier.
      *
      * Not because the mechanism differs — the same proxy refuses it — but
@@ -379,8 +407,9 @@ final class SandboxRefusalsTest extends TestCase
      * Three cases expect prose rather than an identifier. `sandbox-009` and
      * `sandbox-010` are demonstrated by `SandboxIsolationTest`, where the
      * evidence is an nft counter and a non-zero exit. `sandbox-011` is pinned
-     * on the proxy's rendered configuration by `EgressProxyConfigTest`. Those are excluded here by shape rather than by name, so
-     * the filter does not need maintaining.
+     * on the proxy's rendered configuration by `EgressProxyConfigTest` and on
+     * the running proxy above. Those are excluded here by shape rather than by
+     * name, so the filter does not need maintaining.
      *
      * @return list<string>
      */

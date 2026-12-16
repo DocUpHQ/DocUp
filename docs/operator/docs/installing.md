@@ -91,6 +91,10 @@ filesystem and no Linux capability. The runner is root, because the container
 runtime's socket is; it keeps three capabilities, holds no database credential
 and no key, and its code is its own image's.
 
+The database and the cache run as their images' own accounts (uid 999), also
+with no capability. A volume Compose made is already theirs. If you mount a
+directory of your own for either one, make uid 999 its owner first.
+
 What has to outlive a container is in a volume: `artifacts`, `storage`,
 `backups`, `spool` and `caddy`.
 
