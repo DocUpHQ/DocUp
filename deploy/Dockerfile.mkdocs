@@ -81,7 +81,12 @@ RUN pip install --no-cache-dir "pip==${PIP_VERSION}" \
 # the zip of the html tree this build already produced. The same package and
 # the same preset command in all four images, so the one format that does
 # not depend on the generator cannot quietly work for Sphinx alone.
-RUN apk add --no-cache bash zip \
+#
+# 🛑 `apk upgrade` first, for the reason deploy/Dockerfile.fetch gives (§9.3.6).
+# sqlite-libs for CVE-2026-119586 was fixed in the repository and not yet in
+# the Python base (RM-299).
+RUN apk upgrade --no-cache \
+ && apk add --no-cache bash zip \
  && bash -c 'set -euo pipefail'
 
 # 🛑 Never root, and never writable. The container also runs `--read-only`
