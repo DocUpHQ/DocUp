@@ -12,17 +12,28 @@
  * The journey is https throughout, by design: ReaderHandoff builds https URLs,
  * and the reader cookies are `__Host-`, which a browser keeps only from a
  * secure origin. So it needs an edge that terminates TLS, which in CI is the
- * Caddy leg (`DOCUP_HTTPS_PORT`). The nginx leg declares `none`. Chrome is told to reach every `.localhost`
- * name's port 443 at that port, so the browser asks for the very URLs a
- * reader's browser asks for and follows every redirect itself. Nothing
- * stands between them. Caddy's certificate for `.localhost` names comes from
- * its own local CA, which this throwaway browser context is told to accept.
+ * Caddy leg (`DOCUP_HTTPS_PORT`). The nginx leg declares `none`. Each browser
+ * goes through a proxy that joins `.localhost` port 443 to that port and
+ * reads nothing, so it asks for the very URLs a reader's browser asks for and
+ * follows every redirect itself. Caddy's certificate for `.localhost` names
+ * comes from its own local CA, which this throwaway browser context is told
+ * to accept.
+ *
+ * 🛑 In Chromium, Firefox and WebKit, with third-party cookies refused where
+ * the browser has a switch for it (§18.10): whether the cookies set on the
+ * way back from the dashboard are kept, and sent, is each browser's decision.
+ * The two hosts are different sites, so a browser that treated them as third
+ * parties to each other would send the reader round again.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execSync } from 'node:child_process'
-import { request as httpRequest } from 'node:http'
-import { chromium } from 'playwright-core'
+import { request as httpRequest, createServer } from 'node:http'
+import { connect } from 'node:net'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chromium, firefox, webkit } from 'playwright-core'
 
 const base = process.env.DOCUP_BROWSER_BASE
 const tlsPort = process.env.DOCUP_BROWSER_TLS_PORT
@@ -48,13 +59,78 @@ function fixture() {
 /** The edge's own plain-http address, for the program's request. */
 const edge = () => new URL(base)
 
-async function withReaderBrowser(run) {
-    const executablePath = process.env.DOCUP_BROWSER_EXECUTABLE
-    const args = [`--host-resolver-rules=MAP *.localhost:443 127.0.0.1:${tlsPort}`]
-    const browser = await chromium.launch(executablePath ? { executablePath, args } : { channel: 'chrome', args })
+const executablePath = process.env.DOCUP_BROWSER_EXECUTABLE
+
+/*
+ * Each engine, refusing third-party cookies where it has a setting for it.
+ * Chrome reads its own from the profile, and no command-line flag does the
+ * same: `--test-third-party-cookie-phaseout` leaves them allowed.
+ */
+const browsers = {
+    Chromium: [chromium, executablePath ? { executablePath } : { channel: 'chrome' }],
+    Firefox: [firefox, { firefoxUserPrefs: { 'network.cookie.cookieBehavior': 1 } }],
+    WebKit: [webkit, {}],
+}
+
+/** A throwaway profile with Chrome's "block third-party cookies" on. The others ignore the file. */
+function strictProfile() {
+    const profile = mkdtempSync(join(tmpdir(), 'docup-reader-'))
+    mkdirSync(join(profile, 'Default'))
+    writeFileSync(join(profile, 'Default', 'Preferences'), JSON.stringify({ profile: { cookie_controls_mode: 1 } }))
+
+    return profile
+}
+
+/** Joins `*.localhost:443` to the edge's TLS port, and refuses everywhere else. */
+async function edgeProxy() {
+    const sockets = new Set()
+    const proxy = createServer((_, response) => response.writeHead(502).end())
+
+    proxy.on('connect', (request, client, head) => {
+        sockets.add(client)
+        client.on('error', () => client.destroy())
+
+        if (!/\.localhost:443$/.test(request.url ?? '')) {
+            client.end('HTTP/1.1 502 Bad Gateway\r\n\r\n')
+
+            return
+        }
+
+        const upstream = connect(Number(tlsPort), '127.0.0.1', () => {
+            client.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+            upstream.write(head)
+            upstream.pipe(client)
+            client.pipe(upstream)
+        })
+        sockets.add(upstream)
+        upstream.on('error', () => client.destroy())
+    })
+
+    await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+
+    return {
+        server: `http://127.0.0.1:${proxy.address().port}`,
+        close: () => {
+            sockets.forEach((socket) => socket.destroy())
+            proxy.close()
+        },
+    }
+}
+
+async function withReaderBrowser(name, run) {
+    const [engine, options] = browsers[name]
+    const proxy = await edgeProxy()
+    const profile = strictProfile()
+    const context = await engine.launchPersistentContext(profile, {
+        ...options,
+        ignoreHTTPSErrors: true,
+        proxy: { server: proxy.server },
+    }).catch((error) => {
+        proxy.close()
+        throw error
+    })
 
     try {
-        const context = await browser.newContext({ ignoreHTTPSErrors: true })
         const tab = await context.newPage()
         const trail = []
 
@@ -81,7 +157,9 @@ async function withReaderBrowser(run) {
             throw error
         }
     } finally {
-        await browser.close()
+        await context.close()
+        proxy.close()
+        rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
     }
 }
 
@@ -104,13 +182,59 @@ function machineGet(host, path) {
     })
 }
 
-test('a reader signs in once with the password, in a browser, and later requests carry no password', { skip, timeout: 180_000 }, async () => {
+/** Two labels: `localhost` is a public suffix to a browser, so this is the site it compares. */
+const siteOf = (host) => host.split('.').slice(-2).join('.')
+
+/** Arrive at `page` by following a link on another site, as from a search result or a chat. */
+async function arriveFromElsewhere(tab, page) {
+    const elsewhere = 'https://elsewhere.localhost/'
+    await tab.route(elsewhere, (route) => route.fulfill({ contentType: 'text/html', body: `<a href="${page}">the documentation</a>` }))
+    await tab.goto(elsewhere)
+
+    const [response] = await Promise.all([
+        tab.waitForResponse((answer) => answer.url() === page && answer.request().isNavigationRequest()),
+        tab.click('a'),
+    ])
+    await tab.waitForLoadState()
+
+    return response
+}
+
+/**
+ * Whether a frame from another site can keep a cookie here: the strictness the
+ * journey is meant to survive. A refusal also shows that this browser counts
+ * two `.localhost` names as two sites.
+ */
+async function keepsThirdPartyCookies(context) {
+    const tab = await context.newPage()
+    await tab.route('https://framed.localhost/', (route) => route.fulfill({ contentType: 'text/html', body: '<p>framed</p>' }))
+    await tab.route('https://embedding.localhost/', (route) => route.fulfill({
+        contentType: 'text/html',
+        body: '<iframe src="https://framed.localhost/"></iframe>',
+    }))
+    await tab.goto('https://embedding.localhost/')
+
+    const kept = await tab.frames().find((frame) => frame.url() === 'https://framed.localhost/').evaluate(() => {
+        document.cookie = 'probe=1; SameSite=None; Secure'
+
+        return document.cookie.includes('probe=1')
+    })
+    await tab.close()
+
+    return kept
+}
+
+for (const browser of Object.keys(browsers)) test(`a reader signs in once with the password, in ${browser}, and later requests carry no password`, { skip, timeout: 180_000 }, async (t) => {
     const reader = fixture()
     const page = `https://${reader.host}/en/latest/`
 
-    await withReaderBrowser(async (tab, context, trail) => {
+    await withReaderBrowser(browser, async (tab, context, trail) => {
+        const lenient = await keepsThirdPartyCookies(context)
+        t.diagnostic(`${browser} ${lenient ? 'keeps' : 'refuses'} third-party cookies`)
+        assert.ok(!lenient || browser === 'WebKit', `${browser} was meant to refuse third-party cookies`)
+
         // 1. Anonymous: DocUp's 401 page, with a way in and no credential form (§8.14.12).
-        const challenged = await tab.goto(page)
+        const challenged = await arriveFromElsewhere(tab, page)
         assert.equal(challenged.status(), 401)
         assert.match(challenged.headers()['content-type'] ?? '', /^text\/html/)
 
@@ -123,6 +247,8 @@ test('a reader signs in once with the password, in a browser, and later requests
             tab.waitForURL((url) => url.hostname !== reader.host && url.pathname === '/_/auth/password', { timeout: 30_000 }),
             tab.click('a[href^="/_/auth/start"]'),
         ])
+
+        assert.notEqual(siteOf(new URL(tab.url()).hostname), siteOf(reader.host), '🛑 one site would prove nothing about cookies between two')
 
         const field = tab.locator('input[type=password]')
         await field.waitFor({ timeout: 30_000 })
@@ -149,12 +275,17 @@ test('a reader signs in once with the password, in a browser, and later requests
             }
         }
 
+        // 5. §18.10: following a link from another site is still signed in,
+        //    at once and with no second trip to the dashboard.
+        const followed = await arriveFromElsewhere(tab, page)
+        assert.equal(followed.status(), 200, '🛑 the session cookie was not sent from a link on another site')
+
         for (const cookie of await context.cookies()) {
             assert.ok(!cookie.value.includes(reader.password), `🛑 the cookie ${cookie.name} holds the password`)
         }
     })
 
-    // 5. A program asking for the same page gets problem+json, not the HTML page (§8.12.24).
+    // 6. A program asking for the same page gets problem+json, not the HTML page (§8.12.24).
     const machine = await machineGet(reader.host, '/en/latest/')
     assert.equal(machine.status, 401)
     assert.equal(machine.headers['content-type'], 'application/problem+json')
