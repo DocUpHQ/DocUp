@@ -8,26 +8,28 @@ The install is the same sequence as the README's, command for command
 
 ```bash
 cp .env.example .env
-sed -i "s/^DB_PASSWORD=$/DB_PASSWORD=$(openssl rand -hex 24)/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=$(openssl rand -hex 24)/" .env
+sed -i "s|^APP_KEY=$|APP_KEY=base64:$(openssl rand -base64 32)|; s/^DOCUP_AUDIT_KEY=$/DOCUP_AUDIT_KEY=$(openssl rand -hex 32)/; s/^DB_PASSWORD=$/DB_PASSWORD=$(openssl rand -hex 24)/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=$(openssl rand -hex 24)/; s/^DB_MAINTENANCE_PASSWORD=$/DB_MAINTENANCE_PASSWORD=$(openssl rand -hex 24)/" .env
 # for a real installation, set DOCUP_APP_HOST, DOCUP_DOCS_APEX and DOCUP_PREVIEW_APEX in .env
+docker compose -f compose.images.yaml create
 docker compose up -d
-docker compose exec app composer install --no-dev --optimize-autoloader
-docker run --rm -v "$PWD":/app -w /app node:24-alpine sh -c 'npm ci && npm run build'
 docker compose exec app php artisan docup:install
-docker compose up -d
 docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" docup' < deploy/mysql/init/10-audit-append-only.sql
 docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" --init-command="SET @docup_app_user = \"$MYSQL_USER\"" docup' < deploy/mysql/init/30-application-principal.sql
+docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD"' <<< "ALTER USER 'docup_maintenance'@'%' IDENTIFIED BY '$(sed -n 's/^DB_MAINTENANCE_PASSWORD=//p' .env)'"
 docker compose exec app php artisan docup:doctor
 ```
 
-- `docup:install` makes `APP_KEY` and `DOCUP_AUDIT_KEY` if they are missing,
-  runs the migrations and creates the first administrator. Back up both keys,
-  separately ([keys](keys.md)).
-- The second `up` is needed: Compose reads `APP_KEY` from `.env` when a
-  container is created, and `restart` does not re-read it.
-- The two `mysql` lines are [the one manual step](#the-one-manual-step).
-- Skipping the `npm` build leaves every dashboard page blank. `docup:doctor`
-  fails on it by name.
+- The `sed` line makes `APP_KEY`, `DOCUP_AUDIT_KEY` and the three database
+  passwords, each only where `.env` has none. Back up both keys, separately
+  ([keys](keys.md)).
+- `up` runs the images of the release you checked out ([where they come
+  from](#the-images)).
+- `docup:install` runs the migrations and creates the first administrator. It
+  cannot make a key, because no container can see `.env`: if one is missing it
+  stops and prints the command that makes it.
+- The three `mysql` lines are [the one manual step](#the-one-manual-step).
+- After any later change to `.env`, run `docker compose up -d`. Compose reads
+  the file when a container is created, and `restart` does not re-read it.
 
 `.env.example` ships `APP_ENV=production` and `APP_DEBUG=false`. Keep both
 on any installation other machines can reach. With `APP_DEBUG=true`, the
@@ -35,6 +37,62 @@ application refuses to serve requests unless every origin is a `.localhost`
 name, and `docup:doctor` fails on `Debug mode`. Debug error pages show the
 stack, the SQL and every request header, so they would hand a visitor's
 session cookie to whoever made the request fail.
+
+## The images
+
+Every release publishes its images at `ghcr.io/docuphq`, under the release's
+version and never as `latest`. `compose.yaml` names the version, so the
+checkout decides which release runs. Nobody needs an account to pull them.
+`VERIFYING.md`, on the release, gives each image's digest and the command that
+checks its signature.
+
+| Image | What it runs |
+|---|---|
+| `docup` | the application, the queue worker, the scheduler and the containment self-test |
+| `docup-runner` | the build runner, which alone holds the container runtime's socket |
+| `docup-proxy` | the builds' egress proxy |
+| `docup-warden`, `docup-fetch`, `docup-build-*` | started by the runner, for each build |
+
+They are built for x86-64. On another processor, or to run a checkout that is
+not a release, build them where you are:
+
+```
+docker compose build
+docker compose -f compose.images.yaml build
+```
+
+### The images a build runs in
+
+The runner never pulls an image: what a build runs in is what is on this host.
+`docker compose -f compose.images.yaml create` puts it there, and starts
+nothing. Without it the runner's own self-test fails and no build starts.
+
+A tag is a name, and what it names can change. To hold builds to the exact
+images of a release, add the release's `build-images.env` to `.env`, which
+gives each one's digest, then recreate the containers:
+
+```
+curl -fsSL https://github.com/DocUpHQ/DocUp/releases/download/v1.0.0/build-images.env >> .env
+docker compose up -d
+```
+
+`docup:doctor` warns under `Build image pinning` until you do. The digest is
+also part of what decides whether a project needs building again, so without it
+a fixed toolchain image does not reach a project that has not changed.
+
+### What the containers may do
+
+No container mounts the project directory, so none of them can read `.env` or
+change the code another one runs. Compose hands each service the settings it
+needs and no others: the database's root password goes to `db` alone.
+
+The application's containers run as `www-data` (uid 33) with a read-only
+filesystem and no Linux capability. The runner is root, because the container
+runtime's socket is; it keeps three capabilities, holds no database credential
+and no key, and its code is its own image's.
+
+What has to outlive a container is in a volume: `artifacts`, `storage`,
+`backups`, `spool` and `caddy`.
 
 ## What `docup:install` checks before you start
 
@@ -95,13 +153,10 @@ before.
 
     Safe to run twice: both scripts are idempotent.
 
-    🛑 Then change the maintenance account's password, which the first script
-    creates with a development default. As root:
-    `ALTER USER 'docup_maintenance'@'%' IDENTIFIED BY '<new password>';`, and
-    export the same value as `DB_MAINTENANCE_PASSWORD` in the shell that runs
-    `docker compose up`. Compose gives it to the scheduler alone. Do not put it
-    in `.env`: every PHP container mounts the project directory, `.env`
-    included.
+    🛑 The first script creates the maintenance account with a password every
+    reader of this repository holds. The third line of the install sequence
+    replaces it with `DB_MAINTENANCE_PASSWORD` from your `.env`, which Compose
+    gives to the scheduler alone. `docup:doctor` fails until it has run.
 
 It cannot be done for you, and it cannot be done by the application. Both
 available mechanisms need privileges the application must never hold:
@@ -138,9 +193,9 @@ database's owner ([upgrading](upgrading.md#run-it-as-the-databases-owner),
 run in the scheduler as `docup_maintenance`, the only account that may drop an
 audit partition or delete an anchor.
 
-What it does not buy. The maintenance and root passwords are still readable
-from inside the app container if you keep them in `.env`, because every PHP
-container mounts the project directory.
+What it does not buy. Whoever can read `.env` on the host holds every password
+in it, so keep the file readable by you alone (`chmod 600 .env`). No container
+can read it.
 
 ## `docup:doctor`
 

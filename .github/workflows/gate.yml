@@ -791,6 +791,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
+    # Every `docker compose` below reads its files from here.
+    env:
+      COMPOSE_FILE: ${{ matrix.compose }}
+
     strategy:
       # Both legs always report. SPEC 18.18 is about a difference between the
       # drivers, and a cancelled sibling hides exactly the comparison wanted.
@@ -798,7 +802,8 @@ jobs:
       matrix:
         include:
           - driver: caddy-intercept
-            compose: compose.yaml
+            # The checkout over the images, as a developer runs it.
+            compose: compose.yaml:compose.source.yaml
             base: http://localhost:8080
             # The dashboard as a browser reaches it. Chrome resolves every
             # `.localhost` name to loopback, so no hosts file is needed.
@@ -857,7 +862,7 @@ jobs:
           } >> .env
 
       - name: Build the image
-        run: docker compose -f '${{ matrix.compose }}' build app
+        run: docker compose build app
 
       # 🛑 `-e COMPOSER_AUTH` because this one runs INSIDE the container, and
       # `docker compose run` passes no host environment through on its own. The
@@ -871,19 +876,19 @@ jobs:
         env:
           COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
         run: |
-          docker compose -f '${{ matrix.compose }}' run --rm --no-deps \
+          docker compose run --rm --no-deps \
             -e COMPOSER_AUTH -e COMPOSER_MAX_PARALLEL_HTTP app \
             composer install --no-interaction --prefer-dist --no-progress
 
       - name: Start the stack
         run: |
-          docker compose -f '${{ matrix.compose }}' up -d ${{ matrix.services }}
+          docker compose up -d ${{ matrix.services }}
 
       - name: Migrate
         run: |
           set -euo pipefail
           for _ in $(seq 1 30); do
-            if docker compose -f '${{ matrix.compose }}' exec -T app \
+            if docker compose exec -T app \
                  php artisan migrate --force --no-interaction; then
               exit 0
             fi
@@ -903,7 +908,7 @@ jobs:
       - name: Harden the audit log
         run: |
           set -euo pipefail
-          docker compose -f '${{ matrix.compose }}' exec -T \
+          docker compose exec -T \
             -e MYSQL_PWD=docup-root db \
             sh -c 'mysql -u root docup' < deploy/mysql/init/10-audit-append-only.sql
 
@@ -927,7 +932,7 @@ jobs:
 
       - name: Verify the handoff through the real edge (SPEC 18.18)
         run: |
-          SEED_CMD='docker compose -f ${{ matrix.compose }} exec -T app php deploy/seed-edge-fixture.php' \
+          SEED_CMD='docker compose exec -T app php deploy/seed-edge-fixture.php' \
             bash deploy/verify-edge.sh \
               '${{ matrix.base }}' docup-docs.localhost '${{ matrix.driver }}'
 
@@ -944,7 +949,7 @@ jobs:
       - name: Private-asset containment self-test (SPEC 8.12.22)
         run: |
           DOCUP_CONTAINMENT_BASE='${{ matrix.base }}' \
-          ARTISAN='docker compose -f ${{ matrix.compose }} exec -T app php artisan' \
+          ARTISAN='docker compose exec -T app php artisan' \
             sh deploy/containment-self-test.sh
 
       # 🛑 Phase 42's first exit criterion (RM-21, RM-24): a real browser signs
@@ -966,16 +971,16 @@ jobs:
         env:
           DOCUP_E2E: '1'
           DOCUP_BROWSER_BASE: ${{ matrix.dashboard }}
-          DOCUP_BROWSER_SEED: docker compose -f ${{ matrix.compose }} exec -T app php tests/Browser/seed-sign-in.php
+          DOCUP_BROWSER_SEED: docker compose exec -T app php tests/Browser/seed-sign-in.php
           # RM-74: the real-browser colour-contrast sweep, in both schemes,
           # signed in as an organisation admin so the project pages render.
-          DOCUP_CONTRAST_SEED: docker compose -f ${{ matrix.compose }} exec -T app php tests/Browser/seed-contrast.php
+          DOCUP_CONTRAST_SEED: docker compose exec -T app php tests/Browser/seed-contrast.php
           # RM-25: a passworded reader in a real browser, end to end through
           # this edge. The seed stores a development certificate for the two
           # hosts in DocUp's certificate store, which Caddy serves at handshake
           # (§8.10.14).
           DOCUP_BROWSER_TLS_PORT: ${{ matrix.tls_port }}
-          DOCUP_PASSWORD_READER_SEED: docker compose -f ${{ matrix.compose }} exec -T app php tests/Browser/seed-password-reader.php
+          DOCUP_PASSWORD_READER_SEED: docker compose exec -T app php tests/Browser/seed-password-reader.php
           # RM-58: one unsafe mode on, so "every active mode shows its banner
           # on every dashboard page" is checked against a mode that is active.
           # Raw-HTML branding is inert here; nothing in this job brands a page.
@@ -989,7 +994,84 @@ jobs:
 
       - name: Logs, on failure
         if: failure()
-        run: docker compose -f '${{ matrix.compose }}' logs --tail 200
+        run: docker compose logs --tail 200
+
+  # 🛑 G1, and the images an installation runs (RM-23, RM-29, RM-38).
+  #
+  # Every other job runs this checkout: compose.source.yaml mounts it over the
+  # images' code. This one runs what an operator gets, compose.yaml alone, on a
+  # machine that has never held DocUp, by doing what the README says word for
+  # word. A clean machine is the only place where a missing step shows: a
+  # development machine has the images, the keys and `vendor/` already.
+  install:
+    name: the README, word for word, on a clean machine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # What a release publishes, made here because this commit has published
+      # nothing. Outside the clock below, where an operator's pull is not
+      # measured either: that time is their network's.
+      - name: Build the images, as a release does
+        run: |
+          set -euo pipefail
+          cp .env.example .env
+          DB_PASSWORD=unused DB_ROOT_PASSWORD=unused docker compose build
+          docker compose -f compose.images.yaml build
+          rm .env
+
+      - name: Follow the README, and sign in, inside fifteen minutes
+        run: python3 .github/scripts/follow-readme.py 15
+
+      # 🛑 The promises compose.yaml makes about its containers, read from the
+      # running ones and not from the file. Each refusal is an `if`, because
+      # `set -e` ignores a failure that `!` turned round.
+      - name: The application can change neither its code nor another's
+        run: |
+          set -euo pipefail
+          for service in app worker scheduler; do
+            docker compose exec -T "$service" sh -eu -c '
+              test "$(id -u)" = 33
+              grep -qx "CapEff:	0000000000000000" /proc/1/status
+              grep -qx "NoNewPrivs:	1" /proc/1/status
+              if test -e /app/.env; then exit 1; fi
+              if touch /app/app/planted 2> /dev/null; then exit 1; fi
+              if touch /usr/local/bin/planted 2> /dev/null; then exit 1; fi
+            ' || { echo "::error::${service} can do something compose.yaml says it cannot"; exit 1; }
+          done
+
+          docker compose exec -T runner sh -eu -c '
+            if test -e /app/.env; then exit 1; fi
+            if touch /app/app/planted 2> /dev/null; then exit 1; fi
+            if env | cut -d= -f1 | grep -E "^(DB_|APP_KEY|DOCUP_AUDIT_KEY|REDIS_)"; then exit 1; fi
+          ' || { echo "::error::the runner holds a credential, or code somebody can change"; exit 1; }
+
+      # The runner starts only once its sandbox has passed the self-test of
+      # SPEC 8.5.12, so a healthy one proves the build images are here (RM-283).
+      - name: Every service is healthy, and nothing private is served
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 30); do
+            sick="$(docker compose ps --format '{{.Service}} {{.Health}}' | awk '$2 != "healthy"')"
+            [ -z "$sick" ] && break
+            sleep 5
+          done
+          if [ -n "$sick" ]; then
+            echo "::error::not healthy: ${sick}"
+            exit 1
+          fi
+          docker compose logs runner | grep -q 'sandbox isolation self-test passed'
+          docker compose run --rm --no-deps containment
+
+      - name: Logs, on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 150
 
   # 🛑 The build sandbox, stood up IN CI, because a criterion demonstrated
   # only locally is not demonstrated: "A skip is not a pass."
@@ -1601,15 +1683,15 @@ jobs:
         run: bash deploy/ldap-test-setup.sh
 
       - name: Build the images
-        run: docker compose -f compose.yaml -f compose.ldap.yaml build app openldap
+        run: docker compose -f compose.yaml -f compose.source.yaml -f compose.ldap.yaml build app openldap
 
       - name: Install dependencies
         run: |
-          docker compose -f compose.yaml -f compose.ldap.yaml run --rm --no-deps app \
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.ldap.yaml run --rm --no-deps app \
             composer install --no-interaction --prefer-dist --no-progress
 
       - name: Start the stack and the directory
-        run: docker compose -f compose.yaml -f compose.ldap.yaml up -d db cache openldap app
+        run: docker compose -f compose.yaml -f compose.source.yaml -f compose.ldap.yaml up -d db cache openldap app
 
       # The same reasoning the OIDC job gives: compose.ldap.yaml points the
       # application at `docup_test` so the suite and the running application
@@ -1618,7 +1700,7 @@ jobs:
         run: |
           set -euo pipefail
           for _ in $(seq 1 30); do
-            if docker compose -f compose.yaml -f compose.ldap.yaml exec -T -e MYSQL_PWD=docup-root db \
+            if docker compose -f compose.yaml -f compose.source.yaml -f compose.ldap.yaml exec -T -e MYSQL_PWD=docup-root db \
                  mysql -u root -e "CREATE DATABASE IF NOT EXISTS \`docup_test\`
                                      DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
                                    GRANT ALL PRIVILEGES ON \`docup_test\`.* TO 'docup'@'%';
@@ -1634,7 +1716,7 @@ jobs:
         run: |
           set -euo pipefail
           for _ in $(seq 1 30); do
-            if docker compose -f compose.yaml -f compose.ldap.yaml exec -T -e DB_DATABASE=docup_test app \
+            if docker compose -f compose.yaml -f compose.source.yaml -f compose.ldap.yaml exec -T -e DB_DATABASE=docup_test app \
                  php artisan migrate --force --no-interaction; then
               exit 0
             fi
@@ -1650,7 +1732,7 @@ jobs:
       - name: Wait for the directory
         run: |
           set -euo pipefail
-          id="$(docker compose -f compose.yaml -f compose.ldap.yaml ps -q openldap)"
+          id="$(docker compose -f compose.yaml -f compose.source.yaml -f compose.ldap.yaml ps -q openldap)"
           for _ in $(seq 1 40); do
             state="$(docker inspect --format '{{.State.Health.Status}}' "$id" 2>/dev/null || echo starting)"
             if [ "$state" = healthy ]; then
@@ -1660,7 +1742,7 @@ jobs:
             sleep 3
           done
           echo "::error::the directory never became healthy"
-          docker compose -f compose.yaml -f compose.ldap.yaml logs openldap --tail 60
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.ldap.yaml logs openldap --tail 60
           exit 1
 
       # 🛑 Through DocUp's own connection class, with every SPEC 8.12.18 option
@@ -1670,7 +1752,7 @@ jobs:
       # verify a different store.
       - name: Trust the directory's certificate in the app container
         run: |
-          DOCUP_COMPOSE="docker compose -f compose.yaml -f compose.ldap.yaml" \
+          DOCUP_COMPOSE="docker compose -f compose.yaml -f compose.source.yaml -f compose.ldap.yaml" \
             bash deploy/ldap-test-setup.sh --trust
 
       # 🛑 DOCUP_LDAP_E2E=1 turns a skip into a failure, which is the whole
@@ -1678,7 +1760,7 @@ jobs:
       - name: An LDAP group removal drops access, end to end
         run: |
           set -o pipefail
-          docker compose -f compose.yaml -f compose.ldap.yaml exec -T \
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.ldap.yaml exec -T \
             -e DB_DATABASE=docup_test -e DOCUP_LDAP_E2E=1 -e NO_COLOR=1 app \
             ./vendor/bin/pest tests/Feature/Ldap --colors=never --log-junit storage/logs/junit-ldap.xml
 
@@ -1694,7 +1776,7 @@ jobs:
 
       - name: Logs, on failure
         if: failure()
-        run: docker compose -f compose.yaml -f compose.ldap.yaml logs --tail 200
+        run: docker compose -f compose.yaml -f compose.source.yaml -f compose.ldap.yaml logs --tail 200
 
   # ---------------------------------------------------------------------------
   # 🛑 SPEC 17 Phase 24's exit criterion, against a REAL Keycloak.
@@ -1743,11 +1825,11 @@ jobs:
         run: bash deploy/oidc-test-setup.sh
 
       - name: Build the image
-        run: docker compose -f compose.yaml -f compose.oidc.yaml build app
+        run: docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml build app
 
       - name: Install dependencies
         run: |
-          docker compose -f compose.yaml -f compose.oidc.yaml run --rm --no-deps app \
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml run --rm --no-deps app \
             composer install --no-interaction --prefer-dist --no-progress
 
       # The access walk signs in at the dashboard's own /login, an Inertia
@@ -1766,7 +1848,7 @@ jobs:
           npm run build
 
       - name: Start the stack and Keycloak
-        run: docker compose -f compose.yaml -f compose.oidc.yaml up -d db cache keycloak app
+        run: docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml up -d db cache keycloak app
 
       # The same reasoning the TLS job gives: compose.oidc.yaml points the
       # application at `docup_test` so the seeder and the running application
@@ -1775,7 +1857,7 @@ jobs:
         run: |
           set -euo pipefail
           for _ in $(seq 1 30); do
-            if docker compose -f compose.yaml -f compose.oidc.yaml exec -T -e MYSQL_PWD=docup-root db \
+            if docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml exec -T -e MYSQL_PWD=docup-root db \
                  mysql -u root -e "CREATE DATABASE IF NOT EXISTS \`docup_test\`
                                      DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
                                    GRANT ALL PRIVILEGES ON \`docup_test\`.* TO 'docup'@'%';
@@ -1791,7 +1873,7 @@ jobs:
         run: |
           set -euo pipefail
           for _ in $(seq 1 30); do
-            if docker compose -f compose.yaml -f compose.oidc.yaml exec -T app \
+            if docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml exec -T app \
                  php artisan migrate --force --no-interaction; then
               exit 0
             fi
@@ -1818,7 +1900,7 @@ jobs:
             done
             if [ "$ok" != 1 ]; then
               echo "::error::realm ${realm} never answered"
-              docker compose -f compose.yaml -f compose.oidc.yaml logs keycloak --tail 60
+              docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml logs keycloak --tail 60
               exit 1
             fi
             echo "realm ${realm} is up"
@@ -1830,7 +1912,7 @@ jobs:
       # will. A curl from the runner would verify a different trust store.
       - name: Trust Keycloak's certificate in the app container
         run: |
-          DOCUP_COMPOSE="docker compose -f compose.yaml -f compose.oidc.yaml" \
+          DOCUP_COMPOSE="docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml" \
             bash deploy/oidc-test-setup.sh --trust
 
       # Seeds two projects, two bindings and two rules, and PROBES each binding
@@ -1840,7 +1922,7 @@ jobs:
         id: seed
         run: |
           set -euo pipefail
-          docker compose -f compose.yaml -f compose.oidc.yaml exec -T \
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml exec -T \
             -e DB_DATABASE=docup_test -e APP_ENV=testing app \
             php deploy/seed-oidc-fixture.php > /tmp/oidc-hosts.env
           grep -q DOCUP_OIDC_HOST_ACME /tmp/oidc-hosts.env
@@ -1867,14 +1949,14 @@ jobs:
           set -a
           . /tmp/oidc-hosts.env
           set +a
-          DOCUP_COMPOSE="docker compose -f compose.yaml -f compose.oidc.yaml" \
+          DOCUP_COMPOSE="docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml" \
             bash deploy/verify-access-walk.sh
 
       - name: Logs, on failure
         if: failure()
         run: |
-          docker compose -f compose.yaml -f compose.oidc.yaml logs --tail 120 app
-          docker compose -f compose.yaml -f compose.oidc.yaml logs --tail 60 keycloak
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml logs --tail 120 app
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml logs --tail 60 keycloak
 
   # ---------------------------------------------------------------------------
   # 🛑 SPEC 17's Phase 29 exit criterion 4, against a REAL engine.
@@ -1928,15 +2010,15 @@ jobs:
           } >> .env
 
       - name: Build the image
-        run: docker compose -f compose.yaml -f compose.meilisearch.yaml build app
+        run: docker compose -f compose.yaml -f compose.source.yaml -f compose.meilisearch.yaml build app
 
       - name: Install dependencies
         run: |
-          docker compose -f compose.yaml -f compose.meilisearch.yaml run --rm --no-deps app \
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.meilisearch.yaml run --rm --no-deps app \
             composer install --no-interaction --prefer-dist --no-progress
 
       - name: Start the stack and the engine
-        run: docker compose -f compose.yaml -f compose.meilisearch.yaml up -d db cache meilisearch app
+        run: docker compose -f compose.yaml -f compose.source.yaml -f compose.meilisearch.yaml up -d db cache meilisearch app
 
       # The same reasoning the LDAP and OIDC jobs give: the suite and the
       # running application share one database, and the image grants the `docup`
@@ -1945,7 +2027,7 @@ jobs:
         run: |
           set -euo pipefail
           for _ in $(seq 1 30); do
-            if docker compose -f compose.yaml -f compose.meilisearch.yaml exec -T -e MYSQL_PWD=docup-root db \
+            if docker compose -f compose.yaml -f compose.source.yaml -f compose.meilisearch.yaml exec -T -e MYSQL_PWD=docup-root db \
                  mysql -u root -e "CREATE DATABASE IF NOT EXISTS \`docup_test\`
                                      DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
                                    GRANT ALL PRIVILEGES ON \`docup_test\`.* TO 'docup'@'%';
@@ -1961,7 +2043,7 @@ jobs:
         run: |
           set -euo pipefail
           for _ in $(seq 1 30); do
-            if docker compose -f compose.yaml -f compose.meilisearch.yaml exec -T -e DB_DATABASE=docup_test app \
+            if docker compose -f compose.yaml -f compose.source.yaml -f compose.meilisearch.yaml exec -T -e DB_DATABASE=docup_test app \
                  php artisan migrate --force --no-interaction; then
               exit 0
             fi
@@ -1977,7 +2059,7 @@ jobs:
       - name: Wait for the engine
         run: |
           set -euo pipefail
-          id="$(docker compose -f compose.yaml -f compose.meilisearch.yaml ps -q meilisearch)"
+          id="$(docker compose -f compose.yaml -f compose.source.yaml -f compose.meilisearch.yaml ps -q meilisearch)"
           for _ in $(seq 1 40); do
             state="$(docker inspect --format '{{.State.Health.Status}}' "$id" 2>/dev/null || echo starting)"
             if [ "$state" = healthy ]; then
@@ -1987,7 +2069,7 @@ jobs:
             sleep 3
           done
           echo "::error::the engine never became healthy"
-          docker compose -f compose.yaml -f compose.meilisearch.yaml logs meilisearch --tail 60
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.meilisearch.yaml logs meilisearch --tail 60
           exit 1
 
       # 🛑 DOCUP_SEARCH_E2E=1 turns a skip into a failure, which is the whole
@@ -1996,7 +2078,7 @@ jobs:
       - name: The engine contract, on the real engine
         run: |
           set -o pipefail
-          docker compose -f compose.yaml -f compose.meilisearch.yaml exec -T \
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.meilisearch.yaml exec -T \
             -e DB_DATABASE=docup_test -e DOCUP_SEARCH_E2E=1 -e NO_COLOR=1 app \
             ./vendor/bin/pest tests/Feature/Search/EngineContractTest.php --colors=never --log-junit storage/logs/junit-meilisearch.xml
 
@@ -2015,14 +2097,14 @@ jobs:
       - name: SPEC 8.16.6's credential, on the real engine
         run: |
           set -o pipefail
-          docker compose -f compose.yaml -f compose.meilisearch.yaml exec -T \
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.meilisearch.yaml exec -T \
             -e DB_DATABASE=docup_test -e NO_COLOR=1 app \
             ./vendor/bin/pest tests/Feature/Search/SearchEndpointTest.php \
             --filter=test_no_search_engine_credential_is_reachable_from_a_browser --colors=never
 
       - name: Logs, on failure
         if: failure()
-        run: docker compose -f compose.yaml -f compose.meilisearch.yaml logs --tail 200
+        run: docker compose -f compose.yaml -f compose.source.yaml -f compose.meilisearch.yaml logs --tail 200
 
   # ---------------------------------------------------------------------------
   # 🛑 The TLS automation (§8.10), against a REAL certificate authority and
@@ -2064,15 +2146,15 @@ jobs:
           } >> .env
 
       - name: Build the image
-        run: docker compose -f compose.yaml -f compose.tls.yaml build app
+        run: docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml build app
 
       - name: Install dependencies
         run: |
-          docker compose -f compose.yaml -f compose.tls.yaml run --rm --no-deps app \
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml run --rm --no-deps app \
             composer install --no-interaction --prefer-dist --no-progress
 
       - name: Start the stack and the certificate authority
-        run: docker compose -f compose.yaml -f compose.tls.yaml up -d db cache pebble app
+        run: docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml up -d db cache pebble app
 
       # 🛑 compose.tls.yaml points the application at `docup_test` so the suite
       # and the running application share one database — EdgeHandshakeTest
@@ -2088,7 +2170,7 @@ jobs:
         run: |
           set -euo pipefail
           for _ in $(seq 1 30); do
-            if docker compose -f compose.yaml -f compose.tls.yaml exec -T -e MYSQL_PWD=docup-root db \
+            if docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml exec -T -e MYSQL_PWD=docup-root db \
                  mysql -u root -e "CREATE DATABASE IF NOT EXISTS \`docup_test\`
                                      DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
                                    GRANT ALL PRIVILEGES ON \`docup_test\`.* TO 'docup'@'%';
@@ -2104,7 +2186,7 @@ jobs:
         run: |
           set -euo pipefail
           for _ in $(seq 1 30); do
-            if docker compose -f compose.yaml -f compose.tls.yaml exec -T app \
+            if docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml exec -T app \
                  php artisan migrate --force --no-interaction; then
               exit 0
             fi
@@ -2119,7 +2201,7 @@ jobs:
       - name: Harden the audit log
         run: |
           set -euo pipefail
-          docker compose -f compose.yaml -f compose.tls.yaml exec -T \
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml exec -T \
             -e MYSQL_PWD=docup-root db \
             sh -c 'mysql -u root docup_test' < deploy/mysql/init/10-audit-append-only.sql
 
@@ -2131,13 +2213,13 @@ jobs:
       - name: Advertise the ingress address and restart on it
         run: |
           set -euo pipefail
-          APP_IP="$(docker compose -f compose.yaml -f compose.tls.yaml exec -T app \
+          APP_IP="$(docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml exec -T app \
             sh -c "getent hosts docup-acme.test | awk '{print \$1}'" | tr -d '\r')"
           echo "app address: ${APP_IP}"
           test -n "${APP_IP}"
           echo "DOCUP_INGRESS_ADDRESSES=${APP_IP}" >> "$GITHUB_ENV"
           DOCUP_INGRESS_ADDRESSES="${APP_IP}" \
-            docker compose -f compose.yaml -f compose.tls.yaml up -d app
+            docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml up -d app
 
       - name: Trust the test certificate authority
         run: bash deploy/tls-test-setup.sh
@@ -2148,9 +2230,9 @@ jobs:
       - name: Restart the edge so it trusts the CA
         run: |
           set -euo pipefail
-          docker compose -f compose.yaml -f compose.tls.yaml restart app
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml restart app
           for _ in $(seq 1 60); do
-            code="$(docker compose -f compose.yaml -f compose.tls.yaml exec -T app \
+            code="$(docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml exec -T app \
               curl -s -o /dev/null -w '%{http_code}' http://localhost/_/health || echo 000)"
             if [ "$code" = "200" ]; then echo "edge answered"; exit 0; fi
             sleep 2
@@ -2163,7 +2245,7 @@ jobs:
           NO_COLOR: '1'
         run: |
           set -o pipefail
-          docker compose -f compose.yaml -f compose.tls.yaml exec -T -e DOCUP_E2E=1 -e NO_COLOR=1 app \
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml exec -T -e DOCUP_E2E=1 -e NO_COLOR=1 app \
             ./vendor/bin/pest tests/Feature/Tls tests/Unit/Tls --colors=never --log-junit storage/logs/junit-tls.xml 2>&1 | tee /tmp/tls.log
 
       # RM-72: kept for the ASVS evidence job, which judges every citation
@@ -2199,7 +2281,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          compose="docker compose -f compose.yaml -f compose.tls.yaml"
+          compose="docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml"
 
           get() {
             $compose exec -T app \
@@ -2249,8 +2331,8 @@ jobs:
       - name: Logs, on failure
         if: failure()
         run: |
-          docker compose -f compose.yaml -f compose.tls.yaml logs --tail 200 app || true
-          docker compose -f compose.yaml -f compose.tls.yaml logs --tail 100 pebble || true
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml logs --tail 200 app || true
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml logs --tail 100 pebble || true
 
   # §15.2: "🛑 A restore drill as a CI job. A backup nobody has restored is not
   # a backup."

@@ -125,13 +125,11 @@ final class GovernanceArtefactsTest extends TestCase
     /**
      * 🛑 §15.6's "signed tags", and the exit criterion's attestation.
      *
-     * The exit criterion was amended in place (§1.1) from
-     * `cosign verify-attestation` to `cosign verify-blob-attestation`, because
-     * the OCI command attaches to an image in a registry by digest and §11's
-     * deployment profile publishes no image. The requirement the criterion was
-     * expressing — provenance is an **attestation** with a predicate type, not
-     * merely a detached signature, and it verifies in the release run — is
-     * what this asserts.
+     * The source archive is a file, so its SBOMs are attested with the blob
+     * pair; the images are in a registry, and {@see ReleaseWorkflowTest}
+     * asserts the OCI pair over those. What both express is that provenance is
+     * an **attestation** with a predicate type, not merely a detached
+     * signature, and that it verifies in the release run.
      */
     public function test_the_release_workflow_attests_and_verifies_its_own_provenance(): void
     {

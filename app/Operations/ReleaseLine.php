@@ -105,9 +105,9 @@ final readonly class ReleaseLine implements \Stringable
     /**
      * The release identifier a tree carries, read from its `RELEASE` file.
      *
-     * 🛑 The tree, not the environment (RM-261). DocUp publishes no image:
-     * `docker compose` builds the operator's own checkout (§11), so the only
-     * thing that arrives with a release's migrations is the tree itself. A
+     * 🛑 The tree, not the environment (RM-261). A release's image is built
+     * from its tag and carries the tag's tree (§8.1.12), so the file arrives
+     * with the migrations it describes, in an image or in a checkout. A
      * value in `.env` is a second copy that outlives the code it describes:
      * left there across an upgrade, it would stamp a new release's migrations
      * with the old release's number, and {@see ContractLedger} decides what a

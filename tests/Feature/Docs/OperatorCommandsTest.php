@@ -25,18 +25,24 @@ use Tests\TestCase;
 final class OperatorCommandsTest extends TestCase
 {
     /**
-     * §15.3: DocUp publishes no image (`release.yml`), so the upgrade gets
-     * its code from a tag and builds it. `up -d` without `--build` would
-     * keep the old images running and migrate nothing new.
+     * §15.3: the release checked out decides which images run, because
+     * compose.yaml names them by its version. So the order is checkout, up,
+     * then migrate: before `up` the old images would run the old migrations.
      */
     #[Test]
-    public function the_upgrade_order_builds_the_release_rather_than_pulling_an_image(): void
+    public function the_upgrade_order_starts_the_releases_images_before_it_migrates(): void
     {
         $page = $this->read('docs/operator/docs/upgrading.md');
 
-        $this->assertDoesNotMatchRegularExpression('/\b(re-)?pull(s|ing)? the (new|previous) image\b/i', $page);
-        $this->assertStringContainsString('git checkout v', $page);
-        $this->assertStringContainsString('docker compose up -d --build', $page);
+        $order = substr($page, (int) strpos($page, '## What is not here'));
+        $at = array_map(static fn (string $step): int|false => strpos($order, $step), [
+            '`docup:backup`', 'git checkout v', 'docker compose up -d', '`docup:upgrade --confirm`',
+        ]);
+
+        $this->assertNotContains(false, $at, 'a step is missing from the upgrade order');
+        $sorted = $at;
+        sort($sorted);
+        $this->assertSame($sorted, $at, 'the upgrade steps are out of order');
     }
 
     /**

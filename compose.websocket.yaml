@@ -64,15 +64,25 @@ services:
   # authenticated dashboard users; it has no business on the data network, and
   # §11.2's sandbox and runner zones must never be able to reach it.
   websocket:
+    # The application's image, locked down as compose.yaml locks it (RM-29).
+    # Written out because a YAML anchor does not reach another file.
+    image: ghcr.io/docuphq/docup:${DOCUP_VERSION:-unreleased}
     build:
       context: .
       dockerfile: deploy/Dockerfile
+      target: app
     restart: unless-stopped
     command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"]
     networks: [app, data]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /run/docup:rw,noexec,nosuid,nodev,uid=33,gid=33,mode=0700
+      - /tmp:rw,noexec,nosuid,nodev,uid=33,gid=33,mode=0700
     volumes:
-      - .:/app
-    working_dir: /app
+      - storage:/app/storage
 
     # 🛑 Bound to loopback. A WebSocket carrying build logs carries paths,
     # dependency versions and sometimes content (§8.5.22's own words), so the
@@ -90,6 +100,13 @@ services:
       DB_USERNAME: ${DB_USERNAME:-docup}
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
       REDIS_HOST: cache
+      VIEW_COMPILED_PATH: /run/docup/views
+      # SPEC 8.1.4 and 8.5.11 refuse a boot without these, in every process.
+      DOCUP_PREVIEW_APEX: ${DOCUP_PREVIEW_APEX}
+      DOCUP_ASSET_HOST: ${DOCUP_ASSET_HOST}
+      DOCUP_BUILD_ISOLATION: ${DOCUP_BUILD_ISOLATION:-}
+      DOCUP_SANDBOX_EGRESS: ${DOCUP_SANDBOX_EGRESS:-allowlist}
+      DOCUP_BUILDS_ENABLED: ${DOCUP_BUILDS_ENABLED:-true}
       BROADCAST_CONNECTION: reverb
       REVERB_APP_ID: ${REVERB_APP_ID}
       REVERB_APP_KEY: ${REVERB_APP_KEY}

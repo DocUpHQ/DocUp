@@ -61,6 +61,20 @@ BEGIN
     END IF;
 END$$
 
+-- The same function 10-audit-append-only.sql creates, and for its reason.
+DROP FUNCTION IF EXISTS `docup_test`.`docup_audit_guards`$$
+CREATE FUNCTION `docup_test`.`docup_audit_guards`() RETURNS TEXT
+READS SQL DATA
+SQL SECURITY DEFINER
+BEGIN
+    RETURN (
+        SELECT GROUP_CONCAT(EVENT_OBJECT_TABLE, ':', EVENT_MANIPULATION)
+          FROM information_schema.TRIGGERS
+         WHERE TRIGGER_SCHEMA = DATABASE()
+           AND EVENT_OBJECT_TABLE IN ('audit_events', 'audit_anchors')
+    );
+END$$
+
 DELIMITER ;
 
 FLUSH PRIVILEGES;

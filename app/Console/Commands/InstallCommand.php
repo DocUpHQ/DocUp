@@ -65,8 +65,9 @@ final class InstallCommand extends Command
             return self::FAILURE;
         }
 
-        $this->checkAppKey();
-        $this->checkAuditKey();
+        if (! $this->checkAppKey() || ! $this->checkAuditKey()) {
+            return self::FAILURE;
+        }
 
         if (! $this->checkOrigins()) {
             return self::FAILURE;
@@ -91,6 +92,17 @@ final class InstallCommand extends Command
             return true;
         }
 
+        /*
+         * An image carries its code read-only and holds no `.env` (RM-29):
+         * Compose reads the operator's on the host and hands each container
+         * the settings it may have. There is no file to look for or to make.
+         */
+        if (! is_writable(base_path())) {
+            $this->line('  <fg=green>ok</>    settings come from the environment');
+
+            return true;
+        }
+
         if (! file_exists(base_path('.env.example'))) {
             $this->line('  <fg=red>FAIL</>  neither .env nor .env.example exists');
 
@@ -103,12 +115,42 @@ final class InstallCommand extends Command
         return true;
     }
 
-    private function checkAppKey(): void
+    /**
+     * Whether this process could keep a key it made. Only a checkout can: its
+     * `.env` is a file beside the code. An image has none, and a key written
+     * anywhere else would be gone with the container.
+     */
+    private function canKeepKeys(): bool
+    {
+        $path = base_path('.env');
+
+        return is_file($path) && is_writable($path);
+    }
+
+    /**
+     * Refuse, with the command that makes the key on the host. The command is
+     * printed and the key is not, because this process never has it.
+     */
+    private function keyMissing(string $name, string $command): bool
+    {
+        $this->line('  <fg=red>FAIL</>  '.$name.' is not set');
+        $this->line('        Make one on the host, in the directory that holds compose.yaml, then start again:');
+        $this->line('          '.$command);
+        $this->line('          docker compose up -d');
+
+        return false;
+    }
+
+    private function checkAppKey(): bool
     {
         if (config('app.key') !== null && config('app.key') !== '') {
             $this->line('  <fg=green>ok</>    APP_KEY set');
 
-            return;
+            return true;
+        }
+
+        if (! $this->canKeepKeys()) {
+            return $this->keyMissing('APP_KEY', 'sed -i "s|^APP_KEY=.*|APP_KEY=base64:$(openssl rand -base64 32)|" .env');
         }
 
         Artisan::call('key:generate', ['--force' => true]);
@@ -119,6 +161,8 @@ final class InstallCommand extends Command
         // attention, rather than in a runbook they will read after the loss.
         $this->line('        <fg=gray>Back this up. SPEC 15.2: losing APP_KEY makes every stored</>');
         $this->line('        <fg=gray>provider secret unrecoverable, and there is no way around that.</>');
+
+        return true;
     }
 
     /**
@@ -130,26 +174,23 @@ final class InstallCommand extends Command
      * an installation that cannot change any state. An operator should not
      * discover that by creating their first project.
      *
-     * Written straight to `.env` and never echoed. Whoever holds this can forge
+     * In a checkout it is written straight to `.env`, and never echoed. Whoever holds this can forge
      * a chain that verifies, so it does not belong in a terminal scrollback, a
      * screenshot or a support ticket.
      */
-    private function checkAuditKey(): void
+    private function checkAuditKey(): bool
     {
         if (Audit::hasKey()) {
             $this->line('  <fg=green>ok</>    DOCUP_AUDIT_KEY set');
 
-            return;
+            return true;
+        }
+
+        if (! $this->canKeepKeys()) {
+            return $this->keyMissing('DOCUP_AUDIT_KEY', 'sed -i "s/^DOCUP_AUDIT_KEY=.*/DOCUP_AUDIT_KEY=$(openssl rand -hex 32)/" .env');
         }
 
         $path = base_path('.env');
-
-        if (! is_file($path) || ! is_writable($path)) {
-            $this->line('  <fg=red>FAIL</>  cannot write .env to generate DOCUP_AUDIT_KEY');
-
-            return;
-        }
-
         $key = bin2hex(random_bytes(32));
         $contents = (string) file_get_contents($path);
 
@@ -171,6 +212,8 @@ DOCUP_AUDIT_KEY='.$key.'
         $this->line('        <fg=gray>🛑 SPEC 8.22.1: back this up SEPARATELY from APP_KEY. Whoever holds it</>');
         $this->line('        <fg=gray>can forge an audit chain that verifies. Losing it does not destroy the</>');
         $this->line('        <fg=gray>log, but it ends your ability to prove the log was not altered.</>');
+
+        return true;
     }
 
     /** 🛑 The invariant that stops the boot, so check it before anything slow. */
@@ -374,7 +417,18 @@ DOCUP_AUDIT_KEY='.$key.'
             return;
         }
 
-        $password = is_string($file) && $file !== '' && is_readable($file) ? file_get_contents($file) : false;
+        /*
+         * `/dev/stdin` by its stream and not by its path. The path opens the
+         * pipe a second time, and the pipe `docker compose exec` makes belongs
+         * to root, so www-data may read the one it was handed and may not open
+         * another (RM-29).
+         */
+        if ($file === '/dev/stdin') {
+            $file = 'php://stdin';
+        }
+
+        $readable = is_string($file) && ($file === 'php://stdin' || ($file !== '' && is_readable($file)));
+        $password = $readable ? file_get_contents($file) : false;
 
         if (! is_string($password)) {
             $this->line('  <fg=red>FAIL</>  --admin-email needs a readable --admin-password-file; no account created');

@@ -38,25 +38,28 @@ final class FirstRunCorpusTest extends TestCase
 
         $readme = (string) file_get_contents(base_path('README.md'));
 
-        // Both gitignored build outputs have a documented command.
-        $this->assertStringContainsString('composer install', $readme);
-        $this->assertStringContainsString('npm run build', $readme);
-
-        /*
-         * 🛑 And both really are absent from the repository, which is what
-         * makes the documented steps load-bearing rather than belt-and-braces.
-         * If someone later commits them, this assertion is what tells them to
-         * revisit the README rather than leaving two now-pointless steps in
-         * front of every new operator.
-         */
+        // Both build outputs really are absent from the repository, so
+        // something has to make them.
         $ignore = (string) file_get_contents(base_path('.gitignore'));
         $this->assertStringContainsString('/vendor', $ignore);
         $this->assertStringContainsString('/public/build', $ignore);
 
-        // The ordering, which is the only possible guard for the autoloader.
+        /*
+         * 🛑 The image does (RM-38): two README steps used to, and an
+         * installation ran what they left in the checkout. Both commands, and
+         * the build refusing to finish without what they make, in the stage
+         * every image's code is copied from.
+         */
+        $dockerfile = (string) file_get_contents(base_path('deploy/Dockerfile'));
+        $this->assertStringContainsString('composer install --no-dev', $dockerfile);
+        $this->assertStringContainsString('npm run build', $dockerfile);
+        $this->assertStringContainsString('test -s public/build/manifest.json', $dockerfile);
+        $this->assertStringContainsString('test -s bootstrap/cache/packages.php', $dockerfile);
+
+        // And the README starts those images before it runs anything in them.
         $this->assertLessThan(
             (int) strpos($readme, 'artisan docup:install'),
-            (int) strpos($readme, 'composer install'),
+            (int) strpos($readme, 'docker compose up -d'),
         );
     }
 

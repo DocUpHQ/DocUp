@@ -36,63 +36,73 @@ use Tests\TestCase;
  * earlier in this phase: some properties are only true of a **deployed** stack,
  * and a test suite that runs inside a built checkout cannot see any of them.
  *
- * So these tests assert the README **still tells you to do the things that make
- * the clone work**. They cannot prove the install succeeds — only a clean host
- * can, and that walk is recorded in the build log. What they can do is fail the
- * moment someone tidies a step away.
+ * The first two ended when the images began to carry the built application
+ * (RM-29, RM-38), so the README now has nothing to build. CI's `install` job
+ * follows it word for word on a clean machine and signs in (RM-23). These
+ * tests fail sooner, and name the step.
  */
 final class FirstRunTest extends TestCase
 {
     private const string README = 'README.md';
 
     /**
-     * 🛑 The two steps without which a clone is not an application.
+     * 🛑 The README needs Docker and nothing else, and builds nothing.
      *
-     * Both are gitignored build outputs, so neither is in the repository and
-     * neither is produced by bringing the stack up.
+     * "Docker with Compose v2" is the whole of its requirements. A `composer`
+     * or `npm` line would mean an image that does not hold the application,
+     * and every installation would be running code nothing had scanned.
      */
-    public function test_the_readme_builds_the_application_before_running_artisan(): void
+    public function test_the_install_steps_need_docker_and_build_nothing(): void
     {
-        $readme = $this->readme();
+        $steps = $this->installSteps();
 
-        $this->assertStringContainsString('composer install', $readme, 'a clone has no vendor/ and artisan cannot start');
-        $this->assertStringContainsString('npm run build', $readme, 'a clone has no public/build/ and the dashboard renders blank');
+        foreach (['composer', 'npm', 'node:', 'key:generate'] as $toolchain) {
+            $this->assertStringNotContainsString($toolchain, $steps, "the README asks an operator to run {$toolchain}");
+        }
 
-        /*
-         * 🛑 Ordering is the whole requirement for the dependency step: there
-         * is no check that can report a missing autoloader, because
-         * `docup:doctor` needs the autoloader to run. The README's order is
-         * the only thing standing between an operator and a PHP fatal error.
-         */
-        $this->assertLessThan(
-            strpos($readme, 'artisan docup:install'),
-            strpos($readme, 'composer install'),
-            'dependencies must be installed before the README asks anyone to run artisan',
-        );
+        preg_match_all('/^```bash\n(.*?)^```/ms', $steps, $blocks);
+        $commands = array_filter(explode("\n", implode('', $blocks[1])), static fn (string $line): bool => $line !== '');
+        $this->assertGreaterThan(8, count($commands));
+
+        foreach ($commands as $command) {
+            $this->assertMatchesRegularExpression('/^(git|cd|cp|sed|docker compose) /', $command);
+        }
     }
 
     /**
-     * 🛑 Neither build step may require a toolchain on the host.
-     *
-     * "Docker with Compose v2" is the whole of the README's requirements, and
-     * an operator who has to install PHP 8.4 and Node 22 to follow it has been
-     * told something untrue about what they need.
+     * 🛑 Every secret an installation needs is made before the first
+     * container is. Compose reads `.env` when it creates one, and no container
+     * can write that file, so a key made later is a key nothing has.
      */
-    public function test_neither_build_step_needs_a_host_toolchain(): void
+    public function test_every_secret_is_made_before_the_stack_comes_up(): void
     {
-        $readme = $this->readme();
+        $steps = $this->installSteps();
+        $up = (int) strpos($steps, 'docker compose up -d');
+        $this->assertGreaterThan(0, $up);
 
-        // Each build command runs in a container: one in the app service, one
-        // in a throwaway node image.
-        $this->assertMatchesRegularExpression(
-            '/docker compose exec app composer install/',
-            $readme,
-        );
-        $this->assertMatchesRegularExpression(
-            '/docker run --rm .*node:\d+/',
-            $readme,
-            'the asset build must not assume Node on the host',
-        );
+        $shipped = (string) file_get_contents(base_path('.env.example'));
+
+        foreach (['APP_KEY', 'DOCUP_AUDIT_KEY', 'DB_PASSWORD', 'DB_ROOT_PASSWORD', 'DB_MAINTENANCE_PASSWORD'] as $secret) {
+            $this->assertMatchesRegularExpression('/^'.$secret.'=$/m', $shipped, "the step fills in an empty {$secret}, and .env.example has none");
+
+            $made = strpos($steps, '^'.$secret.'=$');
+            $this->assertNotFalse($made, "the README never makes {$secret}");
+            $this->assertLessThan($up, $made, "{$secret} is made after the containers that need it");
+        }
+    }
+
+    /**
+     * 🛑 RM-283: the images a build runs in are on the host before the runner
+     * starts. It pulls nothing, so without them its self-test fails and no
+     * project is ever built.
+     */
+    public function test_the_build_images_arrive_before_the_runner_starts(): void
+    {
+        $steps = $this->installSteps();
+        $images = strpos($steps, 'docker compose -f compose.images.yaml create');
+
+        $this->assertNotFalse($images, 'nothing puts the build images on the host');
+        $this->assertLessThan((int) strpos($steps, 'docker compose up -d'), $images);
     }
 
     /**
@@ -244,5 +254,18 @@ final class FirstRunTest extends TestCase
         $this->assertFileExists($path, 'Phase 36\'s first exit criterion is written in terms of the README');
 
         return (string) file_get_contents($path);
+    }
+
+    /** From the first install step to the one that opens the dashboard. */
+    private function installSteps(): string
+    {
+        $readme = $this->readme();
+        $start = strpos($readme, '### 1. ');
+        $end = strpos($readme, '### 6. ');
+
+        $this->assertNotFalse($start);
+        $this->assertNotFalse($end);
+
+        return substr($readme, $start, $end - $start);
     }
 }

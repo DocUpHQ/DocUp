@@ -44,12 +44,23 @@ cd DocUp
 cp .env.example .env
 ```
 
-Give the database its two passwords. Compose refuses to start without them,
-because a default password is one every reader of this repository holds:
+That is the development branch. To install a release, check out its tag first
+(`git checkout v1.0.0`): Compose then runs that release's signed images. Where
+there is no image to pull, it builds them from this directory instead, which
+takes some minutes longer.
+
+Make the installation's own keys and database passwords. Nothing ships with a
+default, because a default is one every reader of this repository holds:
 
 ```bash
-sed -i "s/^DB_PASSWORD=$/DB_PASSWORD=$(openssl rand -hex 24)/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=$(openssl rand -hex 24)/" .env
+sed -i "s|^APP_KEY=$|APP_KEY=base64:$(openssl rand -base64 32)|; s/^DOCUP_AUDIT_KEY=$/DOCUP_AUDIT_KEY=$(openssl rand -hex 32)/; s/^DB_PASSWORD=$/DB_PASSWORD=$(openssl rand -hex 24)/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=$(openssl rand -hex 24)/; s/^DB_MAINTENANCE_PASSWORD=$/DB_MAINTENANCE_PASSWORD=$(openssl rand -hex 24)/" .env
 ```
+
+🛑 **Back up both keys now, and separately.** Losing `APP_KEY` makes every
+stored provider secret unrecoverable — you would re-enter every
+identity-provider secret by hand. Whoever holds `DOCUP_AUDIT_KEY` can forge an
+audit anchor, so it does not belong in the same place as `APP_KEY`.
+See [Keys, escrow and rotation](docs/operator/docs/keys.md).
 
 The shipped host names are `docup.localhost` and `docup-docs.localhost`. Those
 are two different registrable domains, every browser resolves `*.localhost` to
@@ -66,77 +77,56 @@ The file ships `APP_ENV=production` and `APP_DEBUG=false`, so an installation
 made from it is safe by default. Leave them that way on any host other people
 can reach. Debug mode is refused at boot on any origin that is not a
 `.localhost` name, because its error pages show the request's headers, the
-session cookie included. To develop on this machine, use `compose.dev.yaml`,
-which sets `APP_ENV=local` and `APP_DEBUG=true`.
+session cookie included. To work on DocUp itself, see
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### 2. Bring up the stack
 
 ```bash
+docker compose -f compose.images.yaml create
 docker compose up -d
 ```
 
-### 3. Build the application
+The first line fetches the images a documentation build runs in, and starts
+nothing. The runner only ever uses what is already on this host.
 
-A clone is source, not a built application. Two commands, neither of which
-needs PHP or Node on your host — both run in containers:
+The images hold the application, built: there is nothing to compile, and
+nothing to install on your host but Docker. The application runs as an ordinary
+user on a read-only filesystem, and no container can see this directory.
 
-```bash
-docker compose exec app composer install --no-dev --optimize-autoloader
-```
-
-```bash
-docker run --rm -v "$PWD":/app -w /app node:24-alpine sh -c 'npm ci && npm run build'
-```
-
-🛑 **Do not skip the second one.** It compiles the dashboard's CSS and
-JavaScript. Without it the documentation serves perfectly and every dashboard
-page renders a **blank body** — which looks like a broken installation rather
-than an unbuilt one. `docup:doctor` fails on it by name if you forget.
-
-### 4. Prepare the installation
+### 3. Prepare the installation
 
 ```bash
 docker compose exec app php artisan docup:install
 ```
 
-Read what it prints. It makes `APP_KEY` and `DOCUP_AUDIT_KEY` if they are
-missing, runs the migrations, and creates your first administrator.
+Read what it prints. It runs the migrations and creates your first
+administrator. If a key is missing it stops, and gives you the command that
+makes one.
 
-🛑 **Back up both keys now, and separately.** Losing `APP_KEY` makes every
-stored provider secret unrecoverable — you would re-enter every
-identity-provider secret by hand. Whoever holds `DOCUP_AUDIT_KEY` can forge an
-audit anchor, so it does not belong in the same place as `APP_KEY`.
-See [Keys, escrow and rotation](docs/operator/docs/keys.md).
+🛑 **After changing `.env`, `docker compose restart` will not do.** Compose
+reads the file **when a container is created**, and restart reuses the
+environment the container already has. Run `docker compose up -d` instead.
 
-Then pick the key up:
+### 4. The one manual step
 
-```bash
-docker compose up -d
-```
-
-🛑 **`docker compose restart` will not do.** `compose.yaml` passes `APP_KEY`
-into the containers, and Compose reads it from `.env` **when a container is
-created** — which was before the installer wrote it. Restart reuses the
-existing environment; only `up` re-reads `.env`. Skip this and the dashboard
-answers 500 with *"No application encryption key has been specified"* while
-documentation serves perfectly, because the serving path encrypts nothing.
-`docup:doctor` fails on it by name and tells you this.
-
-### 5. The one manual step
-
-Two scripts, as the database's administrator, once the installer has migrated:
+Two scripts and one password, as the database's administrator, once the
+installer has migrated:
 
 ```bash
 docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" docup' < deploy/mysql/init/10-audit-append-only.sql
 docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" --init-command="SET @docup_app_user = \"$MYSQL_USER\"" docup' < deploy/mysql/init/30-application-principal.sql
+docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD"' <<< "ALTER USER 'docup_maintenance'@'%' IDENTIFIED BY '$(sed -n 's/^DB_MAINTENANCE_PASSWORD=//p' .env)'"
 ```
 
 The first makes the audit log append-only and creates the maintenance account
 that partition work and the audit log's retention run as. The second takes
 every privilege that changes a table's definition away from the application's
 own database account, so that it cannot remove the first one's guards. The
-application genuinely cannot do either for itself: both need privileges it
-must never hold. `docup:doctor` fails until both have run.
+last line gives the maintenance account the password you made in step 1, in
+place of the one the script ships with. The application genuinely cannot do any
+of it for itself: it takes privileges it must never hold. `docup:doctor` fails
+until all three have run.
 [The reasoning is here](docs/operator/docs/installing.md#the-one-manual-step).
 
 🛑 From then on the application's account cannot migrate, so upgrades and
@@ -145,9 +135,9 @@ restores run as the database's owner:
 
 The password and the account name come from the **database container's own
 environment**, so you do not need to know them and nothing of yours has to
-hold them. Both scripts are safe to run twice.
+hold them. All three are safe to run twice.
 
-### 6. Check it
+### 5. Check it
 
 ```bash
 docker compose exec app php artisan docup:doctor
@@ -161,7 +151,7 @@ cached private asset, an unbuilt dashboard, an ACME directory with no account
 behind it, and an application account that can still alter its own audit log.
 A failure names the remedy rather than the symptom.
 
-### 7. Open it
+### 6. Open it
 
 | | |
 |---|---|
@@ -197,7 +187,8 @@ repository's push webhook arrives at `/_/webhook/{integration}`, or on a
 schedule (`POST /api/v3/projects/{project}/schedules`, which needs the same
 `project.update`).
 
-Contributing rather than operating? `compose.dev.yaml` adds MailPit and
+Contributing rather than operating? `compose.source.yaml` runs your checkout in
+place of the images' code, and `compose.dev.yaml` adds MailPit and
 phpMyAdmin — both bound to loopback, and both **absent from `compose.yaml` as
 images** rather than merely switched off. [CONTRIBUTING.md](CONTRIBUTING.md) has
 the development setup and the quality gates.
@@ -286,8 +277,10 @@ broken DocUp cannot take its own manual offline.
 | [TRADEMARKS.md](TRADEMARKS.md) | what a fork may call itself |
 | [LICENSE](LICENSE) | Apache-2.0 |
 
-Every release ships its source archive, two SBOMs (CycloneDX and SPDX), a
-signature over each of the three and an in-toto attestation tying each SBOM to
-the archive. All are verified in the release run against the one workflow
-allowed to sign them, and nothing is published until the gate has passed on the
-tagged commit. `VERIFYING.md` ships with them and shows the commands.
+Every release publishes its container images on GitHub's registry
+(`ghcr.io/docuphq`), each scanned, signed by its digest and carrying an SBOM of
+what is inside it. Beside them are the source archive, two SBOMs of it
+(CycloneDX and SPDX), a signature over each of the three and an in-toto
+attestation tying each SBOM to the archive. All are verified in the release run
+against the one workflow allowed to sign them, and nothing is published until
+the gate has passed on the tagged commit. `VERIFYING.md` ships with them and shows the commands.

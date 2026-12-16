@@ -21,10 +21,8 @@ use Tests\TestCase;
  * without changing a single grant, so the compose files are read, as
  * `RunnerIsolationTest` reads them for the runner.
  *
- * It proves what compose passes, and no more. Every PHP service mounts the
- * project, `.env` included, so a password an operator writes into `.env` is
- * readable from the app container whatever this file says. Closing that is
- * Phase 41 (S2-04), and the compose file says so beside the variable.
+ * What compose passes is the whole of it, because no container mounts the
+ * project directory or its `.env` (RM-29). `PublishedImageTest` holds that.
  */
 final class MaintenanceCredentialTest extends TestCase
 {
@@ -99,7 +97,7 @@ final class MaintenanceCredentialTest extends TestCase
     /** @return array<string, mixed> */
     private function services(string $file): array
     {
-        $parsed = Yaml::parseFile($file);
+        $parsed = Yaml::parseFile($file, Yaml::PARSE_CUSTOM_TAGS);
 
         $services = is_array($parsed) && is_array($parsed['services'] ?? null) ? $parsed['services'] : [];
 

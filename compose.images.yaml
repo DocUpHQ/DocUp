@@ -1,0 +1,66 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The images a build runs in, put on this host (SPEC 8.5.14, RM-283).
+#
+#   docker compose -f compose.images.yaml create
+#
+# 🛑 The runner never pulls: `--pull never` is on every container it starts
+# (RM-70), so that a name in its configuration cannot make the host fetch and
+# run something. What a build runs in is therefore what is already here, and
+# this file is how it gets here. `create` pulls each image the release
+# published, or builds it from this checkout where there is none to pull.
+#
+# Nothing in this file ever runs. `create` makes a container from each image
+# and starts none of them, and while those containers exist
+# `docker image prune -a` leaves the images alone.
+#
+# A file of its own rather than a profile in compose.yaml, because these are
+# not services of the stack (SPEC 8.1.1): compose.yaml holds what runs.
+# compose.yaml gives the runner these same names, and PublishedImageTest holds
+# the two together.
+
+name: docup-images
+
+services:
+  fetch:
+    image: ghcr.io/docuphq/docup-fetch:${DOCUP_VERSION:-unreleased}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.fetch
+    network_mode: none
+
+  warden:
+    image: ghcr.io/docuphq/docup-warden:${DOCUP_VERSION:-unreleased}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.warden
+    network_mode: none
+
+  mkdocs:
+    image: ghcr.io/docuphq/docup-build-mkdocs:${DOCUP_VERSION:-unreleased}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.mkdocs
+    network_mode: none
+
+  sphinx:
+    image: ghcr.io/docuphq/docup-build-sphinx:${DOCUP_VERSION:-unreleased}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.sphinx
+    network_mode: none
+
+  node:
+    image: ghcr.io/docuphq/docup-build-node:${DOCUP_VERSION:-unreleased}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.node
+    network_mode: none
+
+  mdbook:
+    image: ghcr.io/docuphq/docup-build-mdbook:${DOCUP_VERSION:-unreleased}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.mdbook
+    network_mode: none

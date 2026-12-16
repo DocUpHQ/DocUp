@@ -95,16 +95,25 @@ for you than a redirected issue, and scope is the usual reason for rejection.
 
 ```bash
 cp .env.example .env
-docker compose -f compose.yaml -f compose.dev.yaml up -d
+export COMPOSE_FILE=compose.yaml:compose.source.yaml:compose.dev.yaml
+docker compose -f compose.images.yaml create
+docker compose up -d
 docker compose exec app composer install
-docker run --rm -v "$PWD":/app -w /app node:22-alpine sh -c 'npm ci && npm run build'
+docker run --rm -v "$PWD":/app -w /app node:24-alpine sh -c 'npm ci && npm run build'
 docker compose exec app php artisan docup:install
+docker compose up -d
 docker compose exec app php artisan docup:doctor
 ```
 
+`compose.source.yaml` mounts this directory over the code in the images, so an
+edit is live. An installation never uses it: it runs the images' own code,
+read-only (`compose.yaml`). `COMPOSE_FILE` saves naming the three files on every
+command; on Windows the separator is `;`. The second `up` picks up the keys
+`docup:install` writes to `.env`.
+
 🛑 **Both build steps are required and neither is optional on a fresh clone.**
-`vendor/` and `public/build/` are gitignored, and `compose.yaml` bind-mounts the
-source tree over the image's `/app` — so a clone has neither, and `php artisan`
+`vendor/` and `public/build/` are gitignored, and `compose.source.yaml` mounts
+the source tree over the image's `/app` — so a clone has neither, and `php artisan`
 cannot even start without the first one. Skipping the second leaves every
 dashboard page rendering a blank body while documentation serves perfectly,
 which reads as a broken installation rather than an unbuilt one;

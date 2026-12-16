@@ -67,6 +67,7 @@ final class GateIntegrityTest extends TestCase
         'corpus' => ['the abuse corpus still defends what it claims'],
         'dco' => ['every commit is signed off'],
         'edge' => ['edge driver (caddy-intercept)', 'edge driver (nginx-accel)'],
+        'install' => ['the README, word for word, on a clean machine'],
         'sandbox' => ['build sandbox and its exit criteria'],
         'mutation-scope' => ['mutation scope from the diff'],
         // The groups come from the diff at run time, so the names do too.
@@ -172,10 +173,20 @@ final class GateIntegrityTest extends TestCase
         ],
         'edge' => [
             'Verify the handoff through the real edge (SPEC 18.18)' => [
-                'SEED_CMD=\'docker compose -f ${{ matrix.compose }} exec -T app php deploy/seed-edge-fixture.php\' bash deploy/verify-edge.sh \'${{ matrix.base }}\' docup-docs.localhost \'${{ matrix.driver }}\'',
+                'SEED_CMD=\'docker compose exec -T app php deploy/seed-edge-fixture.php\' bash deploy/verify-edge.sh \'${{ matrix.base }}\' docup-docs.localhost \'${{ matrix.driver }}\'',
             ],
             'Private-asset containment self-test (SPEC 8.12.22)' => [
-                'DOCUP_CONTAINMENT_BASE=\'${{ matrix.base }}\' ARTISAN=\'docker compose -f ${{ matrix.compose }} exec -T app php artisan\' sh deploy/containment-self-test.sh',
+                'DOCUP_CONTAINMENT_BASE=\'${{ matrix.base }}\' ARTISAN=\'docker compose exec -T app php artisan\' sh deploy/containment-self-test.sh',
+            ],
+        ],
+        'install' => [
+            'Follow the README, and sign in, inside fifteen minutes' => [
+                'python3 .github/scripts/follow-readme.py 15',
+            ],
+            'Every service is healthy, and nothing private is served' => [
+                'set -euo pipefail',
+                'docker compose logs runner | grep -q \'sandbox isolation self-test passed\'',
+                'docker compose run --rm --no-deps containment',
             ],
         ],
         'sandbox' => [
@@ -214,7 +225,7 @@ final class GateIntegrityTest extends TestCase
         'ldap' => [
             'An LDAP group removal drops access, end to end' => [
                 'set -o pipefail',
-                'docker compose -f compose.yaml -f compose.ldap.yaml exec -T -e DB_DATABASE=docup_test -e DOCUP_LDAP_E2E=1 -e NO_COLOR=1 app ./vendor/bin/pest tests/Feature/Ldap --colors=never --log-junit storage/logs/junit-ldap.xml',
+                'docker compose -f compose.yaml -f compose.source.yaml -f compose.ldap.yaml exec -T -e DB_DATABASE=docup_test -e DOCUP_LDAP_E2E=1 -e NO_COLOR=1 app ./vendor/bin/pest tests/Feature/Ldap --colors=never --log-junit storage/logs/junit-ldap.xml',
             ],
         ],
         'oidc' => [
@@ -223,13 +234,13 @@ final class GateIntegrityTest extends TestCase
         'meilisearch' => [
             'The engine contract, on the real engine' => [
                 'set -o pipefail',
-                'docker compose -f compose.yaml -f compose.meilisearch.yaml exec -T -e DB_DATABASE=docup_test -e DOCUP_SEARCH_E2E=1 -e NO_COLOR=1 app ./vendor/bin/pest tests/Feature/Search/EngineContractTest.php --colors=never --log-junit storage/logs/junit-meilisearch.xml',
+                'docker compose -f compose.yaml -f compose.source.yaml -f compose.meilisearch.yaml exec -T -e DB_DATABASE=docup_test -e DOCUP_SEARCH_E2E=1 -e NO_COLOR=1 app ./vendor/bin/pest tests/Feature/Search/EngineContractTest.php --colors=never --log-junit storage/logs/junit-meilisearch.xml',
             ],
         ],
         'tls' => [
             'TLS automation and certificate sources, end to end' => [
                 'set -o pipefail',
-                'docker compose -f compose.yaml -f compose.tls.yaml exec -T -e DOCUP_E2E=1 -e NO_COLOR=1 app ./vendor/bin/pest tests/Feature/Tls tests/Unit/Tls --colors=never --log-junit storage/logs/junit-tls.xml 2>&1 | tee /tmp/tls.log',
+                'docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml exec -T -e DOCUP_E2E=1 -e NO_COLOR=1 app ./vendor/bin/pest tests/Feature/Tls tests/Unit/Tls --colors=never --log-junit storage/logs/junit-tls.xml 2>&1 | tee /tmp/tls.log',
             ],
             'The edge upgrades plaintext to HTTPS' => [
                 'set -euo pipefail',

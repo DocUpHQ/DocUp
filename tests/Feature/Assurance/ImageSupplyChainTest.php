@@ -37,13 +37,6 @@ final class ImageSupplyChainTest extends TestCase
     private const array FIXTURES = ['deploy/Dockerfile.openldap'];
 
     /**
-     * The one base image that cannot carry a digest: the application image as
-     * compose names it on the machine that built it. Dockerfile.runner says
-     * why, at the line.
-     */
-    private const array UNPINNABLE = ['deploy/Dockerfile.runner' => 'docup-app:latest'];
-
-    /**
      * The one compose image with no tag beside its digest: Pebble publishes
      * only `latest`, and `latest` has moved on from it. compose.tls.yaml says
      * so at the line.
@@ -101,7 +94,7 @@ final class ImageSupplyChainTest extends TestCase
             }
         }
 
-        $this->assertSame(self::UNPINNABLE, $unpinned, 'a base image is a tag alone, so its bytes change whenever its publisher pushes');
+        $this->assertSame([], $unpinned, 'a base image is a tag alone, so its bytes change whenever its publisher pushes');
     }
 
     /**
@@ -185,7 +178,6 @@ final class ImageSupplyChainTest extends TestCase
         }
 
         $this->assertContains('/', $watched['docker-compose'] ?? [], 'Dependabot does not read the compose files');
-        $this->assertContains('docup-app', $ignored['docker'] ?? [], 'Dependabot looks up the local application image on Docker Hub');
 
         $used = [];
 
@@ -209,19 +201,26 @@ final class ImageSupplyChainTest extends TestCase
      */
     public function test_every_shipped_image_is_scanned_weekly_and_at_release(): void
     {
-        $shipped = array_values(array_diff(self::dockerfiles(), self::FIXTURES));
+        // An image is a Dockerfile and a stage. deploy/Dockerfile makes two;
+        // every other one makes its last stage, with no `target`.
+        $shipped = ['deploy/Dockerfile app', 'deploy/Dockerfile runner'];
 
-        $this->assertContains('deploy/Dockerfile.runner', $shipped, 'the list of Dockerfiles is being read from the wrong place');
+        foreach (array_diff(self::dockerfiles(), self::FIXTURES, ['deploy/Dockerfile']) as $dockerfile) {
+            $shipped[] = $dockerfile.' ';
+        }
+
+        $this->assertContains('deploy/Dockerfile.proxy ', $shipped, 'the list of Dockerfiles is being read from the wrong place');
+        $stages = array_column(self::fromLines('deploy/Dockerfile'), 1);
 
         foreach ([['.github/workflows/scanners.yml', 'trivy-images'], ['.github/workflows/release.yml', 'images']] as [$workflow, $job]) {
             $matrix = self::matrix($workflow, $job);
 
-            $this->assertEqualsCanonicalizing($shipped, array_column($matrix, 'dockerfile'), "{$workflow} `{$job}` does not scan every image an installation runs");
+            $scanned = array_map(static fn (array $entry): string => $entry['dockerfile'].' '.($entry['target'] ?? ''), $matrix);
 
-            foreach ($matrix as $entry) {
-                $expected = $entry['dockerfile'] === 'deploy/Dockerfile.runner' ? 'deploy/Dockerfile' : null;
+            $this->assertEqualsCanonicalizing($shipped, $scanned, "{$workflow} `{$job}` does not scan every image an installation runs");
 
-                $this->assertSame($expected, $entry['base'] ?? null, "{$workflow} builds {$entry['dockerfile']} on the wrong base");
+            foreach (array_filter(array_column($matrix, 'target')) as $target) {
+                $this->assertContains($target, $stages, "{$workflow} builds a stage deploy/Dockerfile does not have");
             }
         }
     }
@@ -387,18 +386,18 @@ final class ImageSupplyChainTest extends TestCase
     }
 
     /**
-     * The runner's base is built first, under the name its `FROM` uses, and
-     * nothing else is built twice. Run against a stand-in `docker`.
+     * The stage named is the stage built, and a Dockerfile with no stage to
+     * name is built to its end. Run against a stand-in `docker`.
      */
-    public function test_the_runner_is_built_on_the_application_image_it_names(): void
+    public function test_the_stage_that_is_named_is_the_one_built(): void
     {
         foreach (['.github/workflows/scanners.yml' => 'trivy-images', '.github/workflows/release.yml' => 'images'] as $workflow => $job) {
             $script = self::buildScript($workflow, $job);
 
             $this->assertSame(
-                "build -f deploy/Dockerfile -t docup-app:latest .\nbuild -f deploy/Dockerfile.runner -t docup:runner .\n",
-                $this->runBuild($script, 'deploy/Dockerfile.runner', 'docup:runner', 'deploy/Dockerfile'),
-                "{$workflow} does not build the runner's base first",
+                "build -f deploy/Dockerfile --target runner -t docup:runner .\n",
+                $this->runBuild($script, 'deploy/Dockerfile', 'docup:runner', 'runner'),
+                "{$workflow} does not build the stage it names",
             );
 
             $this->assertSame(
@@ -423,7 +422,7 @@ final class ImageSupplyChainTest extends TestCase
 
         // In the check itself, never a build argument, which `--build-arg`
         // overrides: the key apt trusts must not be one flag away.
-        $this->assertDoesNotMatchRegularExpression('/^\s*(ARG|ENV)\s[^\n]*'.self::DOCKER_APT_KEY.'/mi', self::read('deploy/Dockerfile.runner'), 'the fingerprint apt trusts can be overridden at build time');
+        $this->assertDoesNotMatchRegularExpression('/^\s*(ARG|ENV)\s[^\n]*'.self::DOCKER_APT_KEY.'/mi', self::read('deploy/Dockerfile'), 'the fingerprint apt trusts can be overridden at build time');
 
         [$check, $checked] = $this->keyCheck($run);
         $this->assertStringContainsString('fingerprint='.self::DOCKER_APT_KEY.' ', $check, "the check does not compare against Docker's fingerprint");
@@ -609,10 +608,10 @@ final class ImageSupplyChainTest extends TestCase
         return '';
     }
 
-    /** The RUN instruction in Dockerfile.runner that installs Docker's key, as one line. */
+    /** The RUN instruction in deploy/Dockerfile that installs Docker's key, as one line. */
     private static function runnerKeyInstruction(): string
     {
-        $joined = str_replace("\\\n", '', self::read('deploy/Dockerfile.runner'));
+        $joined = str_replace("\\\n", '', self::read('deploy/Dockerfile'));
 
         foreach (explode("\n", $joined) as $line) {
             if (str_starts_with($line, 'RUN ') && str_contains($line, 'download.docker.com/linux/debian/gpg')) {
@@ -675,7 +674,7 @@ final class ImageSupplyChainTest extends TestCase
     }
 
     /** Runs a Build step against a stand-in `docker`, and returns each call. */
-    private function runBuild(string $script, string $dockerfile, string $image, string $base): string
+    private function runBuild(string $script, string $dockerfile, string $image, string $target): string
     {
         file_put_contents($this->dir.'/calls', '');
         file_put_contents($this->dir.'/docker', "#!/bin/sh\nprintf '%s\\n' \"\$*\" >> '{$this->dir}/calls'\n");
@@ -686,7 +685,7 @@ final class ImageSupplyChainTest extends TestCase
             ->env([
                 'DOCKERFILE' => $dockerfile,
                 'IMAGE' => $image,
-                'BASE' => $base,
+                'TARGET' => $target,
                 'PATH' => $this->dir.':'.(string) getenv('PATH'),
             ])
             ->run(['bash', '--noprofile', '--norc', '-e', '-c', $script]);
