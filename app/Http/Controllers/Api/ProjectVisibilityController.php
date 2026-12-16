@@ -9,6 +9,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Api\Presenter;
 use App\Auth\AccessLevel;
+use App\Composition\LockedComponents;
 use App\Http\Controllers\Api\Concerns\ResolvesApiSubjects;
 use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
 use App\Models\Project;
@@ -55,6 +56,11 @@ final class ProjectVisibilityController
             $this->actor($request),
         );
 
-        return new JsonResponse(['data' => Presenter::project($updated)]);
+        return new JsonResponse([
+            'data' => Presenter::project($updated),
+            // §8.7.7's ceilings do not follow the project, so the caller is
+            // told which components still refuse the readers it now admits.
+            'locked_components' => (new LockedComponents)->in($updated),
+        ]);
     }
 }

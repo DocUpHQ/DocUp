@@ -41,6 +41,28 @@ admit anybody to a `restricted` version, however strong their identity.
 Use it for the one directory that must be listed explicitly. Use `members` for
 "our people only".
 
+### Pages that stay locked
+
+A component keeps its own level. An upload creates a component with the level
+its project has at that moment, and it does not follow the project afterwards.
+So if you publish while a project is private and then make the project and its
+version public, readers are still refused.
+
+DocUp tells you when that happens:
+
+- The project's page lists each component that still refuses readers the
+  project admits, with a button that opens it.
+- `PUT /api/v3/projects/{project}/visibility` and
+  `PUT /api/v3/projects/{project}/versions/{version}/visibility` answer with
+  `locked_components`, which is empty when there are none. Each entry names the
+  component, its level (`min_access`), and the level that would open it
+  (`opens_to`). `PUT /api/v3/components/{component}/min-access` makes the change.
+
+🛑 **Opening a component takes down every version it would open up**, in every
+project that shows it, until a person publishes that version again. That is
+deliberate: pages nobody outside could read should not appear because of a
+change made somewhere else.
+
 ## The decision, in order
 
 ```
