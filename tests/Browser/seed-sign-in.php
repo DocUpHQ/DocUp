@@ -29,6 +29,9 @@ use App\Support\Uuid;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
+use Laravel\Fortify\Contracts\TwoFactorAuthenticationProvider;
+use Laravel\Fortify\Fortify;
 
 require __DIR__.'/../../vendor/autoload.php';
 
@@ -64,8 +67,24 @@ DB::table('role_assignments')->insert([
     'updated_at' => now(),
 ]);
 
+// A second person, with two-factor authentication on, for the recovery code.
+$recoveryCode = bin2hex(random_bytes(5)).'-'.bin2hex(random_bytes(5));
+$withTwoFactor = User::query()->create([
+    'name' => 'Browser Two-factor',
+    'email' => 'browser-2fa-'.$suffix.'@example.com',
+    'password' => Hash::make($password),
+]);
+$withTwoFactor->forceFill([
+    'two_factor_secret' => Fortify::currentEncrypter()->encrypt(app(TwoFactorAuthenticationProvider::class)->generateSecretKey()),
+    'two_factor_recovery_codes' => Fortify::currentEncrypter()->encrypt(json_encode([$recoveryCode], JSON_THROW_ON_ERROR)),
+    'two_factor_confirmed_at' => now(),
+])->save();
+
 echo json_encode([
     'email' => $person->email,
     'password' => $password,
+    // What the e-mailed link carries.
+    'reset_token' => Password::broker()->createToken($person),
+    'two_factor' => ['email' => $withTwoFactor->email, 'recovery_code' => $recoveryCode],
     'organisation' => ['slug' => $organisation->slug, 'name' => $organisation->name],
 ], JSON_THROW_ON_ERROR), "\n";

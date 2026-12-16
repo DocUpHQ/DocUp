@@ -9,10 +9,11 @@ namespace App\Http\Responses;
 
 use App\Auth\SessionStamps;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 use Laravel\Fortify\Contracts\PasswordConfirmedResponse;
 use Laravel\Fortify\Fortify;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * What a confirmed password does: restart §8.13.5's step-up clock.
@@ -29,12 +30,17 @@ final class StepUpConfirmedResponse implements PasswordConfirmedResponse
     /**
      * @param  Request  $request
      */
-    public function toResponse($request): JsonResponse|RedirectResponse
+    public function toResponse($request): Response
     {
         $request->session()->put(SessionStamps::CONFIRMED_AT, now()->getTimestamp());
 
-        return $request->wantsJson()
-            ? new JsonResponse('', 201)
-            : redirect()->intended(Fortify::redirects('password-confirmation'));
+        if ($request->wantsJson()) {
+            return new JsonResponse('', 201);
+        }
+
+        // A full page load. The page posts with Inertia, and where the person
+        // was going may be a file, such as an audit export, which Inertia
+        // would try to read as a page.
+        return Inertia::location(redirect()->intended(Fortify::redirects('password-confirmation')));
     }
 }

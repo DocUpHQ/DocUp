@@ -174,3 +174,94 @@ test('a wrong password leaves the person on the login page with the error and an
         assert.equal(await page.inputValue('#password'), '')
     })
 })
+
+/*
+ * 🛑 RM-280: the ways back in. The feature tests post to these routes with the
+ * right fields, and every one passed while no page could be submitted. So
+ * these fill in what a person sees and nothing else.
+ */
+async function signIn(page, email, password) {
+    await page.goto(url('/login'))
+    await page.fill('#email', email)
+    await page.fill('#password', password)
+    await page.click('button[type=submit]')
+}
+
+const lands = (page, path) => page.waitForURL((target) => target.pathname === path, { timeout: 30_000 })
+
+test('a person who forgot their password asks for a link, sets a new one and signs in with it', { skip, timeout: 120_000 }, async () => {
+    const person = fixture()
+    const fresh = `${person.password}-changed`
+
+    await withPage(async (page) => {
+        await page.goto(url('/forgot-password'))
+        await page.fill('#email', person.email)
+        await page.click('button[type=submit]')
+        await page.getByRole('status').waitFor()
+
+        // A used or invented link says so, and offers another.
+        await page.goto(url(`/reset-password/not-a-token?email=${encodeURIComponent(person.email)}`))
+        await page.fill('#password', fresh)
+        await page.fill('#password_confirmation', fresh)
+        await page.click('button[type=submit]')
+        await page.getByRole('alert').getByRole('link').waitFor()
+    })
+
+    // Asking for a link replaces the one the fixture made, so this one is new.
+    const another = fixture()
+
+    await withPage(async (page) => {
+        await page.goto(url(`/reset-password/${another.reset_token}?email=${encodeURIComponent(another.email)}`))
+        await page.fill('#password', fresh)
+        await page.fill('#password_confirmation', `${fresh}-typo`)
+        await page.click('button[type=submit]')
+        await page.locator('#password-error').waitFor()
+
+        await page.fill('#password', fresh)
+        await page.fill('#password_confirmation', fresh)
+        await page.click('button[type=submit]')
+        await lands(page, '/login')
+
+        await signIn(page, another.email, fresh)
+        await lands(page, '/dashboard')
+    })
+})
+
+test('a person confirms their password, and a wrong one is said to be wrong', { skip, timeout: 120_000 }, async () => {
+    const person = fixture()
+
+    await withPage(async (page) => {
+        await signIn(page, person.email, person.password)
+        await lands(page, '/dashboard')
+        await page.goto(url('/user/confirm-password'))
+        await page.fill('#password', `${person.password}-wrong`)
+        await page.click('button[type=submit]')
+        await page.locator('#password-error').waitFor()
+
+        await page.fill('#password', person.password)
+        await page.click('button[type=submit]')
+        await lands(page, '/dashboard')
+    })
+})
+
+test('a person without their phone signs in with a recovery code', { skip, timeout: 120_000 }, async () => {
+    const person = fixture()
+
+    await withPage(async (page) => {
+        await signIn(page, person.two_factor.email, person.password)
+        await lands(page, '/two-factor-challenge')
+
+        await page.fill('#code', '000000')
+        await page.click('button[type=submit]')
+        await page.locator('#code-error').waitFor()
+
+        await page.locator('summary').click()
+        await page.fill('#recovery_code', 'not-a-code')
+        await page.click('button[type=submit]')
+        await page.locator('#recovery_code-error').waitFor()
+
+        await page.fill('#recovery_code', person.two_factor.recovery_code)
+        await page.click('button[type=submit]')
+        await lands(page, '/dashboard')
+    })
+})

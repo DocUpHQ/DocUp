@@ -122,12 +122,13 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
           rows="12"
           class="w-full rounded border border-gray-500 p-2 font-mono text-sm"
           :aria-invalid="errors.tokens ? 'true' : 'false'"
-          aria-describedby="theme-tokens-error"
+          :aria-describedby="errors.tokens ? 'theme-tokens-error' : undefined"
           spellcheck="false"
         ></textarea>
         <p
           v-if="errors.tokens"
           id="theme-tokens-error"
+          role="alert"
           class="text-sm text-red-700"
           data-testid="theme-tokens-error"
         >
@@ -249,7 +250,12 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
           type="text"
           class="w-full rounded border border-gray-500 p-1 text-sm"
         />
-        <p v-if="errors.publish" class="text-sm text-red-700" data-testid="theme-publish-error">
+        <p
+          v-if="errors.publish"
+          role="alert"
+          class="text-sm text-red-700"
+          data-testid="theme-publish-error"
+        >
           {{ errors.publish }}
         </p>
         <button
@@ -347,7 +353,12 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
           {{ t.upload }}
         </button>
       </form>
-      <p v-if="errors.file" class="mt-2 text-sm text-red-700" data-testid="theme-file-error">
+      <p
+        v-if="errors.file"
+        role="alert"
+        class="mt-2 text-sm text-red-700"
+        data-testid="theme-file-error"
+      >
         {{ errors.file }}
       </p>
       <ul class="mt-4 space-y-1 text-sm">

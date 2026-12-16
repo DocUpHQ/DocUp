@@ -163,6 +163,7 @@ final class FortifyServiceProvider extends ServiceProvider
             'installationName' => config('app.name', 'DocUp'),
             'branding' => $branding(),
             't' => __('auth.forgot'),
+            'status' => session('status'),
         ]));
 
         Fortify::resetPasswordView(fn (Request $request) => Inertia::render('Auth/ResetPassword', [

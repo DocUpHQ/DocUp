@@ -117,6 +117,7 @@ return [
         'password' => 'New password',
         'confirm' => 'Confirm new password',
         'submit' => 'Save password',
+        'ask_again' => 'Ask for a new link',
     ],
 
     /*

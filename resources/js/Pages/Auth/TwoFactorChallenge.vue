@@ -2,16 +2,21 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { Head } from '@inertiajs/vue3'
-//
+import { Head, useForm } from '@inertiajs/vue3'
+import FormField from '../../Components/FormField.vue'
+
 // Plain by intention: §8.14 makes branding a closed registry of design tokens,
-// and anything invented here would sit outside it. The forms
-// post to Fortify's own handlers, which own the password check, the TOTP
-// verification and the §8.13.5 throttling.
+// and anything invented here would sit outside it. The form posts to Fortify's
+// own handler, which owns the check and the §8.13.5 throttling.
 defineProps({
   installationName: { type: String, required: true },
   t: { type: Object, required: true },
 })
+
+// One or the other. Neither is `required`, because the browser would then
+// refuse to send a recovery code without the code the person cannot produce.
+const form = useForm({ code: '', recovery_code: '' })
+const submit = () => form.post('/two-factor-challenge', { onFinish: () => form.reset() })
 </script>
 
 <template>
@@ -21,33 +26,40 @@ defineProps({
     <h1 class="text-xl font-semibold">{{ t.title }}</h1>
     <p class="mt-2 text-sm text-gray-600">{{ t.intro }}</p>
 
-    <form class="mt-6 space-y-4" method="post" action="/two-factor-challenge">
-      <label class="block">
-        <span class="text-sm font-medium">{{ t.code }}</span>
-        <input
-          type="text"
-          name="code"
-          inputmode="numeric"
-          autocomplete="one-time-code"
-          required
-          class="mt-1 block w-full rounded border px-3 py-2"
-        />
-      </label>
+    <form
+      class="mt-6 space-y-4"
+      method="post"
+      action="/two-factor-challenge"
+      novalidate
+      @submit.prevent="submit"
+    >
+      <FormField
+        v-model="form.code"
+        :label="t.code"
+        name="code"
+        inputmode="numeric"
+        autocomplete="one-time-code"
+        :error="form.errors.code"
+      />
 
-      <details class="text-sm">
+      <details class="text-sm" :open="Boolean(form.errors.recovery_code)">
         <summary class="cursor-pointer text-gray-600">{{ t.recovery_prompt }}</summary>
-        <label class="mt-2 block">
-          <span class="text-sm font-medium">{{ t.recovery_code }}</span>
-          <input
-            type="text"
+        <div class="mt-2">
+          <FormField
+            v-model="form.recovery_code"
+            :label="t.recovery_code"
             name="recovery_code"
-            autocomplete="one-time-code"
-            class="mt-1 block w-full rounded border px-3 py-2"
+            autocomplete="off"
+            :error="form.errors.recovery_code"
           />
-        </label>
+        </div>
       </details>
 
-      <button type="submit" class="w-full rounded bg-gray-900 px-3 py-2 text-white">
+      <button
+        type="submit"
+        :disabled="form.processing"
+        class="w-full rounded bg-gray-900 px-3 py-2 text-white disabled:opacity-60"
+      >
         {{ t.submit }}
       </button>
     </form>

@@ -186,7 +186,7 @@ function done() {
       </div>
 
       <div v-else data-testid="recovery-codes">
-        <p class="rounded bg-green-50 p-4 text-sm text-green-900">
+        <p role="status" class="rounded bg-green-50 p-4 text-sm text-green-900">
           {{ t.enabled }}
         </p>
 
@@ -212,7 +212,12 @@ function done() {
       </div>
     </section>
 
-    <p v-if="error" class="mt-6 rounded bg-red-50 p-4 text-sm text-red-900" data-testid="error">
+    <p
+      v-if="error"
+      role="alert"
+      class="mt-6 rounded bg-red-50 p-4 text-sm text-red-900"
+      data-testid="error"
+    >
       {{ error }}
     </p>
   </main>
