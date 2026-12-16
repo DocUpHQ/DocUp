@@ -117,6 +117,63 @@ enum Provider: string
         };
     }
 
+    /**
+     * Where this provider's API is, for a repository or a credential on `$host`.
+     *
+     * 🛑 Built from the host DocUp stored and never from a payload. A payload
+     * field naming an API address would be an attacker-chosen destination for
+     * a credential, which is §8.9.4's rule about trusted request headers
+     * applied to the outbound direction.
+     *
+     * @return string|null null when the provider has no API DocUp knows
+     */
+    public function apiBase(string $host): ?string
+    {
+        if ($host === '') {
+            return null;
+        }
+
+        return match ($this) {
+            // GitHub.com's API is on a host of its own; Enterprise Server puts
+            // it under `/api/v3` on the same one.
+            self::GitHub => $host === 'github.com' ? 'https://api.github.com' : 'https://'.$host.'/api/v3',
+            self::Gitea, self::Forgejo => 'https://'.$host.'/api/v1',
+            self::BitbucketCloud => 'https://api.bitbucket.org',
+            self::GitLab, self::BitbucketServer => 'https://'.$host,
+            self::Generic => null,
+        };
+    }
+
+    /**
+     * The username git sends beside a token, when the operator gave none.
+     *
+     * The providers that ignore it still need one to be there. Bitbucket and
+     * GitLab do not ignore it, so one name for all of them refused every
+     * private repository on those two.
+     */
+    public function gitUsername(): string
+    {
+        return match ($this) {
+            self::BitbucketCloud, self::BitbucketServer => 'x-token-auth',
+            self::GitLab => 'oauth2',
+            default => 'x-access-token',
+        };
+    }
+
+    /** The provider's own name for itself, which no language translates. */
+    public function label(): string
+    {
+        return match ($this) {
+            self::GitHub => 'GitHub',
+            self::GitLab => 'GitLab',
+            self::BitbucketCloud => 'Bitbucket Cloud',
+            self::BitbucketServer => 'Bitbucket Data Center',
+            self::Gitea => 'Gitea',
+            self::Forgejo => 'Forgejo',
+            self::Generic => 'Git',
+        };
+    }
+
     /** The provider a well-known host implies, for attach-time convenience. */
     public static function forHost(string $host): self
     {

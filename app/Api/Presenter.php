@@ -35,6 +35,7 @@ use App\Models\ProjectVersion;
 use App\Models\ProjectVersionManifest;
 use App\Models\RedirectRule;
 use App\Models\Repository;
+use App\Models\RepositoryCredential;
 use App\Models\Team;
 use App\Models\TeamMember;
 use App\Models\ThemeAsset;
@@ -42,10 +43,12 @@ use App\Models\ThemeRevision;
 use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
+use App\Source\Hosting\ListedRepository;
 use App\Support\Uuid;
 use App\Versions\ExplicitVersionOrder;
 use App\Versions\VersionComparator;
 use App\Versions\VersioningScheme;
+use App\Webhooks\WebhookSetup;
 use Carbon\CarbonImmutable;
 
 /**
@@ -185,7 +188,75 @@ final class Presenter
             'submodules_enabled' => $repository->submodules_enabled,
             'state' => $repository->state,
             'webhook_state' => $repository->webhook_state,
+            'credential_id' => $repository->credential_id === null ? null : Uuid::toText($repository->credential_id),
             'created_at' => $repository->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * An account at a provider (§8.3.3).
+     *
+     * 🛑 Which server it is for, and nothing it was sealed from.
+     *
+     * @return array<string, mixed>
+     */
+    public static function repositoryCredential(RepositoryCredential $credential): array
+    {
+        return [
+            'id' => $credential->uuid,
+            'name' => $credential->display_name,
+            'kind' => $credential->kind->value,
+            'provider' => $credential->provider->value,
+            'host' => $credential->provider_host,
+            'state' => $credential->state,
+            'last_used_at' => $credential->last_used_at?->toJSON(),
+            'created_at' => $credential->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * An organisation, workspace or project an account can reach (§8.3.7).
+     *
+     * @return array<string, mixed>
+     */
+    public static function hostedOwner(string $name): array
+    {
+        return ['name' => $name];
+    }
+
+    /**
+     * A repository an account can reach, connected or not (§8.3.7).
+     *
+     * @return array<string, mixed>
+     */
+    public static function hostedRepository(ListedRepository $repository): array
+    {
+        return [
+            'provider_repo_id' => $repository->id,
+            'full_name' => $repository->fullName,
+            'clone_url' => $repository->cloneUrl,
+            'private' => $repository->private,
+            'archived' => $repository->archived,
+            'default_branch' => $repository->defaultBranch,
+            'description' => $repository->description,
+        ];
+    }
+
+    /**
+     * What setting up a webhook came to, and the values to add it with by hand
+     * (§8.3.6). The secret is never in here.
+     *
+     * @return array<string, mixed>
+     */
+    public static function webhookSetup(Repository $repository, WebhookSetup $setup): array
+    {
+        return [
+            'repository_id' => $repository->uuid,
+            'state' => $setup->state,
+            'reason' => $setup->refusal?->value,
+            'url' => $setup->address,
+            'content_type' => WebhookSetup::CONTENT_TYPE,
+            'events' => $setup->events,
         ];
     }
 

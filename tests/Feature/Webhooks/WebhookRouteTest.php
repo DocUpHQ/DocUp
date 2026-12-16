@@ -124,7 +124,7 @@ final class WebhookRouteTest extends TestCase
          * text the other test greps does not.
          */
         $this->assertSame(
-            WebhookSurface::management('api/v3'),
+            [...WebhookSurface::management('api/v3'), ...WebhookSurface::DASHBOARD],
             $managed,
             '§8.19.4: a registered webhook route outside the `_/` ingress namespace must be '
                 .'one of the management routes declared in Tests\Support\WebhookSurface',

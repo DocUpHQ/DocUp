@@ -15,6 +15,8 @@ use App\Builds\Runner\Spool;
 use App\Builds\Stage;
 use App\Composition\Components;
 use App\Composition\CompositionRejection;
+use App\Credentials\CredentialKind;
+use App\Credentials\CredentialVault;
 use App\Egress\DnsResolver;
 use App\Egress\Transport;
 use App\Models\Build;
@@ -58,7 +60,11 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
 
     private const COMMIT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9001122334';
 
+    private const string TOKEN = 'test-token-for-a-private-repository';
+
     private FakeRunner $runner;
+
+    private FakeTransport $transport;
 
     private ProjectVersion $version;
 
@@ -82,13 +88,13 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
 
         // The Plan stage resolves the branch to a commit over the network
         // (RefResolver); this is the advertisement a git server would send.
-        $transport = (new FakeTransport)->raw(
+        $this->transport = (new FakeTransport)->raw(
             self::CLONE_URL.'/info/refs?service=git-upload-pack',
             self::advertisement(self::COMMIT, 'main'),
             200,
             ['content-type' => ['application/x-git-upload-pack-advertisement']],
         );
-        $this->app->instance(Transport::class, $transport);
+        $this->app->instance(Transport::class, $this->transport);
         $this->app->instance(DnsResolver::class, (new FakeDnsResolver)->stable('github.com', ['140.82.112.3']));
 
         $context = app(OrganisationContext::class);
@@ -462,6 +468,90 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->assertIsArray($payload);
         $this->assertFalse($payload['published']);
         $this->assertSame('pinned', $payload['refusal']);
+    }
+
+    /**
+     * 🛑 §8.3.1: "public and private repositories". The plan, which pins the
+     * branch before anything is fetched, reads the repository with the same
+     * login the fetch does. It used to ask anonymously, and a private
+     * repository was refused there (RM-286).
+     *
+     * On Bitbucket, which unlike GitHub refuses a token sent with any other
+     * username.
+     */
+    public function test_a_private_repository_is_planned_and_fetched_with_its_login(): void
+    {
+        // No default branch recorded, so the plan has to ask for that too.
+        $this->makePrivate(['default_branch' => null]);
+
+        [, $build] = $this->build();
+
+        $this->assertSame('published', $build->state, $this->explain($build));
+
+        $asked = array_column($this->transport->requests, 'headers');
+        $this->assertCount(2, $asked, 'the default branch, then its commit');
+
+        foreach ($asked as $headers) {
+            $this->assertSame('Basic '.base64_encode('x-token-auth:'.self::TOKEN), $headers['Authorization'] ?? null);
+        }
+
+        $this->assertSame(['x-token-auth'], $this->gitUsernames());
+    }
+
+    /**
+     * 🛑 §8.5.10: a pull request's build receives "no secrets at all". Planning
+     * runs none of its code, and follows the same rule, so there is one answer
+     * to whether such a build ever used the credential.
+     */
+    public function test_a_pull_requests_build_reads_nothing_with_the_credential(): void
+    {
+        $this->makePrivate();
+        $this->version->forceFill(['kind' => 'preview'])->save();
+        $this->repository->credential?->forceFill(['last_used_at' => null])->save();
+
+        $request = app(BuildTrigger::class)->record(
+            version: $this->version,
+            trigger: 'manual',
+            componentId: $this->component->id,
+        );
+        app(BuildPipeline::class)->run($request, waitSeconds: 20);
+
+        $this->assertNotSame([], $this->transport->requests);
+
+        foreach ($this->transport->requests as $sent) {
+            $this->assertArrayNotHasKey('Authorization', $sent['headers']);
+        }
+
+        $this->assertSame([null], $this->gitUsernames());
+        $this->assertNull($this->repository->refresh()->credential?->last_used_at, 'the vault was never opened');
+    }
+
+    /** @param  array<string, mixed>  $change  more of the repository's columns */
+    private function makePrivate(array $change = []): void
+    {
+        $credential = app(CredentialVault::class)->store(
+            $this->repository->organisation_id,
+            CredentialKind::PersonalAccessToken,
+            Provider::BitbucketCloud,
+            'bitbucket.org',
+            'Handbook',
+            ['token' => self::TOKEN],
+        );
+
+        $this->repository->forceFill([
+            'provider' => Provider::BitbucketCloud,
+            'provider_host' => 'bitbucket.org',
+            'credential_id' => $credential->id,
+            ...$change,
+        ])->save();
+    }
+
+    /** @return list<string|null> the username each fetch was handed, null for none */
+    private function gitUsernames(): array
+    {
+        $fetches = array_filter($this->runner->jobs(), static fn (array $job): bool => $job['stage'] === Stage::Fetch->value);
+
+        return array_values(array_unique(array_column($fetches, 'git_username')));
     }
 
     /**

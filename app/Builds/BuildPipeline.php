@@ -39,7 +39,6 @@ use App\Config\DocupConfig;
 use App\Config\HtmlContext;
 use App\Config\ShellSemantics;
 use App\Config\YamlGate;
-use App\Credentials\CredentialVault;
 use App\Credentials\SecretRedactor;
 use App\Logging\RequestId;
 use App\Metrics\BuildDurations;
@@ -53,6 +52,8 @@ use App\Models\ComponentSource;
 use App\Models\ProjectVersion;
 use App\Models\Repository;
 use App\Search\SearchRanking;
+use App\Source\GitLogin;
+use App\Source\GitLogins;
 use App\Support\Uuid;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -83,7 +84,7 @@ final class BuildPipeline
      * @param  RefResolver  $refs  a ref's commit, and a repository's default branch
      * @param  Spool  $spool  the job directory the runner works from
      * @param  Publisher  $publisher  publishes what a build produced
-     * @param  CredentialVault  $vault  opens a repository's credential for the fetch
+     * @param  GitLogins  $logins  a repository's credential, as the git login it is
      * @param  SecretRedactor  $redactor  keeps the build's secrets out of its log
      * @param  SandboxPolicy|null  $policy  null for the configured one
      * @param  Dispatcher|null  $dispatcher  null for the configured one
@@ -99,7 +100,7 @@ final class BuildPipeline
         private readonly RefResolver $refs,
         private readonly Spool $spool,
         private readonly Publisher $publisher,
-        private readonly CredentialVault $vault,
+        private readonly GitLogins $logins,
         private readonly SecretRedactor $redactor,
         ?SandboxPolicy $policy = null,
         ?Dispatcher $dispatcher = null,
@@ -232,8 +233,8 @@ final class BuildPipeline
         // build should exist (§8.5.2).
         try {
             $plan = $slots === []
-                ? $this->resolvePlan($version, $source, $repository)
-                : $this->resolveComposedPlan($version, $slots);
+                ? $this->resolvePlan($version, $source, $repository, $request)
+                : $this->resolveComposedPlan($version, $slots, $request);
         } catch (BuildFailure $failure) {
             $request->settle('failed', $failure->identifier());
 
@@ -889,10 +890,11 @@ final class BuildPipeline
      *
      * @throws BuildFailure
      */
-    private function resolvePlan(ProjectVersion $version, ComponentSource $source, Repository $repository): BuildPlan
+    private function resolvePlan(ProjectVersion $version, ComponentSource $source, Repository $repository, BuildRequest $request): BuildPlan
     {
-        $ref = $this->refFor($source, $repository);
-        $sha = $this->refs->resolve($repository->clone_url, $ref);
+        $login = $this->planningLogin($repository, $request);
+        $ref = $this->refFor($source, $repository, $login);
+        $sha = $this->refs->resolve($repository->clone_url, $ref, $login);
 
         return new BuildPlan(
             versionId: $version->id,
@@ -2417,31 +2419,27 @@ final class BuildPipeline
             return null;
         }
 
-        $credential = $repository->credential;
-
-        if ($credential === null) {
-            return null;
-        }
-
-        $opened = $this->vault->open($credential);
-
-        $username = isset($opened['username']) ? $opened['username']->reveal() : 'x-access-token';
-        $secret = $opened['token'] ?? $opened['access_token'] ?? null;
-
-        if ($secret === null) {
-            return null;
-        }
-
-        return "username={$username}\npassword={$secret->reveal()}\n";
+        return $this->logins->for($repository)?->helperAnswer();
     }
 
-    private function refFor(ComponentSource $source, Repository $repository): string
+    /**
+     * The login the plan reads a repository's refs with, or null.
+     *
+     * 🛑 §8.5.10 again, and one rule for the whole build: what
+     * {@see credentialFor()} withholds from the fetch is not used here either.
+     */
+    private function planningLogin(Repository $repository, BuildRequest $request): ?GitLogin
+    {
+        return $request->untrustedSource() ? null : $this->logins->for($repository);
+    }
+
+    private function refFor(ComponentSource $source, Repository $repository, ?GitLogin $login): string
     {
         if (is_string($repository->default_branch) && $repository->default_branch !== '') {
             return $repository->default_branch;
         }
 
-        return $this->refs->defaultBranch($repository->clone_url)
+        return $this->refs->defaultBranch($repository->clone_url, $login)
             ?? throw BuildFailure::of(FailureClass::Source, 'no_default_branch', Stage::Plan);
     }
 
@@ -2533,18 +2531,19 @@ final class BuildPipeline
      *
      * @throws BuildFailure
      */
-    private function resolveComposedPlan(ProjectVersion $version, array $slots): BuildPlan
+    private function resolveComposedPlan(ProjectVersion $version, array $slots, BuildRequest $request): BuildPlan
     {
         $sources = [];
 
         foreach ($slots as $slot) {
-            $ref = $this->refFor($slot->source, $slot->repository);
+            $login = $this->planningLogin($slot->repository, $request);
+            $ref = $this->refFor($slot->source, $slot->repository, $login);
 
             $sources[] = [
                 'source_id' => $slot->source->id,
                 'repository_id' => $slot->repository->id,
                 'ref' => $ref,
-                'commit_sha' => $this->refs->resolve($slot->repository->clone_url, $ref),
+                'commit_sha' => $this->refs->resolve($slot->repository->clone_url, $ref, $login),
                 'source_path' => $slot->source->source_path,
             ];
         }

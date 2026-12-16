@@ -9,6 +9,7 @@ import { Head } from '@inertiajs/vue3'
 defineProps({
   organisation: { type: Object, required: true },
   projects: { type: Array, required: true },
+  can_manage_repositories: { type: Boolean, default: false },
   t: { type: Object, required: true },
 })
 </script>
@@ -18,6 +19,12 @@ defineProps({
 
   <main class="mx-auto max-w-3xl p-8">
     <h1 class="text-2xl font-semibold">{{ organisation.name }}</h1>
+
+    <p v-if="can_manage_repositories" class="mt-2">
+      <a :href="`/o/${organisation.slug}/repositories`" class="text-sm underline">{{
+        t.repositories
+      }}</a>
+    </p>
 
     <ul v-if="projects.length" class="mt-6 divide-y">
       <li v-for="project in projects" :key="project.uuid" class="py-3">

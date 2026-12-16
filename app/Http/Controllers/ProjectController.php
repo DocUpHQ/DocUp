@@ -59,6 +59,10 @@ final class ProjectController
                 'name' => $project->name,
                 'visibility' => $project->visibility->value,
             ])->all(),
+            'can_manage_repositories' => $request->user()?->can(
+                Capability::OrganisationRepositoryManage->value,
+                $organisation->id,
+            ) === true,
             // §9.5.2: the page's copy comes from the message file (RM-71).
             't' => __('dashboard.projects'),
         ]);

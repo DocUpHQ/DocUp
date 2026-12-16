@@ -16,9 +16,11 @@ use App\Http\Middleware\AuthenticateApiToken;
 use App\Models\ApiToken;
 use App\Models\ComponentSource;
 use App\Models\Repository;
+use App\Models\RepositoryCredential;
 use App\Source\GitUrlPolicy;
 use App\Source\Provider;
 use App\Source\RepositoryConnector;
+use App\Webhooks\WebhookProvisioner;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -32,19 +34,24 @@ use Illuminate\Http\Request;
  * pre-validated the URL would be a second opinion about what a safe remote is.
  * The one that is wrong is the one somebody updates.
  *
- * 🛑 The credential is deliberately **not** accepted here. §8.5.7 keeps
- * repository credentials in the sealed vault with their own write path, and a
- * field on this endpoint would mean a secret in a request body that §8.19.1's
- * OpenAPI document publishes the shape of. Connecting a private repository is
- * two calls, and the second one is the vault's.
+ * 🛑 A token is deliberately **not** accepted here. §8.5.7 keeps credentials in
+ * the sealed vault with a write path of their own, which is
+ * {@see RepositoryCredentialController}. Connecting a private repository is two
+ * calls, and this one takes the first one's identifier.
  */
 final class RepositoryController
 {
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
-    /** @param  RepositoryConnector  $connector  connects a repository once (§8.3.2) */
-    public function __construct(private readonly RepositoryConnector $connector) {}
+    /**
+     * @param  RepositoryConnector  $connector  connects a repository once (§8.3.2)
+     * @param  WebhookProvisioner  $webhooks  sets up its webhook (§8.3.6)
+     */
+    public function __construct(
+        private readonly RepositoryConnector $connector,
+        private readonly WebhookProvisioner $webhooks,
+    ) {}
 
     /** The token's organisation's source repositories (§8.3). */
     public function index(Request $request): JsonResponse
@@ -57,7 +64,14 @@ final class RepositoryController
         ]);
     }
 
-    /** Connect a repository (§8.3.4, §8.3.8). */
+    /**
+     * Connect a repository (§8.3.4, §8.3.8), and set up its webhook where the
+     * credential permits (§8.3.6).
+     *
+     * `webhook_state` says how that went. The signing secret is not in this
+     * answer: {@see RepositoryWebhookController} gives the manual steps, and
+     * makes a secret to paste when it is asked for a new one.
+     */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -70,6 +84,7 @@ final class RepositoryController
             'provider' => ['sometimes', 'string'],
             'provider_repo_id' => ['sometimes', 'nullable', 'string', 'max:255'],
             'submodules_enabled' => ['sometimes', 'boolean'],
+            'credential_id' => ['sometimes', 'nullable', 'string', 'max:36'],
         ]);
 
         $provider = null;
@@ -105,8 +120,15 @@ final class RepositoryController
             providerRepoId: isset($validated['provider_repo_id'])
                 ? (string) $validated['provider_repo_id']
                 : null,
+            // Another organisation's credential is a 404, as any row of its is.
+            credential: isset($validated['credential_id'])
+                ? $this->locate(RepositoryCredential::class, (string) $validated['credential_id'])
+                : null,
             submodulesEnabled: (bool) ($validated['submodules_enabled'] ?? false),
+            actorId: $this->actor($request),
         );
+
+        $this->webhooks->afterConnecting($repository, $this->actor($request));
 
         return new JsonResponse(['data' => Presenter::repository($repository)], 201);
     }

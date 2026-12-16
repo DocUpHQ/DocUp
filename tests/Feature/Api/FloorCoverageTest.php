@@ -88,6 +88,10 @@ final class FloorCoverageTest extends TestCase
      */
     private const BEYOND_THE_FLOOR = [
         'api/v3' => 'the discovery document',
+        'repositories/*/webhook' => '§8.3.6 provisioning the webhook a push arrives through',
+        'repository-credentials' => '§8.3.3 the accounts private repositories are read with',
+        'repository-credentials/*/owners' => '§8.3.7 the organisations or workspaces an account reaches',
+        'repository-credentials/*/repositories' => '§8.3.7 the repositories an account reaches',
         'projects/*/policy-simulations' => "§8.12.25's simulator, which §8.19.1's parity clause required",
         // RM-19 (D1-01): what an operator needs to brand without code.
         'projects/*/theme-revisions/*/preview' => "§8.14.6's preview before publish, on one version",

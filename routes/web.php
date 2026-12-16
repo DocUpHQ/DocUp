@@ -17,6 +17,9 @@ use App\Http\Controllers\Installation\DisallowCrawlingController;
 use App\Http\Controllers\Installation\IndexController as InstallationIndexController;
 use App\Http\Controllers\InvitationAcceptanceController;
 use App\Http\Controllers\MfaEnrolmentController;
+use App\Http\Controllers\Organisations\RepositoriesController;
+use App\Http\Controllers\Organisations\RepositoryWebhookController;
+use App\Http\Controllers\Organisations\SourceAccountController;
 use App\Http\Controllers\PolicySimulatorController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\Projects\AccessBindingController;
@@ -328,6 +331,19 @@ Route::middleware(['auth', 'tenant'])
     ->name('organisations.')
     ->group(function (): void {
         Route::get('projects', [ProjectController::class, 'index'])->name('projects.index');
+
+        /*
+         * §8.3's repositories, and the accounts they are read with (RM-39).
+         * §8.13.5's routine window on every write: a stored token reads
+         * private source for as long as it lives.
+         */
+        Route::get('repositories', [RepositoriesController::class, 'index'])->name('repositories.index');
+        Route::middleware('stepup:'.Capability::OrganisationRepositoryManage->value)->group(function (): void {
+            Route::post('repositories', [RepositoriesController::class, 'store'])->name('repositories.store');
+            Route::post('repositories/{repository}/webhook', [RepositoryWebhookController::class, 'store'])->name('repositories.webhook.store');
+            Route::post('source-accounts', [SourceAccountController::class, 'store'])->name('source-accounts.store');
+            Route::delete('source-accounts/{account}', [SourceAccountController::class, 'destroy'])->name('source-accounts.destroy');
+        });
         Route::get('projects/{project}', [ProjectController::class, 'show'])->name('projects.show');
 
         // 🛑 §8.13.5 puts visibility in the 5-minute step-up window: §8.2.10

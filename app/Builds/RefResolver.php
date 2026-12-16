@@ -10,6 +10,7 @@ namespace App\Builds;
 use App\Egress\EgressRefused;
 use App\Egress\EgressRejection;
 use App\Egress\HardenedEgressClient;
+use App\Source\GitLogin;
 
 /**
  * `git ls-remote`, without git and without a container (§8.5.1).
@@ -55,12 +56,13 @@ final readonly class RefResolver
      *
      * @param  string  $cloneUrl  the canonical `https://` form from `RepositoryUrl`
      * @param  string  $ref  a branch or tag name, unqualified (`main`, `v2.1`)
+     * @param  GitLogin|null  $login  what a private repository is read with
      *
      * @throws BuildFailure when the ref cannot be resolved
      */
-    public function resolve(string $cloneUrl, string $ref): string
+    public function resolve(string $cloneUrl, string $ref, ?GitLogin $login = null): string
     {
-        $refs = $this->advertise($cloneUrl);
+        $refs = $this->advertise($cloneUrl, $login);
 
         /*
          * Branch before tag. A repository with both `refs/heads/v2` and
@@ -97,10 +99,12 @@ final readonly class RefResolver
      * repository old enough to say `master`, and wrong invisibly: the build
      * would fail with "ref not found" on a repository that has a perfectly
      * good default.
+     *
+     * @param  GitLogin|null  $login  what a private repository is read with
      */
-    public function defaultBranch(string $cloneUrl): ?string
+    public function defaultBranch(string $cloneUrl, ?GitLogin $login = null): ?string
     {
-        $refs = $this->advertise($cloneUrl);
+        $refs = $this->advertise($cloneUrl, $login);
 
         foreach (array_keys($refs) as $name) {
             if (str_starts_with($name, 'symref=HEAD:refs/heads/')) {
@@ -114,12 +118,13 @@ final readonly class RefResolver
     /**
      * The ref advertisement, parsed.
      *
+     * @param  GitLogin|null  $login  what a private repository is read with
      * @return array<string, string> ref name => commit SHA, plus any
      *                               `symref=` capability as a pseudo-entry
      *
      * @throws BuildFailure
      */
-    public function advertise(string $cloneUrl): array
+    public function advertise(string $cloneUrl, ?GitLogin $login = null): array
     {
         $url = rtrim($cloneUrl, '/').'/info/refs?service=git-upload-pack';
 
@@ -130,6 +135,10 @@ final readonly class RefResolver
                 // and whose parse would produce nonsense rather than an error.
                 'Accept' => 'application/x-git-upload-pack-advertisement',
                 'User-Agent' => 'git/2.0 (DocUp)',
+
+                // To the repository's own host and nowhere else: the egress
+                // client follows no redirect (§8.3.9).
+                ...($login === null ? [] : ['Authorization' => $login->authorization()]),
 
                 /*
                  * 🛑 Protocol v1, deliberately, and NOT `Git-Protocol:

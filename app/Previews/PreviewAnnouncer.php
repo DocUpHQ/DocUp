@@ -9,7 +9,6 @@ namespace App\Previews;
 
 use App\Audit\ActorType;
 use App\Audit\Audit;
-use App\Credentials\CredentialKind;
 use App\Credentials\CredentialVault;
 use App\Credentials\SecretString;
 use App\Egress\EgressResponse;
@@ -129,7 +128,7 @@ final readonly class PreviewAnnouncer
         AnnouncementState $state,
     ): AnnouncementOutcome {
         $dialect = self::dialectFor($repository->provider);
-        $apiBase = self::apiBaseFor($repository);
+        $apiBase = $repository->provider->apiBase($repository->provider_host);
 
         if (! $dialect instanceof Dialect || $apiBase === null) {
             $this->record($preview, $state, AnnouncementOutcome::Unsupported, [
@@ -285,20 +284,7 @@ final readonly class PreviewAnnouncer
             return null;
         }
 
-        $field = match ($credential->kind) {
-            CredentialKind::PersonalAccessToken => 'token',
-            CredentialKind::OAuth => 'access_token',
-            CredentialKind::GitHubApp, CredentialKind::DeployKey => null,
-        };
-
-        if ($field === null) {
-            return null;
-        }
-
-        $opened = $this->vault->open($credential);
-        $token = $opened[$field] ?? null;
-
-        return $token instanceof SecretString && ! $token->isEmpty() ? $token : null;
+        return $this->vault->apiToken($credential);
     }
 
     /** The preview's URL, through §8.20.1's one derivation. */
@@ -373,40 +359,6 @@ final readonly class PreviewAnnouncer
             Provider::GitLab => new GitLabDialect,
             Provider::BitbucketCloud => new BitbucketCloudDialect,
             Provider::BitbucketServer => new BitbucketServerDialect,
-            Provider::Generic => null,
-        };
-    }
-
-    /**
-     * Where the provider's API lives, from the repository's own host.
-     *
-     * 🛑 From `repositories.provider_host`, never from a payload. The host
-     * is what DocUp recorded when the repository was connected; a payload
-     * field naming an API base would be an attacker-chosen destination for a
-     * credential, which is §8.9.4's rule about trusted request headers
-     * applied to the outbound direction.
-     */
-    private static function apiBaseFor(Repository $repository): ?string
-    {
-        $host = $repository->provider_host;
-
-        if ($host === '') {
-            return null;
-        }
-
-        return match ($repository->provider) {
-            /*
-             * GitHub.com's API is on a different host; Enterprise Server
-             * puts it under `/api/v3` on the same one. Gitea and Forgejo use
-             * `/api/v1`, which is the only reason `GitHubDialect` does not
-             * hard-code a prefix.
-             */
-            Provider::GitHub => $host === 'github.com'
-                ? 'https://api.github.com'
-                : 'https://'.$host.'/api/v3',
-            Provider::Gitea, Provider::Forgejo => 'https://'.$host.'/api/v1',
-            Provider::BitbucketCloud => 'https://api.bitbucket.org',
-            Provider::GitLab, Provider::BitbucketServer => 'https://'.$host,
             Provider::Generic => null,
         };
     }
