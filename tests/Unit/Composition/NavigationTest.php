@@ -155,12 +155,36 @@ final class NavigationTest extends TestCase
             [['include' => 'glossary']],
             ['glossary' => NavFragment::empty()],
             ['glossary' => true],
+            ['glossary' => 'reference/glossary'],
         );
 
         $this->assertCount(1, $nodes);
         $this->assertSame('glossary', $nodes[0]->label);
-        $this->assertNull($nodes[0]->href);
+        $this->assertSame('reference/glossary/', $nodes[0]->href);
         $this->assertSame([], $nodes[0]->children);
+    }
+
+    /**
+     * 🛑 RM-296: every way a component without a menu gets a heading gives that
+     * heading a link to the component's root, because §8.12.9's filter judges
+     * links and a name alone would reach a reader who may not open it.
+     */
+    public function test_a_component_with_no_menu_always_links_to_its_own_root(): void
+    {
+        $fragments = [
+            'handbook' => NavFragment::normalise([['label' => 'Intro', 'href' => 'intro.html']]),
+            'private' => NavFragment::empty(),
+            'cover' => NavFragment::empty(),
+        ];
+        $required = ['handbook' => true, 'private' => true, 'cover' => true];
+        $roots = ['handbook' => 'handbook', 'private' => 'private', 'cover' => ''];
+
+        $unarranged = LayoutTree::splice(null, $fragments, $required, $roots);
+        $this->assertSame([null, 'private/', ''], array_map(static fn (NavNode $node): ?string => $node->href, $unarranged));
+
+        $named = LayoutTree::splice([['include' => 'private', 'label' => 'Staff only']], $fragments, $required, $roots);
+        $this->assertSame('Staff only', $named[0]->label);
+        $this->assertSame('private/', $named[0]->href);
     }
 
     /**
@@ -174,6 +198,7 @@ final class NavigationTest extends TestCase
                 [['include' => 'glossary']],
                 [],
                 ['glossary' => true],
+                [],
             );
 
             $this->fail('§8.7.6 fails the publish on a required include that cannot resolve');
@@ -189,6 +214,7 @@ final class NavigationTest extends TestCase
             [['label' => 'Topic', 'children' => [['include' => 'glossary']]]],
             [],
             ['glossary' => false],
+            [],
         );
 
         $this->assertCount(1, $nodes);
@@ -207,7 +233,7 @@ final class NavigationTest extends TestCase
     {
         $fragment = NavFragment::normalise([['label' => 'Intro', 'href' => 'intro.html']]);
 
-        $nodes = LayoutTree::splice(null, ['only' => $fragment], ['only' => true]);
+        $nodes = LayoutTree::splice(null, ['only' => $fragment], ['only' => true], ['only' => '']);
 
         $this->assertCount(1, $nodes);
         $this->assertSame('Intro', $nodes[0]->label);
@@ -223,6 +249,7 @@ final class NavigationTest extends TestCase
                 'glossary' => NavFragment::normalise([['label' => 'Terms', 'href' => 'terms.html']]),
             ],
             ['handbook' => true, 'glossary' => true],
+            ['handbook' => '', 'glossary' => 'glossary'],
         );
 
         $this->assertSame(['handbook', 'glossary'], array_map(
@@ -246,6 +273,7 @@ final class NavigationTest extends TestCase
                 ['label' => 'Status', 'link' => 'https://status.example.com'],
                 ['label' => 'Script', 'link' => 'javascript:alert(1)'],
             ],
+            [],
             [],
             [],
         );

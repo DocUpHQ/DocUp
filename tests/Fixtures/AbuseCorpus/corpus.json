@@ -4168,6 +4168,14 @@
       "input": "a hostname whose label is wholly Cyrillic and reads as ASCII (аррӏе.com, 'apple'), typed or pre-encoded as punycode",
       "expect": "reject-at-save",
       "note": "B-41 (review of 2026-12-10), RM-117. Hostname checked mixed scripts only, so a single-script look-alike passed normalisation; ICU's whole-script check has been a no-op since ICU 58. Expected: a label whose every non-ASCII character is UTS 39-confusable with an ASCII letter or digit is refused as domain.host_confusable, in either spelling; a label with one character that has no ASCII double stands."
+    },
+    {
+      "id": "composition-017",
+      "category": "composition",
+      "defends": "8.12.21",
+      "input": "GET /_/addons?path=/en/v1/ for a public page of a version that also mounts a min_access=restricted component with no menu of its own, anonymously and as a member who may not read it",
+      "expect": "absent_from_page_data",
+      "note": "RM-296. The navigation filter judged links, and a component with no menu was a name without one, so its name passed. The cross-reference map was not filtered at all, and gave its name and its address. Expected: neither list holds a component the reader may not open, and both still hold the ones they may."
     }
   ]
 }

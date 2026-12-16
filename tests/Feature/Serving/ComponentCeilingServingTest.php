@@ -526,6 +526,57 @@ final class ComponentCeilingServingTest extends TestCase
     }
 
     /**
+     * 🛑 RM-296: the page data names no component the reader may not open, and
+     * still names the ones they may.
+     *
+     * None of these components has a menu of its own, so each is a heading. The
+     * second half stores the tree as it was published before headings had a
+     * link: a name nothing can judge is left out, whoever it belongs to.
+     */
+    public function test_the_page_data_names_no_component_the_reader_may_not_open(): void
+    {
+        $this->composeThenDeclassify();
+
+        $member = $this->asMember();
+        $address = AddonsContract::PATH.'?path='.urlencode('/en/v1/');
+
+        $everybody = [$this->parts['handbook']->key];
+        $members = [$this->parts['handbook']->key, $this->parts['staff']->key];
+
+        $this->assertSame($everybody, $this->navigationLabels($address, []));
+        $this->assertSame($members, $this->navigationLabels($address, $member));
+
+        // The cross-reference map is a name and an address for each.
+        $this->assertEqualsCanonicalizing($everybody, array_keys((array) $this->read($address)->json('cross_references')));
+        $this->assertEqualsCanonicalizing($members, array_keys((array) $this->read($address, $member)->json('cross_references')));
+
+        DB::table('project_version_manifests')
+            ->where('project_version_id', $this->version->id)
+            ->update(['nav_json' => json_encode(['nodes' => [['label' => $this->parts['internal']->key]]])]);
+        Cache::flush();
+
+        $this->assertSame([], $this->navigationLabels($address, $member));
+    }
+
+    /**
+     * @param  array<string, string>  $cookies
+     * @return list<string>
+     */
+    private function navigationLabels(string $address, array $cookies): array
+    {
+        $response = $this->read($address, $cookies);
+        $response->assertOk();
+
+        $nodes = $response->json('navigation');
+        $this->assertIsArray($nodes);
+
+        $labels = array_map(static fn (mixed $node): string => is_array($node) && is_string($node['label'] ?? null) ? $node['label'] : '?', $nodes);
+        sort($labels);
+
+        return $labels;
+    }
+
+    /**
      * 🛑 S1-11's ceiling half: `/_/x/{component}` applies §8.7.7 too.
      *
      * The cross-reference namespace once made no decision at all, so it
