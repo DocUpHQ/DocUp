@@ -46,6 +46,7 @@ enum NotificationEvent: string
     case DomainVerificationFailing = 'domain.verification_failing';
     case DomainVerificationExpiring = 'domain.verification_expiring';
     case CertificateIssuanceFailing = 'certificate.issuance_failing';
+    case WildcardExpiring = 'certificate.wildcard_expiring';
 
     // -------------------------------------------------------------- limits
     case QuotaExceeded = 'quota.exceeded';
@@ -113,7 +114,10 @@ enum NotificationEvent: string
             self::PasswordReset,
             self::MfaEnrolled,
             self::AuditExportReady,
-            self::ErasureCompleted => false,
+            self::ErasureCompleted,
+
+            // Belongs to no organisation, and every endpoint belongs to one.
+            self::WildcardExpiring => false,
 
             self::BuildFailed,
             self::BuildRecovered,
@@ -168,6 +172,7 @@ enum NotificationEvent: string
             self::DomainVerificationFailing,
             self::DomainVerificationExpiring,
             self::CertificateIssuanceFailing,
+            self::WildcardExpiring,
             self::MemberInvited,
             self::PasswordReset,
             self::MfaEnrolled,
@@ -197,6 +202,7 @@ enum NotificationEvent: string
             self::DomainVerificationFailing => 'A verified domain stopped verifying (§8.10.6).',
             self::DomainVerificationExpiring => 'A domain claim is approaching expiry.',
             self::CertificateIssuanceFailing => 'Certificate issuance or renewal is failing (§8.11).',
+            self::WildcardExpiring => 'The certificate for this installation\'s own addresses needs renewing (§8.10.10).',
             self::QuotaExceeded => 'A configured quota was exceeded.',
             self::MemberInvited => 'Somebody was invited to an organisation.',
             self::PasswordReset => 'Your password was reset.',
@@ -235,6 +241,7 @@ enum NotificationEvent: string
             self::QuotaExceeded,
             self::PolicyReachabilityChanged => NotificationAudience::ProjectOwners,
 
+            self::WildcardExpiring,
             self::BreakGlassOpened => NotificationAudience::InstallationOwners,
 
             self::DomainVerificationFailing,
@@ -263,10 +270,12 @@ enum NotificationEvent: string
      * because a notice that their password changed is worth nothing if
      * whoever changed it could have turned it off. And nobody else may ask
      * for it, which a subscription would be.
+     *
+     * Nor where it belongs to no organisation: a subscription is made in one.
      */
     public function isSubscribable(): bool
     {
-        return $this->defaultAudience() !== NotificationAudience::Subject;
+        return $this !== self::WildcardExpiring && $this->defaultAudience() !== NotificationAudience::Subject;
     }
 
     /** @return list<self> the events a person may subscribe to */

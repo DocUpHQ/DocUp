@@ -359,10 +359,13 @@ final class OutgoingWebhookTest extends TestCase
         [$organisation] = $this->tenant();
 
         foreach (NotificationEvent::cases() as $event) {
+            // Break-glass happens in an organisation, whose endpoints may hear it.
+            $ofNoOrganisation = $event === NotificationEvent::WildcardExpiring;
+
             $this->assertSame(
-                $event->defaultAudience() !== NotificationAudience::Subject,
+                $event->defaultAudience() !== NotificationAudience::Subject && ! $ofNoOrganisation,
                 $event->deliverableToWebhook(),
-                "{$event->value}: an event about one person goes to them, and no URL",
+                "{$event->value}: an event about one person, or about no organisation, goes to no URL",
             );
         }
 

@@ -30,8 +30,9 @@ namespace App\Tls;
  * covers, which is exactly the eleven weeks this requirement exists to avoid
  * — and it would happen silently, because each individual issuance succeeds.
  *
- * The wildcard itself is DNS-01 and therefore needs a registrar API, which
- * §4.2 puts out of scope. The operator obtains it (`certbot --manual`,
+ * The wildcard itself is DNS-01 and therefore needs a credential that can
+ * rewrite the operator's DNS, which DocUp does not hold (§8.10.10, amended).
+ * {@see WildcardExpiry} warns before it expires. The operator obtains it (`certbot --manual`,
  * `lego`, their DNS provider's console, or whatever their organisation
  * already uses) and uploads it through §8.10.14's third source. That is a
  * documented operator step, not a gap: an installation with one wildcard to
@@ -50,22 +51,58 @@ final class WildcardZones
         $zones = [];
 
         foreach (['docs', 'preview', 'assets', 'app'] as $key) {
-            $origin = config('docup.origins.'.$key);
+            $host = self::host($key);
 
-            if (! is_string($origin) || $origin === '') {
-                continue;
-            }
-
-            $host = parse_url($origin, PHP_URL_HOST);
-            $host = is_string($host) ? $host : $origin;
-            $host = strtolower(trim($host, '.'));
-
-            if ($host !== '' && ! in_array($host, $zones, true)) {
+            if ($host !== null && ! in_array($host, $zones, true)) {
                 $zones[] = $host;
             }
         }
 
         return $zones;
+    }
+
+    /** The hostname one origin is configured with, or null when it has none. */
+    private static function host(string $key): ?string
+    {
+        $origin = config('docup.origins.'.$key);
+
+        if (! is_string($origin) || $origin === '') {
+            return null;
+        }
+
+        $host = parse_url($origin, PHP_URL_HOST);
+        $host = strtolower(trim(is_string($host) ? $host : $origin, '.'));
+
+        return $host === '' ? null : $host;
+    }
+
+    /**
+     * A name to handshake with for each zone, by the name its certificate
+     * carries.
+     *
+     * The documentation and preview zones are asked under a label nobody
+     * created, so only the wildcard can answer: a name in use might hold a
+     * certificate of its own. The dashboard and the assets are one host each.
+     * A `.localhost` zone is a development one, and has no certificate an
+     * operator must renew.
+     *
+     * @return array<string, string>
+     */
+    public static function probeHosts(): array
+    {
+        $hosts = [];
+
+        foreach (['app' => false, 'docs' => true, 'preview' => true, 'assets' => false] as $key => $wildcard) {
+            $zone = self::host($key);
+
+            if ($zone === null || $zone === 'localhost' || str_ends_with($zone, '.localhost')) {
+                continue;
+            }
+
+            $hosts[$wildcard ? '*.'.$zone : $zone] = $wildcard ? 'docup-certificate-check.'.$zone : $zone;
+        }
+
+        return $hosts;
     }
 
     /**

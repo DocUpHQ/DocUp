@@ -101,6 +101,42 @@ final class Notifications
             throw new \LogicException("{$event->value} is not addressed to one person; dispatch() it");
         }
 
+        $this->toAddress($event, $address, $data);
+    }
+
+    /**
+     * Tell the installation's owners about a fact that belongs to no
+     * organisation (§8.10.10), by mail and outside every preference: the
+     * preferences are an organisation's, and this is the installation's.
+     *
+     * @param  array<string, mixed>  $data  identifiers, links and codes only (§8.22.5)
+     * @return int how many owners' messages the mail server took
+     *
+     * @throws \LogicException when the event belongs to an organisation or a person
+     */
+    public function tellInstallationOwners(NotificationEvent $event, array $data = []): int
+    {
+        if ($event->isSubscribable() || $event->defaultAudience() !== NotificationAudience::InstallationOwners) {
+            throw new \LogicException("{$event->value} does not belong to the installation itself");
+        }
+
+        $told = 0;
+
+        foreach ($this->installationOwners() as $owner) {
+            $told += $this->toAddress($event, $owner->email, $data) ? 1 : 0;
+        }
+
+        return $told;
+    }
+
+    /**
+     * Mail one address. A mail server that refuses is logged, without the
+     * address, and reported as false.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function toAddress(NotificationEvent $event, string $address, array $data): bool
+    {
         try {
             $this->accountSecurity($address, new CatalogueNotification($event, $data));
         } catch (TransportExceptionInterface $failure) {
@@ -108,7 +144,24 @@ final class Notifications
                 'notification.not_sent',
                 ['event' => $event->value, 'exception' => $failure::class],
             );
+
+            return false;
         }
+
+        return true;
+    }
+
+    /** @return list<User> */
+    private function installationOwners(): array
+    {
+        return $this->context->acrossAllOrganisations(
+            fn (): array => array_values(
+                User::query()
+                    ->whereIn('id', $this->roles->installationOwnerIds())
+                    ->get()
+                    ->all(),
+            ),
+        );
     }
 
     /**
@@ -118,7 +171,7 @@ final class Notifications
      * @param  Notification|null  $message  the producer's own prose, where it has some
      * @return DispatchOutcome what went where, for the caller's log and for tests
      *
-     * @throws \LogicException when the event is addressed to one person, who is told by {@see self::tellSubject()}
+     * @throws \LogicException when the event is about one person, or belongs to no organisation
      */
     public function dispatch(
         NotificationEvent $event,
@@ -133,7 +186,7 @@ final class Notifications
          * and a disclosure cannot be withdrawn (§9.4's `api-028`).
          */
         if (! $event->isSubscribable()) {
-            throw new \LogicException("{$event->value} is addressed to one person; use tellSubject()");
+            throw new \LogicException("{$event->value} has no organisation to tell; use tellSubject() or tellInstallationOwners()");
         }
 
         /*
@@ -278,14 +331,7 @@ final class Notifications
 
             NotificationAudience::Subject => [],
 
-            NotificationAudience::InstallationOwners => $this->context->acrossAllOrganisations(
-                fn (): array => array_values(
-                    User::query()
-                        ->whereIn('id', $this->roles->installationOwnerIds())
-                        ->get()
-                        ->all(),
-                ),
-            ),
+            NotificationAudience::InstallationOwners => $this->installationOwners(),
         };
     }
 

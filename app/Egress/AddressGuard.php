@@ -45,7 +45,8 @@ final readonly class AddressGuard
      *                                      passes false, and an architecture test says so.
      * @param  bool  $permitPrivateAddress  🛑 §8.10.14. True only for a
      *                                      hostname the operator named in
-     *                                      `egress.internal_destinations`, and it waives
+     *                                      `egress.internal_destinations`, or one of the
+     *                                      installation's own zones (§8.10.10), and it waives
      *                                      exactly two classes — private and unique-local.
      *                                      Loopback, link-local, metadata, unspecified and
      *                                      reserved stay refused, so declaring a hostname

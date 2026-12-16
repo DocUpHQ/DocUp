@@ -22,6 +22,7 @@ renamed the way a published API is renamed — which is to say, not casually.
 | `domain.verification_failing` | A verified domain stopped verifying | The organisation's owners |
 | `domain.verification_expiring` | A domain claim is approaching expiry | The organisation's owners |
 | `certificate.issuance_failing` | Certificate issuance or renewal is failing | The organisation's owners |
+| `certificate.wildcard_expiring` | The certificate for the installation's own addresses needs renewing | The installation's owners |
 | `installation.idp_binding_created` | An identity-provider binding was created | The organisation's owners |
 | `access.break_glass_opened` | Somebody opened a break-glass grant on a project | The installation's owners |
 | `member.invited` | An invitation to the organisation was issued | The organisation's owners |
@@ -37,10 +38,14 @@ need for it. So they cannot be subscribed to, turned off or sent to a webhook.
 A person cannot turn theirs off because whoever had broken into their account
 could then do the same.
 
+`certificate.wildcard_expiring` belongs to the installation and to no
+organisation, so it cannot be subscribed to, turned off or sent to a webhook
+either. [When it is sent](tls.md#when-it-is-about-to-expire).
+
 `member.invited` names the role offered. It carries neither the invitation's
 code nor the address it was for.
 
-If the mail server refuses one of the four, the password is still reset and the
+If the mail server refuses one of the last four, the password is still reset and the
 data is still erased. The application log records `notification.not_sent` with
 the event's name, and not the address.
 
