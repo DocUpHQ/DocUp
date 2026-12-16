@@ -34,6 +34,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, firefox, webkit } from 'playwright-core'
+import { tabTo } from './dashboard-pages.mjs'
 
 const base = process.env.DOCUP_BROWSER_BASE
 const tlsPort = process.env.DOCUP_BROWSER_TLS_PORT
@@ -185,6 +186,12 @@ function machineGet(host, path) {
 /** Two labels: `localhost` is a public suffix to a browser, so this is the site it compares. */
 const siteOf = (host) => host.split('.').slice(-2).join('.')
 
+/** The whole journey is made without a mouse (WCAG 2.1.1). */
+async function followByKeyboard(tab, link) {
+    await tabTo(tab, link)
+    await tab.keyboard.press('Enter')
+}
+
 /** Arrive at `page` by following a link on another site, as from a search result or a chat. */
 async function arriveFromElsewhere(tab, page) {
     const elsewhere = 'https://elsewhere.localhost/'
@@ -193,9 +200,10 @@ async function arriveFromElsewhere(tab, page) {
 
     const [response] = await Promise.all([
         tab.waitForResponse((answer) => answer.url() === page && answer.request().isNavigationRequest()),
-        tab.click('a'),
+        followByKeyboard(tab, 'a'),
     ])
-    await tab.waitForLoadState()
+    // The answer arrives before the browser shows it.
+    await tab.waitForURL(page)
 
     return response
 }
@@ -245,7 +253,7 @@ for (const browser of Object.keys(browsers)) test(`a reader signs in once with t
         // 2. The way in: to the dashboard host's password form.
         await Promise.all([
             tab.waitForURL((url) => url.hostname !== reader.host && url.pathname === '/_/auth/password', { timeout: 30_000 }),
-            tab.click('a[href^="/_/auth/start"]'),
+            followByKeyboard(tab, 'a[href^="/_/auth/start"]'),
         ])
 
         assert.notEqual(siteOf(new URL(tab.url()).hostname), siteOf(reader.host), '🛑 one site would prove nothing about cookies between two')
@@ -255,10 +263,11 @@ for (const browser of Object.keys(browsers)) test(`a reader signs in once with t
         assert.equal(await tab.locator('input[type=email], input[name=username]').count(), 0, 'a password binding asks for no username')
 
         // 3. The password, once. The journey ends on the page itself.
-        await field.fill(reader.password)
+        await tabTo(tab, 'input[type=password]')
+        await tab.keyboard.type(reader.password)
         await Promise.all([
             tab.waitForURL((url) => url.hostname === reader.host && url.pathname === '/en/latest/', { timeout: 60_000 }),
-            field.press('Enter'),
+            tab.keyboard.press('Enter'),
         ])
         await tab.getByText('PASSWORDED-READER-MARKER').waitFor({ timeout: 30_000 })
 

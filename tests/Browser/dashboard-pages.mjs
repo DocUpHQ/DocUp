@@ -78,3 +78,23 @@ export async function signIn(page, person) {
         page.click('button[type=submit]'),
     ])
 }
+
+/**
+ * Press Tab until the focus is on `selector`, as a person without a mouse
+ * would, and fail when it never gets there.
+ */
+export async function tabTo(page, selector) {
+    const there = () => page.evaluate((wanted) => document.activeElement?.matches(wanted) ?? false, selector)
+
+    await page.locator(selector).first().waitFor({ timeout: 30_000 })
+
+    for (let presses = 0; presses < 150; presses++) {
+        if (await there()) {
+            return
+        }
+
+        await page.keyboard.press('Tab')
+    }
+
+    assert.fail(`150 presses of Tab never reached ${selector} on ${new URL(page.url()).pathname}`)
+}
