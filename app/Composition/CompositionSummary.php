@@ -97,10 +97,9 @@ final readonly class CompositionSummary
             /*
              * 🛑 §8.7.7's ceiling, shown beside the mount. An operator
              * looking at a public project needs to see that one of its
-             * components demands `members` — not because it can happen
-             * (the mount would have been refused) but because loosening
-             * the project later cannot happen either, and the reason
-             * should be visible before they try.
+             * components demands `members`. A mount like that is refused
+             * when it is made, and arises when the project is opened
+             * afterwards; {@see LockedComponents} is what reports it.
              */
             'min_access' => $mount->min_access_snapshot->value,
 

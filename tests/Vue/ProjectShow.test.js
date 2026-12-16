@@ -6,6 +6,7 @@ import { reactive } from 'vue'
 import { mount, settle } from './mount.js'
 
 const post = vi.fn()
+const put = vi.fn()
 const destroy = vi.fn()
 let form
 
@@ -18,6 +19,9 @@ vi.mock('@inertiajs/vue3', () => ({
       errors: {},
       processing: false,
       post: (...args) => post(...args),
+      transform(change) {
+        return { put: (url, options) => put(url, change(fields), options) }
+      },
       reset: () => {},
     })
     return form
@@ -37,6 +41,7 @@ describe('Project page: break-glass', () => {
 
   beforeEach(() => {
     post.mockClear()
+    put.mockClear()
     destroy.mockClear()
   })
   afterEach(() => page?.unmount())
@@ -54,6 +59,12 @@ describe('Project page: break-glass', () => {
       queue_position: 'position :position, :running running; starts in :wait',
       wait_minutes: 'about :minutes minutes',
       wait_one_minute: 'about a minute',
+      levels: { public: 'everyone', members: 'members' },
+      locked_row: ':name is open only to :level. It is shown in: :versions.',
+      locked_elsewhere: 'Other projects: :count.',
+      locked_open: 'Open :name to :level',
+      locked_opened: ':name is open.',
+      locked_taken_down: 'Taken down: :versions.',
     },
     {
       get: (messages, key) =>
@@ -161,5 +172,57 @@ describe('Project page: break-glass', () => {
     expect(cell('b-2')).toBe('position 2, 1 running; starts in about a minute')
     expect(cell('b-3')).toBe('position 2, 1 running; starts in [wait_under_minute]')
     expect(cell('b-4')).toBe('position 2, 1 running; starts in [wait_unknown]')
+  })
+
+  /*
+   * SPEC 8.7.7, RM-278: a component published while the project was private
+   * still refuses readers after it is opened. App\Composition\LockedComponents
+   * decides which; the page says so and offers the one level it was given.
+   */
+  const locked = {
+    component: '0193-bbbb',
+    key: 'guide',
+    name: 'Handbook',
+    min_access: 'members',
+    opens_to: 'public',
+    other_projects: 2,
+    versions: [{ slug: 'latest' }, { slug: 'v1' }],
+  }
+
+  it('says which pages are still locked, what opening does, and opens them', async () => {
+    page = await mount(Show, { ...base, locked: [locked], mayOpenComponents: true })
+
+    const text = page.el.querySelector('[data-testid="locked-components"]').textContent
+    expect(text).toContain('Handbook is open only to members. It is shown in: latest, v1.')
+    expect(text).toContain('[locked_consequence]')
+    expect(text).toContain('Other projects: 2.')
+
+    const button = page.el.querySelector('[data-testid="open-guide"]')
+    expect(button.textContent.trim()).toBe('Open Handbook to everyone')
+    button.click()
+    await settle()
+
+    expect(put).toHaveBeenCalledTimes(1)
+    expect(put.mock.calls[0][0]).toBe('/o/acme/projects/guide/components/0193-bbbb/min-access')
+    expect(put.mock.calls[0][1]).toEqual({ min_access: 'public' })
+  })
+
+  it('offers no button to somebody who may not, and nothing when nothing is locked', async () => {
+    page = await mount(Show, { ...base, locked: [locked] })
+    expect(page.el.querySelector('[data-testid="open-guide"]')).toBeNull()
+    expect(page.el.textContent).toContain('[locked_ask]')
+    page.unmount()
+
+    page = await mount(Show, { ...base })
+    expect(page.el.querySelector('[data-testid="locked-components"]')).toBeNull()
+  })
+
+  it('says which versions opening a component took down', async () => {
+    page = await mount(Show, { ...base, opened: { name: 'Handbook', versions: ['latest'] } })
+
+    const status = page.el.querySelector('[data-testid="component-opened"]')
+    expect(status.getAttribute('role')).toBe('status')
+    expect(status.textContent).toContain('Handbook is open.')
+    expect(status.textContent).toContain('Taken down: latest.')
   })
 })
