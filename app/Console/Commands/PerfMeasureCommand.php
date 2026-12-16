@@ -119,12 +119,6 @@ final class PerfMeasureCommand extends Command
         'search_documents' => 500_000,
     ];
 
-    /** How long to wait for the seed to reach the disk, in seconds. */
-    private const int SETTLE_SECONDS = 120;
-
-    /** The share of the buffer pool that may still be waiting to be written. */
-    private const float SETTLED_SHARE = 0.01;
-
     /** @param  ReaderPolicies  $policies  each project's reader policy */
     public function __construct(private readonly ReaderPolicies $policies)
     {
@@ -148,8 +142,6 @@ final class PerfMeasureCommand extends Command
 
             return self::FAILURE;
         }
-
-        $this->letTheDatabaseSettle();
 
         $results = [
             'resolution' => $this->measureResolution($loader, $hosts, $iterations, $warmup),
@@ -915,42 +907,6 @@ final class PerfMeasureCommand extends Command
         sort($counts);
 
         return $counts[intdiv(count($counts), 2)];
-    }
-
-    /**
-     * Wait until the database has written out what the seed left in memory.
-     *
-     * 500,000 sections are still being flushed for a while after the seeder
-     * returns, and a query timed then is timed against that. Bounded, and it
-     * measures anyway when the time is up: a busy database is a worse place to
-     * measure, not a reason to report nothing. What it did is printed, so a
-     * slow figure can be read beside it.
-     */
-    private function letTheDatabaseSettle(): void
-    {
-        $began = hrtime(true);
-
-        do {
-            $pages = [];
-
-            foreach (DB::select("SHOW GLOBAL STATUS WHERE Variable_name IN ('Innodb_buffer_pool_pages_dirty', 'Innodb_buffer_pool_pages_total')") as $row) {
-                $pages[$row->Variable_name] = (int) $row->Value;
-            }
-
-            $dirty = ($pages['Innodb_buffer_pool_pages_dirty'] ?? 0) / max($pages['Innodb_buffer_pool_pages_total'] ?? 1, 1);
-            $waited = (hrtime(true) - $began) / 1e9;
-
-            if ($dirty <= self::SETTLED_SHARE || $waited >= self::SETTLE_SECONDS) {
-                break;
-            }
-
-            usleep(500_000);
-        } while (true);
-
-        $this->components->twoColumnDetail(
-            'waited for the database',
-            sprintf('after %.1f s, %.1f%% of the buffer pool still to be written', $waited, $dirty * 100),
-        );
     }
 
     /**
