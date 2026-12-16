@@ -98,6 +98,29 @@ final class NotificationSubscriptionApiTest extends TestCase
     }
 
     /**
+     * 🛑 An event about one person is neither offered nor accepted: they are
+     * always told, and nobody else may ask to be (RM-192).
+     */
+    public function test_an_event_about_one_person_is_not_a_preference(): void
+    {
+        [, $token] = $this->tenant();
+
+        $events = $this->withToken($token)->getJson('/api/v3/notification-subscriptions')->assertOk()->json('events');
+        $this->assertIsArray($events);
+
+        foreach (['user.password_reset', 'user.mfa_enrolled', 'audit.export_ready', 'erasure.completed'] as $event) {
+            $this->assertNotContains($event, array_column($events, 'event'));
+
+            $this->withToken($token)
+                ->postJson('/api/v3/notification-subscriptions', ['event' => $event, 'channel' => 'mail'])
+                ->assertStatus(422);
+        }
+
+        $this->assertContains('member.invited', array_column($events, 'event'));
+        $this->assertSame(0, NotificationSubscription::query()->count());
+    }
+
+    /**
      * 🛑 The idempotence a toggle depends on.
      *
      * A double-clicked switch must be one row. Two rows is two emails, and the

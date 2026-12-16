@@ -79,12 +79,46 @@ final class Notifications
     }
 
     /**
+     * Tell one person about an event that is only theirs (§8.18.1):
+     * {@see NotificationAudience::Subject}.
+     *
+     * 🛑 By address and outside every preference, as {@see self::accountSecurity()}
+     * is. Nobody else is told, whatever they subscribed to, and the person
+     * cannot have been unsubscribed by whoever is in their account.
+     *
+     * 🛑 A mail server that refuses the message does not undo what the message
+     * is about. The password is already reset and the person already erased,
+     * so the failure is logged and the caller carries on. The address is not
+     * logged: after an erasure it would be the one copy left.
+     *
+     * @param  array<string, mixed>  $data  identifiers, links and codes only (§8.22.5)
+     *
+     * @throws \LogicException when the event is not addressed to one person
+     */
+    public function tellSubject(NotificationEvent $event, string $address, array $data = []): void
+    {
+        if ($event->defaultAudience() !== NotificationAudience::Subject) {
+            throw new \LogicException("{$event->value} is not addressed to one person; dispatch() it");
+        }
+
+        try {
+            $this->accountSecurity($address, new CatalogueNotification($event, $data));
+        } catch (TransportExceptionInterface $failure) {
+            Log::channel(config()->string('docup.notifications.log_channel', 'stack'))->error(
+                'notification.not_sent',
+                ['event' => $event->value, 'exception' => $failure::class],
+            );
+        }
+    }
+
+    /**
      * Dispatch one catalogue event (§8.18.1).
      *
      * @param  array<string, mixed>  $data  identifiers and codes only (§8.22.5)
      * @param  Notification|null  $message  the producer's own prose, where it has some
-     * @param  User|null  $subject  required by {@see NotificationAudience::Subject}
      * @return DispatchOutcome what went where, for the caller's log and for tests
+     *
+     * @throws \LogicException when the event is addressed to one person, who is told by {@see self::tellSubject()}
      */
     public function dispatch(
         NotificationEvent $event,
@@ -92,8 +126,16 @@ final class Notifications
         ?string $projectId = null,
         array $data = [],
         ?Notification $message = null,
-        ?User $subject = null,
     ): DispatchOutcome {
+        /*
+         * 🛑 Refused rather than sent to a default. Everybody subscribed to
+         * every event would otherwise receive a colleague's password reset,
+         * and a disclosure cannot be withdrawn (§9.4's `api-028`).
+         */
+        if (! $event->isSubscribable()) {
+            throw new \LogicException("{$event->value} is addressed to one person; use tellSubject()");
+        }
+
         /*
          * §8.19.4's endpoints are their own subscription: a row in
          * `webhook_endpoints` naming this event IS the request, so it is not
@@ -108,7 +150,7 @@ final class Notifications
         $deferred = 0;
         $suppressed = 0;
 
-        $recipients = $this->recipientsFor($event, $organisationId, $projectId, $subject);
+        $recipients = $this->recipientsFor($event, $organisationId, $projectId);
 
         foreach ($recipients as [$user, $subscription]) {
             if ($this->isSuppressed($event, $user, $organisationId)) {
@@ -157,7 +199,6 @@ final class Notifications
         NotificationEvent $event,
         string $organisationId,
         ?string $projectId,
-        ?User $subject = null,
     ): array {
         $recipients = [];
 
@@ -188,7 +229,7 @@ final class Notifications
             }
         }
 
-        foreach ($this->defaultRecipients($event, $organisationId, $projectId, $subject) as $user) {
+        foreach ($this->defaultRecipients($event, $organisationId, $projectId) as $user) {
             if (array_key_exists($user->id, $expressed)) {
                 continue;   // they have said what they want; see the note above
             }
@@ -211,12 +252,9 @@ final class Notifications
      * without reading four files, and three of the four could not be
      * unsubscribed from at all.
      *
-     * 🛑 A {@see NotificationAudience::Subject} event with no subject reaches
-     * nobody rather than falling back to owners. §8.18.1's invitation, password
-     * reset, second factor, audit export and erasure receipt are addressed to
-     * one person, and a fallback that widened the audience when a producer
-     * forgot an argument would disclose somebody's security events to their
-     * colleagues — which is the one failure here that cannot be withdrawn.
+     * 🛑 A {@see NotificationAudience::Subject} event reaches nobody here: it
+     * goes to one address through {@see self::tellSubject()}, and never
+     * falls back to owners.
      *
      * @return list<User>
      */
@@ -224,7 +262,6 @@ final class Notifications
         NotificationEvent $event,
         string $organisationId,
         ?string $projectId,
-        ?User $subject,
     ): array {
         return match ($event->defaultAudience()) {
             NotificationAudience::ProjectOwners => $projectId === null
@@ -239,7 +276,7 @@ final class Notifications
                 fn (): array => OrganisationOwners::of($organisationId),
             ),
 
-            NotificationAudience::Subject => $subject instanceof User ? [$subject] : [],
+            NotificationAudience::Subject => [],
 
             NotificationAudience::InstallationOwners => $this->context->acrossAllOrganisations(
                 fn (): array => array_values(

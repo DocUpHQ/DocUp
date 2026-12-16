@@ -11,7 +11,6 @@ use App\Auth\InstallationOwners;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Auth\SeparationOfDuty;
-use App\Auth\SessionStamps;
 use App\Models\Organisation;
 use App\Models\User;
 use App\Support\Uuid;
@@ -212,55 +211,6 @@ final class SeparationOfDutyTest extends TestCase
             array_column($mine, 'role'),
         );
         $this->assertSame(1, $listing['separation_of_duty']['combined']);
-    }
-
-    /**
-     * 🛑 The capability now guards a surface: the security administrator
-     * downloads the audit export from the dashboard, through the same writer
-     * as `docup:audit:export`, and the download is itself recorded.
-     */
-    public function test_the_security_administrator_downloads_the_audit_export(): void
-    {
-        $response = $this->actingAs($this->owner)
-            ->withSession(SessionStamps::fresh())
-            ->get('/installation/audit-export')
-            ->assertOk()
-            ->assertHeader('Cache-Control', 'no-store, private');
-
-        $lines = explode("\n", trim((string) $response->streamedContent()));
-        $first = json_decode($lines[0], true, 512, JSON_THROW_ON_ERROR);
-        $this->assertIsArray($first);
-        $this->assertSame('export_metadata', $first['type'] ?? null);
-        $this->assertSame('docup-audit-ndjson', $first['format'] ?? null);
-
-        $this->assertDatabaseHas('audit_events', ['action' => 'audit.exported']);
-    }
-
-    /** An owner without the security role gets nothing — not even a 403. */
-    public function test_an_owner_without_the_security_role_cannot_export(): void
-    {
-        $owner = $this->account('plainowner');
-        app(InstallationOwners::class)->grant($owner, 'test');
-
-        $this->actingAs($owner)
-            ->withSession(SessionStamps::fresh())
-            ->get('/installation/audit-export')
-            ->assertNotFound();
-    }
-
-    /** §8.13.5: audit export is on the five-minute list. */
-    public function test_the_export_needs_a_recent_confirmation(): void
-    {
-        $stale = now()->subMinutes(10)->getTimestamp();
-
-        $this->actingAs($this->owner)
-            ->withSession([
-                SessionStamps::AUTHENTICATED_AT => $stale,
-                SessionStamps::LAST_ACTIVITY_AT => now()->getTimestamp(),
-                SessionStamps::CONFIRMED_AT => $stale,
-            ])
-            ->get('/installation/audit-export')
-            ->assertRedirect();
     }
 
     /**

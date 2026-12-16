@@ -119,7 +119,33 @@ const PAGES = {
   'Auth/ResetPassword': { installationName: 'DocUp', t },
   'Auth/TwoFactorChallenge': { installationName: 'DocUp', t },
   'Auth/TwoFactorEnrol': { required: true, t },
-  'Dashboard/Home': { organisations: [organisation], t },
+  'Dashboard/Home': { organisations: [organisation], can_export_audit: true, t },
+  'Installation/AuditExport': {
+    t,
+    exports: [
+      {
+        id: 'e-3',
+        state: 'pending',
+        at: '2026-12-16 10:00 UTC',
+        expires: '2026-12-18 10:00 UTC',
+        bytes: 0,
+      },
+      {
+        id: 'e-2',
+        state: 'ready',
+        at: '2026-12-16 09:00 UTC',
+        expires: '2026-12-18 09:00 UTC',
+        bytes: 1200,
+      },
+      {
+        id: 'e-1',
+        state: 'failed',
+        at: '2026-12-16 08:00 UTC',
+        expires: '2026-12-18 08:00 UTC',
+        bytes: 0,
+      },
+    ],
+  },
   'Projects/Index': { organisation, projects: [project], t },
   'Projects/Show': {
     t,

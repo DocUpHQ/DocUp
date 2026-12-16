@@ -90,19 +90,16 @@ enum NotificationEvent: string
      * (§8.18.3, §8.19.4).
      *
      * **The rule, stated so a later case is decided rather than guessed:** an
-     * event is mail-only when its notification carries a credential, or when
-     * the only legitimate recipient is the one person it is about. An
-     * invitation carries a join token and a password reset carries a reset
-     * token — both are bearer credentials, and §8.19.4's destination is a URL
-     * an operator typed, which is not the same trust boundary as a mailbox
-     * the subject owns. A webhook of either would be a credential posted to
-     * third-party plumbing by design.
+     * event is mail-only when the only legitimate recipient is the one person
+     * it is about. §8.19.4's destination is a URL an operator typed, and a
+     * colleague's password reset, second factor or erasure is not its
+     * business. A security team that wants those facts has them in the audit
+     * log (§8.22.1).
      *
      * Everything else is operational fact about the installation, which is
-     * precisely what an operator's monitoring is for — including
-     * `user.mfa_enrolled` and `installation.idp_binding_created`, which a
-     * security team wants in its SIEM the moment they happen rather than at
-     * the next audit export.
+     * precisely what an operator's monitoring is for. That includes
+     * `member.invited`, which names the role and never the code: the code is
+     * returned to whoever issued it and goes nowhere else (§8.2.4).
      *
      * Asked of the event rather than checked against a list in
      * {@see OutgoingWebhooks}, so a case added later is covered by the rule
@@ -113,8 +110,10 @@ enum NotificationEvent: string
     public function deliverableToWebhook(): bool
     {
         return match ($this) {
-            self::MemberInvited,
-            self::PasswordReset => false,
+            self::PasswordReset,
+            self::MfaEnrolled,
+            self::AuditExportReady,
+            self::ErasureCompleted => false,
 
             self::BuildFailed,
             self::BuildRecovered,
@@ -124,10 +123,8 @@ enum NotificationEvent: string
             self::DomainVerificationExpiring,
             self::CertificateIssuanceFailing,
             self::QuotaExceeded,
-            self::MfaEnrolled,
+            self::MemberInvited,
             self::IdpBindingCreated,
-            self::AuditExportReady,
-            self::ErasureCompleted,
 
             /*
              * A break-glass grant is the single most SIEM-worthy thing this
@@ -202,11 +199,11 @@ enum NotificationEvent: string
             self::CertificateIssuanceFailing => 'Certificate issuance or renewal is failing (§8.11).',
             self::QuotaExceeded => 'A configured quota was exceeded.',
             self::MemberInvited => 'Somebody was invited to an organisation.',
-            self::PasswordReset => 'A password reset was requested.',
-            self::MfaEnrolled => 'A second factor was enrolled.',
+            self::PasswordReset => 'Your password was reset.',
+            self::MfaEnrolled => 'Two-step sign-in was turned on for your account.',
             self::IdpBindingCreated => 'An identity-provider binding was created (§8.13.2).',
-            self::AuditExportReady => 'An audit export finished and is ready to download.',
-            self::ErasureCompleted => 'An erasure request completed (§8.22.9).',
+            self::AuditExportReady => 'The audit export you asked for is ready to download.',
+            self::ErasureCompleted => 'Your personal data was erased from this installation (§8.22.9).',
             self::BreakGlassOpened => 'Somebody opened a break-glass grant on a project (§8.12.20).',
             self::PolicyReachabilityChanged => 'A reader policy changed what it admits (§8.12.9).',
         };
@@ -243,22 +240,39 @@ enum NotificationEvent: string
             self::DomainVerificationFailing,
             self::DomainVerificationExpiring,
             self::CertificateIssuanceFailing,
+            self::MemberInvited,
             self::IdpBindingCreated => NotificationAudience::OrganisationOwners,
 
             /*
-             * 🛑 One mailbox each. An invitation carries a join token, a
-             * reset carries a reset token, and an enrolled second factor, a
-             * finished audit export and a completed erasure are facts about
-             * one person. Mailing an organisation's owners about a
-             * colleague's second factor would disclose a security event to
-             * people with no need for it.
+             * 🛑 One mailbox each: facts about one person. Mailing an
+             * organisation's owners about a colleague's second factor would
+             * disclose a security event to people with no need for it.
              */
-            self::MemberInvited,
             self::PasswordReset,
             self::MfaEnrolled,
             self::AuditExportReady,
             self::ErasureCompleted => NotificationAudience::Subject,
         };
+    }
+
+    /**
+     * Whether a person may choose to hear about this event, or not to
+     * (§8.18.4).
+     *
+     * 🛑 Not where the event is about one person. That person is always told,
+     * because a notice that their password changed is worth nothing if
+     * whoever changed it could have turned it off. And nobody else may ask
+     * for it, which a subscription would be.
+     */
+    public function isSubscribable(): bool
+    {
+        return $this->defaultAudience() !== NotificationAudience::Subject;
+    }
+
+    /** @return list<self> the events a person may subscribe to */
+    public static function subscribable(): array
+    {
+        return array_values(array_filter(self::cases(), static fn (self $event): bool => $event->isSubscribable()));
     }
 
     /** @return list<string> every identifier, for validation and the API */

@@ -24,23 +24,25 @@ renamed the way a published API is renamed — which is to say, not casually.
 | `certificate.issuance_failing` | Certificate issuance or renewal is failing | The organisation's owners |
 | `installation.idp_binding_created` | An identity-provider binding was created | The organisation's owners |
 | `access.break_glass_opened` | Somebody opened a break-glass grant on a project | The installation's owners |
-| `member.invited` | Somebody was invited to an organisation | Only the person invited |
-| `user.password_reset` | A password reset was requested | Only that person |
-| `user.mfa_enrolled` | A second factor was enrolled | Only that person |
+| `member.invited` | An invitation to the organisation was issued | The organisation's owners |
+| `user.password_reset` | An account's password was reset | Only that person |
+| `user.mfa_enrolled` | An account's two-step sign-in was turned on | Only that person |
 | `audit.export_ready` | An audit export finished | Only the person who asked |
-| `erasure.completed` | An erasure request completed | Only the person it concerns |
+| `erasure.completed` | An account's personal data was erased | Only that person, at the address held before |
 
-🛑 The last five reach **one mailbox** and never widen to administrators. An
-invitation and a password reset carry a token, and an enrolled second factor,
-a finished audit export and a completed erasure are facts about one person —
-mailing an organisation's administrators about a colleague's second factor
-would disclose a security event to people with no need for it. That is a
-property of the event, not a setting.
+🛑 The last four reach **one mailbox** and never widen to administrators. They
+are facts about one person, and mailing an organisation's administrators about
+a colleague's second factor would disclose a security event to people with no
+need for it. So they cannot be subscribed to, turned off or sent to a webhook.
+A person cannot turn theirs off because whoever had broken into their account
+could then do the same.
 
-Several events in this list have no producer yet, because the thing they
-describe is not implemented: quotas, certificate failures and the clock half of
-domain expiry among them. They are in the catalogue so that the identifier is
-decided once rather than invented later, and the build log records which ones.
+`member.invited` names the role offered. It carries neither the invitation's
+code nor the address it was for.
+
+If the mail server refuses one of the four, the password is still reset and the
+data is still erased. The application log records `notification.not_sent` with
+the event's name, and not the address.
 
 ## Channels
 

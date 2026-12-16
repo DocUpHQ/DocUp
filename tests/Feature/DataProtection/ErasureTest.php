@@ -12,15 +12,23 @@ use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\DataProtection\DataSubject;
 use App\DataProtection\ErasureAction;
+use App\DataProtection\Jobs\EraseSubject;
 use App\DataProtection\PersonalDataRegister;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
+use App\Notifications\CatalogueNotification;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Mailer\Exception\TransportException;
 use Tests\TestCase;
 
 /**
@@ -68,7 +76,7 @@ final class ErasureTest extends TestCase
         $output = new BufferedOutput;
         $this->assertSame(
             0,
-            Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true], $output),
+            Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true, '--now' => true], $output),
             $output->fetch(),
         );
 
@@ -139,7 +147,7 @@ final class ErasureTest extends TestCase
 
         $this->assertSame(
             0,
-            Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true], new BufferedOutput),
+            Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true, '--now' => true], new BufferedOutput),
         );
 
         $after = new BufferedOutput;
@@ -163,7 +171,7 @@ final class ErasureTest extends TestCase
     {
         $subject = $this->subjectWithDataEverywhere();
 
-        Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true], new BufferedOutput);
+        Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true, '--now' => true], new BufferedOutput);
 
         $user = DB::table('users')->where('id', $subject['id'])->first(['name', 'email', 'display_timezone']);
 
@@ -201,11 +209,11 @@ final class ErasureTest extends TestCase
 
         $this->assertSame(
             0,
-            Artisan::call('docup:erase', ['subject' => $first['email'], '--confirm' => true], new BufferedOutput),
+            Artisan::call('docup:erase', ['subject' => $first['email'], '--confirm' => true, '--now' => true], new BufferedOutput),
         );
         $this->assertSame(
             0,
-            Artisan::call('docup:erase', ['subject' => $second['email'], '--confirm' => true], new BufferedOutput),
+            Artisan::call('docup:erase', ['subject' => $second['email'], '--confirm' => true, '--now' => true], new BufferedOutput),
             'a second erasure collided on `users.email`, which is UNIQUE',
         );
 
@@ -229,7 +237,7 @@ final class ErasureTest extends TestCase
     {
         $subject = $this->subjectWithDataEverywhere();
 
-        Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true], new BufferedOutput);
+        Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true, '--now' => true], new BufferedOutput);
 
         /*
          * The binary identifiers rendered, because the point of the assertion
@@ -336,7 +344,7 @@ final class ErasureTest extends TestCase
 
         $this->assertSame(
             0,
-            Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true], new BufferedOutput),
+            Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true, '--now' => true], new BufferedOutput),
             '§8.22.6: a soft-deleted account still holds everything and must still be erasable',
         );
 
@@ -345,6 +353,78 @@ final class ErasureTest extends TestCase
 
         /** @var object{name: string} $user */
         $this->assertSame('Erased user', $user->name);
+    }
+
+    /**
+     * 🛑 RM-192: `--confirm` hands the work to a worker, and the queued row
+     * names the subject by identifier. An address there would outlive the
+     * erasure whenever the job failed.
+     */
+    public function test_a_confirmed_erasure_is_queued_without_the_address(): void
+    {
+        $subject = $this->subjectWithDataEverywhere();
+        $queue = 'erase-'.bin2hex(random_bytes(4));
+        config(['queue.default' => 'database', 'queue.connections.database.queue' => $queue]);
+
+        $output = new BufferedOutput;
+        $this->assertSame(0, Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true], $output));
+        $this->assertStringContainsString('Queued', $output->fetch());
+
+        $payload = DB::table('jobs')->where('queue', $queue)->value('payload');
+        $this->assertIsString($payload);
+        $this->assertStringContainsString(Uuid::toText($subject['id']), $payload);
+        $this->assertStringNotContainsString($subject['email'], $payload);
+        $this->assertStringNotContainsString($subject['name'], $payload);
+
+        $this->assertSame($subject['email'], DB::table('users')->where('id', $subject['id'])->value('email'), 'the command erased in the foreground');
+    }
+
+    /** The worker's half: the data goes, and the receipt goes to the address held before. */
+    public function test_the_worker_erases_and_sends_one_receipt_to_the_former_address(): void
+    {
+        $subject = $this->subjectWithDataEverywhere();
+        Notification::fake();
+
+        $job = new EraseSubject(DataSubject::User, $subject['id']);
+        $this->app->call([$job, 'handle']);
+
+        $this->assertSame('Erased user', DB::table('users')->where('id', $subject['id'])->value('name'));
+        $this->assertReceipts($subject['email'], 1);
+
+        // A second run finds only the placeholder address, and tells nobody.
+        $this->app->call([$job, 'handle']);
+        Notification::assertCount(1);
+    }
+
+    /** 🛑 A mail server that is down does not undo an erasure, and the log does not keep the address. */
+    public function test_a_receipt_that_cannot_be_sent_does_not_undo_the_erasure(): void
+    {
+        $subject = $this->subjectWithDataEverywhere();
+        $logged = [];
+        Log::listen(static function (MessageLogged $entry) use (&$logged): void {
+            $logged[$entry->message] = json_encode($entry->context, JSON_THROW_ON_ERROR);
+        });
+        Mail::shouldReceive('mailer')->andThrow(new TransportException('refused for '.$subject['email']));
+
+        $this->assertSame(
+            0,
+            Artisan::call('docup:erase', ['subject' => $subject['email'], '--confirm' => true, '--now' => true], new BufferedOutput),
+        );
+
+        $this->assertSame('Erased user', DB::table('users')->where('id', $subject['id'])->value('name'));
+        $this->assertArrayHasKey('notification.not_sent', $logged);
+        $this->assertStringContainsString('erasure.completed', $logged['notification.not_sent']);
+        $this->assertStringNotContainsString($subject['email'], $logged['notification.not_sent']);
+    }
+
+    private function assertReceipts(string $address, int $count): void
+    {
+        Notification::assertSentOnDemandTimes(CatalogueNotification::class, $count);
+        Notification::assertSentOnDemand(
+            CatalogueNotification::class,
+            static fn (CatalogueNotification $sent, array $channels, AnonymousNotifiable $to): bool => $to->routes['mail'] === $address
+                && $sent->toArray($to)['event'] === 'erasure.completed',
+        );
     }
 
     /** The export answers for the same subject, and finds what erasure would reach. */

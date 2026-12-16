@@ -25,6 +25,7 @@ use App\Notifications\SuppressionReason;
 use App\Notifications\Suppressions;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
@@ -120,39 +121,56 @@ final class NotificationDispatchTest extends TestCase
     }
 
     /**
-     * 🛑 The failure this rules out is a disclosure, not a missed email.
+     * 🛑 The failure this rules out is a disclosure, not a missed email
+     * (§9.4's `api-028`).
      *
-     * A `Subject` event whose producer forgot the argument must reach nobody.
-     * Falling back to owners would mail an organisation's administrators about
-     * a colleague's second factor or their erasure request — the one failure
-     * here that cannot be withdrawn once it has happened.
+     * A subscriber to every event is the case that matters: before, they
+     * would have received a colleague's second factor through the ordinary
+     * path, because a subscription replaces the default audience.
      */
-    public function test_a_subject_addressed_event_with_no_subject_reaches_nobody(): void
+    public function test_an_event_about_one_person_cannot_be_dispatched_to_an_organisation(): void
     {
-        $this->assertSame(
-            NotificationAudience::Subject,
-            NotificationEvent::MfaEnrolled->defaultAudience(),
+        app(Subscriptions::class)->set(
+            userId: $this->organisationOwner->id,
+            organisationId: $this->organisation->id,
+            event: null,
+            channel: NotificationChannel::Mail,
+            digest: DigestCadence::Immediate,
         );
 
-        $outcome = $this->dispatch(NotificationEvent::MfaEnrolled, null);
+        foreach (NotificationEvent::cases() as $event) {
+            if ($event->defaultAudience() !== NotificationAudience::Subject) {
+                continue;
+            }
 
-        $this->assertTrue($outcome->reachedNobody());
-        $this->assertSame(0, $outcome->sent);
-        Notification::assertNotSentTo($this->organisationOwner, CatalogueNotification::class);
-        Notification::assertNotSentTo($this->projectOwner, CatalogueNotification::class);
+            try {
+                $this->dispatch($event, null);
+                $this->fail("{$event->value} was dispatched to an organisation");
+            } catch (\LogicException $refused) {
+                $this->assertStringContainsString('tellSubject()', $refused->getMessage());
+            }
+        }
+
+        Notification::assertNothingSent();
     }
 
-    public function test_a_subject_addressed_event_reaches_only_its_subject(): void
+    public function test_an_event_about_one_person_goes_to_their_address_alone(): void
     {
-        $outcome = app(Notifications::class)->dispatch(
-            event: NotificationEvent::MfaEnrolled,
-            organisationId: $this->organisation->id,
-            subject: $this->stranger,
-        );
+        app(Notifications::class)->tellSubject(NotificationEvent::MfaEnrolled, $this->stranger->email);
 
-        $this->assertSame(1, $outcome->sent);
-        Notification::assertSentTo($this->stranger, CatalogueNotification::class);
-        Notification::assertNotSentTo($this->organisationOwner, CatalogueNotification::class);
+        Notification::assertCount(1);
+        Notification::assertSentOnDemand(
+            CatalogueNotification::class,
+            fn (CatalogueNotification $sent, array $channels, AnonymousNotifiable $to): bool => $to->routes['mail'] === $this->stranger->email,
+        );
+    }
+
+    /** And the one-person path refuses an event that has an audience. */
+    public function test_an_organisation_event_cannot_be_sent_to_one_address(): void
+    {
+        $this->expectException(\LogicException::class);
+
+        app(Notifications::class)->tellSubject(NotificationEvent::BuildFailed, $this->stranger->email);
     }
 
     /**

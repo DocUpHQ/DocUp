@@ -18,6 +18,7 @@ use App\Http\Middleware\AuthenticateApiToken;
 use App\Listeners\RecordAccountEvent;
 use App\Listeners\StampAuthenticatedSession;
 use App\Listeners\StampSecondFactor;
+use App\Listeners\TellAccountHolder;
 use App\Logging\RequestId;
 use App\Metrics\Stopwatch;
 use App\Models\ApiToken;
@@ -36,6 +37,7 @@ use App\Support\TrustedProxies;
 use App\Unsafe\UnsafeMode;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
@@ -221,6 +223,9 @@ final class AppServiceProvider extends ServiceProvider
             ],
             RecordAccountEvent::class,
         );
+
+        // §8.18.1: the account's holder hears of a reset and of a second factor.
+        Event::listen([PasswordReset::class, TwoFactorAuthenticationConfirmed::class], TellAccountHolder::class);
 
         /*
          * §8.18.4's unsubscribe headers. Registered globally and gated inside

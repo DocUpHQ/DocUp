@@ -54,7 +54,7 @@ final class CatalogueNotification extends Notification
      */
     private const array NAMED = [
         'project', 'version', 'domain', 'host', 'identifier',
-        'failure_identifier', 'quota', 'limit', 'count', 'actor',
+        'failure_identifier', 'quota', 'limit', 'count', 'actor', 'role', 'expires',
     ];
 
     /** @param array<string, mixed> $data */
@@ -97,6 +97,14 @@ final class CatalogueNotification extends Notification
             if (is_int($value)) {
                 $message->line($key.': '.$value);
             }
+        }
+
+        // §8.22.5: a link is where the thing is, never the thing itself. Every
+        // page one of these names asks for a session first.
+        $url = $this->data['url'] ?? null;
+
+        if (is_string($url) && $url !== '') {
+            $message->action('Open in DocUp', $url);
         }
 
         $message->line('Event: '.$this->event->value);

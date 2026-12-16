@@ -18,6 +18,7 @@ import { Head, Link, useForm } from '@inertiajs/vue3'
 
 defineProps({
   organisations: { type: Array, required: true },
+  can_export_audit: { type: Boolean, default: false },
   t: { type: Object, required: true },
 })
 
@@ -69,5 +70,11 @@ const signOut = useForm({})
         </li>
       </ul>
     </template>
+
+    <p v-if="can_export_audit" class="mt-8 text-sm">
+      <Link href="/installation/audit-export" class="font-medium text-blue-700 underline">
+        {{ t.audit_export }}
+      </Link>
+    </p>
   </main>
 </template>

@@ -10,6 +10,7 @@ namespace Tests\Arch;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\Fortify\UpdateUserPassword;
 use App\Actions\Fortify\UpdateUserProfileInformation;
+use App\Audit\Jobs\WriteAuditExport;
 use App\Auth\TwoFactor\ConfirmTwoFactor;
 use App\Auth\TwoFactor\DisableTwoFactor;
 use App\Auth\TwoFactor\EnableTwoFactor;
@@ -209,6 +210,7 @@ final class AuditCoverageTest extends TestCase
         NotificationDigestCommand::class => 'sends the digests that are due (§8.18.4); the subscriptions that ask for them are audited (notification.subscription.*)',
         PerfSeedCommand::class => "invents §9.2's measurement data, and refuses to run in production",
         RunnerCommand::class => 'runs the build containers the spool holds (§8.5.13); each build was admitted and audited as build.requested',
+        WriteAuditExport::class => 'writes the export that `audit.exported` recorded when it was asked for, before the job was queued (§8.22.1)',
     ];
 
     /** Parsed once per class; released in {@see self::tearDownAfterClass()}. */

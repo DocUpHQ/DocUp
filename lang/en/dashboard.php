@@ -17,6 +17,28 @@ return [
         'empty' => 'You do not hold a role in any organisation yet. An administrator of one can invite you.',
         'open' => 'Open projects',
         'sign_out' => 'Sign out',
+        'audit_export' => 'Audit export',
+    ],
+
+    /*
+    | The security administrator's audit export (RM-192, §8.22.1).
+    */
+    'audit_export' => [
+        'title' => 'Audit export',
+        'intro' => 'A copy of the audit log, for an auditor or an archive. It is written in the background, and you get an email when it is ready.',
+        'back' => 'Back to your organisations',
+        'from' => 'From',
+        'to' => 'Up to, not including',
+        'range_help' => 'Days are in UTC. Leave both empty for the whole log.',
+        'submit' => 'Request export',
+        'held' => 'Exports',
+        'none' => 'No exports are held. A finished export is deleted after a few days.',
+        'state_pending' => 'Being written since :at',
+        'state_ready' => 'Ready since :at',
+        'state_failed' => 'Failed at :at. Request it again; the application log says why.',
+        'details' => ':bytes bytes. Deleted after :expires.',
+        'download' => 'Download',
+        'download_label' => 'Download the export ready since :at',
     ],
 
     /*

@@ -9,6 +9,7 @@ namespace Tests\Feature\Notifications;
 
 use App\Artifacts\Exceptions\IngestRejected;
 use App\Artifacts\Publisher;
+use App\Auth\Invitations;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Bindings;
 use App\Auth\Role;
@@ -20,10 +21,13 @@ use App\Models\User;
 use App\Notifications\CatalogueNotification;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\PendingCommand;
+use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
@@ -191,6 +195,78 @@ final class CatalogueProducersTest extends TestCase
         );
 
         Notification::assertNothingSentTo($this->owner);
+    }
+
+    /** 🛑 The role and nothing else: not the address, and never the code. */
+    #[Test]
+    public function an_invitation_tells_the_organisations_owners(): void
+    {
+        [, $code] = app(Invitations::class)->issue($this->organisation, 'newcomer@example.test', Role::OrgMember, $this->owner);
+
+        $this->assertEvent('member.invited', ['role: org_member']);
+
+        Notification::assertSentTo(
+            $this->owner,
+            CatalogueNotification::class,
+            function (CatalogueNotification $sent) use ($code): bool {
+                $mail = json_encode($sent->toMail($this->owner)->toArray(), JSON_THROW_ON_ERROR);
+
+                $this->assertStringNotContainsString($code, $mail);
+                $this->assertStringNotContainsString('newcomer@example.test', $mail);
+
+                return true;
+            },
+        );
+    }
+
+    #[Test]
+    public function a_password_reset_tells_the_account_holder_and_nobody_else(): void
+    {
+        $member = $this->person();
+
+        $this->post('/reset-password', [
+            'token' => Password::broker()->createToken($member),
+            'email' => $member->email,
+            'password' => 'a long enough passphrase 42',
+            'password_confirmation' => 'a long enough passphrase 42',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertTold($member, 'user.password_reset');
+    }
+
+    /** Fortify's own event, as its confirm action fires it inside the audited transaction. */
+    #[Test]
+    public function turning_on_two_step_sign_in_tells_the_account_holder_and_nobody_else(): void
+    {
+        $member = $this->person();
+
+        DB::transaction(function () use ($member): void {
+            TwoFactorAuthenticationConfirmed::dispatch($member);
+            Notification::assertNothingSent();
+        });
+
+        $this->assertTold($member, 'user.mfa_enrolled');
+    }
+
+    /** One message, to the person's address, naming the event. */
+    private function assertTold(User $person, string $event): void
+    {
+        Notification::assertNothingSentTo($this->owner);
+        Notification::assertSentOnDemandTimes(CatalogueNotification::class, 1);
+        Notification::assertSentOnDemand(
+            CatalogueNotification::class,
+            static fn (CatalogueNotification $sent, array $channels, AnonymousNotifiable $to): bool => $to->routes['mail'] === $person->email
+                && $sent->toArray($to)['event'] === $event,
+        );
+    }
+
+    private function person(): User
+    {
+        return User::query()->create([
+            'name' => 'Member',
+            'email' => 'member-'.bin2hex(random_bytes(4)).'@example.test',
+            'password' => 'x',
+        ]);
     }
 
     /**

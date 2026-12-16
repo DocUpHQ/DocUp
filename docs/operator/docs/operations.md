@@ -203,7 +203,7 @@ place as the one that fills up.
 | **Security event log** | a named attack with its raw source address: today, a redeemed OIDC sign-in presented again | `security_events` | whoever can query the database; no screen shows it | 7 days (`DOCUP_SECURITY_EVENT_RETENTION_DAYS`), at most 30 |
 | **Build log** | one project's build output, redacted at write time | `build_steps` | anybody who may read that project | 90 days (`DOCUP_BUILD_LOG_RETENTION_DAYS`) |
 
-`docup:retention:report` prints the period **in force** for all twenty
+`docup:retention:report` prints the period **in force** for all twenty-one
 retention classes, its bounds, the variable that governs it and the job that
 sweeps it. Read that rather than this table when you need the live figure — the
 table above is the shape, the command is the state.

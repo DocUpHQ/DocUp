@@ -104,6 +104,22 @@ return [
             'note' => 'anchors outlive nothing they anchor, so they follow the audit_events figure',
         ],
 
+        /*
+         * The files a dashboard audit export leaves for its requester, not
+         * the log. Short by default, because a file is outside the triggers
+         * and privileges that protect the rows it was copied from.
+         */
+        'audit_exports' => [
+            'days' => env('DOCUP_AUDIT_EXPORT_RETENTION_DAYS'),
+            'default' => 2,
+            'min' => 1,
+            'max' => 30,
+            'variable' => 'DOCUP_AUDIT_EXPORT_RETENTION_DAYS',
+            'tables' => [],
+            'owner' => 'docup:purge',
+            'note' => 'the files written for a dashboard export, not the log itself; never served past this period',
+        ],
+
         'access_decision_denials' => [
             'days' => env('DOCUP_ACCESS_DECISION_RETENTION_DAYS'),
             'default' => 90,

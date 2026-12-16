@@ -4730,41 +4730,13 @@ final class ArchitectureTest extends TestCase
      * 🛑 §8.18.1's catalogue is a promise; an event nobody dispatches is a
      * promise in a table.
      *
-     * A subscriber can tick `certificate.issuance_failing` in the preference
-     * centre today and will never hear anything, because nothing produces it.
-     * That is indistinguishable from a broken mailer from the outside, so the
-     * gap is DECLARED with a reason and a ceiling that can only shrink — not
-     * left to be discovered by somebody who trusted the list.
-     *
-     * Each entry names the phase that owns the fact. §17's phases after 33
-     * produce several of them; the ceiling is what makes "later" an obligation
-     * rather than a hope.
+     * A subscriber could tick an event nothing produced and would never hear
+     * anything, which from the outside is a broken mailer. Nine were like that
+     * until RM-192, each with a declared reason. There is no list of reasons
+     * now: a new event arrives with its producer.
      */
-    public function test_every_catalogue_event_has_a_producer_or_a_declared_reason(): void
+    public function test_every_catalogue_event_has_a_producer(): void
     {
-        /*
-         * 🛑 Reduce this, never raise it. CI fails when a committed threshold
-         * decreases nowhere — it fails when one is RAISED, which is the
-         * direction that hides work.
-         */
-        $unproduced = [
-            'MemberInvited' => '§8.3.6 invitations send their own transactional mail with a join token; folding it in needs the Subject audience wired through the invite flow',
-            'PasswordReset' => "Fortify's own notification, which carries a reset token; §8.18.3 makes it mail-only and it has no catalogue producer",
-            'MfaEnrolled' => '§8.13.4 enrolment; the audit row exists and the notification does not',
-            'AuditExportReady' => '§8.22.9 export is synchronous today, so "ready" is the command returning',
-            'ErasureCompleted' => '§8.22.9 erasure is synchronous today, for the same reason',
-        ];
-
-        // 9 until RM-192 gave quota.exceeded, the binding event, the
-        // certificate failure and the domain expiry producers.
-        $ceiling = 5;
-
-        $this->assertLessThanOrEqual(
-            $ceiling,
-            count($unproduced),
-            'the declared gap may shrink and not grow',
-        );
-
         $produced = [];
 
         foreach ($this->sourceFiles() as $file) {
@@ -4795,10 +4767,6 @@ final class ArchitectureTest extends TestCase
                 continue;
             }
 
-            if (array_key_exists($case->name, $unproduced)) {
-                continue;
-            }
-
             $missing[] = $case->value;
         }
 
@@ -4806,18 +4774,8 @@ final class ArchitectureTest extends TestCase
             [],
             $missing,
             'SPEC 8.18.1: a catalogue event nobody dispatches is a preference an operator can '
-                .'tick that then delivers silence. Produce it, or declare it with its reason: '
+                .'tick that then delivers silence. Produce it: '
                 .implode(', ', $missing),
-        );
-
-        // And the other direction: a declared gap that has since been filled.
-        $stale = array_values(array_intersect(array_keys($unproduced), array_keys($produced)));
-
-        $this->assertSame(
-            [],
-            $stale,
-            'these are produced now and the declaration is stale; delete the entry and lower the '
-                .'ceiling: '.implode(', ', $stale),
         );
     }
 

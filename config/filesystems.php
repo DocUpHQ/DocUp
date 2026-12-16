@@ -170,6 +170,26 @@ return [
             ],
         ],
 
+        /*
+         * 🛑 Audit exports waiting to be downloaded (§8.22.1). A disk of their
+         * own, readable by the application's user alone, because each file is
+         * the audit log outside the database's protections. The worker writes
+         * them and the application serves them, so both need this path to be
+         * the same storage. Not in the backup set: they are deleted within
+         * days, and the log they copy is in the database's backup.
+         */
+        'audit-exports' => [
+            'driver' => 'local',
+            'root' => env('DOCUP_AUDIT_EXPORT_ROOT', storage_path('app/private/audit-exports')),
+            'serve' => false,
+            'throw' => true,
+            'report' => false,
+            'permissions' => [
+                'file' => ['public' => 0o600, 'private' => 0o600],
+                'dir' => ['public' => 0o700, 'private' => 0o700],
+            ],
+        ],
+
         'artifacts-s3' => [
             'driver' => 's3',
             'key' => env('DOCUP_ARTIFACT_S3_KEY', env('AWS_ACCESS_KEY_ID')),

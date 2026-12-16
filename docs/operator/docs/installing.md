@@ -291,6 +291,8 @@ default is what it is.
 | `DOCUP_ASSERTED_SUBJECT_HEADER` | *empty* | `config/docup.php` |
 | `DOCUP_ASSET_HOST` | `assets.docup-docs.localhost` | `config/docup.php` |
 | `DOCUP_AUDIT_ANCHOR_DIGEST` | *empty* | `config/docup.php` |
+| `DOCUP_AUDIT_EXPORT_RETENTION_DAYS` | `2` (commented out) | `config/retention.php` |
+| `DOCUP_AUDIT_EXPORT_ROOT` | `/app/storage/app/private/audit-exports` (commented out) | `config/filesystems.php` |
 | `DOCUP_AUDIT_KEY` | *empty* | `config/docup.php` |
 | `DOCUP_AUDIT_RETENTION_DAYS` | `400` (commented out) | `config/retention.php` |
 | `DOCUP_BACKUP_ROOT` | `/var/lib/docup/backups` | `config/operations.php` |

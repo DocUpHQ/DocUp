@@ -3062,7 +3062,7 @@ Only the methods a documentation host needs are answered. TRACE, TRACK and the r
 
 **Tested** · Level 2
 
-Each protection level carries its requirements: whether it is encrypted at rest, whether it may be logged, how long it is kept, and whether erasure reaches it. The retention registry is the enforceable half - twenty classes, one reader, bounds per class - and `docup:retention:report` prints what is in force.
+Each protection level carries its requirements: whether it is encrypted at rest, whether it may be logged, how long it is kept, and whether erasure reaches it. The retention registry is the enforceable half - twenty-one classes, one reader, bounds per class - and `docup:retention:report` prints what is in force.
 
 <details><summary>Evidence (4)</summary>
 

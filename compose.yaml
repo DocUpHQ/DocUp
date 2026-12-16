@@ -257,6 +257,8 @@ services:
       QUEUE_CONNECTION: database
       DOCUP_APP_HOST: ${DOCUP_APP_HOST}
       DOCUP_DOCS_APEX: ${DOCUP_DOCS_APEX}
+      # The worker's jobs write audit events, an erasure among them.
+      DOCUP_AUDIT_KEY: ${DOCUP_AUDIT_KEY}
       DOCUP_RUNNER_SPOOL: /var/lib/docup/spool
       DOCUP_BUILD_ISOLATION: ${DOCUP_BUILD_ISOLATION:-}
       DOCUP_SANDBOX_EGRESS: ${DOCUP_SANDBOX_EGRESS:-allowlist}
