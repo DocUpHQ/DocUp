@@ -95,7 +95,7 @@ RUN set -eux; \
     pecl install redis-6.3.0 pcov-1.0.12; \
     docker-php-ext-enable redis; \
     # What the built extensions load is kept, the packages installed above and
-    # the base image's compiler are purged, and six packages are upgraded. The
+    # the base image's compiler are purged, and eight packages are upgraded. The
     # reasons for all three are under this RUN.
     find "$(php-config --extension-dir)" -name '*.so' -exec ldd '{}' + \
         | awk '/=>/ { so = $(NF-1); if (index(so, "/usr/local/") == 1) { next }; gsub("^/(usr/)?", "", so); printf "*%s\n", so }' \
@@ -130,6 +130,8 @@ RUN set -eux; \
         openssl \
         openssl-provider-legacy \
         libzstd1 \
+        passwd \
+        login.defs \
     ; \
     rm -rf /var/lib/apt/lists/*
 
@@ -159,7 +161,7 @@ RUN set -eux; \
 # stands behind the marking, so a library it misses is a failed build rather
 # than an extension that cannot load.
 #
-# 🛑 Then six packages are upgraded by name from trixie-security, for the
+# 🛑 Then eight packages are upgraded by name from trixie-security, for the
 # reasons and at the cost deploy/Dockerfile gives: no newer base carries their
 # fixes yet. Here they are the scan's other nine findings: glibc (libc6,
 # libc-bin), OpenSSL (libssl3t64, openssl, openssl-provider-legacy) and zstd
