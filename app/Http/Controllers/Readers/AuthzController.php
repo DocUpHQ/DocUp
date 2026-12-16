@@ -10,9 +10,8 @@ namespace App\Http\Controllers\Readers;
 use App\Access\AccessSurface;
 use App\Access\ReaderGate;
 use App\Http\Controllers\Serving\DocumentController;
-use App\Readers\Grants\GrantMinter;
+use App\Readers\ReaderCookies;
 use App\Readers\ReaderResolver;
-use App\Readers\ReaderSessions;
 use App\Serving\ManifestReader;
 use App\Serving\Resolver;
 use App\Serving\RouteKind;
@@ -65,16 +64,24 @@ use Symfony\Component\HttpFoundation\Response;
 final readonly class AuthzController
 {
     /**
-     * 🛑 The cache lifetime nginx is told to honour for a **2xx**.
+     * 🛑 The cache lifetime nginx is told to honour for a **2xx**, and so
+     * §10.8's revocation bound at Tier B: five minutes (RM-215).
      *
-     * Capped at the grant TTL ceiling, because that is the longest a decision
-     * may outlive the epoch it was made under. §8.12.15's one-request bound for
-     * Tier B is preserved by the cache key rotating with the grant — see
-     * {@see ReaderSessions::rotateCacheKey()} — so an epoch bump
-     * does not have to purge anything: the next request presents a key the
-     * cache has never seen.
+     * A request nginx answers from its cache never reaches this class, so a
+     * revoked reader keeps what was already authorised until the entry lapses.
+     * The bound is this number and nothing shortens it: the cache key moves
+     * only when the application mints the reader a new grant.
      */
-    private const int ALLOW_CACHE_SECONDS = GrantMinter::MAX_TTL_SECONDS;
+    private const int ALLOW_CACHE_SECONDS = 300;
+
+    /**
+     * nginx's own cache header, which it reads before `Cache-Control`.
+     *
+     * 🛑 Needed, not a refinement. nginx never stores a response marked
+     * `private`, and these must stay `private` for every other cache (§9.3.2).
+     * Zero means "do not store this one".
+     */
+    private const string EDGE_TTL_HEADER = 'X-Accel-Expires';
 
     /**
      * 🛑 And for a **401**, which §8.12.13 requires to be cached too.
@@ -198,7 +205,18 @@ final readonly class AuthzController
             return self::deny($decision->header());
         }
 
-        return self::allow($decision->header());
+        /*
+         * 🛑 An allow is stored only where the key identifies who it was for.
+         * nginx keys on the host, the `docup_ck` cookie and the directory. A
+         * reader let in by their network address, or by a session whose cache
+         * key has not been issued yet, presents no such cookie, so their allow
+         * would be filed under "nobody" and handed to the next stranger. It is
+         * stored without the cookie only when a stranger would be let in too.
+         */
+        $key = $request->cookies->get(ReaderCookies::CACHE_KEY);
+        $keyed = is_string($key) && $key !== '';
+
+        return self::allow($decision->header(), $keyed || $decision->rulePubliclyCacheable);
     }
 
     /**
@@ -208,10 +226,11 @@ final readonly class AuthzController
      * bytes generated for nobody — and a 200 with a body is the shape that
      * tempts an operator to proxy this endpoint to a client.
      */
-    private static function allow(string $decision): Response
+    private static function allow(string $decision, bool $storable): Response
     {
         return new Response('', 204, [
             'Cache-Control' => 'private, max-age='.self::ALLOW_CACHE_SECONDS,
+            self::EDGE_TTL_HEADER => (string) ($storable ? self::ALLOW_CACHE_SECONDS : 0),
             /*
              * 🛑 `Vary: Cookie` even though nginx's cache key already includes
              * the cookie. The directive is what any *other* cache in the path
@@ -230,6 +249,7 @@ final readonly class AuthzController
     {
         return new Response('', 401, [
             'Cache-Control' => 'private, max-age='.self::DENY_CACHE_SECONDS,
+            self::EDGE_TTL_HEADER => (string) self::DENY_CACHE_SECONDS,
             'Vary' => 'Cookie',
             DocumentController::NOTICE_HEADER => 'authz.tier_b',
             ReaderGate::DECISION_HEADER => $decision,

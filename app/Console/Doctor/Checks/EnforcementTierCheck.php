@@ -31,10 +31,22 @@ final class EnforcementTierCheck implements DoctorCheck
             return;
         }
 
+        if ($tier === 'b') {
+            $report->pass(
+                'Enforcement tier',
+                'tier B: nginx caches each authorisation, so a revoked session or an edited '
+                .'policy can keep serving what was already authorised for up to five minutes. '
+                .'Tier A has no such window',
+                'SPEC 10.8',
+            );
+
+            return;
+        }
+
         if ($tier !== 'c') {
             $report->pass(
                 'Enforcement tier',
-                'tier '.strtoupper($tier).': the application makes every decision against the '
+                'tier A: the application makes every decision against the '
                 .'current epoch, so revoking a session or editing a policy takes effect on the '
                 .'next request',
                 'SPEC 8.12.13',

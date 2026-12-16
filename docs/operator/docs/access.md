@@ -351,8 +351,15 @@ to private **keeps serving to anonymous readers** until every outstanding grant
 expires. That is the largest exposure window any design in this area produces,
 and it is why the condition is not advice.
 
-Tiers A and B have no such window: the decision is made against the current
-epoch on every request.
+**Tier B has a five-minute window.** nginx remembers each authorisation for five
+minutes and does not ask again in that time. If you sign a reader out, remove
+their access or tighten a rule, whatever nginx had already authorised for them
+can keep being served until the five minutes are up. The cache cannot be told
+sooner. The configuration is in `deploy/nginx.conf`, commented out; it has not
+been run in DocUp's own tests, so try it before you rely on it.
+
+Tier A has no window: the decision is made against the current epoch on every
+request. If five minutes is too long for you, stay on tier A.
 
 ## When a change takes effect
 
@@ -362,7 +369,7 @@ granting or revoking somebody's **dashboard role** bumps its `permission_epoch`.
 The grant carries the **sum** of the three, so any one moving refuses every
 outstanding grant for that project on its **next request**, and the reader's
 level is decided again from their session. Nothing is purged and there is
-nothing to fail.
+nothing to fail. At tier B, add the five minutes above.
 
 A role change reaches as far as the role does: a project role bumps that
 project, an organisation role every project in the organisation, an

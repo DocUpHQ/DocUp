@@ -56,11 +56,11 @@ final readonly class ProvisioningLatency
     /**
      * The bound at Tier A and Tier B.
      *
-     * 🛑 The grant TTL alone. §8.12.15: "at Tier A and Tier B, revoking a
-     * session or editing a policy takes effect on the **next request**, because
-     * the decision is made in the application against the current epoch" — so
-     * the epoch bump costs nothing, and what is left is the grant a reader is
-     * already holding.
+     * 🛑 The grant TTL alone. At Tier A a revoked session or an edited policy
+     * takes effect on the **next request** (§8.12.15), so the epoch bump costs
+     * nothing, and what is left is the grant a reader is already holding. Tier
+     * B's five-minute authorisation cache (§10.8) is shorter than that grant,
+     * so this figure covers it too.
      */
     public static function seconds(): int
     {

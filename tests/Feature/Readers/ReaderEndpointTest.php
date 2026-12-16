@@ -198,6 +198,16 @@ final class ReaderEndpointTest extends TestCase
             $this->assertStringContainsString('private', (string) $response->headers->get('Cache-Control'));
             $this->assertStringContainsString('Cookie', (string) $response->headers->get('Vary'));
         }
+
+        /*
+         * 🛑 And each carries the lifetime in the header nginx reads first.
+         * nginx never stores a response marked `private`, so without this
+         * neither answer above would be cached by anything. Five minutes is
+         * §10.8's revocation bound for this tier.
+         */
+        $this->assertSame('300', $allow->headers->get('X-Accel-Expires'));
+        $this->assertSame('30', $deny->headers->get('X-Accel-Expires'));
+        $this->assertStringContainsString('max-age=300', (string) $allow->headers->get('Cache-Control'));
     }
 
     /**
