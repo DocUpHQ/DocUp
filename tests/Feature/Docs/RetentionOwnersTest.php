@@ -50,10 +50,10 @@ final class RetentionOwnersTest extends TestCase
         $page = $this->page();
         $unswept = (new Retention)->unsweptClasses();
 
-        // The prose names the one class by its description; if the set changes, the sentence must too.
-        $this->assertSame([RetentionClass::ManifestRevisions], $unswept, 'the unswept set changed: update data-protection.md\'s sentence about it');
-        $this->assertStringContainsString('Today that is manifest revisions alone', (string) preg_replace('/\s+/', ' ', $page));
-        $this->assertSame(1, substr_count($page, '**nothing** (see below)'));
+        // The page says there is none; if that changes, its sentence must too.
+        $this->assertSame([], $unswept, 'a class nothing sweeps: update data-protection.md\'s sentence about it');
+        $this->assertStringContainsString('Today there is none', (string) preg_replace('/\s+/', ' ', $page));
+        $this->assertStringNotContainsString('**nothing** (see below)', $page);
         $this->assertStringNotContainsString('quarantined objects and', $page, 'RM-149: quarantined objects have an owner');
     }
 
