@@ -230,7 +230,10 @@ search_documents: 412.0 MiB data, 980.1 MiB index, 290.4 MiB reclaimable (20.9%)
 
 Only `OPTIMIZE TABLE` returns it, and that rebuilds the table and **locks** it
 while it does — which would stall every reader mid-search and every publish
-mid-ingest. So DocUp never schedules it. Run it in a maintenance window:
+mid-ingest. So DocUp runs it only in a window you name: set
+`DOCUP_MAINTENANCE_WINDOW` and it runs weekly
+([the maintenance window](operations.md#the-maintenance-window)). Without one
+it is never scheduled, and you run it yourself:
 
 ```bash
 php artisan docup:search-retention --optimize

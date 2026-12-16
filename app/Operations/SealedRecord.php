@@ -94,7 +94,7 @@ enum SealedRecord: string
         return match ($this) {
             self::RepositoryCredentials => 'issue a new token or deploy key at the forge and re-add the credential; '
                 .'the old one should be revoked there, since DocUp can no longer tell you what it was',
-            self::ComponentVariables => 're-enter each private variable from the component settings page; '
+            self::ComponentVariables => 're-enter each private variable through the API, PUT /api/v3/components/{component}/variables/{name}; '
                 .'the variable NAMES survive in plaintext, so the list of what to re-enter is intact',
             self::WebhookIntegrations => 'rotate the integration, then paste the new secret into the forge webhook settings',
             self::WebhookEndpoints => 'rotate the endpoint, then give the new secret to whoever verifies the signature',

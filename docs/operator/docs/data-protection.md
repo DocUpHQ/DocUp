@@ -47,8 +47,14 @@ nothing, because "we hold nothing here" is part of the answer.
 
 A **reader** is a different data subject from a dashboard account. Somebody who
 read your documentation through your identity provider has no DocUp account:
-`--reader` takes the reader identity's id, which the project's readers page
-shows.
+`--reader` takes the reader identity's id. No page shows it, so look it up by
+the name the provider gave:
+
+```sql
+SELECT LOWER(HEX(id)) AS id, display_label
+FROM   reader_identities
+WHERE  display_label LIKE '%Hopper%';
+```
 
 !!! tip "The export cannot silently be incomplete"
 

@@ -191,9 +191,12 @@ the configured success value.
 
 ### Settings
 
-`DOCUP_CLIENT_CERTIFICATE_HEADER`, `DOCUP_CLIENT_CERTIFICATE_FORMAT` (`pem` for
-nginx's escaped form, `der` for Caddy's base64), `DOCUP_CLIENT_VERIFY_HEADER`
-and `DOCUP_CLIENT_VERIFY_SUCCESS`. The binding then pins an issuer DN, optionally
+`DOCUP_CLIENT_CERTIFICATE_HEADER` and `DOCUP_CLIENT_CERTIFICATE_VERDICT_HEADER`
+name the two headers, here `X-Client-Certificate` and `X-Client-Verify`.
+`DOCUP_CLIENT_CERTIFICATE_FORMAT` is `escaped_pem` for nginx's escaped form and
+`der_base64` for Caddy's and HAProxy's base64.
+`DOCUP_CLIENT_CERTIFICATE_VERDICT_SUCCESS` is `SUCCESS` unless your terminator
+says it differently. The binding then pins an issuer DN, optionally
 a list of SHA-256 fingerprints, and which subject attribute is the identity.
 
 ### What is refused, and how
@@ -300,10 +303,9 @@ it early. Anybody else is refused with `403` and
 step-up, because it only ever narrows access. A window nobody closes expires
 at the end of its 15 minutes.
 
-There is no screen for break-glass in this release. It is opened with a `POST`
-to `/o/{organisation}/projects/{project}/break-glass` carrying a `reason`, and
-closed with a `DELETE` to `/o/{organisation}/break-glass/{grant}`, from a
-signed-in dashboard session.
+It is opened from the project's page, under **Break-glass read access**, which
+only an installation owner sees. The same section lists the windows that are
+open and closes them.
 
 🛑 Break-glass cannot override an outage. A degraded binding still returns its
 503 and a stale search index still short-circuits, because break-glass is

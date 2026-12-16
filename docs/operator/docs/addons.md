@@ -165,9 +165,10 @@ page at a Japanese URL, and that is not configurable.
 
 ## Search
 
-The chrome search control ships in this release; the search **index** does not.
-Until it does, the payload says `"enabled": false` and the control says so
-rather than querying an endpoint that is not there.
+The chrome search control queries DocUp's own index ([Search](search.md)). When
+search cannot answer for a project, because nothing is indexed yet or the
+index predates the current policy, the payload says `"enabled": false` and the control says so rather
+than offering a search that would find nothing.
 
 When a generator ships its own search box, chrome takes it over — intercepting
 focus and click rather than removing the control, so that if chrome fails to

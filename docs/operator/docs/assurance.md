@@ -18,7 +18,7 @@ than no tool, because you would believe it.
 
 ## The policy simulator
 
-On any project you administer: **Policy → Simulate**.
+On any project you administer, open **Policy simulator** in the project's menu.
 
 You pick an identity and a URL. It answers with the verdict, the rule that
 decided, the binding that satisfied it, and — the part people do not expect to
@@ -217,7 +217,15 @@ MFA is enforceable in two places, and both are needed.
 DOCUP_MFA_REQUIRED=true
 ```
 
-**Per organisation**, by an organisation admin, in the organisation's settings.
+**Per organisation**, by an organisation admin, through the API. There is no
+page for it:
+
+```bash
+curl -X PATCH https://docs.example.com/api/v3/organisation \
+  -H "Authorization: Bearer $DOCUP_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"mfa_required": true}'
+```
 
 The installation switch **dominates**: an organisation cannot opt out of what
 the installation requires. The reverse ordering would make the per-organisation

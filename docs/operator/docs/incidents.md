@@ -101,9 +101,10 @@ the order below is to stop requests further out at each step.
    absence. Raising the edge lifetime to a few minutes during an incident is
    safe: a path that does not exist does not start existing, and a publish
    bumps the routing epoch so a real page appearing is not held back by it.
-3. **Turn off search for the duration** if the flood is search-shaped. The
-   search endpoint is the one surface where a single request can be made
-   expensive by its *content*. Readers lose a feature; nobody loses a document.
+3. **Refuse `/_/search` at the CDN or proxy for the duration** if the flood is
+   search-shaped. DocUp has no switch for it. The search endpoint is the one
+   surface where a single request can be made expensive by its *content*.
+   Readers lose a feature; nobody loses a document.
 4. **Block the sources** if they are concentrated. The penalty box's own
    24-hour memory means you can read the offenders out of it rather than
    guessing from logs.
@@ -235,7 +236,8 @@ issuance at all:
   is not configurable: DocUp cannot enforce access on a connection it does not
   terminate.
 
-Both are first-class and documented in [Providers](providers.md) — neither is a
+Both are described in
+[TLS and certificates](tls.md#3-you-bring-the-certificate), and neither is a
 workaround.
 
 ### 5. Afterwards

@@ -147,8 +147,10 @@ family:
 - **Source-forge credentials** — issue a new token or deploy key at the forge and
   re-add the credential. Revoke the old one at the forge; DocUp can no longer
   tell you what it was, so you cannot identify it from here.
-- **Private build variables** — re-enter each one from the component settings
-  page. The variable **names** are stored in plaintext, so the list of what to
+- **Private build variables** — re-enter each one with
+  `PUT /api/v3/components/{component}/variables/{name}`. The variable **names**
+  are stored in plaintext, and `GET /api/v3/components/{component}/variables`
+  lists them, so the list of what to
   re-enter is intact even though the values are not.
 - **Incoming webhooks** — rotate the integration, then paste the new secret into
   the forge's webhook settings. Deliveries fail signature verification until you
