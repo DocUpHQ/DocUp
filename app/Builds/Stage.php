@@ -27,6 +27,9 @@ namespace App\Builds;
  */
 enum Stage: string
 {
+    /** How long past a stage's limit the pipeline waits for the runner's answer. */
+    public const int ANSWER_GRACE_SECONDS = 120;
+
     /** Admission control (§8.5.5). Decides whether this build may start now. */
     case Admit = 'admit';
 
@@ -103,7 +106,7 @@ enum Stage: string
             self::Fetch => 600,
             self::ValidateConfig => 30,
             self::Environment => 900,  // dependency installation, the slowest honest case
-            self::Build => 1800,       // §8.5.18's default wall clock
+            self::Build => min(BuildConfig::positiveInt('limits.wall_clock_seconds', 1800), RunSpecification::MAX_TIMEOUT_SECONDS),
             self::Collect => 300,
             self::Compose => 300,
             self::Store => 600,
@@ -111,6 +114,25 @@ enum Stage: string
             self::Index => 600,
             self::Finalise => 60,
         };
+    }
+
+    /**
+     * The longest one build can honestly take: every stage at its own limit,
+     * every permitted attempt, and the pipeline's grace for a runner's answer.
+     *
+     * 🛑 The queue's two clocks are set from this. A worker kills a job at the
+     * job's own limit, and Laravel's default for a job that states none is 60
+     * seconds, which is shorter than most real builds.
+     */
+    public static function longestBuildSeconds(): int
+    {
+        $total = 0;
+
+        foreach (self::pipeline() as $stage) {
+            $total += ($stage->timeoutSeconds() + self::ANSWER_GRACE_SECONDS) * $stage->maxAttempts();
+        }
+
+        return $total;
     }
 
     /**
