@@ -414,6 +414,8 @@ final class Restore
                 throw new \RuntimeException('a file could not be restored: '.$relative);
             }
 
+            FileDate::keep($entry, $target);
+
             chmod($target, 0o444);
             $copied++;
         }

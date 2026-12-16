@@ -60,14 +60,12 @@ final class FileOutcome
     }
 
     /**
-     * The strong ETag for this file (§8.9.12).
+     * The strong ETag for this file, for the `caddy-intercept` edge (§8.9.9).
      *
-     * 🛑 From the manifest's sha256, not from a rehydrated file mtime. §8.9.12
-     * requires "an `ETag` derived from the manifest digest and `Last-Modified`
-     * from **build time**, not from a rehydrated file mtime" — because an
-     * artifact restored from backup, or copied to a second node, has a new
-     * mtime and identical bytes. An mtime-derived validator would invalidate
-     * every reader's cache on a restore, for content that did not change.
+     * 🛑 From the manifest's sha256. Under `nginx-accel` no reader sees it:
+     * nginx replaces the validators with the served file's own (§8.9.12), which
+     * stay right because an artifact's date is its build's, and a backup and a
+     * restore both keep it (`App\Operations\FileDate`).
      *
      * Quoted and not weak: the digest is of the exact bytes, so byte-for-byte
      * equality is what it asserts.

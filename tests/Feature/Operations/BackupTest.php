@@ -10,6 +10,7 @@ namespace Tests\Feature\Operations;
 use App\Operations\Backup;
 use App\Operations\BackupItem;
 use App\Operations\BackupKind;
+use App\Operations\FileDate;
 use App\Operations\KeyFingerprint;
 use App\Operations\Restore;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -97,6 +98,42 @@ final class BackupTest extends TestCase
             hash_file('sha256', $copied),
         );
         $this->assertFileExists($this->temporary.'/out/theme-assets/logo.svg');
+    }
+
+    /**
+     * 🛑 §8.9.12 (RM-47): a file's date survives the backup AND the restore.
+     *
+     * The web server's `Last-Modified` and `ETag` come from that date. A copy
+     * stamped with today's tells every browser and CDN that every page has
+     * changed. Both copies are checked, because either one alone loses it.
+     */
+    public function test_a_files_date_survives_the_backup_and_the_restore(): void
+    {
+        $live = $this->temporary.'/artifacts-live/project/en/latest/index.html';
+        $built = (int) strtotime('2026-03-04 05:06:07 UTC');
+        touch($live, $built);
+
+        $this->backup($this->temporary.'/out');
+
+        $this->assertSame($built, filemtime($this->temporary.'/out/artifacts/project/en/latest/index.html'));
+
+        unlink($live);
+        $restored = (new \ReflectionMethod(Restore::class, 'restoreDisk'))
+            ->invoke(app(Restore::class), BackupItem::Artifacts, 'artifacts', $this->temporary.'/out');
+
+        $this->assertSame(1, $restored);
+        clearstatcache();
+        $this->assertSame($built, filemtime($live));
+    }
+
+    /** An archive that cannot keep the date is refused, not reported as complete. */
+    public function test_a_copy_whose_date_cannot_be_kept_is_an_error(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('its date could not be kept');
+
+        $original = new \SplFileInfo($this->temporary.'/theme-live/logo.svg');
+        @FileDate::keep($original, $this->temporary.'/no-such-directory/logo.svg');
     }
 
     /** 🛑 A derivable member is named as absent, with the reason, not omitted. */

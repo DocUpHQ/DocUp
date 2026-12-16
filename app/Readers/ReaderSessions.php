@@ -504,9 +504,12 @@ final readonly class ReaderSessions
      *
      * 🛑 Bumps `identity_epoch`, which is what gives §8.12.15 its bound:
      *
-     * > "at Tier A and Tier B, revoking a session or editing a policy takes
+     * > "at Tier A […], revoking a session or editing a policy takes
      * > effect on the **next request**, because the decision is made in the
      * > application against the current epoch."
+     *
+     * At Tier B what nginx had already authorised lapses within five minutes
+     * (§10.8).
      *
      * The grant in the reader's cookie carries the combined epoch it was minted
      * under, so the bump alone invalidates it — with no purge, no cache sweep

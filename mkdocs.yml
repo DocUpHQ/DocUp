@@ -42,7 +42,7 @@ nav:
       - Connecting SAML: operator/docs/saml.md
       - Directories and edge identity: operator/docs/directories.md
       - Proving who may read it: operator/docs/assurance.md
-      - The ASVS 5.0.0 matrix: operator/docs/asvs.md
+      - The ASVS 5.0.0 self-assessment: operator/docs/asvs.md
       - Branding and themes: operator/docs/branding.md
       - Reader chrome: operator/docs/addons.md
       - Search: operator/docs/search.md

@@ -60,6 +60,14 @@ reference build identifiers. Restore the database first and, until the artifacts
 land, every request resolves correctly, authorises correctly, and then 404s at
 the edge — with nothing in any log saying anything is wrong.
 
+### File dates
+
+Both commands keep each artifact's date, which is when its build was published.
+The web server tells browsers and CDNs "nothing has changed" from that date, so
+a restore that lost it would make every reader download everything again. If you
+copy the artifact tree yourself, use a tool that keeps dates: `rsync -a`,
+`cp -a` or `tar`.
+
 ### Checksums
 
 `--checksums` records a SHA-256 for every file. It costs a complete read of the

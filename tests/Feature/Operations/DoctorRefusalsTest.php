@@ -83,6 +83,21 @@ final class DoctorRefusalsTest extends TestCase
     }
 
     /**
+     * §10.8 (RM-215): tier B's row says what revoking somebody costs there,
+     * and tier A's does not borrow it.
+     */
+    public function test_the_tier_b_row_states_its_five_minute_window(): void
+    {
+        config(['docup.edge.enforcement_tier' => 'b']);
+        $row = $this->row('Enforcement tier');
+        $this->assertSame('pass', $row['status']);
+        $this->assertStringContainsString('up to five minutes', $row['detail']);
+
+        config(['docup.edge.enforcement_tier' => 'a']);
+        $this->assertStringContainsString('next request', $this->row('Enforcement tier')['detail']);
+    }
+
+    /**
      * 🛑 §8.16.1's "doctor warning at the threshold" (RM-115).
      *
      * The row compares the engine's own section count with the configured
@@ -95,7 +110,9 @@ final class DoctorRefusalsTest extends TestCase
         $sections = app(SearchEngine::class)->sectionCount();
 
         config(['docup.search.meilisearch_recommended_above_sections' => $sections - 1]);
-        $this->assertSame('warn', $this->row('Search index size')['status'], '🛑 §8.16.1: no warning above the threshold');
+        $row = $this->row('Search index size');
+        $this->assertSame('warn', $row['status'], '🛑 §8.16.1: no warning above the threshold');
+        $this->assertStringContainsString('95% of searches for a word in about 5% of them finished within 135 ms', $row['detail']);
 
         config(['docup.search.meilisearch_recommended_above_sections' => $sections]);
         $this->assertSame('pass', $this->row('Search index size')['status'], 'a count at the threshold is not above it');

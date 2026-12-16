@@ -43,6 +43,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
@@ -565,6 +566,26 @@ final class ReaderAuthorisationTest extends TestCase
         Cache::flush();
 
         $this->fromAddress($inside, $cookies)->assertOk();
+
+        /*
+         * 🛑 §9.4's `header-009`: Tier B's subrequest, for the same admitted
+         * reader. nginx files the answer under the host, the `docup_ck`
+         * cookie and the directory, and this reader presents no such cookie.
+         * So the allow must not be stored: the next stranger would match the
+         * same entry. With the cookie it is theirs alone, and is stored.
+         */
+        $this->assertSame('not-stored', AbuseCorpus::expect('header-009'));
+
+        $unkeyed = $this->fromAddress($inside, $cookies, path: '/_/authz?uri=/en/latest/');
+        $this->assertSame(204, $unkeyed->getStatusCode());
+        $this->assertSame('0', $unkeyed->headers->get('X-Accel-Expires'));
+
+        $blank = $this->fromAddress($inside, [...$cookies, ReaderCookies::CACHE_KEY => ''], path: '/_/authz?uri=/en/latest/');
+        $this->assertSame('0', $blank->headers->get('X-Accel-Expires'));
+
+        $keyed = $this->fromAddress($inside, [...$cookies, ReaderCookies::CACHE_KEY => 'theirs'], path: '/_/authz?uri=/en/latest/');
+        $this->assertSame(204, $keyed->getStatusCode());
+        $this->assertSame('300', $keyed->headers->get('X-Accel-Expires'));
 
         $refused = $this->fromAddress($outside, $cookies);
 
@@ -1151,10 +1172,10 @@ final class ReaderAuthorisationTest extends TestCase
      * @param  array<string, string>  $headers
      * @return TestResponse<Response>
      */
-    private function fromAddress(string $address, array $cookies, array $headers = []): TestResponse
+    private function fromAddress(string $address, array $cookies, array $headers = [], string $path = '/en/latest/'): TestResponse
     {
         $request = Request::create(
-            "https://{$this->host}/en/latest/",
+            "https://{$this->host}{$path}",
             'GET',
             [],
             $cookies,

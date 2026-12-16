@@ -15,7 +15,7 @@ use Illuminate\Console\Command;
  * `docup:retention:report` — §8.22.8's required report over the §20.3 table.
  *
  * 🛑 §8.22.8 asks for three artefacts together — one configuration block, one
- * purge job, one report — and the report is the one an operator reads before
+ * named owner per class, one report — and the report is the one an operator reads before
  * writing a privacy notice. So it answers the three questions a privacy notice
  * needs and nothing else:
  *

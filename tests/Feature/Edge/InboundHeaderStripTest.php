@@ -26,8 +26,8 @@ use Tests\TestCase;
  *   Caddy strips the `X-Accel-*` family; nginx, which cannot match a family,
  *   blanks each of the five it acts on.
  * - Every `X-DocUp-*` name in the product goes on both edges, by name,
- *   except four that are written by someone outside DocUp on purpose. The
- *   exemptions wait on a §8.9.5 amendment, which is the maintainer's call.
+ *   except the four §8.9.5 names, which are written by someone outside DocUp
+ *   on purpose and verified by the application.
  *
  * Measured on a running Caddy from the app image, 2026-12-13. The old
  * Caddyfile passed `X-Accel-Redirect`, `X-DocUp-Project`, `X-Forwarded-Host`

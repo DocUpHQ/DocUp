@@ -210,12 +210,16 @@ misconfigurations:
     paths:
       - deploy/Dockerfile.warden
     statement: >-
-      The warden loads the sandbox's nftables rules, which needs
-      CAP_NET_ADMIN; the runner grants it to this container alone, with no
-      other capability and only the internal sandbox network (§8.5.9). A
-      non-root warden needs nft to carry that capability as a file
-      capability, which has not been tried; RM-208 tracks it.
-    expired_at: 2027-03-10
+      Accepted by the maintainer on 2026-12-16 (RM-208). The warden loads
+      the sandbox's nftables rules, which needs CAP_NET_ADMIN, and the runner
+      grants it to this container alone, with no other capability and only
+      the internal sandbox network (§8.5.9). Docker gives a non-root user no
+      effective capability, so nft would need it as a file capability, and
+      no-new-privileges, which the warden runs under, stops one from taking
+      effect (both measured 2026-12-13). Non-root therefore means dropping
+      no-new-privileges to hold the same capability. It stays root: one
+      script, no listener, a read-only file system and a short life.
+    expired_at: 2027-03-16
   - id: DS-0002
     paths:
       - deploy/Dockerfile.openldap

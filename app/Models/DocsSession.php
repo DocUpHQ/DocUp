@@ -34,7 +34,7 @@ use Illuminate\Support\Carbon;
  * So the division is: this row is the *revocable* fact, re-read on every grant
  * mint, and the grant is the *cheap* fact, verified without touching the
  * database. Revoking here stops the next mint, which §8.12.15 bounds at "the
- * next request" for Tiers A and B.
+ * next request" for Tier A, and §10.8 at five minutes for Tier B.
  *
  * @property-read string $id
  * @property string $organisation_id

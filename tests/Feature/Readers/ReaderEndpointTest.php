@@ -9,13 +9,20 @@ namespace Tests\Feature\Readers;
 
 use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
+use App\Auth\Role;
+use App\Auth\RoleAssignments;
+use App\Auth\Scope;
 use App\Http\Middleware\OnlyFromLoopback;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\User;
 use App\Readers\Containment;
 use App\Readers\EpochFeed;
+use App\Readers\Grants\Grant;
 use App\Readers\Grants\GrantKeys;
+use App\Readers\ReaderCookies;
+use App\Readers\ReaderSessions;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -198,6 +205,45 @@ final class ReaderEndpointTest extends TestCase
             $this->assertStringContainsString('private', (string) $response->headers->get('Cache-Control'));
             $this->assertStringContainsString('Cookie', (string) $response->headers->get('Vary'));
         }
+
+        /*
+         * 🛑 And each carries the lifetime in the header nginx reads first.
+         * nginx never stores a response marked `private`, so without this
+         * neither answer above would be cached by anything. Five minutes is
+         * §10.8's revocation bound for this tier.
+         */
+        $this->assertSame('300', $allow->headers->get('X-Accel-Expires'));
+        $this->assertSame('30', $deny->headers->get('X-Accel-Expires'));
+        $this->assertStringContainsString('max-age=300', (string) $allow->headers->get('Cache-Control'));
+    }
+
+    /**
+     * 🛑 An allow for one reader is not stored unless the edge can tell whose
+     * it is (RM-215, §8.12.13).
+     *
+     * nginx files an answer under the host, the `docup_ck` cookie and the
+     * directory. A reader with a session and no such cookie yet would be filed
+     * where every anonymous visitor looks.
+     */
+    public function test_a_members_allow_is_stored_only_under_their_own_cache_key(): void
+    {
+        $this->version->forceFill(['visibility' => 'members'])->save();
+        $session = $this->memberSession();
+        Cache::flush();
+
+        $this->assertSame(401, $this->authzWith([])->getStatusCode(), 'the document is not private, so this proves nothing');
+
+        foreach ([[], [ReaderCookies::CACHE_KEY => '']] as $unkeyed) {
+            $allow = $this->authzWith([ReaderCookies::SESSION => $session, ...$unkeyed]);
+
+            $this->assertSame(204, $allow->getStatusCode());
+            $this->assertSame('0', $allow->headers->get('X-Accel-Expires'));
+        }
+
+        $keyed = $this->authzWith([ReaderCookies::SESSION => $session, ReaderCookies::CACHE_KEY => 'theirs']);
+
+        $this->assertSame(204, $keyed->getStatusCode());
+        $this->assertSame('300', $keyed->headers->get('X-Accel-Expires'));
     }
 
     /**
@@ -548,6 +594,61 @@ final class ReaderEndpointTest extends TestCase
         $request = Request::create($url, 'GET', server: ['REMOTE_ADDR' => $ip]);
 
         return TestResponse::fromBaseResponse($this->app->handle($request));
+    }
+
+    /**
+     * The tier B subrequest for `/en/latest/`, with these cookies.
+     *
+     * @param  array<string, string>  $cookies
+     * @return TestResponse<Response>
+     */
+    private function authzWith(array $cookies): TestResponse
+    {
+        return TestResponse::fromBaseResponse($this->app->handle(
+            Request::create("https://{$this->host}/_/authz?uri=/en/latest/", 'GET', [], $cookies),
+        ));
+    }
+
+    /** The session handle of a member of this organisation, reading this project. */
+    private function memberSession(): string
+    {
+        $member = User::query()->create([
+            'name' => 'Member',
+            'email' => 'm-'.bin2hex(random_bytes(5)).'@example.test',
+            'password' => 'x',
+        ]);
+
+        $this->context->for($this->organisation->id);
+
+        app(RoleAssignments::class)->grant(
+            user: $member,
+            role: Role::OrgMember,
+            scope: Scope::Organisation,
+            scopeId: $this->organisation->id,
+            organisationId: $this->organisation->id,
+            source: 'manual',
+            actorId: $member->id,
+        );
+
+        // After the grant, which bumps the epoch a session is stamped with.
+        $project = Project::query()->findOrFail($this->project->id);
+        $domainId = DB::table('domains')->where('host', $this->host)->value('id');
+        $this->assertIsString($domainId);
+
+        $session = app(ReaderSessions::class)->establish(
+            project: $project,
+            domainId: $domainId,
+            subject: $member,
+            combinedEpoch: Grant::combinedEpoch(
+                (int) $project->authz_epoch,
+                (int) $project->identity_epoch,
+                (int) $project->permission_epoch,
+            ),
+        );
+
+        $this->context->forget();
+
+        return (string) $session['handle'];
     }
 
     private function docsApex(): string

@@ -154,11 +154,13 @@ final class PerformanceHarnessTest extends TestCase
                 'resolution' => 0.015,
                 'authorisation' => 0.010,
                 'search' => 0.200,
+                'search_common' => 5.0,
                 'manifest' => 0.001,
                 'permission' => 0.005,
             ],
             $budgets,
-            '§9.2: resolution p95 < 15 ms, authorisation p95 < 10 ms, search p95 < 200 ms, '
+            '§9.2: resolution p95 < 15 ms, authorisation p95 < 10 ms, search p95 < 200 ms '
+            .'and < 5 s for a term in nearly every section, '
             .'manifest decode + longest-prefix match p99 < 1 ms, TLS permission endpoint < 5 ms from cache. '
             .'Lowering one of these to make a run pass is the thing §9.4 exists to prevent.',
         );
@@ -201,10 +203,10 @@ final class PerformanceHarnessTest extends TestCase
     public function test_an_unmeasured_budget_is_named(): void
     {
         $row = ['samples' => 200];
-        $measured = ['resolution' => $row, 'authorisation' => $row, 'search: rare term (<1% of corpus)' => $row, 'manifest' => $row, 'permission' => $row];
+        $measured = ['resolution' => $row, 'authorisation' => $row, 'search: rare term (<1% of corpus)' => $row, 'search_common: corpus-wide term (>95%)' => $row, 'manifest' => $row, 'permission' => $row];
 
         $this->assertSame([], PerfMeasureCommand::unmeasured($measured));
-        $this->assertSame(['search', 'manifest', 'permission'], PerfMeasureCommand::unmeasured(['resolution' => $row, 'authorisation' => $row]));
+        $this->assertSame(['search', 'search_common', 'manifest', 'permission'], PerfMeasureCommand::unmeasured(['resolution' => $row, 'authorisation' => $row]));
         $this->assertSame(['resolution'], PerfMeasureCommand::unmeasured(array_diff_key($measured, ['resolution' => true])));
         $this->assertSame(
             ['authorisation', 'search'],

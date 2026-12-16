@@ -26,7 +26,8 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * `docup:purge` — §8.22.6's mandatory hard purge, and §8.22.8's one purge job.
+ * `docup:purge` — §8.22.6's mandatory hard purge, and the sweep of the
+ * retention classes §8.22.8 makes it the owner of.
  *
  * ## The hard purge
  *
@@ -49,12 +50,13 @@ use Illuminate\Support\Facades\DB;
  * personal data by §8.22.7's own register — behind a `deleted_at` for ever
  * while the report says success.
  *
- * ## §8.22.8's one purge job
+ * ## One named owner per class (§8.22.8)
  *
  * §8.22.8 requires the §20.3 retention table to exist "as one configuration
- * block with one purge job and a `retention:report` command". This is that job,
- * and being one job means being **accountable for every class**, not sweeping
- * every class itself: a class may be owned by a specialist whose own schedule
+ * block" with exactly one named owner per class and a `retention:report`
+ * command. This job owns the classes nothing else does, and it is
+ * **accountable for every class**: it names the owner of each one it does not
+ * sweep. A class may be owned by a specialist whose own schedule
  * and exit criteria already prove it — `docup:analytics-retention`,
  * `docup:previews:purge`, `docup:webhooks:prune`, `docup:domains:verify
  * --purge` — or by §8.22.1's separate maintenance principal, which the
@@ -273,8 +275,8 @@ final class PurgeCommand extends Command
         /*
          * 🛑 Accounted by CLASS, not by table.
          *
-         * §8.22.8's "one purge job" is a claim about accountability for the
-         * §20.3 table, and the table's rows are classes. Several classes share
+         * §8.22.8's one owner per class is a claim about accountability for
+         * the §20.3 table, and the table's rows are classes. Several classes share
          * a table and one class spans several, so a report that counted tables
          * would leave a class unaccounted for without saying which — which is
          * the exact gap the clause is about.

@@ -22,13 +22,11 @@ declare(strict_types=1);
 | - the output holds no JSON.
 | A figure nobody measured must not read as a pass.
 |
-| 🛑 One breach is known, and it is named here rather than hidden. §9.2's
-| search budget is unmet on the default driver: §18.4's consequence has
-| been applied, and RM-30 holds the decision. A search band over
-| budget is reported as a warning naming RM-30; it does not fail the run.
-| A ratchet: when a known breach stops breaching, the run FAILS until its
-| entry is deleted from KNOWN_BREACHES, so the exception cannot outlive the
-| problem it excuses.
+| 🛑 No breach is excused today. A breach the maintainer has decided to live
+| with for a while goes in KNOWN_BREACHES, naming its ticket: it is then a
+| warning and does not fail the run. A ratchet: when a known breach stops
+| breaching, the run FAILS until its entry is deleted, so the exception
+| cannot outlive the problem it excuses.
 |
 | Usage in CI:
 |   php .github/scripts/perf-judge.php <measure output> <summary file>
@@ -45,9 +43,7 @@ final class PerfJudge
      *
      * @var array<string, string>
      */
-    public const array KNOWN_BREACHES = [
-        'search: ' => 'RM-30: §9.2 search budget unmet on the default driver; §18.4 consequence applied',
-    ];
+    public const array KNOWN_BREACHES = [];
 
     /** The rows every run must carry by name; search is checked by its band prefix. */
     private const array REQUIRED = ['resolution', 'authorisation', 'manifest', 'permission'];
@@ -130,8 +126,11 @@ final class PerfJudge
             }
         }
 
-        if (array_filter(array_keys($rows), static fn (string $name): bool => str_starts_with($name, 'search: ')) === []) {
-            $failures[] = 'no search band was measured';
+        // §9.2 gives search two budgets, each measured by its own bands.
+        foreach (['search', 'search_common'] as $budget) {
+            if (array_filter(array_keys($rows), static fn (string $name): bool => str_starts_with($name, $budget.': ')) === []) {
+                $failures[] = "no {$budget} band was measured";
+            }
         }
 
         foreach ($known as $prefix => $reason) {

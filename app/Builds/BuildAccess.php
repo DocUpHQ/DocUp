@@ -8,11 +8,14 @@ declare(strict_types=1);
 namespace App\Builds;
 
 use App\Auth\ApiTokens;
+use App\Auth\Capability;
 use App\Auth\OrganisationContext;
+use App\Auth\RoleResolver;
 use App\Auth\Scope;
 use App\Models\ApiToken;
 use App\Models\Build;
 use App\Models\Project;
+use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Http\Request;
 
@@ -38,6 +41,18 @@ use Illuminate\Http\Request;
  */
 final class BuildAccess
 {
+    /**
+     * §8.5.22's "same policy as the project", for a token: either of these.
+     *
+     * `project.version.publish` is here so a pipeline can poll the build it
+     * started with the token that started it (RM-252). It shows a publisher
+     * nothing new: what the log says about the project, its source says too.
+     */
+    private const array READING_CAPABILITIES = [
+        Capability::ProjectView,
+        Capability::ProjectVersionPublish,
+    ];
+
     /**
      * Resolve a build this request may read, or null.
      *
@@ -102,10 +117,43 @@ final class BuildAccess
                 return null;
             }
 
-            return $build;
+            return self::mayRead($token, $project) ? $build : null;
         }
 
         return self::anonymously($bytes);
+    }
+
+    /**
+     * 🛑 Whether the token may read this project's builds: it carries one of
+     * the two capabilities, **and** its holder's live roles still grant that
+     * same one on this project (§8.13.6, RM-252).
+     *
+     * Both halves, on one capability. A token is a copy of what its holder
+     * could do on the day it was minted, so a holder since removed from a
+     * private project would otherwise keep reading its logs. And a token with
+     * only `publish` whose holder may now only view must not borrow the one
+     * from the other.
+     *
+     * A refusal never falls through to the anonymous rule: the caller
+     * presented a credential and is judged as that credential.
+     */
+    private static function mayRead(ApiToken $token, Project $project): bool
+    {
+        $holder = $token->user;
+
+        if (! $holder instanceof User) {
+            return false;
+        }
+
+        $held = app(RoleResolver::class)->capabilitiesFor($holder, $project, $token->organisation_id);
+
+        foreach (self::READING_CAPABILITIES as $capability) {
+            if ($token->grants($capability) && in_array($capability, $held, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

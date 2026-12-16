@@ -265,7 +265,7 @@ final class Retention
     }
 
     /**
-     * The tables the one purge job sweeps for this class.
+     * The tables this class's owner sweeps.
      *
      * Empty is a real answer and not a gap in this file: application logs are
      * files, quarantined objects are object storage, and a failed build's
@@ -322,10 +322,10 @@ final class Retention
     /**
      * Who sweeps this class, as one name.
      *
-     * 🛑 This is the half of §8.22.8's "one purge job" that makes the claim
-     * checkable. The clause is about the retention TABLE being swept by one
-     * accountable job, not about an installation having one command — and the
-     * failure it guards against is two jobs deleting the same rows with two
+     * 🛑 §8.22.8: exactly one named owner per class. The clause is not
+     * about an installation having one command — §8.22.1 keeps the
+     * application from deleting audit rows, so no single job could sweep
+     * every class. The failure it guards against is two jobs deleting the same rows with two
      * different numbers, which is "mutually inconsistent" in the most
      * expensive way.
      *

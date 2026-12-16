@@ -59,10 +59,17 @@ The threshold is measured rather than guessed, and the cost grows faster than
 the corpus. At 200,000 sections the default engine answered an unfiltered query
 in about 10 ms and a **filtered** one — which every real search is, because
 DocUp applies visibility filtering server-side — in about 80 ms at the 95th
-percentile. At 500,004 sections, the scale §9.2's budget is set at, the
-full-text index lookup **alone** costs about 199 ms: the whole 200 ms search
-budget, before ranking, before the reader's scope, before PHP. The ranked query
-DocUp actually runs measured 774 ms.
+percentile. At 500,000 sections the answer depends on the word. Measured on a
+GitHub-hosted runner, 95% of searches finished within:
+
+| The word appears in | Time |
+|---|--:|
+| fewer than 1% of sections | 25 ms |
+| about 5% of sections | 135 ms |
+| nearly every section | 2.3 s |
+
+So on a very large site, a search for one very common word takes seconds on the
+default engine. Meilisearch has not been measured at this size.
 
 Narrowing what a reader may search does not help. One project of 10,000
 sections inside that corpus measured the same as the whole of it, because MySQL
