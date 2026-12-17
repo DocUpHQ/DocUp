@@ -291,6 +291,41 @@ final class ImageSupplyChainTest extends TestCase
     }
 
     /**
+     * 🛑 Every Alpine image DocUp ships takes the fixes its base has not got yet
+     * (RM-299).
+     *
+     * A base is pinned to a digest, so a fix Alpine publishes after it reaches an
+     * image only through `apk upgrade`. The MkDocs and Sphinx images left it out,
+     * and a fixed SQLite advisory stopped every pull request. The last stage is
+     * the one read, because it is the image that ships.
+     */
+    public function test_every_shipped_alpine_image_takes_the_fixes_published_since_its_base(): void
+    {
+        $read = [];
+
+        foreach (self::dockerfiles() as $dockerfile) {
+            $text = (string) file_get_contents(self::ROOT.'/'.$dockerfile);
+            $stages = preg_split('/^(?=FROM )/m', $text);
+            $this->assertIsArray($stages);
+            $last = (string) end($stages);
+
+            if (preg_match('/^FROM \S*alpine/', $last) !== 1) {
+                continue;
+            }
+
+            $commands = (string) preg_replace('/^\s*#.*$/m', '', $last);
+
+            $this->assertStringContainsString('apk upgrade --no-cache', $commands, $dockerfile.' never takes a published fix');
+
+            $read[] = $dockerfile;
+        }
+
+        $this->assertContains('deploy/Dockerfile.mkdocs', $read);
+        $this->assertContains('deploy/Dockerfile.sphinx', $read);
+        $this->assertGreaterThanOrEqual(7, count($read), 'an Alpine image was not recognised as one');
+    }
+
+    /**
      * 🛑 RM-179 (A-18): the Node toolchain image is on the line §11.1 names,
      * which is also the one `package.json` requires. The image said 22 while
      * the README and `engines` said 24, and nothing compared them.
