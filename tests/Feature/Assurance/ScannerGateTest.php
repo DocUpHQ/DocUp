@@ -69,6 +69,19 @@ final class ScannerGateTest extends TestCase
     }
 
     /**
+     * 🛑 What the accepted Go advisories rest on (RM-290): the edge has no admin
+     * API and proxies to nobody, so a visitor has no way to the code they are in.
+     */
+    public function test_the_edge_keeps_what_its_accepted_advisories_rely_on(): void
+    {
+        $caddyfile = (string) file_get_contents(self::ROOT.'/deploy/Caddyfile');
+        $directives = (string) preg_replace('/^\s*#.*$/m', '', $caddyfile);
+
+        $this->assertMatchesRegularExpression('/^\s*admin off$/m', $directives, 'the admin API decodes JSON from whoever reaches it');
+        $this->assertDoesNotMatchRegularExpression('/^\s*(reverse_proxy|forward_auth|php_fastcgi)\b/m', $directives, 'the accepted advisories include four in code a proxy uses');
+    }
+
+    /**
      * 🛑 Semgrep's exit status reaches a gate, and the gate comes after the
      * upload.
      *

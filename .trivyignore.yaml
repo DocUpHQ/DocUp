@@ -210,6 +210,16 @@ vulnerabilities:
       - usr/local/bin/frankenphp
     statement: *frankenphp-go
     expired_at: 2026-12-30
+  - id: CVE-2026-97050
+    paths:
+      - usr/local/bin/frankenphp
+    statement: >-
+      The same Go 1.27.4, reported from 2026-12-17 (RM-290). JSON made to fail
+      many times over costs memory to decode. A visitor has nowhere to send it:
+      the Caddyfile turns Caddy's admin API off, and FrankenPHP hands a request
+      body to PHP unread. What the server does decode is its own configuration,
+      its own certificate records and its certificate authority's answers.
+    expired_at: 2026-12-30
 
 misconfigurations:
   - id: DS-0002
