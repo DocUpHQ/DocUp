@@ -30,14 +30,15 @@ use Tests\TestCase;
  */
 final class GitSafetyTest extends TestCase
 {
-    /** 🛑 Deny everything, then name the two §8.3.4 permits. */
-    public function test_it_denies_every_protocol_and_permits_only_https_and_ssh(): void
+    /** 🛑 Deny everything, then name the one DocUp reads over (§8.3.1, §8.3.4). */
+    public function test_it_denies_every_protocol_and_permits_only_https(): void
     {
         $config = GitSafety::configuration();
 
         $this->assertSame('never', $config['protocol.allow'], 'the default must be deny, not a deny list');
         $this->assertSame('always', $config['protocol.https.allow']);
-        $this->assertSame('always', $config['protocol.ssh.allow']);
+        $this->assertSame('never', $config['protocol.ssh.allow']);
+        $this->assertSame(['protocol.https.allow'], array_keys($config, 'always', true), 'a second protocol is permitted');
 
         // Named explicitly even though `never` already covers them, so a
         // later edit to the default cannot make RCE and local file
@@ -46,6 +47,15 @@ final class GitSafetyTest extends TestCase
         $this->assertSame('never', $config['protocol.file.allow']);
         $this->assertSame('never', $config['protocol.git.allow']);
         $this->assertSame('never', $config['protocol.http.allow']);
+    }
+
+    /** 🛑 And the image that clones has no SSH client to be talked into using (§8.3.1, RM-287). */
+    public function test_the_fetch_image_installs_no_ssh_client(): void
+    {
+        $dockerfile = (string) file_get_contents(base_path('deploy/Dockerfile.fetch'));
+
+        $this->assertMatchesRegularExpression('/^ && apk add --no-cache git ca-certificates \\\\$/m', $dockerfile);
+        $this->assertDoesNotMatchRegularExpression('/openssh|dropbear/i', $dockerfile);
     }
 
     /** §8.3.4: "MUST disable redirects". */
@@ -78,7 +88,7 @@ final class GitSafetyTest extends TestCase
 
         $this->assertSame('/dev/null', $environment['GIT_CONFIG_GLOBAL']);
         $this->assertSame('/dev/null', $environment['GIT_CONFIG_SYSTEM']);
-        $this->assertSame('https:ssh', $environment['GIT_ALLOW_PROTOCOL']);
+        $this->assertSame('https', $environment['GIT_ALLOW_PROTOCOL']);
 
         // What makes git apply its stricter policy to a URL it should not
         // trust — which is every URL DocUp hands it.
