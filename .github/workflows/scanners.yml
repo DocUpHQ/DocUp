@@ -149,7 +149,7 @@ jobs:
           persist-credentials: false
 
       - name: Initialise CodeQL
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
           # `security-extended` rather than the default suite: this runs weekly
@@ -158,7 +158,7 @@ jobs:
           queries: security-extended
 
       - name: Analyse
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: /language:${{ matrix.language }}
 
@@ -261,7 +261,7 @@ jobs:
       # code scanning would read every finding missing from it as fixed.
       - name: Upload the findings
         if: github.event_name != 'pull_request'
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: semgrep.sarif
           category: semgrep
@@ -373,7 +373,7 @@ jobs:
       # On a pull request too. Psalm's report carries every flow, with the
       # baselined ones as notes, so code scanning sees nothing go missing.
       - name: Upload the findings
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: psalm-taint.sarif
           category: psalm-taint
@@ -459,7 +459,7 @@ jobs:
           limit-severities-for-sarif: true
 
       - name: Upload the findings
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: trivy-fs.sarif
           category: trivy-filesystem
@@ -577,7 +577,7 @@ jobs:
           limit-severities-for-sarif: true
 
       - name: Upload the findings
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: trivy-${{ matrix.name }}.sarif
           category: trivy-image-${{ matrix.name }}
@@ -661,7 +661,7 @@ jobs:
           publish_results: false
 
       - name: Upload the findings
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: scorecard.sarif
           category: scorecard
