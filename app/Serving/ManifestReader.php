@@ -15,6 +15,8 @@ use App\Artifacts\ChromeInjector;
 use App\Artifacts\FileManifest;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Operations\Exceptions\UnreadableStoredFormat;
+use App\Operations\StoredFormats;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -70,6 +72,13 @@ final class ManifestReader
      * change that alters the shape, in the same commit.
      */
     private const string COMPOSITION_SHAPE = '2';
+
+    /** The stored format each manifest column holds, by {@see StoredFormats}' names. */
+    private const array COLUMN_FORMATS = [
+        'mounts_json' => 'version-manifest',
+        'nav_json' => 'version-nav',
+        'xref_json' => 'xref-map',
+    ];
 
     /**
      * @param  ArtifactStore  $store  where manifests are kept
@@ -362,32 +371,15 @@ final class ManifestReader
      */
     private function loadMounts(string $manifestId): array
     {
-        /*
-         * Read across organisations, like the routing snapshot and for the same
-         * reason: the reader has supplied a hostname and a path, and the tenant
-         * was already decided by the host. Re-deriving it here would be a
-         * second answer to a settled question, and two answers is how they
-         * disagree.
-         */
-        $json = $this->context->acrossAllOrganisations(
-            fn (): mixed => DB::table('project_version_manifests')
-                ->where('id', $manifestId)
-                ->value('mounts_json'),
-        );
+        $stored = $this->decodeColumn($manifestId, 'mounts_json')['mounts'] ?? null;
 
-        if (! is_string($json)) {
-            return [];
-        }
-
-        $decoded = json_decode($json, true);
-
-        if (! is_array($decoded) || ! is_array($decoded['mounts'] ?? null)) {
+        if (! is_array($stored)) {
             return [];
         }
 
         $mounts = [];
 
-        foreach ($decoded['mounts'] as $mount) {
+        foreach ($stored as $mount) {
             if (! is_array($mount)) {
                 continue;
             }
@@ -458,12 +450,16 @@ final class ManifestReader
     /**
      * One JSON column of one manifest row, decoded.
      *
-     * Read across organisations for the reason {@see self::loadMounts()}
-     * gives: the tenant was decided by the host, and re-deriving it here
-     * would be a second answer to a settled question.
+     * Read across organisations, like the routing snapshot and for the same
+     * reason: the reader has supplied a hostname and a path, and the tenant
+     * was already decided by the host. Re-deriving it here would be a second
+     * answer to a settled question, and two answers is how they disagree.
      *
      * @param  string  $manifestId  raw 16 bytes
+     * @param  key-of<self::COLUMN_FORMATS>  $column
      * @return array<array-key, mixed>
+     *
+     * @throws UnreadableStoredFormat when a newer release wrote the column
      */
     private function decodeColumn(string $manifestId, string $column): array
     {
@@ -478,8 +474,13 @@ final class ManifestReader
         }
 
         $decoded = json_decode($json, true);
+        $decoded = is_array($decoded) ? $decoded : [];
 
-        return is_array($decoded) ? $decoded : [];
+        // 🛑 §15.3: before anything reads a field, and before anything is cached
+        // for ever.
+        StoredFormats::assertReadable(self::COLUMN_FORMATS[$column], $decoded);
+
+        return $decoded;
     }
 
     /**

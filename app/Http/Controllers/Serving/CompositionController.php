@@ -16,6 +16,7 @@ use App\Auth\Providers\DegradedResponse;
 use App\Composition\CompositionSummary;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Models\Build;
+use App\Operations\StoredFormats;
 use App\Readers\EstablishedReader;
 use App\Readers\ReaderResolver;
 use App\Serving\ManifestReader;
@@ -219,7 +220,9 @@ final class CompositionController
 
         if ($row !== null && is_string($row->mounts_json)) {
             $decoded = json_decode($row->mounts_json, true);
-            $mounts = is_array($decoded) && is_array($decoded['mounts'] ?? null) ? $decoded['mounts'] : [];
+            $decoded = is_array($decoded) ? $decoded : [];
+            StoredFormats::assertReadable('version-manifest', $decoded);
+            $mounts = is_array($decoded['mounts'] ?? null) ? $decoded['mounts'] : [];
         }
 
         $readable = $this->readable($mount, $version, $manifestId, $mounts, $reader);

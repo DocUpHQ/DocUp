@@ -24,6 +24,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
+use App\Operations\Exceptions\UnreadableStoredFormat;
 use App\Readers\Grants\Grant;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderSessions;
@@ -35,6 +36,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
@@ -757,6 +759,53 @@ final class CompositionServingTest extends TestCase
         // a composition with no `component_key` names no component, and a
         // 500 here would take the whole auditor's view down on upgrade.
         $this->getExactly("http://{$this->host}/_/composition")->assertOk();
+    }
+
+    /**
+     * 🛑 §15.3: a manifest a newer release wrote is refused, and never read for
+     * what is left of it. A renamed `min_access` would otherwise go unnoticed.
+     *
+     * The second half matters as much: the refusal is not cached, so running
+     * the newer release again serves the pages at once.
+     *
+     * @param  string  $column  the manifest column the newer release changed
+     * @param  string  $path  an address that reads it
+     */
+    #[DataProvider('columnsANewerReleaseMayChange')]
+    public function test_a_manifest_from_a_newer_release_is_refused_and_the_refusal_is_not_kept(string $column, string $path): void
+    {
+        // As a visitor gets it: the debug page reads every class file there is.
+        config(['app.debug' => false]);
+        $this->composeTwoComponents(withInventory: true);
+
+        $manifestId = $this->version->refresh()->getRawOriginal('published_manifest_id');
+        $stored = DB::table('project_version_manifests')->where('id', $manifestId)->value($column);
+        $this->assertIsString($stored);
+
+        /** @var array<string, mixed> $newer */
+        $newer = json_decode($stored, true, 64, JSON_THROW_ON_ERROR);
+        $newer['schema'] = 'docup.written-later/9';
+        DB::table('project_version_manifests')
+            ->where('id', $manifestId)
+            ->update([$column => json_encode($newer, JSON_THROW_ON_ERROR)]);
+        Cache::flush();
+
+        $path = str_replace('{glossary}', $this->parts['glossary']->key, $path);
+        $refused = $this->getExactly("http://{$this->host}{$path}");
+        $refused->assertStatus(500);
+        $this->assertInstanceOf(UnreadableStoredFormat::class, $refused->exception);
+
+        DB::table('project_version_manifests')->where('id', $manifestId)->update([$column => $stored]);
+
+        $this->getExactly("http://{$this->host}{$path}")->assertOk();
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function columnsANewerReleaseMayChange(): iterable
+    {
+        yield 'a page' => ['mounts_json', '/en/v1/glossary/terms.html'];
+        yield 'the composition' => ['mounts_json', '/_/composition'];
+        yield 'the cross-reference map' => ['xref_json', '/_/x/{glossary}/_xref.json'];
     }
 
     /**

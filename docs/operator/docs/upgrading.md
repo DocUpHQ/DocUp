@@ -85,6 +85,17 @@ release that removes it, and CI fails on a removal that is not declared or whose
 window is too short. At 1.0 the ledger is empty, because nothing has been
 removed yet.
 
+The same holds for the documents DocUp stores for itself: published
+file lists, navigation, backups and sealed credentials. Each names its format,
+and `App\Operations\StoredFormats` lists the release that first reads each one
+and the release that first writes it, at least two minor versions apart. So the
+release you go back to can read what the newer one wrote.
+
+If DocUp does meet a format it does not know, it refuses the page with an error
+and writes the reason to the log. It does not guess, because the part it cannot
+read may be the part that says who may see the page. Run the newer release
+again, or restore the backup you took before the upgrade.
+
 ### What this means for you
 
 Nothing, if you upgrade one release at a time. It is a constraint on how DocUp
