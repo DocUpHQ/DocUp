@@ -118,24 +118,37 @@ jobs:
       # would not fit the job's timeout. A p95 from 200 sorted samples is the
       # 190th: coarse, but exact. A search for a term in nearly every section
       # costs over 2 s at this scale, so the command times that one 40 times.
-      - name: Measure
+      #
+      # 🛑 A breach is measured once more, two minutes later, on the same data,
+      # and the run fails when the second measurement breaches as well (RM-302).
+      # The same code breached in one run of eleven. The likeliest cause is the
+      # runner, which shares its disk with other people's jobs: the one step
+      # seen to stall in the traced runs was a write waiting for it. A slow
+      # change is slow both times. No budget moves, and a first breach is never
+      # silent: it stays on the run as a warning, with its figures.
+      #
+      # The judge runs in the application's container, so it runs on the PHP
+      # the project ships rather than whatever the runner image carries.
+      - name: Measure, and judge against §9.2
         run: |
           set -uo pipefail
-          status=0
-          docker compose exec -T -e NO_COLOR=1 app \
-            php artisan docup:perf:measure --json --iterations=200 --warmup=20 \
-            > storage/logs/perf.txt || status=$?
-          cat storage/logs/perf.txt
-          echo "docup:perf:measure exited ${status}; perf-judge.php decides the verdict"
+          for attempt in 1 2; do
+            figures="storage/logs/perf-${attempt}.txt"
+            docker compose exec -T -e NO_COLOR=1 app \
+              php artisan docup:perf:measure --json --iterations=200 --warmup=20 \
+              > "$figures" || echo "docup:perf:measure exited $?; perf-judge.php decides the verdict"
+            cat "$figures"
 
-      # In the application's container, so the script runs on the PHP the
-      # project ships rather than whatever the runner image carries.
-      - name: Judge against §9.2
-        run: |
-          set -uo pipefail
-          status=0
-          docker compose exec -T app \
-            php .github/scripts/perf-judge.php storage/logs/perf.txt storage/logs/perf-summary.md || status=$?
+            status=0
+            verdict="$(docker compose exec -T app \
+              php .github/scripts/perf-judge.php "$figures" storage/logs/perf-summary.md)" || status=$?
+            if [ "$status" -eq 0 ] || [ "$attempt" -eq 2 ]; then
+              printf '%s\n' "$verdict"
+              break
+            fi
+            printf '%s\n' "$verdict" | sed 's/^::error::/::warning::First measurement, to be repeated: /'
+            sleep 120
+          done
           cat storage/logs/perf-summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
           exit "$status"
 
@@ -144,7 +157,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: perf-${{ github.sha }}
-          path: storage/logs/perf.txt
+          path: storage/logs/perf-?.txt
           if-no-files-found: error
           retention-days: 90
 
