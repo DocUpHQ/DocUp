@@ -79,6 +79,9 @@ What **is** here, and is enough:
    rule, so a constraint whose reason is missing gets deleted by someone who
    cannot see what it was protecting. If you find a rule with no reason beside
    it, that is a bug worth reporting on its own.
+5. **The voice guide** ([`VOICE.md`](VOICE.md)). How DocUp writes: in the
+   interface, the documentation and the README. Text a reader sees is held to
+   it in review, the same as code is held to the tests.
 
 **If a requirement looks wrong, say so in the pull request.** The specification
 has an amendment protocol — a failed assumption is struck in place, marked
