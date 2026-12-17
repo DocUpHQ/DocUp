@@ -120,6 +120,39 @@ final class ImageSupplyChainTest extends TestCase
     }
 
     /**
+     * 🛑 The two extensions PHP does not carry are built from their own
+     * repositories, at one commit each, and the same one in both images
+     * (RM-306).
+     *
+     * By name they came from pecl.php.net. On 2026-12-17 it answered some
+     * downloads with HTTP 500 and no image could be built, and the main image
+     * took whatever version it called current.
+     */
+    public function test_the_added_extensions_are_built_from_one_commit_each(): void
+    {
+        $sources = [];
+
+        foreach (['deploy/Dockerfile', 'deploy/Dockerfile.fpm'] as $dockerfile) {
+            // The comments say where they used to come from.
+            $code = (string) preg_replace('/^\s*#.*$/m', '', self::read($dockerfile));
+
+            $this->assertDoesNotMatchRegularExpression('/\bpecl\b/i', $code, "{$dockerfile} takes an extension from PECL");
+
+            preg_match('/install-php-extensions((?:\s*\\\\\n\s*[a-z_]+)+)/', $code, $byName);
+            $this->assertDoesNotMatchRegularExpression('/\b(?:redis|pcov)\b/', $byName[1] ?? '', "{$dockerfile} names an extension install-php-extensions takes from PECL");
+
+            preg_match_all('#^\s+(\w+)=([\w-]+/[\w-]+)/tar\.gz/([0-9a-f]{40}) \\\\$#m', $code, $named, PREG_SET_ORDER);
+            $sources[$dockerfile] = array_map(static fn (array $source): array => array_slice($source, 1), $named);
+        }
+
+        $this->assertSame(
+            [['redis', 'phpredis/phpredis'], ['pcov', 'krakjoe/pcov']],
+            array_map(static fn (array $source): array => array_slice($source, 0, 2), $sources['deploy/Dockerfile']),
+        );
+        $this->assertSame($sources['deploy/Dockerfile'], $sources['deploy/Dockerfile.fpm'], 'the two images build different sources');
+    }
+
+    /**
      * 🛑 Every compose image is pinned to a tag and a digest, or is built here.
      *
      * The one image with a digest and no tag is the exception compose.tls.yaml
