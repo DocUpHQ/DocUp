@@ -56,7 +56,7 @@ private docs: plain-spoken, careful, and on your side.*
 
 **Plain-spoken**
 - Short words, short sentences, one idea each. If a sentence needs reading twice, it gets rewritten.
-- **Do:** "DocUp builds your docs from git on every push."
+- **Do:** "Upload the site your CI builds, and DocUp serves every version of it."
 - **Don't:** "DocUp leverages a robust CI-integrated pipeline to streamline documentation delivery."
 
 **Candid about limits**
@@ -136,6 +136,7 @@ private docs: plain-spoken, careful, and on your side.*
   - **Product interface and operator documentation:** avoid them. That text is translated (English and French), read under pressure, and already written without them; "do not" is harder to misread than "don't".
 - **Active voice:** by default, with DocUp or "you" as the subject ("DocUp deletes the token", not "the token is deleted"). Use the passive voice only when who did it is unknown or doesn't matter.
 - **Humour:** off-limits in the product, the docs, security notices and incident communication. Allowed, dry and rare, on the website and social media, and only when it carries a fact.
+- **Only what ships:** a claim describes what this release does, by default. Building is off until an operator turns it on, and SCIM is not in 1.0: check the operator guide before naming a feature.
 - **Links and evidence:** a claim that can be checked links to where: the test, the doc page, the specification section.
 - **Code and commands:** anything a reader types or sees literally goes in code formatting. A command meant to be pasted works when pasted.
 
@@ -145,9 +146,9 @@ private docs: plain-spoken, careful, and on your side.*
 
 | Channel | Tone adjustment | Example |
 |---|---|---|
-| README (GitHub) | Plain and factual. The first screen answers what it is, who it's for and how to try it. | "A self-hosted documentation portal. Your docs, built from git, served on your own domains." |
+| README (GitHub) | Plain and factual. The first screen answers what it is, who it's for and how to try it. | "A self-hosted documentation portal. Upload the site your CI builds, or let DocUp build it, and it is served on your own domains." |
 | Website homepage | The warmest it gets. Lead with the reader's benefit, then the proof. Contractions are fine. | "Your docs, on your servers, on your domains. Private docs and single sign-on included, with nothing behind a paywall." |
-| Social media and community posts | Conversational and brief. One fact per post. Dry wit allowed. No hype, no hashtag strings. | "DocUp 1.0 is out. SAML, SCIM and audit logs, Apache-2.0, nothing held back. Install it in fifteen minutes." |
+| Social media and community posts | Conversational and brief. One fact per post. Dry wit allowed. No hype, no hashtag strings. | "DocUp 1.0 is out. OIDC, SAML and audit logs, Apache-2.0, nothing held back. Install it in fifteen minutes." |
 | Release notes | What changed for whom, and what to do. Security fixes first, stated plainly. | "Fixed: an SVG in UTF-7 could reach the XML parser. Upgrade; no action needed after." |
 | Issues, discussions and support | Thank people, answer the question first, then explain. Say plainly when something is out of scope, and point to the reason. | "Thanks for the report. This is deliberate: DocUp never caches private pages in a shared cache. Here's why, and the setting to use instead." |
 | Interface and error messages | Shortest and calmest. Say what happened, then what to do. No blame, no jokes, no codes alone. | "That page is not one DocUp offered. Go back and choose again." |
@@ -161,9 +162,9 @@ private docs: plain-spoken, careful, and on your side.*
 > DocUp is a revolutionary, enterprise-grade documentation solution that empowers teams to seamlessly unlock the power of docs-as-code!
 
 **After:**
-> DocUp builds your documentation from git and serves every version on your own domains, public or behind your company's sign-in.
+> DocUp serves every version of your documentation on your own domains, public or behind your company's sign-in. Upload what your CI builds, or let DocUp build it from git.
 
-**Why it works:** it says what DocUp does, for whom, in words the reader can check.
+**Why it works:** it says what DocUp does, for whom, in words the reader can check — and only what this release does: building is off until an operator turns it on.
 
 ---
 
