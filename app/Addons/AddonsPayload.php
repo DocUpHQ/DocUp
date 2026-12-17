@@ -450,8 +450,11 @@ final readonly class AddonsPayload
      *
      * What a refusal removes is the page, not the tree: a node whose link is
      * refused goes, label and all, and its readable children take its place;
-     * a section left with nothing under it goes too, because its label is all
-     * that would remain of what it held.
+     * a section with nothing under it goes too, because its label is all that
+     * would remain of what it held. 🛑 That includes a label that never held
+     * anything (RM-296): versions published before a component without a menu
+     * was given a link carry its name alone, and a name nothing judged could be
+     * a `restricted` component's.
      *
      * @return list<array<array-key, mixed>>
      */
@@ -558,14 +561,12 @@ final readonly class AddonsPayload
             }
 
             $children = [];
-            $parent = false;
 
             foreach (self::CHILD_KEYS as $key) {
                 if (! array_key_exists($key, $node)) {
                     continue;
                 }
 
-                $parent = true;
                 $under = $node[$key];
                 $pruned = is_array($under) ? self::prune($under, $readable) : [];
                 $node[$key] = $pruned;
@@ -579,8 +580,8 @@ final readonly class AddonsPayload
                 continue;
             }
 
-            if (! $linked && $parent && $children === []) {
-                // A section emptied by the rule: its label would be all that is left.
+            if (! $linked && $children === []) {
+                // A label with nothing to open: emptied by the rule, or never judged.
                 continue;
             }
 

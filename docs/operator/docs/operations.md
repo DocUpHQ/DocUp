@@ -841,8 +841,11 @@ recipe.
 | One database, one Valkey | Sessions, the queue, the cache and the scheduler's locks all live there, and a replica with its own copy keeps its own idea of who is signed in. | `compose.yaml` keeps sessions and the queue in the database (`SESSION_DRIVER`, `QUEUE_CONNECTION`) and the cache in Valkey (`CACHE_STORE`), so they are shared as long as every host points at the same two. |
 | One scheduler run per task | A sweep that runs on two hosts at once double-sends notifications and writes the same audit anchors twice. | Every scheduled task in `routes/console.php` carries `onOneServer()`, which takes a lock in the shared cache store. Running the scheduler on every host is safe for that reason, and only while the cache store is shared. |
 | Exactly one runtime-socket holder per build host | With building on, the `runner` service mounts the container runtime's socket, and the build sandbox's guarantees assume one process on that host starts build containers. | Run one `runner` per build host. Scale out by adding build hosts, not by adding runners on one host. |
-| A bounded authorisation cache per worker | Under the nginx edge's Tier B, nginx caches each authorisation subrequest on the host that made it. Each replica keeps its own cache, so how soon a revoked reader stops being served differs between replicas. | `deploy/nginx.conf` ships this cache commented out. Once you enable it, `max_size=256m` bounds its size, and `fastcgi_cache_valid 200 204 5m` caps how long one replica keeps serving a revoked reader at five minutes. Replicas don't share it. |
 | Shared certificate storage for the edge | A certificate the proxy obtained on one host isn't on the others. No maintained first-party SQL storage module exists for the edge's own certificate store. | Use an RWX volume or an object store for the proxy's storage, or serve certificates from the database (§8.10.14, `docup:tls:certificate`), which every replica already reads at handshake. |
+
+No replica keeps its own record of who may read what. Every request is decided
+against the shared database, so a reader you sign out is refused by every
+replica on their next request.
 
 The last row is the one most likely to fail quietly. On-demand issuance
 still works on each host, which makes this look healthy. What actually

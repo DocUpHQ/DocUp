@@ -115,11 +115,8 @@ final class RetentionReportCommand extends Command
     /**
      * Non-zero only when the unswept set has GROWN past its committed ceiling.
      *
-     * 🛑 See `Retention::UNSWEPT_CEILING` for why this is a ceiling rather than
-     * a zero: the two classes nothing sweeps today are deferred with a reason
-     * recorded against each, and a command that is permanently red for them is
-     * one an operator learns to ignore — which costs more than it buys the
-     * first time a third class joins them.
+     * See {@see Retention::UNSWEPT_CEILING}: it is zero, so one class with a
+     * published period and no job to apply it fails the command.
      */
     /** @param  list<RetentionClass>  $unswept */
     private function outcome(array $unswept): int

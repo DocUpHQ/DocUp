@@ -33,7 +33,7 @@ final class ScalingPreconditionsTest extends TestCase
         return substr($page, $start, $end === false ? null : $end - $start);
     }
 
-    /** All six of §15.5's preconditions have a row. */
+    /** All five of §15.5's preconditions have a row. */
     public function test_the_guide_states_every_precondition_the_specification_names(): void
     {
         $section = $this->section();
@@ -43,7 +43,6 @@ final class ScalingPreconditionsTest extends TestCase
             '| One database, one Valkey |',
             '| One scheduler run per task |',
             '| Exactly one runtime-socket holder per build host |',
-            '| A bounded authorisation cache per worker |',
             '| Shared certificate storage for the edge |',
         ] as $row) {
             $this->assertStringContainsString($row, $section);
@@ -99,18 +98,19 @@ final class ScalingPreconditionsTest extends TestCase
         $this->assertSame(['runner'], array_keys($holders));
     }
 
-    /** The cache figures the row quotes are the ones `deploy/nginx.conf` ships. */
-    public function test_the_authorisation_cache_figures_match_the_shipped_configuration(): void
+    /**
+     * "No replica keeps its own record of who may read what" (§15.5, RM-279).
+     *
+     * An authorisation cached by nginx on one host outlives a revocation there
+     * and nowhere else, so which replica answers would decide whether a
+     * revoked reader is let in.
+     */
+    public function test_no_replica_caches_an_authorisation(): void
     {
+        $this->assertStringContainsString('No replica keeps its own record of who may read what', $this->section());
+
         $nginx = (string) file_get_contents(base_path('deploy/nginx.conf'));
-        $section = $this->section();
-
-        foreach (['max_size=256m', 'fastcgi_cache_valid 200 204 5m'] as $figure) {
-            $this->assertStringContainsString($figure, $nginx);
-            $this->assertStringContainsString('`'.$figure.'`', $section);
-        }
-
-        $this->assertStringContainsString('five minutes', $section);
+        $this->assertDoesNotMatchRegularExpression('/\b(fastcgi_cache|proxy_cache|auth_request)\b/', $nginx);
     }
 
     /** The defaults the "one database" row names are the shipped ones. */

@@ -124,8 +124,12 @@ final readonly class GeneratedArtifacts
                 ];
             }
 
-            foreach ($links as $link) {
-                $entries[] = new SitemapEntry(location: $link['url']);
+            // A menu may link to several headings of one page. A sitemap lists
+            // the page, once, and the version's own root is listed above.
+            $pages = array_map(static fn (array $link): string => explode('#', $link['url'], 2)[0], $links);
+
+            foreach (array_diff(array_unique($pages), [$origin.$root]) as $page) {
+                $entries[] = new SitemapEntry(location: $page);
             }
         }
 
@@ -311,7 +315,9 @@ final readonly class GeneratedArtifacts
                 continue;
             }
 
-            $title = $node['title'] ?? null;
+            // `label` and `href` are what a publish stores (RM-297); the others
+            // are what a tree written by hand may use instead.
+            $title = $node['label'] ?? ($node['title'] ?? null);
             $href = $node['href'] ?? ($node['url'] ?? null);
 
             if (is_string($title) && is_string($href) && $href !== '') {

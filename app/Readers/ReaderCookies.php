@@ -18,15 +18,15 @@ use Symfony\Component\HttpFoundation\Cookie;
  * > "Every cookie is `__Host-` prefixed, Secure, HttpOnly, `SameSite=Lax`. 🛑
  * > The `__Host-` prefix requires `Secure`, **no** `Domain` attribute and
  * > **`Path=/`** — a browser silently rejects a `__Host-` cookie with any other
- * > path — so none of these five may be path-scoped, and all of them therefore
+ * > path — so none of […] four may be path-scoped, and all of them therefore
  * > ride on every request to their origin. `__Secure-` is **not** an acceptable
  * > substitute for the two that would otherwise want a path: it permits a
  * > `Domain` attribute, which would defeat this table's own rule and §14.1/2's
  * > containment argument. No cookie is ever set on a parent domain."
  *
- * "These five" is the specification's count. The class holds six, because
- * §8.12.16's share link needs a sixth row; {@see self::SHARE} has the
- * amendment that adds it, and the rule above applies to it unchanged.
+ * The specification counts the dashboard's cookie and three of these. The
+ * fourth here is §8.12.16's share link; {@see self::SHARE} has the amendment
+ * that adds it, and the rule above applies to it unchanged.
  *
  * 🛑 **One factory, because the failure mode is silence.** A `__Host-` cookie
  * with a `Domain` attribute or a path other than `/` is not rejected loudly —
@@ -56,18 +56,15 @@ final readonly class ReaderCookies
     /** §12.4: "Ed25519 grant, the per-request bearer; the edge verifies, never mints". */
     public const string GRANT = '__Host-docup_grant';
 
-    /** §12.4: "opaque cache key for Tier B; carries no session material". */
-    public const string CACHE_KEY = '__Host-docup_ck';
-
     /** §12.4: "PKCE verifier and return path during handoff". */
     public const string STATE = '__Host-docup_state';
 
     /**
-     * 🛑 §8.12.16's share-link cookie — **a sixth row, and a proposed amendment
+     * 🛑 §8.12.16's share-link cookie — **a row of its own, and a proposed amendment
      * to §12.4.**
      *
      * §8.12.16 requires a share link to be "converted to a cookie on first use
-     * and 302'd to a clean URL", and §12.4's table has five rows with nowhere to
+     * and 302'd to a clean URL", and §12.4's table has nowhere to
      * put it. One of the two documents is incomplete, and it is §12.4: the
      * missing thing is a cookie, and §12.4 is the table of cookies.
      *
@@ -90,7 +87,7 @@ final readonly class ReaderCookies
      *
      * And it grows §12.4's table by a **row**, not by an exception: this cookie
      * goes through the same factory and carries the same `__Host-`, Secure,
-     * HttpOnly, `SameSite=Lax`, `Path=/` attributes as the other five.
+     * HttpOnly, `SameSite=Lax`, `Path=/` attributes as the others.
      *
      * TTL is the credential's own: a link expires when §8.12.16 says it does,
      * and a cookie outliving it would present a secret the database refuses —
@@ -153,9 +150,8 @@ final readonly class ReaderCookies
         return [
             self::SESSION,
             self::GRANT,
-            self::CACHE_KEY,
             self::STATE,
-            /* 🛑 The sixth row; see the constant for the §12.4 amendment it proposes. */
+            /* 🛑 See the constant for the §12.4 amendment it proposes. */
             self::SHARE,
         ];
     }
@@ -199,18 +195,6 @@ final readonly class ReaderCookies
     public static function grant(string $token): Cookie
     {
         return self::make(self::GRANT, $token, GrantMinter::MAX_TTL_SECONDS);
-    }
-
-    /**
-     * Tier B's opaque cache key (§8.12.13).
-     *
-     * 🛑 "carries no session material" is literal: the value is a second,
-     * independent CSPRNG secret stored beside the session, never the handle and
-     * never derived from it. Its value lands in an nginx cache key on disk.
-     */
-    public static function cacheKey(string $value): Cookie
-    {
-        return self::make(self::CACHE_KEY, $value, GrantMinter::MAX_TTL_SECONDS);
     }
 
     /** The PKCE verifier and return path, for the 5 minutes of a handoff. */

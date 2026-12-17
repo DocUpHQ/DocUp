@@ -118,7 +118,7 @@ chmod 600 "$CRED_FILE"
 set -- \
     -c protocol.allow=never \
     -c protocol.https.allow=always \
-    -c protocol.ssh.allow=always \
+    -c protocol.ssh.allow=never \
     -c protocol.file.allow=never \
     -c protocol.ext.allow=never \
     -c protocol.git.allow=never \
@@ -147,7 +147,7 @@ export GIT_TERMINAL_PROMPT=0
 export GIT_ASKPASS=
 export GIT_CONFIG_GLOBAL=/dev/null
 export GIT_CONFIG_SYSTEM=/dev/null
-export GIT_ALLOW_PROTOCOL=https:ssh
+export GIT_ALLOW_PROTOCOL=https
 export GIT_PROTOCOL_FROM_USER=0
 
 # The path prefix inside the tree, for `git show <ref>:<path>`. Empty at the

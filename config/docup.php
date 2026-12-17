@@ -334,14 +334,11 @@ return [
         |-----------------------------------------------------------------------
         | 🛑 SPEC 8.12.13's enforcement ladder
         |-----------------------------------------------------------------------
-        | Three topologies from one grant, and the default is the one with
+        | Two topologies from one grant, and the default is the one with
         | nothing at the edge to misconfigure:
         |
         |   `a` — every request authorised in PHP, bytes handed off by internal
         |         redirect. The shipped compose file.
-        |   `b` — nginx `auth_request` against `/_/authz`, cached on the opaque
-        |         cache-key cookie, so one PHP call authorises a 60-asset page.
-        |         Needs the `fastcgi_cache` directives in deploy/nginx.conf.
         |   `c` — edge-local token verification.
         |
         | 🛑 Tier C carries a MANDATORY condition and `docup:doctor` refuses it

@@ -120,11 +120,9 @@ final class ManifestReader
      * {@see ComponentCeiling::none()} when none does.
      *
      * For every caller that holds a version and a path but has not matched a
-     * mount of its own: the document proxy, §8.12.13's Tier B subrequest
-     * endpoint, the addons payload and the analytics beacon. The last three are
-     * each specified as "authorised identically to the HTML" (§8.15.2 and
-     * §8.12.13's "the same decision §12.3 would make for the document") and
-     * each was passing four of §12.3's five inputs. The match happens here,
+     * mount of its own: the document proxy, the addons payload and the
+     * analytics beacon. The last two are each specified as "authorised
+     * identically to the HTML" (§8.15.2) and each was passing four of §12.3's five inputs. The match happens here,
      * once, through the same {@see Resolver} the document path uses — which is
      * what lets the proxy supply the ceiling to its **existing** gate call
      * instead of making a second one, and §20.3 is why that matters: two

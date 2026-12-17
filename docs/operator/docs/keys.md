@@ -103,7 +103,7 @@ All ten sealed families, in one pass:
 
 | Table | Holds |
 |---|---|
-| `repository_credentials` | source-forge tokens and deploy keys |
+| `repository_credentials` | source-forge tokens |
 | `component_variables` | private build variables |
 | `webhook_integrations` | incoming webhook signing secrets |
 | `webhook_endpoints` | outgoing webhook signing secrets, **both** the current and the rollover envelope |
@@ -165,7 +165,7 @@ The stranded count per table is your work list, and the command prints the
 re-entry instruction for each affected family beneath it. Then, family by
 family:
 
-- **Source-forge credentials** — issue a new token or deploy key at the forge and
+- **Source-forge credentials** — issue a new token at the forge and
   re-add the credential. Revoke the old one at the forge; DocUp can no longer
   tell you what it was, so you cannot identify it from here.
 - **Private build variables** — re-enter each one with

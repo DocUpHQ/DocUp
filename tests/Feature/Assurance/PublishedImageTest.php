@@ -115,6 +115,32 @@ final class PublishedImageTest extends TestCase
         $this->assertMatchesRegularExpression('/^USER 33:33$/m', $last, 'the application image runs as root');
     }
 
+    /**
+     * 🛑 The nginx edge's application is www-data too, commands included.
+     *
+     * RM-295: its image was root, and php-fpm dropped to www-data by itself. A
+     * command run with `docker compose exec` did not, so one that wrote the
+     * day's first log line left a log file the site could not write, and every
+     * request that logs anything answered 500 with nothing logged.
+     */
+    public function test_the_nginx_edges_application_is_never_root(): void
+    {
+        $services = self::services('compose.nginx.yaml');
+        $dockerfile = (string) file_get_contents(base_path('deploy/Dockerfile.fpm'));
+
+        preg_match_all('/^USER (\S+)$/m', $dockerfile, $users);
+        $this->assertSame('33:33', end($users[1]), 'the nginx edge\'s application image runs as root');
+        $this->assertArrayNotHasKey('user', $services['app'], 'the image decides, and it says www-data');
+
+        // Root is one container that hands the directories over and exits.
+        $this->assertSame('0:0', $services['prepare']['user'] ?? null);
+        $this->assertSame(['true'], $services['prepare']['command'] ?? null, 'the root container does something besides its entrypoint');
+        $this->assertSame('none', $services['prepare']['network_mode'] ?? null);
+        $this->assertSame($services['app']['build'], $services['prepare']['build'], 'the two are not the same image');
+        $this->assertSame($services['app']['volumes'], $services['prepare']['volumes'], 'something the application writes is not handed over');
+        $this->assertSame('service_completed_successfully', $services['app']['depends_on']['prepare']['condition'] ?? null);
+    }
+
     /** The websocket overlay adds a process that holds the same credentials. */
     public function test_the_websocket_overlay_is_held_to_the_same(): void
     {

@@ -277,6 +277,7 @@ broken DocUp cannot take its own manual offline.
 | [Incident runbooks](docs/operator/docs/incidents.md) | a flood you cannot cache away; certificates that have stopped issuing |
 | [Writing for DocUp](docs/author/docs/index.md) | `.docup.yaml`, builds, navigation |
 | [`.docup.yaml` reference](docs/reference/docs/index.md) | every key, generated from the schema |
+| [Accessibility statement](docs/operator/docs/accessibility.md) | what meets WCAG 2.2 AA, what does not yet, and who to write to |
 
 ## Project
 
