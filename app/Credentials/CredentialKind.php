@@ -8,11 +8,13 @@ declare(strict_types=1);
 namespace App\Credentials;
 
 /**
- * The four credential kinds of §8.3.3.
+ * The kinds of credential a repository can be read with (§8.3.3).
  *
- * > "The system MUST support GitHub App installation tokens, OAuth, personal
- * > access tokens and deploy keys, storing every credential with envelope
- * > encryption and never returning it in any API or UI response."
+ * 🛑 1.0 offers one, the access token, and `SourceAccounts` stores no other.
+ * The maintainer decided that on 2026-12-17 (RM-287). The other three can be
+ * sealed, rotated and redacted, and nothing signs in with them. They stay
+ * because the `kind` column already names them, and the GitHub App is the one
+ * planned next.
  *
  * Each kind seals a different **set** of fields, which is why the payload is
  * a map rather than a single string: a GitHub App needs an app id, an
@@ -26,9 +28,8 @@ enum CredentialKind: string
      * A GitHub App installation: app id, installation id and the app's RSA
      * private key, from which short-lived installation tokens are minted.
      *
-     * The preferred kind for GitHub, because the token DocUp holds at rest is
-     * an app key scoped to an installation rather than a user's standing
-     * access to everything they can see.
+     * What it would add over a token: it belongs to an organisation, so it
+     * outlives the person who set it up.
      */
     case GitHubApp = 'github_app';
 

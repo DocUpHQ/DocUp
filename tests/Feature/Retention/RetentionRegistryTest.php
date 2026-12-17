@@ -224,16 +224,8 @@ final class RetentionRegistryTest extends TestCase
                 .implode(', ', array_map(static fn (RetentionClass $c): string => $c->value, $unswept)),
         );
 
-        /*
-         * Named, so the one remaining gap is a decision and not an oversight.
-         * §8.8.9's collector sweeps `quarantined_objects`, which leaves
-         * `Retention::UNSWEPT_CEILING` at 1 — the ceiling may shrink and must
-         * never grow.
-         */
-        $this->assertSame(
-            ['manifest_revisions'],
-            array_map(static fn (RetentionClass $c): string => $c->value, $unswept),
-        );
+        // 🛑 The ceiling may never grow: zero, with nothing left unswept under it.
+        $this->assertSame(0, Retention::UNSWEPT_CEILING);
     }
 
     /**

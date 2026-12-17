@@ -22,7 +22,7 @@ namespace App\Source;
  * §8.3.4 specifies the shape and the reason is worth stating: git ships new
  * remote helpers, and a deny list is wrong on the day one arrives. Starting
  * from `never` means a helper nobody here has heard of is refused by default,
- * and the two we do want are named.
+ * and the one we do want is named.
  *
  * 🛑 **`GIT_PROTOCOL_FROM_USER=0`** is the clause most easily missed. git
  * applies a *stricter* protocol policy to URLs it believes came from an
@@ -42,14 +42,18 @@ final class GitSafety
         return [
             // ------------------------------------------------- §8.3.4 protocols
             //
-            // Deny everything, then name the two §8.3.4 permits. `file` and
+            // Deny everything, then name the one DocUp reads over. `file` and
             // `ext` are additionally denied **by name** even though `never`
             // already covers them: if the default above is ever edited, the
             // two protocols that are remote code execution and local file
             // disclosure must not become reachable as a side effect.
+            //
+            // 🛑 `ssh` is denied too (§8.3.1, RM-287). An SSH address is
+            // stored as the HTTPS one, so the only SSH remote git could meet
+            // is one a repository names itself, in its `.gitmodules`.
             'protocol.allow' => 'never',
             'protocol.https.allow' => 'always',
-            'protocol.ssh.allow' => 'always',
+            'protocol.ssh.allow' => 'never',
             'protocol.file.allow' => 'never',
             'protocol.ext.allow' => 'never',
             'protocol.git.allow' => 'never',
@@ -129,7 +133,7 @@ final class GitSafety
             // `protocol.*.allow` above, and kept because the two are read by
             // different code paths inside git and a future version may honour
             // one where it ignores the other.
-            'GIT_ALLOW_PROTOCOL' => 'https:ssh',
+            'GIT_ALLOW_PROTOCOL' => 'https',
 
             // 🛑 See the class docblock: this is what makes git treat the URL
             // as untrusted, which is what it is.

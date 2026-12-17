@@ -10,19 +10,14 @@ namespace Tests\Feature\Readers;
 use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
-use App\Auth\RoleAssignments;
-use App\Auth\Scope;
 use App\Http\Middleware\OnlyFromLoopback;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
-use App\Models\User;
 use App\Readers\Containment;
 use App\Readers\EpochFeed;
 use App\Readers\Grants\Grant;
 use App\Readers\Grants\GrantKeys;
-use App\Readers\ReaderCookies;
-use App\Readers\ReaderSessions;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -37,8 +32,7 @@ use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
 /**
- * §20.2's reserved endpoints for readers: the Tier B subrequest, the
- * JWKS document and the Tier C epoch feed — plus §8.12.22's verdict reporting.
+ * §20.2's reserved endpoints for readers: the JWKS document and the Tier C epoch feed — plus §8.12.22's verdict reporting.
  */
 final class ReaderEndpointTest extends TestCase
 {
@@ -145,178 +139,6 @@ final class ReaderEndpointTest extends TestCase
         }
 
         parent::tearDown();
-    }
-
-    // ------------------------------------------------------- §8.12.13's Tier B
-
-    /**
-     * 🛑 §8.12.13: "The authz endpoint emits only 2xx/401."
-     *
-     * Two statuses and nothing else, because the vocabulary is an internal
-     * protocol — §8.12.24 — and anything richer would be a vocabulary nginx has
-     * to be taught.
-     */
-    public function test_the_tier_b_endpoint_allows_a_public_document_with_204(): void
-    {
-        $response = $this->fetch("https://{$this->host}/_/authz?uri=/en/latest/");
-
-        $this->assertSame(204, $response->getStatusCode());
-        $this->assertSame('', $response->getContent());
-    }
-
-    /** And refuses a private one with a 401 — the subrequest vocabulary. */
-    public function test_the_tier_b_endpoint_refuses_a_private_document_with_401(): void
-    {
-        $this->version->forceFill(['visibility' => 'members'])->save();
-        Cache::flush();
-
-        $response = $this->fetch("https://{$this->host}/_/authz?uri=/en/latest/");
-
-        $this->assertSame(401, $response->getStatusCode());
-    }
-
-    /**
-     * 🛑 §8.12.13: "the **401 MUST be cached too** or an unauthenticated
-     * crawler costs one PHP call per asset."
-     *
-     * ADR 0005 measured a page at sixty assets, so an uncached denial turns one
-     * crawl of a private project into sixty PHP invocations — the shape §9.3.5
-     * is about.
-     */
-    public function test_both_tier_b_answers_carry_a_cache_lifetime(): void
-    {
-        $allow = $this->fetch("https://{$this->host}/_/authz?uri=/en/latest/");
-
-        $this->assertStringContainsString('max-age=', (string) $allow->headers->get('Cache-Control'));
-
-        $this->version->forceFill(['visibility' => 'members'])->save();
-        Cache::flush();
-
-        $deny = $this->fetch("https://{$this->host}/_/authz?uri=/en/latest/");
-
-        $this->assertStringContainsString('max-age=', (string) $deny->headers->get('Cache-Control'));
-
-        /*
-         * 🛑 And both are `private`. §9.3.2: private content never carries a
-         * public cache directive, and the subrequest's answer is about a
-         * specific reader even when that reader is anonymous.
-         */
-        foreach ([$allow, $deny] as $response) {
-            $this->assertStringContainsString('private', (string) $response->headers->get('Cache-Control'));
-            $this->assertStringContainsString('Cookie', (string) $response->headers->get('Vary'));
-        }
-
-        /*
-         * 🛑 And each carries the lifetime in the header nginx reads first.
-         * nginx never stores a response marked `private`, so without this
-         * neither answer above would be cached by anything. Five minutes is
-         * §10.8's revocation bound for this tier.
-         */
-        $this->assertSame('300', $allow->headers->get('X-Accel-Expires'));
-        $this->assertSame('30', $deny->headers->get('X-Accel-Expires'));
-        $this->assertStringContainsString('max-age=300', (string) $allow->headers->get('Cache-Control'));
-    }
-
-    /**
-     * 🛑 An allow for one reader is not stored unless the edge can tell whose
-     * it is (RM-215, §8.12.13).
-     *
-     * nginx files an answer under the host, the `docup_ck` cookie and the
-     * directory. A reader with a session and no such cookie yet would be filed
-     * where every anonymous visitor looks.
-     */
-    public function test_a_members_allow_is_stored_only_under_their_own_cache_key(): void
-    {
-        $this->version->forceFill(['visibility' => 'members'])->save();
-        $session = $this->memberSession();
-        Cache::flush();
-
-        $this->assertSame(401, $this->authzWith([])->getStatusCode(), 'the document is not private, so this proves nothing');
-
-        foreach ([[], [ReaderCookies::CACHE_KEY => '']] as $unkeyed) {
-            $allow = $this->authzWith([ReaderCookies::SESSION => $session, ...$unkeyed]);
-
-            $this->assertSame(204, $allow->getStatusCode());
-            $this->assertSame('0', $allow->headers->get('X-Accel-Expires'));
-        }
-
-        $keyed = $this->authzWith([ReaderCookies::SESSION => $session, ReaderCookies::CACHE_KEY => 'theirs']);
-
-        $this->assertSame(204, $keyed->getStatusCode());
-        $this->assertSame('300', $keyed->headers->get('X-Accel-Expires'));
-    }
-
-    /**
-     * 🛑 An unresolvable path is **denied**, not allowed.
-     *
-     * The subrequest gates the file server, so a path the resolver cannot
-     * account for must not be served on the grounds that the authorisation
-     * layer had no opinion about it.
-     */
-    public function test_the_tier_b_endpoint_denies_an_unresolvable_path(): void
-    {
-        $this->assertSame(
-            401,
-            $this->fetch("https://{$this->host}/_/authz?uri=/no/such/version/")->getStatusCode(),
-        );
-    }
-
-    /**
-     * 🛑 A second `uri` parameter cannot redirect the subrequest's opinion.
-     *
-     * nginx sets `QUERY_STRING "uri=$request_uri"`, and `$request_uri` carries
-     * the client's own query string — so a request for
-     * `/private/page.html?x=1&uri=/public/` arrives with **two** `uri`
-     * parameters, and PHP's query parser takes the last. Reading it that way
-     * would authorise the public path while nginx served the private one.
-     *
-     * 🛑 **The two statuses are the opposite way round from the obvious test**,
-     * deliberately. Pointing the forged `uri` at a path that is *also* refused
-     * would pass whichever value the controller read, which is a test with no
-     * teeth. So the **first** `uri` — the one nginx supplies and the one the
-     * file server will act on — names a path that does not resolve, and the
-     * **second** names the real, servable one:
-     *
-     *   correct: authorises the unresolvable path       → 401
-     *   bypassed: authorises `/en/latest/`              → 204
-     *
-     * Verified by reverting the fix: the controller read `$request->query()`,
-     * took the last `uri`, and this returned 204.
-     */
-    public function test_a_second_uri_parameter_cannot_redirect_the_tier_b_decision(): void
-    {
-        /* What nginx sends for `/no/such/path/?x=1&uri=/en/latest/`. */
-        $forged = 'uri=/no/such/path/?x=1&uri=/en/latest/';
-
-        $response = TestResponse::fromBaseResponse($this->app->handle(
-            Request::create(
-                "https://{$this->host}/_/authz?".$forged,
-                'GET',
-                server: ['QUERY_STRING' => $forged],
-            ),
-        ));
-
-        $this->assertSame(
-            401,
-            $response->getStatusCode(),
-            '🛑 the decision must be about the path nginx will serve, not the one the client named last',
-        );
-    }
-
-    /** And an ordinary page with two query parameters still authorises. */
-    public function test_an_ordinary_query_string_still_authorises(): void
-    {
-        $query = 'uri=/en/latest/?highlight=foo&page=2';
-
-        $response = TestResponse::fromBaseResponse($this->app->handle(
-            Request::create(
-                "https://{$this->host}/_/authz?".$query,
-                'GET',
-                server: ['QUERY_STRING' => $query],
-            ),
-        ));
-
-        $this->assertSame(204, $response->getStatusCode());
     }
 
     // ---------------------------------------------------------- §20.2's JWKS
@@ -594,61 +416,6 @@ final class ReaderEndpointTest extends TestCase
         $request = Request::create($url, 'GET', server: ['REMOTE_ADDR' => $ip]);
 
         return TestResponse::fromBaseResponse($this->app->handle($request));
-    }
-
-    /**
-     * The tier B subrequest for `/en/latest/`, with these cookies.
-     *
-     * @param  array<string, string>  $cookies
-     * @return TestResponse<Response>
-     */
-    private function authzWith(array $cookies): TestResponse
-    {
-        return TestResponse::fromBaseResponse($this->app->handle(
-            Request::create("https://{$this->host}/_/authz?uri=/en/latest/", 'GET', [], $cookies),
-        ));
-    }
-
-    /** The session handle of a member of this organisation, reading this project. */
-    private function memberSession(): string
-    {
-        $member = User::query()->create([
-            'name' => 'Member',
-            'email' => 'm-'.bin2hex(random_bytes(5)).'@example.test',
-            'password' => 'x',
-        ]);
-
-        $this->context->for($this->organisation->id);
-
-        app(RoleAssignments::class)->grant(
-            user: $member,
-            role: Role::OrgMember,
-            scope: Scope::Organisation,
-            scopeId: $this->organisation->id,
-            organisationId: $this->organisation->id,
-            source: 'manual',
-            actorId: $member->id,
-        );
-
-        // After the grant, which bumps the epoch a session is stamped with.
-        $project = Project::query()->findOrFail($this->project->id);
-        $domainId = DB::table('domains')->where('host', $this->host)->value('id');
-        $this->assertIsString($domainId);
-
-        $session = app(ReaderSessions::class)->establish(
-            project: $project,
-            domainId: $domainId,
-            subject: $member,
-            combinedEpoch: Grant::combinedEpoch(
-                (int) $project->authz_epoch,
-                (int) $project->identity_epoch,
-                (int) $project->permission_epoch,
-            ),
-        );
-
-        $this->context->forget();
-
-        return (string) $session['handle'];
     }
 
     private function docsApex(): string

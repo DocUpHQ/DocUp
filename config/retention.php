@@ -306,10 +306,9 @@ return [
         ],
 
         /*
-         * 🛑 Provisional until §18.26 measures it: "Retaining the last 20
-         * manifest revisions per version is affordable at 500 projects
-         * publishing frequently." Recorded as provisional HERE as well as in
-         * §20.3, because this is the file an operator reads.
+         * Twenty is measured, not guessed (§18.26): twenty revisions of 10,000
+         * versions with five components each took 1.16 GB on MySQL 8.4, most
+         * of it the composition JSON. The cost scales with this figure.
          */
         'manifest_revisions' => [
             'revisions' => env('DOCUP_MANIFEST_REVISIONS'),
@@ -318,9 +317,9 @@ return [
             'max' => null,
             'variable' => 'DOCUP_MANIFEST_REVISIONS',
             'tables' => ['project_version_manifests'],
-            // 🛑 NOT SWEPT. The count is not the hard part: a revision referenced by a live preview or an unpromoted candidate must survive, and §18.26 has not measured whether 20 is affordable. Pruning on a guess would delete the manifest a rollback needs
-            'owner' => null,
-            'note' => 'plus any referenced by a live preview or an unpromoted candidate; provisional until §18.26 measures it',
+            // 🛑 the count is not the whole rule: what a version serves and what it could roll back to survive it, whatever their age
+            'owner' => 'docup:purge',
+            'note' => 'plus the one a version serves, the one it replaced and the one a rollback returns to',
         ],
 
         'domain_verification_events' => [

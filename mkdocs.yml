@@ -58,6 +58,8 @@ nav:
       - Upgrading: operator/docs/upgrading.md
       - Running it: operator/docs/operations.md
       - Incident runbooks: operator/docs/incidents.md
+      - Accessibility statement: operator/docs/accessibility.md
+      - Accessibility conformance report: operator/docs/accessibility-report.md
   - Writing for DocUp:
       - Overview: author/docs/index.md
       - Builds: author/docs/builds.md

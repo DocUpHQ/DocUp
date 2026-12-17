@@ -352,7 +352,6 @@ final class HandoffSafetyTest extends TestCase
         $cookies = [
             ReaderCookies::session('handle'),
             ReaderCookies::grant('token'),
-            ReaderCookies::cacheKey('ck'),
             ReaderCookies::state('state'),
             /* §8.12.16's share link, which grows §12.4's table by a row and not by an exception. */
             ReaderCookies::share('secret', 3600),

@@ -315,6 +315,7 @@ final readonly class CompositionPlanner
     {
         $fragments = [];
         $required = [];
+        $roots = [];
 
         foreach ($mounts as $mount) {
             $fragments[$mount->componentKey()] = $this
@@ -322,9 +323,10 @@ final readonly class CompositionPlanner
                 ->withPrefix($mount->mountPath);
 
             $required[$mount->componentKey()] = $mount->mount->is_required;
+            $roots[$mount->componentKey()] = $mount->mountPath;
         }
 
-        return LayoutTree::splice($version->layout_json, $fragments, $required);
+        return LayoutTree::splice($version->layout_json, $fragments, $required, $roots);
     }
 
     /**

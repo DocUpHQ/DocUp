@@ -2,17 +2,17 @@
 # SPDX-FileCopyrightText: 2026 The DocUp contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Make the bind-mounted tree writable by the user php-fpm actually runs as.
+# Make the bind-mounted tree writable by www-data, or refuse to start.
 #
-# 🛑 php-fpm drops privileges to www-data, and the source tree is bind-mounted
-# from the host, so the writable directories arrive owned by whoever owns the
-# checkout — root on a Docker Desktop 9p mount, the runner's uid in CI. Neither
-# is www-data.
+# 🛑 The image runs as www-data, and the source tree is bind-mounted from the
+# host, so the writable directories arrive owned by whoever owns the checkout —
+# root on a Docker Desktop 9p mount, the runner's uid in CI. Neither is
+# www-data.
 #
-# The primary image never meets this because FrankenPHP serves as root; a SAPI
-# that drops privileges has to be told where it may write. It is fixed at start
-# rather than at build time because the mount replaces whatever the image did
-# to /app.
+# Started as root, which is what compose.nginx.yaml's `prepare` service does,
+# this hands the directories over. Started as www-data, it can only check them.
+# It is fixed at start rather than at build time because the mount replaces
+# whatever the image did to /app.
 #
 # The symptom is worth naming, because it is not where anyone would look: the
 # first request 500s with `UnexpectedValueException` from Monolog's
@@ -32,16 +32,30 @@ set -eu
 # have predicted, because any package may write under storage and several do.
 # The writable unit here is the tree, and naming its members just moves the
 # failure to whichever member gets added next.
-for dir in storage bootstrap/cache; do
-    mkdir -p "/app/${dir}"
-    chown -R www-data:www-data "/app/${dir}" 2>/dev/null || true
-done
+if [ "$(id -u)" = 0 ]; then
+    for dir in storage bootstrap/cache; do
+        mkdir -p "/app/${dir}"
+        chown -R www-data:www-data "/app/${dir}" 2>/dev/null || true
+    done
+
+    # What commands stored here while this image still ran them as root: until
+    # it is handed over, a build cannot be published beside it (RM-295). Only
+    # what is not already www-data's, so a large store costs a listing.
+    find /var/lib/docup/artifacts ! -user www-data -exec chown www-data:www-data {} + 2>/dev/null || true
+fi
 
 # 🛑 Verified, not assumed. A chown that failed silently reappears later as the
 # Monolog 500 above, and the whole value of doing this here is that the failure
 # names the real cause at start-up instead of on the first request.
-if ! su -s /bin/sh www-data -c 'test -w /app/storage/logs && test -w /app/bootstrap/cache'; then
-    echo "docup: /app/storage is not writable by www-data." >&2
+writable='test -w /app/storage/logs && test -w /app/bootstrap/cache && test -w /var/lib/docup/artifacts'
+
+if [ "$(id -u)" = 0 ]; then
+    su -s /bin/sh www-data -c "$writable" || writable=false
+fi
+
+if ! sh -c "$writable"; then
+    echo "docup: /app/storage, /app/bootstrap/cache or /var/lib/docup/artifacts is not writable by www-data." >&2
+    echo "docup: run the 'prepare' service in compose.nginx.yaml, which hands it over." >&2
     echo "docup: php-fpm would 500 on its first log write. Refusing to start." >&2
     exit 1
 fi

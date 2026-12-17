@@ -16,8 +16,8 @@ namespace App\Composition\Navigation;
  *
  *  - a **page**: a label and an href.
  *  - a **section**: a label and children.
- *  - a **labelled section with no content**: a label alone, which is what
- *    §8.7.6 degrades a missing fragment to.
+ *  - a **labelled section with no content**: a label and a link to the
+ *    component's root, which is what §8.7.6 degrades a missing fragment to.
  */
 final readonly class NavNode
 {

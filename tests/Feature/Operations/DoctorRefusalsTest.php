@@ -83,18 +83,20 @@ final class DoctorRefusalsTest extends TestCase
     }
 
     /**
-     * §10.8 (RM-215): tier B's row says what revoking somebody costs there,
-     * and tier A's does not borrow it.
+     * 🛑 The withdrawn tier is refused by name, and says why (RM-279): an
+     * installation still set to `b` must hear that it is not on that tier.
      */
-    public function test_the_tier_b_row_states_its_five_minute_window(): void
+    public function test_the_withdrawn_tier_b_is_refused_and_tier_a_states_its_bound(): void
     {
         config(['docup.edge.enforcement_tier' => 'b']);
         $row = $this->row('Enforcement tier');
-        $this->assertSame('pass', $row['status']);
-        $this->assertStringContainsString('up to five minutes', $row['detail']);
+        $this->assertSame('fail', $row['status']);
+        $this->assertStringContainsString('withdrawn', $row['detail']);
 
         config(['docup.edge.enforcement_tier' => 'a']);
-        $this->assertStringContainsString('next request', $this->row('Enforcement tier')['detail']);
+        $row = $this->row('Enforcement tier');
+        $this->assertSame('pass', $row['status']);
+        $this->assertStringContainsString('next request', $row['detail']);
     }
 
     /**

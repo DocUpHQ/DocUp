@@ -45,11 +45,14 @@ final class RetentionSweep
     /**
      * @param  Retention  $retention  the retention figure in force for each class (§20.3)
      * @param  Partitions  $partitions  adds the partitions a table will need (§10.9)
+     * @param  AuditExports  $exports  the audit export files, which have a period too
+     * @param  ManifestRevisions  $manifests  the published revisions each version keeps
      */
     public function __construct(
         private readonly Retention $retention,
         private readonly Partitions $partitions,
         private readonly AuditExports $exports,
+        private readonly ManifestRevisions $manifests,
     ) {}
 
     /**
@@ -69,6 +72,7 @@ final class RetentionSweep
             'notification_digest_items' => $this->digestItems($dryRun, $at),
             'notification_suppressions' => $this->lapsedSuppressions($dryRun, $at),
             'access_decisions' => $this->accessDecisions($dryRun, $at),
+            'project_version_manifests' => $this->manifests->prune($dryRun),
             'audit exports (files)' => $this->auditExports($dryRun),
         ];
     }

@@ -15,7 +15,7 @@ use Tests\TestCase;
 
 /**
  * 🛑 The git the fetcher ships, configured as the fetcher configures it,
- * refuses every transport but HTTPS and SSH (§8.3.4, RM-265).
+ * refuses every transport but HTTPS (§8.3.4, RM-265, RM-287).
  *
  * `GitSafetyTest` holds `deploy/fetch-entrypoint.sh`'s flags equal to
  * {@see GitSafety}, and the application refuses a hostile URL before any git
@@ -70,6 +70,7 @@ final class HostileRemoteTest extends TestCase
         yield 'a bare path, which is file' => ['/tmp/origin.git', 'file', 'clones'];
         yield 'git' => ['git://127.0.0.1/origin.git', 'git', 'connects'];
         yield 'plain http' => ['http://127.0.0.1/origin.git', 'http', 'connects'];
+        yield 'ssh' => ['ssh://git@127.0.0.1/origin.git', 'ssh', 'connects'];
     }
 
     #[DataProvider('remotes')]
@@ -95,15 +96,14 @@ final class HostileRemoteTest extends TestCase
     public static function allowed(): iterable
     {
         yield 'https' => ['https://127.0.0.1/origin.git'];
-        yield 'ssh' => ['ssh://git@127.0.0.1/origin.git'];
     }
 
     /**
-     * The other half: the transports a build fetches over are attempted, not
+     * The other half: the transport a build fetches over is attempted, not
      * refused by name. With no network the attempt fails, at the connection.
      */
     #[DataProvider('allowed')]
-    public function test_the_fetchers_git_attempts_https_and_ssh(string $remote): void
+    public function test_the_fetchers_git_attempts_https(string $remote): void
     {
         $output = $this->cloneInFetchImage($remote);
 
