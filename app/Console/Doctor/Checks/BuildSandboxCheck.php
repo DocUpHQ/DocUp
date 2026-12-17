@@ -25,7 +25,9 @@ final class BuildSandboxCheck implements DoctorCheck
         if (! $policy->buildsEnabled) {
             $report->pass(
                 'Build sandbox',
-                'hosting-only mode: no repository code runs on this installation',
+                'building is off: no repository code runs on this installation, and compose.yaml gives '
+                .'nothing control of Docker. Documentation arrives by upload. The operator guide\'s '
+                .'"Building from repositories" says what turning it on allows',
                 'SPEC 8.1.7',
             );
 

@@ -62,7 +62,7 @@ final class FirstRunTest extends TestCase
 
         preg_match_all('/^```bash\n(.*?)^```/ms', $steps, $blocks);
         $commands = array_filter(explode("\n", implode('', $blocks[1])), static fn (string $line): bool => $line !== '');
-        $this->assertGreaterThan(8, count($commands));
+        $this->assertGreaterThan(7, count($commands));
 
         foreach ($commands as $command) {
             $this->assertMatchesRegularExpression('/^(git|cd|cp|sed|docker compose) /', $command);
@@ -89,20 +89,6 @@ final class FirstRunTest extends TestCase
             $this->assertNotFalse($made, "the README never makes {$secret}");
             $this->assertLessThan($up, $made, "{$secret} is made after the containers that need it");
         }
-    }
-
-    /**
-     * 🛑 RM-283: the images a build runs in are on the host before the runner
-     * starts. It pulls nothing, so without them its self-test fails and no
-     * project is ever built.
-     */
-    public function test_the_build_images_arrive_before_the_runner_starts(): void
-    {
-        $steps = $this->installSteps();
-        $images = strpos($steps, 'docker compose -f compose.images.yaml create');
-
-        $this->assertNotFalse($images, 'nothing puts the build images on the host');
-        $this->assertLessThan((int) strpos($steps, 'docker compose up -d'), $images);
     }
 
     /**

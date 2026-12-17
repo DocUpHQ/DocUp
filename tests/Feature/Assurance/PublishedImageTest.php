@@ -35,7 +35,7 @@ final class PublishedImageTest extends TestCase
     private const array NOT_CARRIED = [
         'DB_ROOT_PASSWORD' => 'goes to the database alone',
         'DB_MAINTENANCE_PASSWORD' => 'goes to the scheduler alone (§8.22.1)',
-        'DOCUP_CGROUP_ROOT' => 'is where compose.yaml mounts the cgroups, so compose.yaml decides it',
+        'DOCUP_CGROUP_ROOT' => 'is where compose.builds.yaml mounts the cgroups, so that file decides it',
         'MEMCACHED_HOST' => 'names a cache the stack does not have',
         'BROADCAST_CONNECTION' => 'is compose.websocket.yaml\'s, and the core file names none of that profile (§8.5.22)',
     ];
@@ -43,7 +43,7 @@ final class PublishedImageTest extends TestCase
     /** 🛑 No service of the stack mounts the project directory, or reads `.env` whole. */
     public function test_no_service_mounts_the_project_directory(): void
     {
-        foreach (self::services('compose.yaml') as $name => $service) {
+        foreach (self::stack() as $name => $service) {
             $this->assertArrayNotHasKey('env_file', $service, "{$name} is handed every secret in .env");
 
             foreach (self::mounts($service) as [$source, $target]) {
@@ -72,7 +72,7 @@ final class PublishedImageTest extends TestCase
             'ghcr.io/docuphq/docup-proxy:' => 'deploy/Dockerfile.proxy',
         ];
 
-        foreach (self::services('compose.yaml') as $name => $service) {
+        foreach (self::stack() as $name => $service) {
             if ($name === 'runner') {
                 continue;
             }
@@ -96,7 +96,7 @@ final class PublishedImageTest extends TestCase
     /** 🛑 Every container with the application's credentials is an ordinary user who can write nothing. */
     public function test_the_application_is_unprivileged_and_read_only(): void
     {
-        $services = self::services('compose.yaml');
+        $services = self::stack();
 
         foreach (self::APPLICATION as $name) {
             $this->assertHardened($services[$name], $name);
@@ -186,7 +186,7 @@ final class PublishedImageTest extends TestCase
     /** The runner is told how to build, and what the application is told agrees with it. */
     public function test_the_runner_and_the_application_agree_about_the_build_images(): void
     {
-        $services = self::services('compose.yaml');
+        $services = self::stack();
         $named = [];
 
         foreach (self::services('compose.images.yaml') as $key => $service) {
@@ -214,7 +214,7 @@ final class PublishedImageTest extends TestCase
     {
         $pulled = [];
 
-        foreach (['compose.yaml', 'compose.websocket.yaml', 'compose.images.yaml'] as $file) {
+        foreach (['compose.yaml', 'compose.builds.yaml', 'compose.websocket.yaml', 'compose.images.yaml'] as $file) {
             foreach (self::services($file) as $service) {
                 if (preg_match('#^ghcr\.io/docuphq/([a-z-]+):#', (string) ($service['image'] ?? ''), $image) === 1) {
                     $pulled[$image[1]] = true;
@@ -279,10 +279,12 @@ final class PublishedImageTest extends TestCase
     /** 🛑 The overlay that mounts the checkout says it is not for an installation, and no operator document names it. */
     public function test_no_operator_document_tells_anybody_to_mount_the_checkout(): void
     {
-        $this->assertStringContainsString('NEVER for an installation', (string) file_get_contents(base_path('compose.source.yaml')));
+        foreach (['compose.source.yaml', 'compose.builds-source.yaml'] as $overlay) {
+            $this->assertStringContainsString('NEVER for an installation', (string) file_get_contents(base_path($overlay)));
+        }
 
         foreach (glob(base_path('docs/operator/docs/*.md')) ?: [] as $page) {
-            $this->assertStringNotContainsString('compose.source.yaml', (string) file_get_contents($page), basename($page));
+            $this->assertDoesNotMatchRegularExpression('/compose\.(builds-)?source\.yaml/', (string) file_get_contents($page), basename($page));
         }
     }
 
@@ -316,7 +318,7 @@ final class PublishedImageTest extends TestCase
     {
         $sharers = [];
 
-        foreach (['compose.yaml', 'compose.websocket.yaml'] as $file) {
+        foreach (['compose.yaml', 'compose.builds.yaml', 'compose.websocket.yaml'] as $file) {
             foreach (self::services($file) as $name => $service) {
                 if ($name === 'app' || ! in_array('storage', array_column(self::mounts($service), 0), true)) {
                     continue;
@@ -329,6 +331,16 @@ final class PublishedImageTest extends TestCase
         }
 
         $this->assertSame(['worker', 'scheduler', 'containment', 'websocket'], $sharers);
+    }
+
+    /**
+     * Every service an installation can run: the stack, and what building adds.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function stack(): array
+    {
+        return self::services('compose.yaml') + self::services('compose.builds.yaml');
     }
 
     /**

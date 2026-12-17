@@ -36,18 +36,18 @@ final class RunnerIsolationTest extends TestCase
      */
     private function service(string $name): string
     {
-        $compose = (string) file_get_contents(base_path('compose.yaml'));
+        $compose = (string) file_get_contents(base_path(in_array($name, ['runner', 'proxy'], true) ? 'compose.builds.yaml' : 'compose.yaml'));
 
         $start = strpos($compose, "
   {$name}:
 ");
 
-        $this->assertNotFalse($start, "compose.yaml declares no `{$name}` service");
+        $this->assertNotFalse($start, "no compose file declares a `{$name}` service");
 
         // To the next top-level service or the top-level `volumes:` key.
         $next = strlen($compose);
 
-        foreach (['app', 'db', 'cache', 'worker', 'runner'] as $other) {
+        foreach (['app', 'db', 'cache', 'worker', 'scheduler', 'containment', 'runner', 'proxy'] as $other) {
             if ($other === $name) {
                 continue;
             }
@@ -84,7 +84,7 @@ volumes:', $start + 1);
     private function environmentNames(string $service): array
     {
         /** @var array{services: array<string, array{environment?: array<string, mixed>}>} $compose */
-        $compose = Yaml::parseFile(base_path('compose.yaml'));
+        $compose = Yaml::parseFile(base_path($service === 'runner' ? 'compose.builds.yaml' : 'compose.yaml'));
 
         return array_keys($compose['services'][$service]['environment'] ?? []);
     }
@@ -126,7 +126,7 @@ volumes:', $start + 1);
      * says, so a runner that mounts the project directory has the database
      * password with a spotless block. Measured, not supposed: one answered
      * `CAN READ DB PASSWORD`. compose.yaml mounts nothing over the image's
-     * code (RM-29). compose.source.yaml does, for a checkout, so there the
+     * code (RM-29). compose.builds-source.yaml does, for a checkout, so there the
      * file is masked.
      */
     public function test_the_runner_cannot_read_the_dotenv_file(): void
@@ -134,7 +134,7 @@ volumes:', $start + 1);
         $this->assertDoesNotMatchRegularExpression('#^\s*- \./?[^:]*:/app(/|:|$)#m', $this->service('runner'), 'the runner mounts the project directory, and `.env` with it');
 
         /** @var array{services: array<string, array{volumes?: list<string>}>} $source */
-        $source = Yaml::parseFile(base_path('compose.source.yaml'), Yaml::PARSE_CUSTOM_TAGS);
+        $source = Yaml::parseFile(base_path('compose.builds-source.yaml'), Yaml::PARSE_CUSTOM_TAGS);
 
         $this->assertContains('/dev/null:/app/.env:ro', $source['services']['runner']['volumes'] ?? [], 'in a checkout the runner reads the project .env unless it is masked');
     }
@@ -153,7 +153,7 @@ volumes:', $start + 1);
     {
         $holders = [];
 
-        foreach (['app', 'db', 'cache', 'worker', 'runner'] as $name) {
+        foreach (['app', 'db', 'cache', 'worker', 'scheduler', 'containment', 'runner', 'proxy'] as $name) {
             if (str_contains($this->service($name), 'docker.sock')) {
                 $holders[] = $name;
             }
@@ -188,7 +188,7 @@ volumes:', $start + 1);
     {
         $mounting = [];
 
-        foreach (['app', 'db', 'cache', 'worker', 'runner'] as $name) {
+        foreach (['app', 'db', 'cache', 'worker', 'scheduler', 'containment', 'runner', 'proxy'] as $name) {
             if (str_contains($this->service($name), '- spool:/var/lib/docup/spool')) {
                 $mounting[] = $name;
             }

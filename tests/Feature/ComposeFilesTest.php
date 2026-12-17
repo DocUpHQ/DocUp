@@ -72,18 +72,27 @@ final class ComposeFilesTest extends TestCase
         }
     }
 
-    public function test_the_production_stack_is_the_five_components_the_spec_names(): void
+    /**
+     * The EXACT service set, each mapped to the component of SPEC 8.1.1 it
+     * implements (RM-158). A new service fails here until somebody decides
+     * which component it belongs to, and a new component needs the amendment
+     * to §8.1.1 that says why.
+     */
+    public function test_the_production_stack_is_the_components_the_spec_names(): void
     {
         $production = $this->compose('compose.yaml');
+        $builds = $this->compose('compose.builds.yaml');
 
         /*
-         * SPEC 8.1.1: "the application, MySQL, Valkey, a queue worker and a
-         * build runner". The EXACT service set, each mapped to the component it
-         * implements (RM-158). The test used to check six names with no upper
-         * bound under a name that said five while the file had seven, so a
-         * new service went unremarked. Now a ninth fails here until somebody
-         * decides which of the five it belongs to; a sixth component would
-         * need the amendment to §8.1.1 that says why.
+         * 🛑 `worker` is the queue worker in SPEC 11.2's app zone, and holds
+         * the database credentials. `runner` is the sandbox broker, and holds
+         * the container-runtime socket and no credential at all. They are two
+         * services because no process may hold both.
+         *
+         * `scheduler` is here because its ABSENCE once went unnoticed, and
+         * with it the daily audit anchor (§8.22.1) and the hard purge
+         * (§8.22.6). A scheduler that is absent looks exactly like one with
+         * nothing due.
          */
         $components = [
             'app' => 'the application',
@@ -92,42 +101,21 @@ final class ComposeFilesTest extends TestCase
             'db' => 'MySQL',
             'cache' => 'Valkey',
             'worker' => 'a queue worker',
-            'runner' => 'a build runner',
-            'proxy' => 'a build runner',
         ];
 
-        /** @var array{services: array<string, mixed>} $parsed */
-        $parsed = Yaml::parse($production);
-        $services = array_keys($parsed['services']);
-        sort($services);
-        $expected = array_keys($components);
-        sort($expected);
+        $this->assertEqualsCanonicalizing(
+            array_keys($components),
+            array_keys($this->services($production)),
+            'compose.yaml defines a service §8.1.1 does not account for, or lost one',
+        );
 
-        $this->assertSame($expected, $services, 'compose.yaml defines a service §8.1.1 does not account for, or lost one');
-        // And every one of the five is present: a component with no service is a stack that cannot run.
-        $named = array_values(array_unique($components));
-        sort($named);
-        $this->assertSame(['MySQL', 'Valkey', 'a build runner', 'a queue worker', 'the application'], $named);
-        $this->assertStringContainsString('# Eight services and no external account', $production, 'the header states the count this test asserts');
-
-        //
-        // 🛑 `worker` and `runner` are both here, and they are different
-        // things: `worker` is the queue worker in SPEC 11.2's app zone,
-        // holding the database credentials; `runner` is the sandbox broker in
-        // the runner zone, holding the container-runtime socket and no
-        // credentials at all. One service called `runner` once did the first
-        // job, which is why the rename happened.
-        //
-        // 🛑 `scheduler` is asserted rather than merely present because its
-        // ABSENCE once went unnoticed. routes/console.php schedules SPEC
-        // 8.22.1's daily signed audit anchor and SPEC 8.22.6's mandatory hard
-        // purge, and while nothing ran `schedule:work`, neither had ever
-        // executed in a deployment. A scheduler that is absent looks
-        // exactly like one with nothing due, which is why the only thing
-        // that can catch it is a test naming it.
-        foreach (['app:', 'db:', 'cache:', 'worker:', 'runner:', 'scheduler:'] as $service) {
-            $this->assertStringContainsString($service, $production);
-        }
+        // 🛑 §8.1.7: the build runner comes with building, and from one file.
+        $this->assertEqualsCanonicalizing(
+            ['app', 'worker', 'scheduler', 'runner', 'proxy'],
+            array_keys($this->services($builds)),
+            'compose.builds.yaml adds a service §8.1.1 does not account for',
+        );
+        $this->assertStringContainsString('# Six services and no external account', $production, 'the header states the count this test asserts');
 
         $this->assertStringContainsString(
             'schedule:work',
@@ -139,14 +127,6 @@ final class ComposeFilesTest extends TestCase
         $this->assertStringContainsString('valkey', $production, 'SPEC 11.1: Valkey, not Redis');
     }
 
-    /**
-     * SPEC 8.5.13: the runner is a separate service from the application
-     * because it is the sole holder of the container-runtime socket, and no
-     * request-handling process may hold one.
-     *
-     * `RunnerIsolationTest` asserts what each side may hold; this asserts
-     * only that the two are distinct.
-     */
     /**
      * 🛑 §8.12.22's "boot-time **and** CI check" has its boot-time half (C-06).
      *
@@ -186,18 +166,6 @@ final class ComposeFilesTest extends TestCase
         }
     }
 
-    public function test_the_runner_is_a_separate_service_from_the_application(): void
-    {
-        $production = $this->compose('compose.yaml');
-
-        $appAt = strpos($production, "\n  app:");
-        $runnerAt = strpos($production, "\n  runner:");
-
-        $this->assertNotFalse($appAt);
-        $this->assertNotFalse($runnerAt);
-        $this->assertNotSame($appAt, $runnerAt, 'app and runner must be distinct services');
-    }
-
     /**
      * 🛑 The runner must declare its own healthcheck.
      *
@@ -214,17 +182,17 @@ final class ComposeFilesTest extends TestCase
      */
     public function test_the_runner_overrides_the_inherited_http_healthcheck(): void
     {
-        $production = $this->compose('compose.yaml');
+        $production = $this->compose('compose.builds.yaml');
 
         $runnerAt = strpos($production, "\n  runner:");
         $this->assertNotFalse($runnerAt);
 
-        // The runner block runs to the start of the top-level volumes key.
-        $volumesAt = strpos($production, "\nvolumes:", $runnerAt);
+        // The runner's block ends where the proxy's begins.
+        $proxyAt = strpos($production, "\n  proxy:", $runnerAt);
         $runner = substr(
             $production,
             $runnerAt,
-            ($volumesAt === false ? strlen($production) : $volumesAt) - $runnerAt,
+            ($proxyAt === false ? strlen($production) : $proxyAt) - $runnerAt,
         );
 
         $this->assertStringContainsString(
@@ -258,7 +226,7 @@ final class ComposeFilesTest extends TestCase
         $internal = [];
         $services = [];
 
-        foreach (['compose.yaml', 'compose.dev.yaml'] as $file) {
+        foreach (['compose.yaml', 'compose.builds.yaml', 'compose.dev.yaml'] as $file) {
             /** @var array{services?: array<string, array<string, mixed>>, networks?: array<string, mixed>} $parsed */
             $parsed = Yaml::parse($this->compose($file));
 
@@ -287,6 +255,15 @@ final class ComposeFilesTest extends TestCase
         }
 
         $this->assertGreaterThanOrEqual(3, $published, 'app, MailPit and phpMyAdmin all publish');
+    }
+
+    /** @return array<string, mixed> the services one compose file defines */
+    private function services(string $yaml): array
+    {
+        /** @var array{services: array<string, mixed>} $parsed */
+        $parsed = Yaml::parse($yaml);
+
+        return $parsed['services'];
     }
 
     /**

@@ -25,14 +25,6 @@ services:
       MAIL_HOST: mailpit
       MAIL_PORT: "1025"
 
-  runner:
-    environment:
-      APP_ENV: local
-      APP_DEBUG: "true"
-      MAIL_MAILER: smtp
-      MAIL_HOST: mailpit
-      MAIL_PORT: "1025"
-
   # --- SMTP capture (SPEC 8.1.2) ---
   # 🛑 SPEC 8.18.5 requires `docup:doctor` to test mail delivery, because a
   # self-hoster with no working SMTP otherwise gets silent failure on exactly

@@ -234,11 +234,12 @@ names them by its version. So the checkout decides what runs, and the order is:
 3. start its images. Compose pulls the ones it does not have:
 
     ```bash
-    docker compose -f compose.images.yaml create
     docker compose up -d
     ```
 
-    Add `--build` to both only where you build the images yourself
+    [With building on](installing.md#building-from-repositories), run
+    `docker compose -f compose.images.yaml create` first, for the images a
+    build runs in. Add `--build` to both only where you build the images yourself
     ([the images](installing.md#the-images)).
 
 4. `docup:upgrade --confirm` **from the new images**, because the migrations

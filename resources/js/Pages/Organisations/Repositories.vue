@@ -30,6 +30,9 @@ const props = defineProps({
   webhook: { type: Object, default: null },
   status: { type: String, default: null },
 
+  // §8.1.7: false while this installation builds nothing.
+  builds_enabled: { type: Boolean, required: true },
+
   // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
   t: { type: Object, required: true },
 })
@@ -109,6 +112,15 @@ function setUpWebhook(repository, newSecret) {
     </p>
     <h1 class="mt-2 text-xl font-semibold">{{ t.heading }}</h1>
     <p class="mt-1 text-sm text-gray-600">{{ t.intro }}</p>
+
+    <p
+      v-if="!builds_enabled"
+      class="mt-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+      role="note"
+      data-testid="builds-off"
+    >
+      {{ t.builds_off }}
+    </p>
 
     <p
       v-if="status"

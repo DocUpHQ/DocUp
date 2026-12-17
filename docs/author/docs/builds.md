@@ -1,5 +1,9 @@
 # Builds
 
+DocUp builds from your repository only where whoever runs it has turned
+building on. Where they have not, build in your own CI and
+[upload the result](uploads.md).
+
 ## The pipeline, and where you can get in
 
 DocUp runs a predefined pipeline and gives you the Read the Docs hook names to

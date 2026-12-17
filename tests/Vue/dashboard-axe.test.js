@@ -151,6 +151,8 @@ const PAGES = {
   'Organisations/Repositories': {
     t,
     organisation,
+    // With the notice that nothing is built here (§8.1.7).
+    builds_enabled: false,
     accounts: [
       { id: 'a-1', name: 'Docs', provider: 'github', host: 'github.com', can_browse: true },
     ],

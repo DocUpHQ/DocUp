@@ -6,7 +6,7 @@
 |---|---|
 | `worker` | builds never start; the queue grows silently |
 | `scheduler` | the daily signed audit anchor and the retention purge never run |
-| `runner` | builds are admitted and never execute |
+| `runner` | builds are admitted and never execute. It is only there [with building on](installing.md#building-from-repositories) |
 
 The scheduler is easy to forget and expensive to forget: the audit chain's
 daily anchor is what makes the log verifiable after the fact, and nothing
@@ -19,6 +19,11 @@ in the published JWKS indefinitely. Nothing breaks, and the rotation you thought
 you completed is not complete. See **Who may read it** for the four states.
 
 ## The build sandbox
+
+This is about an installation with building on. 🛑 As shipped it is off, and no
+repository code runs. [Building from
+repositories](installing.md#building-from-repositories) says what turning it on
+allows: the service that starts builds can control the whole host.
 
 Every build runs in a container with no route to the database, no route to
 another build, and egress only through an allowlisting proxy. The runner
@@ -835,7 +840,7 @@ recipe.
 | Shared artifact storage | Every replica serves the same artifacts and writes the same publish pointers. A per-host directory serves whatever that host happened to ingest. | `DOCUP_ARTIFACT_DRIVER=s3` is built. With `local`, the directory has to be a volume every host mounts read-write. |
 | One database, one Valkey | Sessions, the queue, the cache and the scheduler's locks all live there, and a replica with its own copy keeps its own idea of who is signed in. | `compose.yaml` keeps sessions and the queue in the database (`SESSION_DRIVER`, `QUEUE_CONNECTION`) and the cache in Valkey (`CACHE_STORE`), so they are shared as long as every host points at the same two. |
 | One scheduler run per task | A sweep that runs on two hosts at once double-sends notifications and writes the same audit anchors twice. | Every scheduled task in `routes/console.php` carries `onOneServer()`, which takes a lock in the shared cache store. Running the scheduler on every host is safe for that reason, and only while the cache store is shared. |
-| Exactly one runtime-socket holder per build host | The `runner` service mounts the container runtime's socket, and the build sandbox's guarantees assume one process on that host starts build containers. | Run one `runner` per build host. Scale out by adding build hosts, not by adding runners on one host. |
+| Exactly one runtime-socket holder per build host | With building on, the `runner` service mounts the container runtime's socket, and the build sandbox's guarantees assume one process on that host starts build containers. | Run one `runner` per build host. Scale out by adding build hosts, not by adding runners on one host. |
 | Shared certificate storage for the edge | A certificate the proxy obtained on one host isn't on the others. No maintained first-party SQL storage module exists for the edge's own certificate store. | Use an RWX volume or an object store for the proxy's storage, or serve certificates from the database (§8.10.14, `docup:tls:certificate`), which every replica already reads at handshake. |
 
 No replica keeps its own record of who may read what. Every request is decided

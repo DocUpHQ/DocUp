@@ -1045,12 +1045,37 @@ jobs:
         run: |
           set -euo pipefail
           cp .env.example .env
-          DB_PASSWORD=unused DB_ROOT_PASSWORD=unused docker compose build
+          DB_PASSWORD=unused DB_ROOT_PASSWORD=unused \
+            docker compose -f compose.yaml -f compose.builds.yaml build
           docker compose -f compose.images.yaml build
           rm .env
 
       - name: Follow the README, and sign in, inside fifteen minutes
         run: python3 .github/scripts/follow-readme.py 15
+
+      # 🛑 SPEC 8.1.7 (RM-303): what the README installs cannot control Docker.
+      # Read from every container there is, by what is mounted into it, so a
+      # socket under another name or another path is seen too.
+      - name: Nothing in a default installation holds Docker's socket
+        run: |
+          set -euo pipefail
+          mapfile -t containers < <(docker compose ps -aq)
+          [ "${#containers[@]}" -ge 6 ] || { echo "::error::not every service is there"; exit 1; }
+          mounts="$(docker inspect --format '{{.Name}}{{range .Mounts}} {{.Source}}{{end}} {{.HostConfig.Privileged}}' "${containers[@]}")"
+          echo "$mounts"
+          if grep -E 'docker\.sock|containerd\.sock| /(var/)?run( |$)| true$' <<< "$mounts"; then
+            echo "::error::a container can control Docker, and nobody turned building on"
+            exit 1
+          fi
+
+      # The manual's commands, word for word: BuildingIsOffByDefaultTest holds
+      # the two together.
+      - name: Turn building on, as the operator guide says
+        run: |
+          set -euo pipefail
+          echo 'COMPOSE_FILE=compose.yaml:compose.builds.yaml' >> .env
+          docker compose -f compose.images.yaml create
+          docker compose up -d
 
       # 🛑 The promises compose.yaml makes about its containers, read from the
       # running ones and not from the file. Each refusal is an `if`, because
@@ -1179,8 +1204,11 @@ jobs:
           tools: composer:v2
           ini-values: upload_max_filesize=1G, post_max_size=1G, memory_limit=512M
 
+      # Building is off as shipped (§8.1.7), and this job is a host that has
+      # turned it on. In the file, so that every process below reads it, the
+      # ones `sudo` starts included.
       - name: Provide an environment file before anything boots the app
-        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env && echo 'DOCUP_BUILDS_ENABLED=true' >> .env
 
       - name: Install dependencies
         env:

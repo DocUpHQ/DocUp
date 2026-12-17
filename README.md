@@ -3,9 +3,9 @@
 
 # DocUp
 
-A self-hosted documentation portal. Point it at a repository, and it builds and
-serves your documentation on your own domains — versioned, searchable, and
-private if you want it private.
+A self-hosted documentation portal. Upload the site your own CI builds, or let
+DocUp build it from your repository, and it is served on your own domains:
+versioned, searchable, and private if you want it private.
 
 A Read the Docs alternative you run yourself. Apache-2.0, no open core: there
 is no entitlement check anywhere in the codebase and an architecture test fails
@@ -83,12 +83,8 @@ session cookie included. To work on DocUp itself, see
 ### 2. Bring up the stack
 
 ```bash
-docker compose -f compose.images.yaml create
 docker compose up -d
 ```
-
-The first line fetches the images a documentation build runs in, and starts
-nothing. The runner only ever uses what is already on this host.
 
 The images hold the application, built: there is nothing to compile, and
 nothing to install on your host but Docker. The application runs as an ordinary
@@ -183,7 +179,8 @@ With it, the first project takes six calls: `POST /api/v3/repositories`,
 [Your first project](docs/operator/docs/first-project.md) walks the shortest
 path to a published page. A test runs every command on that page.
 
-There is no "build now" button or endpoint. A build starts when the
+Connecting a repository builds nothing until building is on (step 7). There is
+no "build now" button or endpoint. A build starts when the
 repository's push webhook arrives at `/_/webhook/{integration}`, or on a
 schedule (`POST /api/v3/projects/{project}/schedules`, which needs the same
 `project.update`).
@@ -193,6 +190,18 @@ place of the images' code, and `compose.dev.yaml` adds MailPit and
 phpMyAdmin — both bound to loopback, and both **absent from `compose.yaml` as
 images** rather than merely switched off. [CONTRIBUTING.md](CONTRIBUTING.md) has
 the development setup and the quality gates.
+
+### 7. Building from your repositories, if you want DocUp to
+
+An installation starts with building **off**. You build in your own CI, as many
+teams already do, and [upload the result](docs/operator/docs/first-project.md).
+Nothing in DocUp can control Docker, and no repository's code runs here.
+
+DocUp can also do the building. 🛑 That takes control of Docker, which is
+control of the whole machine, so decide it on purpose and give DocUp a machine
+of its own. [Building from repositories](docs/operator/docs/installing.md#building-from-repositories)
+says exactly what you would be allowing, and the three commands that turn it
+on.
 
 ### For a real installation, before you let anyone in
 
@@ -216,9 +225,10 @@ Four things, each one page:
 
 ## What it does
 
-- **Builds in a sandbox.** MkDocs, Sphinx, mdBook, Docusaurus and plain static
-  output, each in a pinned image with no network except an allowlist. A build
-  cannot reach your database, your other tenants, or the internet at large.
+- **Builds in a sandbox, when you turn building on.** MkDocs, Sphinx, mdBook,
+  Docusaurus and plain static output, each in a pinned image with no network
+  except an allowlist. A build cannot reach your database, your other tenants,
+  or the internet at large.
 - **Serves without PHP in the path.** The application authorises; the web
   server sends the file. 🛑 Nothing reads or rewrites a documentation byte at
   request time — reader chrome is injected once, at ingest.
