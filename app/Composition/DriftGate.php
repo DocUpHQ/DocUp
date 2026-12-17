@@ -215,10 +215,7 @@ final readonly class DriftGate
         }
 
         $decoded = json_decode($json, true);
-
-        if (! is_array($decoded)) {
-            return [];
-        }
+        $decoded = is_array($decoded) ? $decoded : [];
 
         // §15.3: read as empty, a newer release's composition would look like a
         // first publish, which needs nobody's approval.

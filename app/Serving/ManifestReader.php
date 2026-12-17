@@ -476,10 +476,7 @@ final class ManifestReader
         }
 
         $decoded = json_decode($json, true);
-
-        if (! is_array($decoded)) {
-            return [];
-        }
+        $decoded = is_array($decoded) ? $decoded : [];
 
         // 🛑 §15.3: before anything reads a field, and before anything is cached
         // for ever.
