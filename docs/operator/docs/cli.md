@@ -66,6 +66,7 @@ machine asking the question wants the status, not a document.
 | `docup:branding-sync` | Record §8.14.1’s token registry in token_definitions (§10.7) | gate — exit code |
 | `docup:classify` | Check that every database column carries a data classification (SPEC 8.22.7) | yes |
 | `docup:containment` | Plan and record §8.12.22’s private-asset containment self-test | yes |
+| `docup:development-services` | Look for MailPit and phpMyAdmin, which production refuses to serve beside (SPEC 8.1.3) | no — writes |
 | `docup:docs:render` | Render the generated blocks of DocUp's own documentation | gate — exit code |
 | `docup:doctor` | Check this installation for misconfiguration (SPEC 8.1.9) | yes |
 | `docup:dogfood` | Compose DocUp's own manual from its three documentation repositories | no — writes |
