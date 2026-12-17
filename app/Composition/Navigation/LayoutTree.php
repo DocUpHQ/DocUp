@@ -33,7 +33,9 @@ use App\Composition\CompositionRejection;
  *
  *  - "A missing fragment degrades to a labelled section." The component is
  *    mounted, its build simply has no nav. The reader sees the heading and
- *    the content is still reachable; nothing fails.
+ *    the content is still reachable; nothing fails. 🛑 The heading links to
+ *    the component's root (RM-296), and that link is how a reader who may not
+ *    open the component is not told its name: §8.12.9's filter judges links.
  *  - "An unresolvable include on a **required** mount fails the publish."
  *    The include names a component this version does not mount at all.
  *    On a required mount that is a composition the operator believes they
@@ -54,19 +56,20 @@ final readonly class LayoutTree
      * @param  array<string, NavFragment>  $fragments  component key => its fragment,
      *                                                 already prefixed with that mount's path
      * @param  array<string, bool>  $required  component key => whether the mount is required
+     * @param  array<string, string>  $roots  component key => its mount path, '' at the version root
      * @return list<NavNode>
      *
      * @throws CompositionRefused when a required include names no mounted component
      */
-    public static function splice(mixed $layout, array $fragments, array $required): array
+    public static function splice(mixed $layout, array $fragments, array $required, array $roots): array
     {
         if (! is_array($layout) || $layout === []) {
-            return self::degenerate($fragments);
+            return self::degenerate($fragments, $roots);
         }
 
         $budget = self::MAX_NODES;
 
-        return self::spliceList($layout, $fragments, $required, 1, $budget);
+        return self::spliceList($layout, $fragments, $required, $roots, 1, $budget);
     }
 
     /**
@@ -79,9 +82,10 @@ final readonly class LayoutTree
      * heading it did not ask for.
      *
      * @param  array<string, NavFragment>  $fragments
+     * @param  array<string, string>  $roots
      * @return list<NavNode>
      */
-    private static function degenerate(array $fragments): array
+    private static function degenerate(array $fragments, array $roots): array
     {
         if (count($fragments) === 1) {
             return array_values($fragments)[0]->nodes;
@@ -90,7 +94,7 @@ final readonly class LayoutTree
         $nodes = [];
 
         foreach ($fragments as $key => $fragment) {
-            $nodes[] = new NavNode($key, null, $fragment->nodes);
+            $nodes[] = self::section($key, $key, $fragment, $roots);
         }
 
         return $nodes;
@@ -100,6 +104,7 @@ final readonly class LayoutTree
      * @param  array<array-key, mixed>  $layout
      * @param  array<string, NavFragment>  $fragments
      * @param  array<string, bool>  $required
+     * @param  array<string, string>  $roots
      * @return list<NavNode>
      *
      * @throws CompositionRefused
@@ -108,6 +113,7 @@ final readonly class LayoutTree
         array $layout,
         array $fragments,
         array $required,
+        array $roots,
         int $depth,
         int &$budget,
     ): array {
@@ -129,7 +135,7 @@ final readonly class LayoutTree
             $include = $item['include'] ?? null;
 
             if (is_string($include)) {
-                foreach (self::resolveInclude($include, $item, $fragments, $required) as $node) {
+                foreach (self::resolveInclude($include, $item, $fragments, $required, $roots) as $node) {
                     $budget--;
                     $nodes[] = $node;
                 }
@@ -149,7 +155,7 @@ final readonly class LayoutTree
             $nodes[] = new NavNode(
                 self::label($label),
                 self::link($item['link'] ?? null),
-                is_array($children) ? self::spliceList($children, $fragments, $required, $depth + 1, $budget) : [],
+                is_array($children) ? self::spliceList($children, $fragments, $required, $roots, $depth + 1, $budget) : [],
             );
         }
 
@@ -167,6 +173,7 @@ final readonly class LayoutTree
      * @param  array<array-key, mixed>  $item
      * @param  array<string, NavFragment>  $fragments
      * @param  array<string, bool>  $required
+     * @param  array<string, string>  $roots
      * @return list<NavNode>
      *
      * @throws CompositionRefused
@@ -176,6 +183,7 @@ final readonly class LayoutTree
         array $item,
         array $fragments,
         array $required,
+        array $roots,
     ): array {
         $fragment = $fragments[$key] ?? null;
 
@@ -200,17 +208,37 @@ final readonly class LayoutTree
         $label = $item['label'] ?? null;
 
         if (is_string($label)) {
-            return [new NavNode(self::label($label), null, $fragment->nodes)];
+            return [self::section(self::label($label), $key, $fragment, $roots)];
         }
 
         if ($fragment->isEmpty()) {
             // §8.7.6's "degrades to a labelled section", with the component
             // key as the label: the operator wrote no heading, so the only
             // honest one is the component's own name.
-            return [new NavNode(self::label($key))];
+            return [self::section(self::label($key), $key, $fragment, $roots)];
         }
 
         return $fragment->nodes;
+    }
+
+    /**
+     * One component's section, under this label.
+     *
+     * A component with pages is a heading over them. One with none links to its
+     * own root, so there is something to open and something to judge. At the
+     * version root that is the empty href, as {@see NavFragment} spells it.
+     *
+     * @param  array<string, string>  $roots
+     */
+    private static function section(string $label, string $key, NavFragment $fragment, array $roots): NavNode
+    {
+        if (! $fragment->isEmpty()) {
+            return new NavNode($label, null, $fragment->nodes);
+        }
+
+        $root = $roots[$key] ?? null;
+
+        return new NavNode($label, $root === null ? null : ($root === '' ? '' : $root.'/'));
     }
 
     /**

@@ -32,9 +32,8 @@ final class CookieTable
     public const array DOCUMENTATION_ORIGIN = [
         '__Host-docup_rsess',
         '__Host-docup_grant',
-        '__Host-docup_ck',
         '__Host-docup_state',
-        /* §8.12.16's share link: a sixth row, proposed for §12.4 (C-09). */
+        /* §8.12.16's share link: a row proposed for §12.4 (C-09). */
         '__Host-docup_share',
     ];
 }

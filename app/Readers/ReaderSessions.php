@@ -96,9 +96,8 @@ final readonly class ReaderSessions
      * row is revoked, not deleted, so the audit trail survives.
      *
      * @param  int|null  $now  unix seconds; null reads the clock
-     * @return array{session: SessionRecord, handle: string, cacheKey: string}
-     *                                                                         the two plaintext secrets, returned
-     *                                                                         once and never retrievable again
+     * @return array{session: SessionRecord, handle: string} the plaintext handle, returned
+     *                                                       once and never retrievable again
      */
     public function establish(
         Project $project,
@@ -112,12 +111,11 @@ final readonly class ReaderSessions
         $isMember = $subject instanceof User;
 
         $handle = SecretToken::generate('docup_rsess');
-        $cacheKey = SecretToken::generate('docup_ck');
 
         $id = Uuid::toBytes(Uuid::v7());
 
         $record = DB::transaction(function () use (
-            $project, $domainId, $subject, $isMember, $handle, $cacheKey, $id, $combinedEpoch, $now
+            $project, $domainId, $subject, $isMember, $handle, $id, $combinedEpoch, $now
         ): SessionRecord {
             $column = $isMember ? 'user_id' : 'reader_identity_id';
 
@@ -141,8 +139,6 @@ final readonly class ReaderSessions
                 'reader_identity_id' => $isMember ? null : $subject->id,
                 'handle_hash' => SecretToken::hash($handle),
                 'handle_hash_prefix' => SecretToken::prefix($handle),
-                'cache_key_hash' => SecretToken::hash($cacheKey),
-                'cache_key_hash_prefix' => SecretToken::prefix($cacheKey),
                 'created_at' => date('Y-m-d H:i:s.v', $now),
                 'updated_at' => date('Y-m-d H:i:s.v', $now),
                 'last_seen_at' => date('Y-m-d H:i:s.v', $now),
@@ -175,7 +171,7 @@ final readonly class ReaderSessions
             ],
         );
 
-        return ['session' => $record, 'handle' => $handle, 'cacheKey' => $cacheKey];
+        return ['session' => $record, 'handle' => $handle];
     }
 
     /**
@@ -200,23 +196,6 @@ final readonly class ReaderSessions
         ?int $now = null,
     ): ?SessionRecord {
         return $this->lookup('handle_hash', $handle, $projectId, $domainId, $now);
-    }
-
-    /**
-     * The same, by §8.12.13's Tier B cache-key cookie.
-     *
-     * 🛑 A separate secret and therefore a separate lookup. The cache key's
-     * value lands in an nginx cache filename; it must not be usable as a
-     * session handle anywhere, and it is not, because this is the only query
-     * that accepts it and it grants nothing the handle does not.
-     */
-    public function resolveByCacheKey(
-        string $cacheKey,
-        string $projectId,
-        string $domainId,
-        ?int $now = null,
-    ): ?SessionRecord {
-        return $this->lookup('cache_key_hash', $cacheKey, $projectId, $domainId, $now);
     }
 
     /**
@@ -469,37 +448,6 @@ final readonly class ReaderSessions
     }
 
     /**
-     * A fresh Tier B cache key for a live session, returned in plaintext once.
-     *
-     * 🛑 **Rotated with every grant, which is what §12.4's "TTL = grant" means
-     * in practice.** The stored value is a digest, so the plaintext cannot be
-     * recovered to re-issue the cookie — and that turns out to be the right
-     * behaviour rather than an obstacle: §8.12.13 has nginx cache an
-     * authorisation subrequest keyed on this cookie, so a key that outlived a
-     * grant would keep a cached 2xx addressable after the grant behind it had
-     * expired. Rotating with the grant makes the cache entry's lifetime the
-     * grant's lifetime, with no cache invalidation at the edge at all.
-     *
-     * 🛑 And the old key stops working in the same statement, because the
-     * column holds one digest. There is no window with two valid cache keys.
-     */
-    public function rotateCacheKey(SessionRecord $session): ?string
-    {
-        $cacheKey = SecretToken::generate('docup_ck');
-
-        $affected = DB::table('docs_sessions')
-            ->where('id', $session->id)
-            ->whereNull('revoked_at')
-            ->update([
-                'cache_key_hash' => SecretToken::hash($cacheKey),
-                'cache_key_hash_prefix' => SecretToken::prefix($cacheKey),
-                'updated_at' => now()->format('Y-m-d H:i:s.v'),
-            ]);
-
-        return $affected === 1 ? $cacheKey : null;
-    }
-
-    /**
      * Revoke one session, by handle, on its own origin.
      *
      * 🛑 Bumps `identity_epoch`, which is what gives §8.12.15 its bound:
@@ -507,9 +455,6 @@ final readonly class ReaderSessions
      * > "at Tier A […], revoking a session or editing a policy takes
      * > effect on the **next request**, because the decision is made in the
      * > application against the current epoch."
-     *
-     * At Tier B what nginx had already authorised lapses within five minutes
-     * (§10.8).
      *
      * The grant in the reader's cookie carries the combined epoch it was minted
      * under, so the bump alone invalidates it — with no purge, no cache sweep

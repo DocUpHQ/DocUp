@@ -20,24 +20,13 @@ final class EnforcementTierCheck implements DoctorCheck
     {
         $tier = strtolower((string) config('docup.edge.enforcement_tier', 'a'));
 
-        if (! in_array($tier, ['a', 'b', 'c'], true)) {
+        if (! in_array($tier, ['a', 'c'], true)) {
             $report->fail(
                 'Enforcement tier',
-                'DOCUP_ENFORCEMENT_TIER is "'.$tier.'", which is not one of a, b or c. '
-                .'Tier A authorises every request in PHP and is the shipped default.',
+                'DOCUP_ENFORCEMENT_TIER is "'.$tier.'", which is not a or c. '
+                .'Tier A authorises every request in PHP and is the shipped default. '
+                .'Tier b was withdrawn, because it saved no work and delayed revocation.',
                 'SPEC 8.12.13',
-            );
-
-            return;
-        }
-
-        if ($tier === 'b') {
-            $report->pass(
-                'Enforcement tier',
-                'tier B: nginx caches each authorisation, so a revoked session or an edited '
-                .'policy can keep serving what was already authorised for up to five minutes. '
-                .'Tier A has no such window',
-                'SPEC 10.8',
             );
 
             return;
@@ -64,7 +53,7 @@ final class EnforcementTierCheck implements DoctorCheck
                 .'grants at the edge, so a project flipped public→private keeps serving to '
                 .'anonymous readers until every outstanding grant expires — unless the edge polls '
                 .'/.well-known/docup-epochs and refuses any grant below the current epoch. '
-                .'Configure the poll and declare its interval, or use tier A or B.',
+                .'Configure the poll and declare its interval, or use tier A.',
                 'SPEC 8.12.13',
             );
 

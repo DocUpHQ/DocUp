@@ -7,6 +7,9 @@ declare(strict_types=1);
 
 namespace App\Addons;
 
+use App\Access\AccessSurface;
+use App\Access\ComponentCeiling;
+use App\Access\ReaderGate;
 use App\Serving\ManifestReader;
 use App\Serving\VersionUrl;
 
@@ -47,8 +50,11 @@ use App\Serving\VersionUrl;
  */
 final readonly class CrossReferenceMap
 {
-    /** @param  ManifestReader  $manifests  a version's manifest, and the files it lists */
-    public function __construct(private ManifestReader $manifests) {}
+    /**
+     * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
+     * @param  ReaderGate  $gate  §8.12.21's gate, asked whether the reader may open each component
+     */
+    public function __construct(private ManifestReader $manifests, private ReaderGate $gate) {}
 
     /**
      * Component key => the base URL a reference resolves against.
@@ -56,6 +62,12 @@ final readonly class CrossReferenceMap
      * Every base ends with a slash, so the client's rewrite is a concatenation
      * and cannot produce `/en/v1guide.html` for a component mounted at the
      * version root.
+     *
+     * 🛑 Only the components this reader may open (RM-296, §8.12.21). The map is
+     * a name and an address for each, so sent whole it told anyone reading a
+     * public version where a `restricted` component was mounted in it, which is
+     * what `/_/x/{component}` and `/_/composition` already refuse to say. A
+     * reference left out stays a `/_/x/` link, and that answers for itself.
      *
      * @return array<string, string>
      */
@@ -67,18 +79,31 @@ final readonly class CrossReferenceMap
             return [];
         }
 
+        $manifestId = $version->publishedManifestId;
+        $roots = [];
+
+        foreach ($this->manifests->crossReferences($manifestId) as $key => $entry) {
+            $mountPath = trim($entry['mount_path'], '/');
+            $roots[(string) $key] = $mountPath === '' ? '' : $mountPath.'/';
+        }
+
+        $readable = $roots === [] ? [] : $this->gate->mayReadEach(
+            mount: $context->mount,
+            version: $version,
+            language: $context->route->language,
+            paths: array_values($roots),
+            surface: AccessSurface::Addons,
+            componentCeiling: fn (string $path): ComponentCeiling => $this->manifests->ceilingForPath($manifestId, $path),
+            reader: $context->reader,
+        );
+
         $scheme = $context->mount->versioningScheme();
         $map = [];
 
-        foreach ($this->manifests->crossReferences($version->publishedManifestId) as $key => $entry) {
-            $mountPath = trim($entry['mount_path'], '/');
-
-            $map[(string) $key] = VersionUrl::document(
-                $context->mount,
-                $scheme,
-                $version,
-                $mountPath === '' ? '' : $mountPath.'/',
-            );
+        foreach ($roots as $key => $root) {
+            if ($readable[$root] ?? false) {
+                $map[(string) $key] = VersionUrl::document($context->mount, $scheme, $version, $root);
+            }
         }
 
         return $map;

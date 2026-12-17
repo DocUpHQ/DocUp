@@ -71,7 +71,7 @@ final class ComponentCeilingCorpusTest extends TestCase
         ],
         'composition-007' => [
             ComponentCeilingServingTest::class,
-            'test_the_tier_b_subrequest_endpoint_applies_the_component_ceiling',
+            'test_the_withdrawn_subrequest_endpoint_answers_nobody',
         ],
         'composition-008' => [
             ComponentCeilingServingTest::class,
@@ -109,6 +109,10 @@ final class ComponentCeilingCorpusTest extends TestCase
             ComponentCeilingServingTest::class,
             'test_a_mount_that_narrows_the_version_keeps_its_composition_from_a_reader_it_refuses',
         ],
+        'composition-017' => [
+            ComponentCeilingServingTest::class,
+            'test_the_page_data_names_no_component_the_reader_may_not_open',
+        ],
     ];
 
     /** 🛑 Every case's `expect` is something this product can actually answer. */
@@ -137,6 +141,9 @@ final class ComponentCeilingCorpusTest extends TestCase
             /* And `/_/composition` leaves out a component the reader may not
              * read rather than refusing the whole document (RM-254). */
             'absent_from_composition',
+            /* And the page data leaves one out of its navigation and its
+             * cross-reference map (RM-296). */
+            'absent_from_page_data',
             /* And the reason the gate reports when the ceiling is the conjunct
              * that refused, in case a later case asserts on it directly. */
             AccessReason::ComponentMinAccess->value,

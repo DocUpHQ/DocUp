@@ -54,13 +54,11 @@ use App\Support\Epoch;
 final readonly class ProvisioningLatency
 {
     /**
-     * The bound at Tier A and Tier B.
+     * The bound at Tier A.
      *
-     * 🛑 The grant TTL alone. At Tier A a revoked session or an edited policy
-     * takes effect on the **next request** (§8.12.15), so the epoch bump costs
-     * nothing, and what is left is the grant a reader is already holding. Tier
-     * B's five-minute authorisation cache (§10.8) is shorter than that grant,
-     * so this figure covers it too.
+     * 🛑 The grant TTL alone. A revoked session or an edited policy takes
+     * effect on the **next request** (§8.12.15), so the epoch bump costs
+     * nothing, and what is left is the grant a reader is already holding.
      */
     public static function seconds(): int
     {
@@ -82,7 +80,7 @@ final readonly class ProvisioningLatency
         if (! is_int($feed) && ! (is_string($feed) && ctype_digit($feed))) {
             /*
              * 🛑 Unset means "not configured", which is what `doctor` refuses
-             * Tier C for. Returning `seconds()` here would claim Tier B's bound
+             * Tier C for. Returning `seconds()` here would claim Tier A's bound
              * for a tier that does not have it.
              */
             return null;

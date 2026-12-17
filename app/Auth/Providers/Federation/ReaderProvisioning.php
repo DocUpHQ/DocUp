@@ -525,8 +525,7 @@ final readonly class ReaderProvisioning
 
         /*
          * 🛑 The epoch bump is what makes Tier A take effect on the next
-         * request, and Tier B within its five-minute cache, which is why {@see ProvisioningLatency::seconds()}
-         * is the grant TTL and not the grant TTL plus anything.
+         * request, which is why {@see ProvisioningLatency::seconds()} is the grant TTL and not the grant TTL plus anything.
          */
         $this->bumpIdentityEpochs($binding, $now);
 
@@ -549,8 +548,8 @@ final readonly class ReaderProvisioning
      * which searches the directory afresh: a deleted account fails there,
      * and a moved one signs in and has its new DN sealed.
      *
-     * The epoch bump is what makes Tier A refuse on the next request, and
-     * Tier B within its five-minute cache, as in {@see self::withdraw()}.
+     * The epoch bump is what makes Tier A refuse on the next request,
+     * as in {@see self::withdraw()}.
      *
      * @return int the sessions revoked
      */

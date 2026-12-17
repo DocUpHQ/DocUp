@@ -14,7 +14,6 @@ use App\Http\Controllers\Installation\IndexRobotsController;
 use App\Http\Controllers\Installation\IndexSitemapController;
 use App\Http\Controllers\Readers\AuthCallbackController;
 use App\Http\Controllers\Readers\AuthStartController;
-use App\Http\Controllers\Readers\AuthzController;
 use App\Http\Controllers\Readers\LogoutController;
 use App\Http\Controllers\Serving\AddonsController;
 use App\Http\Controllers\Serving\AnalyticsBeaconController;
@@ -155,9 +154,6 @@ $readerRoutes = static function (string $suffix, bool $labelled): void {
      */
     $constrain(Route::post('/_/auth/logout', LogoutController::class)->name('docs.auth.logout'.$suffix));
 
-    /* §8.12.13's Tier B subrequest endpoint, speaking only 204 and 401. */
-    $constrain(Route::get('/_/authz', AuthzController::class)->name('docs.authz'.$suffix));
-
     /*
      * 🛑 §8.15.1's chrome loader and §8.15.2's addons payload.
      *
@@ -252,7 +248,7 @@ foreach ($apexes as $index => $apex) {
         ])
         ->group(function () use ($index, $readerRoutes): void {
             /*
-             * §8.12.10's handoff, §8.12.13's Tier B endpoint and the logout.
+             * §8.12.10's handoff and the logout.
              * 🛑 The host-label pattern is applied by the group, so these
              * inherit the single-label constraint the documents do.
              */

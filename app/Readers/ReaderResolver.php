@@ -156,7 +156,7 @@ final readonly class ReaderResolver
     }
 
     /**
-     * Mint a grant and the Tier B cache key for an allowed request.
+     * Mint a grant for an allowed request.
      *
      * 🛑 Called **only** after an allow, and the signature enforces it: the
      * minter refuses a denial outright. Returning cookies rather than setting
@@ -164,8 +164,8 @@ final readonly class ReaderResolver
      * surfaces attach them in whatever way each one's response is built.
      *
      * @param  string  $domainId  raw 16 bytes
-     * @return list<Cookie> the grant and the cache key, or empty when the
-     *                      request established no session to mint against
+     * @return list<Cookie> the grant, or empty when the request established no
+     *                      session to mint against
      */
     public function issue(
         AccessDecision $decision,
@@ -204,21 +204,7 @@ final readonly class ReaderResolver
             now: $now,
         );
 
-        $cookies = [ReaderCookies::grant($token)];
-
-        /*
-         * §8.12.13's Tier B key, re-issued beside the grant so the two always
-         * expire together. "carries no session material": the value is the
-         * session's own second secret, which the application can look up and
-         * which tells nginx nothing.
-         */
-        $cacheKey = $this->sessions->rotateCacheKey($reader->session);
-
-        if ($cacheKey !== null) {
-            $cookies[] = ReaderCookies::cacheKey($cacheKey);
-        }
-
-        return $cookies;
+        return [ReaderCookies::grant($token)];
     }
 
     /**
