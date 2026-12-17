@@ -399,7 +399,9 @@ final class ImageSupplyChainTest extends TestCase
     {
         $dockerfile = str_replace("\\\n", '', self::read('deploy/Dockerfile.node'));
 
-        $this->assertMatchesRegularExpression('#^RUN\s+npm\s+install\s+-g\s(?:(?!&&)[^\n])*?(?<=\s)npm@\d+\.\d+\.\d+(?=\s|$)#m', $dockerfile, 'the node image keeps the npm Node 22 bundles, or takes whichever npm is newest');
+        // RM-309: npm is the one the digest-pinned base bundles. A global
+        // install fetches a package by name, and nothing checks its hash.
+        $this->assertDoesNotMatchRegularExpression('#^RUN\b[^\n]*\bnpm\s+(?:install|i|add)\s(?:(?!&&)[^\n])*?(?<=\s)(?:-g|--global)\b#m', $dockerfile, 'the node image installs a package globally, by name rather than from a lock');
         $this->assertMatchesRegularExpression('#^COPY\s+deploy/node/package\.json\s+deploy/node/package-lock\.json\s+\S+/\s*$#m', $dockerfile, "the node image does not take Antora's manifest and lock");
         $this->assertMatchesRegularExpression('#^RUN\s+npm\s+ci\s(?:(?!&&)[^\n])*--ignore-scripts\b#m', $dockerfile, 'the node image does not install the lock as written, or runs install scripts as root');
         $this->assertDoesNotMatchRegularExpression('#\bnpm\s+(?:install|i|add)\b[^\n]*@antora/#', $dockerfile, 'Antora is installed from outside its lock');
@@ -451,6 +453,99 @@ final class ImageSupplyChainTest extends TestCase
 
         $this->assertCount(1, $watching, "Dependabot does not read the node image's lock");
         $this->assertGreaterThanOrEqual(7, $watching[0]['cooldown']['default-days'] ?? 0, 'Dependabot proposes an Antora release younger than a week');
+    }
+
+    /**
+     * 🛑 RM-309, §8.5.2: a Python package reaches a builder image only from a
+     * requirements file that pins it, and everything it depends on, by hash.
+     *
+     * Before, the four or three packages a Dockerfile named were pinned and
+     * the rest floated within their ranges, so one Dockerfile could install
+     * different code from one build to the next under one `env_digest`.
+     */
+    public function test_a_builder_image_installs_python_packages_only_by_hash(): void
+    {
+        $installs = 0;
+
+        foreach (self::dockerfiles() as $path) {
+            $dockerfile = str_replace("\\\n", '', self::read($path));
+            $copied = [];
+
+            foreach (preg_split('/\n/', $dockerfile) ?: [] as $line) {
+                if (preg_match('#^COPY\s+(.+)\s+/tmp/requirements/\s*$#', $line, $copy) === 1) {
+                    foreach (preg_split('/\s+/', trim($copy[1])) ?: [] as $source) {
+                        $copied[basename($source)] = $source;
+                    }
+                }
+
+                if (! str_starts_with($line, 'RUN ')) {
+                    continue;
+                }
+
+                foreach (explode('&&', $line) as $command) {
+                    if (preg_match('#\bpip3?\s+install\b#', $command) !== 1) {
+                        continue;
+                    }
+
+                    $installs++;
+
+                    $this->assertMatchesRegularExpression('#\s--require-hashes\b#', $command, "{$path}: `pip install` without --require-hashes: ".trim($command));
+                    $this->assertMatchesRegularExpression('#\s-r\s+/tmp/requirements/[a-z]+\.txt\s*$#', $command, "{$path}: `pip install` names a package rather than a requirements file: ".trim($command));
+
+                    preg_match('#/tmp/requirements/([a-z]+\.txt)#', $command, $file);
+                    $this->assertArrayHasKey($file[1] ?? '', $copied, "{$path}: installs {$file[1]} without copying it in");
+                    $this->assertFileExists(self::ROOT.'/'.$copied[$file[1]]);
+                }
+            }
+        }
+
+        $this->assertSame(4, $installs, 'the MkDocs and Sphinx images each run pip twice: pip itself, then the toolchain');
+
+        foreach (glob(self::ROOT.'/deploy/python/requirements/*.txt') ?: [] as $file) {
+            $name = basename($file);
+            $requirement = null;
+            $hashes = [];
+
+            foreach (preg_split('/\n/', (string) file_get_contents($file)) ?: [] as $line) {
+                $line = trim(preg_replace('/\s+#.*$/', '', $line) ?? '');
+
+                if ($line === '' || str_starts_with($line, '#')) {
+                    continue;
+                }
+
+                if (preg_match('#^--hash=sha256:[0-9a-f]{64}( \\\\)?$#', $line) === 1) {
+                    $this->assertNotNull($requirement, "{$name}: a hash belongs to no package");
+                    $hashes[(string) $requirement] = ($hashes[(string) $requirement] ?? 0) + 1;
+
+                    continue;
+                }
+
+                $this->assertMatchesRegularExpression('#^[a-z0-9-]+==[0-9][A-Za-z0-9.]*( \\\\)?$#', $line, "{$name}: not one package at one exact version: {$line}");
+                $requirement = $line;
+                $hashes[$line] = 0;
+            }
+
+            $this->assertNotEmpty($hashes, "{$name} pins nothing");
+
+            foreach ($hashes as $line => $count) {
+                $this->assertGreaterThan(0, $count, "{$name}: {$line} has no hash");
+            }
+        }
+    }
+
+    /** RM-309: Dependabot reads the Python requirements, a week behind. */
+    public function test_dependabot_reads_the_python_requirements(): void
+    {
+        /** @var array{updates: list<array{package-ecosystem: string, directory: string, cooldown?: array{default-days?: int}}>} $config */
+        $config = Yaml::parseFile(self::ROOT.'/.github/dependabot.yml');
+
+        $watching = array_values(array_filter(
+            $config['updates'],
+            static fn (array $update): bool => $update['package-ecosystem'] === 'pip' && $update['directory'] === '/deploy/python',
+        ));
+
+        $this->assertCount(1, $watching, "Dependabot does not read the builder images' Python requirements");
+        $this->assertGreaterThanOrEqual(7, $watching[0]['cooldown']['default-days'] ?? 0, 'Dependabot proposes a Python release younger than a week');
     }
 
     /**

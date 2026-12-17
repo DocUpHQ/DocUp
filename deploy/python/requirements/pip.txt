@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# pip itself, installed first so the reviewed pip installs the rest.
+# deploy/Dockerfile.mkdocs says why 26.3.
+#
+# 🛑 Every package, the ones these depend on included, at one version and
+# with the hash of every file PyPI has for it (§8.5.2, RM-309). pip runs with
+# --require-hashes, so a file that differs from the one reviewed, or a
+# package missing from this list, fails the image build. Without it the
+# dependencies floated within their ranges, and two builds of one
+# Dockerfile could install different code under one env_digest.
+#
+# The packages named directly in the Dockerfile are marked "direct"; the rest
+# are what they need, resolved on 2026-12-17 with nothing published in the
+# week before (the cooldown of .github/dependabot.yml), and kept current
+# by Dependabot from here.
+
+pip==26.3 \
+    --hash=sha256:6c36ae7da8695be67e3cd9f7d87919667ced53f57ce2ede75d89b5912ed2bc4c \
+    --hash=sha256:f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13  # direct

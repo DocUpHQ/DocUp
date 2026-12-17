@@ -23,9 +23,10 @@
 # back version updates only: security updates ignore it.
 #
 # Not covered here, deliberately, and owned elsewhere:
-# - packages the builder images install inline (`pip install`, `npm install -g`
-#   in `deploy/Dockerfile.*`). No manifest names them, so Dependabot cannot see
-#   them; the image scan (CI-10) is what watches those.
+# - what a builder image's base brings with it, such as the npm Node bundles.
+#   The base image's digest pins it, and the image scan (CI-10) watches it.
+#   The builder images install nothing else by name: the Python packages
+#   come from `deploy/python/requirements/`, and Antora from its lock (RM-309).
 # - image digests in `.github/workflows/`. GitHub documents Dependabot updating
 #   a workflow's `uses:` references, and says nothing of `container:` or
 #   `services:` images, so until a pull request shows otherwise those digests
@@ -70,6 +71,21 @@ updates:
     groups:
       antora:
         patterns: ['@antora/*']
+
+  # The MkDocs and Sphinx images' Python packages, every one pinned by hash
+  # (RM-309). Dependabot's pip support reads the `.txt` files in a
+  # `requirements/` folder and keeps their hashes; until it opens a pull
+  # request here, that is what its documentation says, not what was seen.
+  - package-ecosystem: pip
+    directory: /deploy/python
+    schedule:
+      interval: weekly
+    # A week: see the head of this file.
+    cooldown:
+      default-days: 7
+    groups:
+      python-builders:
+        patterns: ['*']
 
   # Every Dockerfile in `deploy/`. The fetcher takes any file whose name
   # contains "dockerfile", whatever its suffix (dependabot-core,

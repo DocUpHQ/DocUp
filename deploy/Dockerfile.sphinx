@@ -22,25 +22,26 @@ FROM python:3.13-alpine@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4c
 # the digest would be unchanged while the toolchain that produced the output
 # had moved, and the SPEC 8.5.19 fragment cache would serve output built by a
 # generator that is no longer installed.
-ARG SPHINX_VERSION=8.1.3
-ARG RTD_THEME_VERSION=3.0.2
-ARG FURO_VERSION=2024.8.6
-ARG MYST_VERSION=4.0.0
+#
+# Sphinx 8.1.3, sphinx-rtd-theme 3.0.2, furo 2024.8.6 and myst-parser 4.0.0 are
+# pinned in deploy/python/requirements/sphinx.txt, with everything they depend
+# on, each by hash (RM-309). Before, only these four were pinned, and the rest
+# floated within their ranges.
 
 # pip itself, to 26.3, for the reason deploy/Dockerfile.mkdocs gives: the base
 # image's 26.2.2 vendors msgpack and urllib3 releases with advisories, and the
-# image scan reads pip's own list of what it vendors (CI-10).
-ARG PIP_VERSION=26.3
+# image scan reads pip's own list of what it vendors (CI-10). Pinned by hash in
+# deploy/python/requirements/pip.txt.
 
 # 🛑 The braces are load-bearing (CI-12), for the reason
 # deploy/Dockerfile.mkdocs gives: without them a failed `pip install` built an
-# image anyway. pip replaces itself first, as it does there.
-RUN pip install --no-cache-dir "pip==${PIP_VERSION}" \
- && pip install --no-cache-dir \
-        "sphinx==${SPHINX_VERSION}" \
-        "sphinx-rtd-theme==${RTD_THEME_VERSION}" \
-        "furo==${FURO_VERSION}" \
-        "myst-parser==${MYST_VERSION}" \
+# image anyway. pip replaces itself first, as it does there, and
+# `--require-hashes` and `pip check` hold the list as they do there.
+COPY deploy/python/requirements/pip.txt deploy/python/requirements/sphinx.txt /tmp/requirements/
+RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements/pip.txt \
+ && pip install --no-cache-dir --require-hashes -r /tmp/requirements/sphinx.txt \
+ && pip check \
+ && rm -rf /tmp/requirements \
  && { find /usr/local -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true; }
 
 # 🛑 SPEC 8.5.14's LaTeX distribution, and SPEC 17 Phase 12's size ceiling.

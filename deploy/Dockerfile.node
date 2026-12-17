@@ -25,19 +25,14 @@
 # Resolved on 2026-12-13: node 24.22.0.
 FROM node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
 
-# 🛑 npm itself, pinned exactly (CI-10; §9.3.6). It was first pinned to
-# replace the one Node 22 bundled.
-# npm runs in every Docusaurus, VitePress and Starlight build, and its own
-# dependencies with it. Node 22.24.0 bundles npm 10.9.9, in which the first
+# 🛑 npm itself (CI-10; §9.3.6): the 11.21.3 this Node bundles, fixed by the
+# image digest above. Node 22.24.0 bundled npm 10.9.9, in which the first
 # image scan found a CRITICAL in cross-spawn and HIGHs in brace-expansion,
-# ip-address, pacote, picomatch, sigstore and tar, and the newest
-# node:22-alpine digest still carries that Node (checked 2026-12-11).
-# 11.21.3, the npm Node 24 bundles, has none of them but tar: every npm
-# release bundles tar 7, whose advisories are fixed in tar 8, which npm has
-# not adopted yet (npm/cli#10404). Pinned exactly, for the SPEC 8.5.2
-# `env_digest` reason in Dockerfile.sphinx.
-RUN npm install -g --no-audit --no-fund npm@11.21.3 \
- && npm cache clean --force
+# ip-address, pacote, picomatch, sigstore and tar, so this image used to
+# install 11.21.3 over it. On Node 24 that line fetched the same version
+# again, by name rather than by hash, and Scorecard reported it as unpinned
+# (RM-309), so it is gone. 11.21.3 still bundles tar 7, whose advisories are
+# fixed in tar 8, which npm has not adopted yet (npm/cli#10404).
 
 # 🛑 Antora, from a lock file (CI-10; §9.3.6).
 #
