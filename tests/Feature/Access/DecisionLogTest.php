@@ -17,6 +17,8 @@ use App\Access\Requirement;
 use App\Analytics\DailySalt;
 use App\Auth\AccessLevel;
 use App\Logging\RequestId;
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use App\Support\Uuid;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -267,6 +269,156 @@ final class DecisionLogTest extends TestCase
     }
 
     /**
+     * 🛑 One write for all of them, and the log says exactly what it would
+     * have said with a write each (§8.22.2, RM-302).
+     */
+    public function test_decisions_made_together_are_one_write_and_every_one_is_recorded(): void
+    {
+        $now = (int) strtotime('2026-12-17 10:15:00 UTC');
+        $this->record($this->allowance(), now: $now);
+
+        $writes = $this->writesDuring(function () use ($now): void {
+            $answer = DecisionLog::together(function () use ($now): string {
+                $this->record($this->allowance(), policyGeneration: 7, now: $now + 1);
+                $this->record($this->denial(), now: $now + 2);
+                // Joins the call it is inside, and is not written early.
+                DecisionLog::together(fn () => $this->record($this->allowance(), now: $now + 3));
+                $this->record($this->allowance(), now: $now + 3600);
+                $this->record($this->denial(), now: $now + 4);
+
+                return 'the work\'s own answer';
+            });
+
+            $this->assertSame('the work\'s own answer', $answer);
+        });
+
+        $this->assertSame(1, $writes, '🛑 each write waits for the disk');
+
+        $rows = DB::table('access_decisions')->where('project_id', $this->projectId)->orderBy('decided_at')->get();
+
+        $this->assertSame(
+            [['deny', 1], ['allow', 3], ['deny', 1], ['allow', 1]],
+            $rows->map(static fn (object $row): array => [$row->outcome, (int) $row->occurrences])->all(),
+            'a refusal keeps a row of its own, and each hour counts every allow',
+        );
+        $this->assertNull($rows[1]->policy_generation, 'the hour keeps its first decision\'s facts');
+        $this->assertStringStartsWith('2026-12-17 10:15:03', (string) $rows[1]->decided_at, 'and the time of its last');
+
+        $this->assertSame(1, $this->writesDuring(fn () => $this->record($this->denial())), 'and the next one alone is written at once');
+    }
+
+    /** 🛑 A request that fails after a refusal has still refused somebody. */
+    public function test_decisions_made_together_are_recorded_when_the_work_fails(): void
+    {
+        try {
+            DecisionLog::together(function (): never {
+                $this->record($this->denial());
+
+                throw new \LogicException('the search broke');
+            });
+        } catch (\LogicException $broken) {
+            $this->assertSame('the search broke', $broken->getMessage());
+        }
+
+        $this->assertSame('deny', $this->onlyRow()->outcome);
+        $this->assertSame(0, $this->writesDuring(static fn () => DecisionLog::together(static fn (): null => null)), 'and nothing was left held');
+    }
+
+    /** One row the database refuses loses itself, is counted, and takes no other with it. */
+    public function test_one_unwritable_decision_does_not_lose_the_others(): void
+    {
+        $before = SwallowedErrors::count(SwallowSite::AccessDecisionLog);
+
+        DecisionLog::together(function (): void {
+            $this->record($this->allowance());
+            // Longer than its column.
+            $this->record($this->denial(), breakGlassGrantId: null, projectId: str_repeat('x', 40));
+            $this->record($this->denial());
+        });
+
+        $this->assertEqualsCanonicalizing(
+            ['allow', 'deny'],
+            DB::table('access_decisions')->where('project_id', $this->projectId)->pluck('outcome')->all(),
+        );
+        $this->assertSame($before + 1, SwallowedErrors::count(SwallowSite::AccessDecisionLog));
+    }
+
+    /**
+     * 🛑 Two requests that update the same rows in different orders can each
+     * wait for the other. Written in key order, they cannot.
+     */
+    public function test_rows_written_together_are_in_one_order_whatever_order_they_were_decided_in(): void
+    {
+        $now = (int) strtotime('2026-12-17 10:15:00 UTC');
+        $inserts = $this->insertsDuring(function () use ($now): void {
+            DecisionLog::together(function () use ($now): void {
+                foreach ([5, 2, 9, 0, 7, 1] as $hour) {
+                    $this->record($this->allowance(), now: $now + $hour * 3600);
+                }
+            });
+        });
+
+        $this->assertCount(1, $inserts);
+        $columns = explode('`, `', (string) preg_replace('/^.*?\(`(.*?)`\).*$/s', '$1', $inserts[0]['query']));
+        $position = array_search('aggregate_key', $columns, true);
+        $this->assertIsInt($position);
+
+        $keys = [];
+
+        foreach (array_chunk($inserts[0]['bindings'], count($columns)) as $row) {
+            $key = $row[$position];
+            $this->assertIsString($key);
+            $keys[] = bin2hex($key);
+        }
+
+        $sorted = $keys;
+        sort($sorted);
+
+        $this->assertCount(6, $keys);
+        $this->assertSame($sorted, $keys);
+    }
+
+    /** How many statements wrote to the log while this ran. */
+    private function writesDuring(\Closure $work): int
+    {
+        return count($this->insertsDuring($work));
+    }
+
+    /** @return list<array{query: string, bindings: list<mixed>}> */
+    private function insertsDuring(\Closure $work): array
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        try {
+            $work();
+        } finally {
+            DB::disableQueryLog();
+        }
+
+        $inserts = [];
+
+        foreach (DB::getQueryLog() as $entry) {
+            if (str_contains($entry['query'], 'INSERT INTO `access_decisions`')) {
+                $inserts[] = ['query' => $entry['query'], 'bindings' => array_values($entry['bindings'])];
+            }
+        }
+
+        return $inserts;
+    }
+
+    private function allowance(): AccessDecision
+    {
+        return new AccessDecision(
+            allowed: true,
+            reason: AccessReason::Allowed,
+            status: 200,
+            required: AccessLevel::Public,
+            established: AccessLevel::Public,
+        );
+    }
+
+    /**
      * One decision, recorded with the arguments the gate passes.
      *
      * One subject throughout, because an allow aggregates by subject: two
@@ -281,12 +433,13 @@ final class DecisionLogTest extends TestCase
         array $readerBindings = [],
         ?int $now = null,
         ?string $breakGlassGrantId = null,
+        ?string $projectId = null,
     ): void {
         DecisionLog::record(
             decision: $decision,
             surface: AccessSurface::Proxy,
             organisationId: null,
-            projectId: $this->projectId,
+            projectId: $projectId ?? $this->projectId,
             versionId: null,
             mountId: null,
             subject: 'reader-subject',

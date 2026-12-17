@@ -9,6 +9,7 @@ namespace App\Search;
 
 use App\Access\AccessSurface;
 use App\Access\ComponentCeiling;
+use App\Access\DecisionLog;
 use App\Access\ReaderContext;
 use App\Access\ReaderGate;
 use App\Auth\OrganisationContext;
@@ -167,15 +168,18 @@ final readonly class SearchScopes
          */
         $budget = self::MAX_SCOPE_ROWS;
 
-        foreach ($mounts as $mount) {
-            if ($budget <= 0) {
-                break;
-            }
+        // One write for every version decided below (RM-302).
+        DecisionLog::together(function () use ($mounts, $reader, $versionFilter, &$budget, &$facts, &$gateClosed): void {
+            foreach ($mounts as $mount) {
+                if ($budget <= 0) {
+                    break;
+                }
 
-            $before = count($facts);
-            $gateClosed = $this->collect($mount, $reader, $versionFilter, $budget, $facts) || $gateClosed;
-            $budget -= count($facts) - $before;
-        }
+                $before = count($facts);
+                $gateClosed = $this->collect($mount, $reader, $versionFilter, $budget, $facts) || $gateClosed;
+                $budget -= count($facts) - $before;
+            }
+        });
 
         return new AuthorisedScope($facts, $gateClosed);
     }

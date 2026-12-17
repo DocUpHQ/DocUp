@@ -20,6 +20,7 @@ use App\Readers\Grants\Grant;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderSessions;
 use App\Support\Uuid;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -202,6 +203,30 @@ final class PathRulePayloadTest extends TestCase
 
         $this->assertSame('/en/v2/internal/runbook/', $member['href']);
         $this->assertTrue($member['page_exists']);
+    }
+
+    /**
+     * The page is one decision and the list of versions is many. The list is
+     * recorded with one write, however many versions it holds (RM-302), and
+     * each version is still recorded (§8.22.2).
+     */
+    public function test_the_versions_the_menu_lists_are_recorded_in_one_write(): void
+    {
+        $this->publishedVersion('v3');
+        Cache::flush();
+        $writes = 0;
+
+        DB::listen(static function (QueryExecuted $query) use (&$writes): void {
+            $writes += (int) str_contains(strtolower($query->sql), 'insert into `access_decisions`');
+        });
+
+        $this->payload('/en/v1/guide/');
+
+        $this->assertSame(2, $writes, 'one for the page, and one for the list');
+        $this->assertSame(3, DB::table('access_decisions')
+            ->where('project_id', Uuid::toBytes($this->project->id))
+            ->distinct()
+            ->count('version_id'));
     }
 
     // --------------------------------------------------------------- helpers

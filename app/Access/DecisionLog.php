@@ -76,6 +76,50 @@ use Illuminate\Support\Facades\DB;
 final class DecisionLog
 {
     /**
+     * The rows {@see self::together()} is holding, or null when each decision
+     * is written as it is made.
+     *
+     * @var non-empty-list<non-empty-array<string, int|string|null>>|array{}|null
+     */
+    private static ?array $held = null;
+
+    /**
+     * Write every decision made inside `$work` with one statement, once it is
+     * done.
+     *
+     * A write is not finished until the disk has it. A search decides every
+     * version it can reach, so it used to wait for the disk once a version,
+     * and one slow second of disk made every search in it miss §9.2's budget
+     * (RM-302).
+     *
+     * 🛑 Nothing is left out and nothing waits for the response to be sent:
+     * the rows are written before this returns, and also when `$work` throws,
+     * because a refusal was still a refusal. Called inside another such call,
+     * it joins it.
+     *
+     * @template T
+     *
+     * @param  \Closure(): T  $work
+     * @return T
+     */
+    public static function together(\Closure $work): mixed
+    {
+        if (self::$held !== null) {
+            return $work();
+        }
+
+        self::$held = [];
+
+        try {
+            return $work();
+        } finally {
+            $rows = self::$held ?? [];
+            self::$held = null;
+            self::writeTogether($rows);
+        }
+    }
+
+    /**
      * Record one decision.
      *
      * 🛑 **Recording must never be able to refuse a request.** The decision has
@@ -126,7 +170,7 @@ final class DecisionLog
         ?string $breakGlassGrantId,
     ): void {
         try {
-            self::write(
+            $row = self::row(
                 $decision,
                 $surface,
                 $organisationId,
@@ -140,6 +184,14 @@ final class DecisionLog
                 $readerBindings,
                 $breakGlassGrantId,
             );
+
+            if (self::$held !== null) {
+                self::$held[] = $row;
+
+                return;
+            }
+
+            self::insert([$row]);
         } catch (\Throwable $failure) {
             // See the method note: the trail degrades, the request does not,
             // and the degradation is counted.
@@ -269,8 +321,9 @@ final class DecisionLog
      * @param  string|null  $mountId  raw 16 bytes
      * @param  list<string>  $readerBindings  UUID text
      * @param  string|null  $breakGlassGrantId  raw 16 bytes
+     * @return non-empty-array<string, int|string|null> one `access_decisions` row
      */
-    private static function write(
+    private static function row(
         AccessDecision $decision,
         AccessSurface $surface,
         ?string $organisationId,
@@ -283,14 +336,14 @@ final class DecisionLog
         ?int $policyGeneration,
         array $readerBindings,
         ?string $breakGlassGrantId,
-    ): void {
+    ): array {
         $subjectHash = self::subjectHash($subject);
         $aggregateKey = self::aggregateKey($decision, $surface, $subjectHash, $versionId, $now);
 
         // One request's facts for one request's row; see the class note.
         $transport = $aggregateKey === null ? DecisionTransport::current($now) : new DecisionTransport;
 
-        $row = [
+        return [
             'id' => Uuid::v7(),
             'decided_on' => date('Y-m-d', $now),
             'decided_at' => date('Y-m-d H:i:s', $now),
@@ -319,20 +372,85 @@ final class DecisionLog
             // held one was not admitted by it.
             'break_glass_grant_id' => $decision->reason->isOverride() ? $breakGlassGrantId : null,
         ];
+    }
 
-        if ($aggregateKey === null) {
-            DB::table('access_decisions')->insert($row);
+    /**
+     * Write the rows {@see self::together()} held, and fall back to one at a
+     * time when that fails, so that one bad row loses itself and no other.
+     *
+     * @param  list<non-empty-array<string, int|string|null>>  $rows
+     */
+    private static function writeTogether(array $rows): void
+    {
+        $rows = self::merged($rows);
 
+        if ($rows === []) {
             return;
         }
 
+        try {
+            self::insert($rows);
+        } catch (\Throwable) {
+            foreach ($rows as $row) {
+                try {
+                    self::insert([$row]);
+                } catch (\Throwable $failure) {
+                    SwallowedErrors::report(SwallowSite::AccessDecisionLog, $failure);
+                }
+            }
+        }
+    }
+
+    /**
+     * One row for each hour bucket, holding the count, and every other row as
+     * it is. The bucket keeps its first decision's facts, as the table does.
+     *
+     * 🛑 In key order, the same for every request: two searches that update
+     * the same buckets in different orders would each hold a row the other
+     * waits for, and the database would refuse one of them.
+     *
+     * @param  list<non-empty-array<string, int|string|null>>  $rows
+     * @return list<non-empty-array<string, int|string|null>>
+     */
+    private static function merged(array $rows): array
+    {
+        $buckets = [];
+        $alone = [];
+
+        foreach ($rows as $row) {
+            if ($row['aggregate_key'] === null) {
+                $alone[] = $row;
+
+                continue;
+            }
+
+            $bucket = $row['decided_on'].bin2hex((string) $row['aggregate_key']);
+
+            if (isset($buckets[$bucket])) {
+                $buckets[$bucket]['occurrences'] = (int) $buckets[$bucket]['occurrences'] + 1;
+                $buckets[$bucket]['decided_at'] = $row['decided_at'];
+            } else {
+                $buckets[$bucket] = $row;
+            }
+        }
+
+        ksort($buckets);
+
+        return [...array_values($buckets), ...$alone];
+    }
+
+    /**
+     * @param  non-empty-list<non-empty-array<string, int|string|null>>  $rows
+     */
+    private static function insert(array $rows): void
+    {
         /*
          * 🛑 One statement, and it has to be. A read-then-write would lose
          * counts under concurrency — which is the normal case here, since the
          * sixty parallel asset requests of one page view are exactly what this
          * aggregation exists for.
          *
-         * `occurrences + 1` computed in SQL rather than in PHP, for the reason
+         * The sum is computed in SQL rather than in PHP, for the reason
          * `Invalidation` gives about epochs: a value computed in the
          * application cannot survive a concurrent writer.
          *
@@ -340,14 +458,19 @@ final class DecisionLog
          * `binding_id` and `policy_generation` with `rule_id` and the levels.
          * Updating the generation alone would pair a rule with a policy it was
          * never evaluated under, which is worse than reporting the first.
+         *
+         * A denial and an override have no key, so nothing here can match one
+         * and each is inserted.
          */
+        $row = '('.implode(', ', array_fill(0, count($rows[0]), '?')).')';
+
         DB::statement(
             'INSERT INTO `access_decisions` ('.implode(', ', array_map(
                 static fn (string $column): string => '`'.$column.'`',
-                array_keys($row),
-            )).') VALUES ('.implode(', ', array_fill(0, count($row), '?')).')
-             ON DUPLICATE KEY UPDATE `occurrences` = `occurrences` + 1, `decided_at` = VALUES(`decided_at`)',
-            array_values($row),
+                array_keys($rows[0]),
+            )).') VALUES '.implode(', ', array_fill(0, count($rows), $row)).'
+             ON DUPLICATE KEY UPDATE `occurrences` = `occurrences` + VALUES(`occurrences`), `decided_at` = VALUES(`decided_at`)',
+            array_merge(...array_map(array_values(...), $rows)),
         );
     }
 }

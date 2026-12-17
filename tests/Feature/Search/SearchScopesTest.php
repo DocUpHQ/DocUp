@@ -23,6 +23,7 @@ use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
 use App\Support\Invalidation;
 use App\Support\Uuid;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -184,6 +185,36 @@ final class SearchScopesTest extends TestCase
         $unfiltered = app(SearchScopes::class)->forMount($mount, null, [new ScopeRequest(ScopeKind::Project, $slug, '')]);
 
         $this->assertSame(['v1', 'v2'], self::versionsOf($unfiltered));
+    }
+
+    /**
+     * 🛑 §9.2: every version a search reaches is decided, and all of them are
+     * recorded with one write. A write each made a search wait for the disk
+     * once a version (RM-302).
+     */
+    public function test_every_version_a_search_decides_is_recorded_in_one_write(): void
+    {
+        $versions = [$this->publish($this->guide, 'v1'), $this->publish($this->guide, 'v2')];
+        $this->index($this->guide, ...$versions);
+        $mount = $this->guide->mount('/');
+        $writes = 0;
+
+        DB::listen(static function (QueryExecuted $query) use (&$writes): void {
+            $writes += (int) str_contains(strtolower($query->sql), 'insert into `access_decisions`');
+        });
+
+        app(SearchScopes::class)->forMount($mount);
+
+        $this->assertSame(1, $writes);
+        $this->assertEqualsCanonicalizing(
+            array_map(static fn (ProjectVersion $version): string => Uuid::toText($version->id), $versions),
+            DB::table('access_decisions')
+                ->where('project_id', Uuid::toBytes($mount->project->id))
+                ->where('outcome', 'allow')
+                ->pluck('version_id')
+                ->map(static fn (string $id): string => Uuid::toText($id))
+                ->all(),
+        );
     }
 
     /** A row for a version the mount does not expose is passed over, and the rows after it are read. */
