@@ -412,7 +412,10 @@ final class AppServiceProvider extends ServiceProvider
 
     /**
      * 🛑 §8.1.3: production refuses to boot while MailPit or phpMyAdmin is
-     * reachable (RM-36, A-02).
+     * reachable (RM-36, A-02), from the minute the scheduler finds it.
+     *
+     * 🛑 It reads what was found and never looks: a lookup here made every
+     * page wait on a name server ({@see DevelopmentServices}, RM-305).
      *
      * A production stack started with the development overlay would otherwise
      * serve, with a database browser on the data network. HTTP only, for the
@@ -429,12 +432,13 @@ final class AppServiceProvider extends ServiceProvider
             return;
         }
 
-        $reachable = $this->app->make(DevelopmentServices::class)->reachable();
+        $reachable = $this->app->make(DevelopmentServices::class)->found();
 
         if ($reachable !== []) {
             throw new \RuntimeException(
                 'DocUp refuses to start in production while '.implode(' and ', $reachable)
-                .' is reachable (§8.1.3). Start the stack without compose.dev.yaml.',
+                .' is reachable (§8.1.3). Start the stack without compose.dev.yaml;'
+                .' the scheduler looks again every minute.',
             );
         }
     }

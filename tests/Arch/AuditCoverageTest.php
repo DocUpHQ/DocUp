@@ -25,6 +25,7 @@ use App\Console\Commands\BrandingSyncCommand;
 use App\Console\Commands\ClassifyCommand;
 use App\Console\Commands\ContainmentCommand;
 use App\Console\Commands\DeliverWebhooksCommand;
+use App\Console\Commands\DevelopmentServicesCommand;
 use App\Console\Commands\DoctorCommand;
 use App\Console\Commands\GeneratedFilesCommand;
 use App\Console\Commands\NotificationDigestCommand;
@@ -191,6 +192,7 @@ final class AuditCoverageTest extends TestCase
         // Commands that rebuild what audited changes imply, or record what they observed.
         BrandingReferenceCommand::class => "writes §8.14.14's reference payload into the repository's files; nothing in the database changes",
         BrandingSyncCommand::class => "copies §8.14.1's token registry from the code into token_definitions; the release is the record of what the registry holds",
+        DevelopmentServicesCommand::class => 'looks for two development tools and keeps what it found (§8.1.3); an observation, not a change anyone made',
         ContainmentCommand::class => "runs §8.12.22's containment self-test and keeps its verdict; a check, not a change",
         GeneratedFilesCommand::class => 'rebuilds robots.txt, sitemap.xml and the llms files from what is published (§8.11.6); the publishes were audited',
         ProbeTlsCommand::class => 'records what a TLS handshake observed: expiry, issuer, error (§8.10.17); an observation, not a change anyone made',

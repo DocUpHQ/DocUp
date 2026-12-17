@@ -11,7 +11,10 @@ use App\Console\Doctor\Checks\DevelopmentServicesCheck;
 use App\Console\Doctor\DoctorReport;
 use App\Operations\DevelopmentServices;
 use App\Providers\AppServiceProvider;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
+use Illuminate\Support\Facades\Artisan;
 use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
@@ -38,6 +41,13 @@ final class DevelopmentServicesTest extends TestCase
         $this->assertSame([], (new DevelopmentServices(static fn (): bool => false))->reachable());
     }
 
+    protected function tearDown(): void
+    {
+        @unlink(DevelopmentServices::marker());
+
+        parent::tearDown();
+    }
+
     /**
      * The boot step refuses an HTTP boot in production with either reachable,
      * names it, and stands aside in a console so the doctor can still run.
@@ -50,6 +60,8 @@ final class DevelopmentServicesTest extends TestCase
             static fn (string $host): bool => $host === 'mailpit',
         ));
         $this->app->detectEnvironment(fn (): string => 'production');
+        $this->assertSame(0, Artisan::call('docup:development-services'));
+        $this->assertStringContainsString('reachable: mailpit', Artisan::output());
 
         $console = new \ReflectionProperty(Application::class, 'isRunningInConsole');
         $wasConsole = $console->getValue($this->app);
@@ -84,18 +96,73 @@ final class DevelopmentServicesTest extends TestCase
         try {
             $console->setValue($this->app, false);
 
+            // Found a minute ago, and gone now.
+            file_put_contents(DevelopmentServices::marker(), 'mailpit');
+            $this->assertSame([], (new DevelopmentServices(static fn (): bool => false))->look(production: true));
             $this->app->detectEnvironment(fn (): string => 'production');
-            $this->app->instance(DevelopmentServices::class, new DevelopmentServices(static fn (): bool => false));
             $step->invoke($provider);
 
+            file_put_contents(DevelopmentServices::marker(), 'mailpit');
+            $this->assertSame([], (new DevelopmentServices(static fn (): bool => true))->look(production: false));
+            $this->assertFileDoesNotExist(DevelopmentServices::marker(), 'expected outside production, so nothing is kept');
+
+            file_put_contents(DevelopmentServices::marker(), 'mailpit');
             $this->app->detectEnvironment(fn (): string => 'local');
-            $this->app->instance(DevelopmentServices::class, new DevelopmentServices(static fn (): bool => true));
             $step->invoke($provider);
         } finally {
             $console->setValue($this->app, $wasConsole);
         }
 
         $this->addToAssertionCount(1);
+    }
+
+    /**
+     * 🛑 RM-305: a page reads the answer and never asks for it. Asking means a
+     * name lookup, and where nothing answers one, every page took 16 seconds.
+     */
+    public function test_a_page_never_looks_for_them_itself(): void
+    {
+        $asked = 0;
+        $services = new DevelopmentServices(static function () use (&$asked): bool {
+            $asked++;
+
+            return true;
+        });
+        $this->app->instance(DevelopmentServices::class, $services);
+        $this->app->detectEnvironment(fn (): string => 'production');
+
+        $console = new \ReflectionProperty(Application::class, 'isRunningInConsole');
+        $wasConsole = $console->getValue($this->app);
+
+        try {
+            $console->setValue($this->app, false);
+            (new \ReflectionMethod(AppServiceProvider::class, 'refuseReachableDevelopmentServices'))
+                ->invoke(new AppServiceProvider($this->app));
+        } finally {
+            $console->setValue($this->app, $wasConsole);
+        }
+
+        $this->assertSame(0, $asked);
+
+        $this->assertSame(['mailpit', 'phpmyadmin'], $services->look(production: true));
+        $this->assertSame(['mailpit', 'phpmyadmin'], $services->found());
+        $this->assertSame(2, $asked, 'reading the answer asks nothing');
+
+        file_put_contents(DevelopmentServices::marker(), "phpmyadmin\nsomething-else");
+        $this->assertSame(['phpmyadmin'], $services->found());
+    }
+
+    /** And the scheduler does, every minute, without holding up what runs beside it. */
+    public function test_the_scheduler_looks_every_minute_in_the_background(): void
+    {
+        $events = array_values(array_filter(
+            $this->app->make(Schedule::class)->events(),
+            static fn (Event $event): bool => str_contains((string) $event->command, 'docup:development-services'),
+        ));
+
+        $this->assertCount(1, $events);
+        $this->assertSame('* * * * *', $events[0]->expression);
+        $this->assertTrue($events[0]->runInBackground);
     }
 
     /** The doctor reads the same probe, and fails on what it finds. */

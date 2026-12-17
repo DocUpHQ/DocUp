@@ -164,6 +164,19 @@ Schedule::command('docup:schedules:run')
     ->onOneServer();
 
 /*
+| 🛑 §8.1.3: production refuses to serve beside MailPit or phpMyAdmin, and this
+| is what finds them, because no page may wait for a name server (RM-305).
+|
+| In the background: on a network with no way out each lookup waits for its
+| timeout, and the ticks above must not wait with it.
+*/
+Schedule::command('docup:development-services')
+    ->everyMinute()
+    ->withoutOverlapping()
+    ->onOneServer()
+    ->runInBackground();
+
+/*
 | §8.5.3's `ls-remote` poll, for repositories with no working webhook.
 |
 | 🛑 Every five minutes rather than at the configured interval, because the
