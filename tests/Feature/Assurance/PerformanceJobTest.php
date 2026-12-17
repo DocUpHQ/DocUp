@@ -8,8 +8,11 @@ declare(strict_types=1);
 namespace Tests\Feature\Assurance;
 
 use App\Console\Commands\PerfMeasureCommand;
+use Illuminate\Filesystem\Filesystem;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
 /**
@@ -259,7 +262,7 @@ final class PerformanceJobTest extends TestCase
 
         $this->assertMatchesRegularExpression('/artisan docup:perf:seed\s*$/m', $script, 'the seed must run at its defaults, §9.2\'s scale');
         $this->assertStringContainsString('artisan docup:perf:measure --json', $script);
-        $this->assertStringContainsString('php .github/scripts/perf-judge.php storage/logs/perf.txt', $script);
+        $this->assertStringContainsString('php .github/scripts/perf-judge.php "$figures"', $script);
         $this->assertStringNotContainsString('continue-on-error', (string) file_get_contents(self::ROOT.'/.github/workflows/perf.yml'));
 
         $uses = array_column($workflow['jobs']['measure']['steps'], 'uses');
@@ -268,6 +271,51 @@ final class PerformanceJobTest extends TestCase
         $this->assertSame(['measure'], $workflow['jobs']['notify']['needs']);
         $this->assertSame(['issues' => 'write'], $workflow['jobs']['notify']['permissions']);
         $this->assertSame(['contents' => 'read'], $workflow['permissions']);
+    }
+
+    /**
+     * 🛑 A breach is measured once more, and only a second breach fails the
+     * run (RM-302). The job's own shell, against a stand-in for `docker` whose
+     * judge answers in the order each case gives.
+     *
+     * @param  string  $verdicts  the judge's exit statuses, in order
+     * @param  int  $measured  how many measurements the case must take
+     */
+    #[Test]
+    #[TestWith(['0', 1, 0, 'OK'], 'within budget: measured once')]
+    #[TestWith(['1 0', 2, 0, '::warning::First measurement, to be repeated: mid is over'], 'one bad moment: passes, and says so')]
+    #[TestWith(['1 1', 2, 1, '::error::mid is over'], 'slow both times: fails')]
+    public function only_a_breach_that_repeats_fails_the_run(string $verdicts, int $measured, int $exit, string $says): void
+    {
+        $steps = Yaml::parse((string) file_get_contents(self::ROOT.'/.github/workflows/perf.yml'))['jobs']['measure']['steps'];
+        $script = array_column($steps, 'run', 'name')['Measure, and judge against §9.2'];
+        $dir = sys_get_temp_dir().'/docup-perf-job-'.bin2hex(random_bytes(6));
+        mkdir($dir.'/storage/logs', recursive: true);
+        file_put_contents($dir.'/verdicts', str_replace(' ', "\n", $verdicts)."\n");
+
+        $run = new Process(['bash', '-c', <<<'SH'
+            docker() {
+                case "$*" in
+                    *perf-judge*)
+                        next=$(head -n 1 verdicts); sed -i 1d verdicts
+                        if [ "$next" = 0 ]; then echo OK; else echo '::error::mid is over'; fi
+                        return "$next" ;;
+                    *) echo measured >> measured ;;
+                esac
+            }
+            sleep() { :; }
+            SH."\n".$script], $dir, ['GITHUB_STEP_SUMMARY' => $dir.'/summary']);
+
+        try {
+            $run->run();
+
+            $this->assertSame($exit, $run->getExitCode(), $run->getOutput().$run->getErrorOutput());
+            $this->assertCount($measured, (array) file($dir.'/measured'));
+            $this->assertStringContainsString($says, $run->getOutput());
+            $this->assertSame($exit !== 0, str_contains($run->getOutput(), '::error::'));
+        } finally {
+            (new Filesystem)->deleteDirectory($dir);
+        }
     }
 
     /**

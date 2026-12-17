@@ -802,21 +802,21 @@ clearing by itself later — which is the hardest kind of fault to diagnose.
 
 | Budget | Limit | Measured by | Last recorded |
 |---|---|---|--:|
-| `resolution` | p95 < 15 ms | `docup:perf:measure` | p95 1.75 ms |
-| `authorisation` | p95 < 10 ms | `docup:perf:measure` | p95 0.43 ms |
-| `search` | p95 < 200 ms | `docup:perf:measure` | p95 117.6 ms |
-| `search_common` | p95 < 5000 ms | `docup:perf:measure` | p95 1192 ms |
-| `manifest` | p99 < 1 ms | `docup:perf:measure` | p99 0.080 ms |
-| `permission` | p99 < 5 ms | `docup:perf:measure` | p99 0.067 ms |
+| `resolution` | p95 < 15 ms | `docup:perf:measure` | p95 0.97 ms |
+| `authorisation` | p95 < 10 ms | `docup:perf:measure` | p95 0.24 ms |
+| `search` | p95 < 200 ms | `docup:perf:measure` | p95 71.1 ms |
+| `search_common` | p95 < 5000 ms | `docup:perf:measure` | p95 995 ms |
+| `manifest` | p99 < 1 ms | `docup:perf:measure` | p99 0.072 ms |
+| `permission` | p99 < 5 ms | `docup:perf:measure` | p99 0.042 ms |
 | byte handoff | PHP memory flat | `deploy/verify-edge.sh` | 500 MB under a 128M limit, `Range` exact |
 
-The command's figures were recorded on 2026-12-16, at the commit that made a search of one project start from that project (`7b3da53`). They come from a GitHub-hosted runner seeded to §9.2's scale: 500 projects, 10,000 versions, 2,000 domains and 500,000 search sections. The runner is not reference hardware, so treat each figure as one run's.
+The command's figures were recorded on 2026-12-17, at the commit that records every decision of a search in one write (`de53609`). They come from a GitHub-hosted runner seeded to §9.2's scale: 500 projects, 10,000 versions, 2,000 domains and 500,000 search sections. The runner is not reference hardware, so treat each figure as one run's.
 
-- **Search.** `search` is a term in up to about 5% of sections: a rare one measured 79.5 ms and a mid-frequency one 117.6 ms. `search_common` is a term in nearly every section, which took 1.2 s on the default MySQL driver. The search is of one project of 10,000 sections, and MySQL ranks every match in it before it can return the first twenty. A wider search ranks every match it can reach, so it takes longer. It has its own, higher budget so that a regression in either still fails the job. Meilisearch has not been measured at this scale.
+- **Search.** `search` is a term in up to about 5% of sections: a rare one measured 41.3 ms and a mid-frequency one 71.1 ms. In eleven runs of that code the mid-frequency p95 was 68 to 101 ms ten times and 202 ms once. `search_common` is a term in nearly every section, which took 1.0 s on the default MySQL driver. The search is of one project of 10,000 sections, and MySQL ranks every match in it before it can return the first twenty. A wider search ranks every match it can reach, so it takes longer. It has its own, higher budget so that a regression in either still fails the job. Meilisearch has not been measured at this scale.
 - **Permission.** Each sampled domain is decided once, uncached, then timed on cache hits. Any database query during the hits voids the figure, because §8.10.11's "never the database on a hit" is half the budget.
 - **Byte handoff.** The edge job publishes a 500 MB artifact of random bytes over HTTP on both drivers, then downloads it. The download must be whole and byte-identical, and a `Range` request must return exactly the requested slice. All of this happens while PHP's `memory_limit` is under half the artifact, so no byte of it can have passed through PHP's memory.
 
-The scheduled `perf.yml` job runs every Wednesday and on pull requests that touch serving, access or search. It keeps each run's output as an artifact for 90 days, writes the table to the job summary, and on a scheduled failure opens an issue labelled `performance`.
+The scheduled `perf.yml` job runs every Wednesday and on pull requests that touch serving, access or search. When a budget is breached it measures once more, two minutes later, and fails if that breaches too. The first breach stays on the run as a warning. It keeps each run's output as an artifact for 90 days, writes the table to the job summary, and on a scheduled failure opens an issue labelled `performance`.
 
 To measure your own installation's hardware, use a disposable database: the seed writes 500,000 rows.
 
