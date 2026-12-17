@@ -76,6 +76,40 @@ use Illuminate\Support\Facades\DB;
 final class DecisionLog
 {
     /**
+     * The columns a row carries, in the order {@see self::insert()} names them.
+     *
+     * 🛑 The statement's column names come from here and never from a row: a
+     * name cannot be bound, so it must not be data (CWE-89).
+     */
+    private const array COLUMNS = [
+        'id',
+        'decided_on',
+        'decided_at',
+        'organisation_id',
+        'project_id',
+        'version_id',
+        'mount_id',
+        'outcome',
+        'surface',
+        'status',
+        'reason_code',
+        'rule_id',
+        'required_level',
+        'established_level',
+        'satisfied_by',
+        'subject_hash',
+        'aggregate_key',
+        'occurrences',
+        'authz_epoch',
+        'binding_id',
+        'policy_generation',
+        'ip_hash',
+        'user_agent_family',
+        'request_id',
+        'break_glass_grant_id',
+    ];
+
+    /**
      * The rows {@see self::together()} is holding, or null when each decision
      * is written as it is made.
      *
@@ -462,15 +496,19 @@ final class DecisionLog
          * A denial and an override have no key, so nothing here can match one
          * and each is inserted.
          */
-        $row = '('.implode(', ', array_fill(0, count($rows[0]), '?')).')';
+        $row = '('.implode(', ', array_fill(0, count(self::COLUMNS), '?')).')';
+        $values = [];
+
+        foreach ($rows as $facts) {
+            foreach (self::COLUMNS as $column) {
+                $values[] = $facts[$column];
+            }
+        }
 
         DB::statement(
-            'INSERT INTO `access_decisions` ('.implode(', ', array_map(
-                static fn (string $column): string => '`'.$column.'`',
-                array_keys($rows[0]),
-            )).') VALUES '.implode(', ', array_fill(0, count($rows), $row)).'
+            'INSERT INTO `access_decisions` (`'.implode('`, `', self::COLUMNS).'`) VALUES '.implode(', ', array_fill(0, count($rows), $row)).'
              ON DUPLICATE KEY UPDATE `occurrences` = `occurrences` + VALUES(`occurrences`), `decided_at` = VALUES(`decided_at`)',
-            array_merge(...array_map(array_values(...), $rows)),
+            $values,
         );
     }
 }

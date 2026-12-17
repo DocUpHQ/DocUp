@@ -24,6 +24,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
@@ -376,6 +377,22 @@ final class DecisionLogTest extends TestCase
 
         $this->assertCount(6, $keys);
         $this->assertSame($sorted, $keys);
+    }
+
+    /**
+     * 🛑 The written columns are a fixed list, so that no name in the statement
+     * comes from a row (CWE-89). A column of the table that the list leaves
+     * out would be evidence nobody records and nobody misses.
+     */
+    public function test_every_column_of_the_table_is_written(): void
+    {
+        $written = (new \ReflectionClass(DecisionLog::class))->getConstant('COLUMNS');
+        $this->assertIsArray($written);
+
+        // `id_text` is the database's own rendering of `id`.
+        $stored = array_filter(Schema::getColumns('access_decisions'), static fn (array $column): bool => $column['generation'] === null);
+
+        $this->assertEqualsCanonicalizing(array_column($stored, 'name'), $written);
     }
 
     /** How many statements wrote to the log while this ran. */
