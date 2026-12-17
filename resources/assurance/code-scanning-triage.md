@@ -53,6 +53,12 @@ nothing.
 | libacl1 | CVE-2026-54369 | A privileged process following a symbolic link it was handed. No process in the container is privileged. |
 | dpkg | CVE-2026-91094 | Unpacking a Debian source package. Only the image build runs dpkg, and it unpacks no source package. |
 
+## A Go module in FrankenPHP with no fix
+
+| Module | CVE | Why DocUp is not exposed |
+|---|---|---|
+| github.com/go-jose/go-jose/v3 3.0.5 | CVE-2026-116587 | Fixed in v4.1.6 only; no v3 release has the fix. It needs a JSON Web Key from an attacker. FrankenPHP links it through smallstep's certificate authority, which reads a client's key only in Caddy's `acme_server`. `deploy/Caddyfile` configures no `acme_server`, and its `admin off` means none can be added while it runs. |
+
 ## Scorecard
 
 The OpenSSF Scorecard reads the repository's settings and habits, not its
