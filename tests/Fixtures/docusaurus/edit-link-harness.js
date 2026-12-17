@@ -10,7 +10,8 @@ const path = require('path');
 const assert = require('assert');
 
 const wrapper = path.resolve(process.argv[2]);
-const base = path.join(process.env.DOCUP_WORK_DIR || require('os').tmpdir(), 'docusaurus-sites');
+// A directory of its own, with a name nobody can guess or create first.
+const base = fs.mkdtempSync(path.join(process.env.DOCUP_WORK_DIR || require('os').tmpdir(), 'docusaurus-sites-'));
 let failures = 0;
 
 function site(name, files) {
@@ -156,6 +157,7 @@ const LINK = 'https://github.com/docup/fixture/edit/release/$HOME/docs-site/docs
       "https://github.com/docup/fixture/edit/release/$HOME/docs-site/docs/a$&b$'c.md");
   });
 
+  fs.rmSync(base, { recursive: true, force: true });
   console.log(failures === 0 ? 'all passed' : failures + ' failed');
   process.exit(failures === 0 ? 0 : 1);
 })();

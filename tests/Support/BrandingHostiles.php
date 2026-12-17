@@ -35,6 +35,7 @@ final class BrandingHostiles
             'onload' => self::onload(),
             'doctype_xxe' => self::doctypeXxe(),
             'entity_expansion' => self::entityExpansion(),
+            'doctype_utf7' => self::doctypeUtf7(),
             'foreign_object' => self::foreignObject(),
             'use_external' => self::useExternal(),
             'animate_href' => self::animateHref(),
@@ -90,6 +91,16 @@ final class BrandingHostiles
             .'<!ENTITY d "&c;&c;&c;&c;&c;&c;&c;&c;&c;&c;">'
             .']>'."\n"
             .'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>&d;</title></svg>';
+    }
+
+    /** `branding-042`: `branding-025`'s declaration, spelled in UTF-7. */
+    private static function doctypeUtf7(): string
+    {
+        return str_replace(
+            ['encoding="UTF-8"', '<!'],
+            ['encoding="UTF-7"', '+ADwAIQ-'],
+            self::doctypeXxe(),
+        );
     }
 
     /** `branding-027`: an escape hatch from SVG into HTML. */

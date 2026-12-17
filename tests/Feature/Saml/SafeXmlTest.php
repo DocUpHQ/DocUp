@@ -10,6 +10,7 @@ namespace Tests\Feature\Saml;
 use App\Auth\Providers\Saml\SafeXml;
 use App\Auth\Providers\Saml\SamlRefused;
 use App\Auth\Providers\Saml\SamlRejection;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\HostileSamlResponses;
 use Tests\TestCase;
 
@@ -100,6 +101,34 @@ final class SafeXmlTest extends TestCase
                 '🛑 §17: the '.$label.' payload must never reach a parser, and a parser '
                     .'that saw it would have left an error',
             );
+        }
+    }
+
+    /**
+     * 🛑 `saml-040`, RM-307: and an encoding cannot carry one past the scan.
+     *
+     * The refusal says which check made it. `EntityDeclarationRefused` here
+     * would mean the parser had read the declaration and the check after the
+     * parse caught it, which is what happened before.
+     */
+    public function test_a_doctype_in_another_encoding_never_reaches_a_parser(): void
+    {
+        $this->assertSame(SamlRejection::ResponseMalformed->value, AbuseCorpus::expect('saml-040'));
+
+        foreach (['UTF-7', 'UTF-16', 'IBM037'] as $encoding) {
+            $xml = (new HostileSamlResponses)->xxe_disguised_encoding($encoding);
+
+            $parsed = new \DOMDocument;
+            $this->assertTrue(@$parsed->loadXML($xml, LIBXML_NONET), $encoding.': libxml should read the fixture');
+            $this->assertNotNull($parsed->doctype, $encoding.': the fixture should carry a DOCTYPE');
+
+            try {
+                SafeXml::parse($xml);
+                $this->fail('🛑 the '.$encoding.' payload parsed');
+            } catch (SamlRefused $refused) {
+                $this->assertSame(SamlRejection::ResponseMalformed, $refused->rejection, $encoding);
+                $this->assertStringContainsString('before it is parsed', $refused->getMessage());
+            }
         }
     }
 

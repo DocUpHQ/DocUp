@@ -103,15 +103,16 @@ final class InvitationAcceptanceController
                 return redirect()->route('login');
             }
 
+            /** @var array{name: string, password: string} $validated */
             $validated = $request->validate([
                 'name' => ['required', 'string', 'max:255'],
                 'password' => PasswordPolicy::rules(),
             ]);
 
             $user = DB::transaction(fn (): User => User::query()->create([
-                'name' => (string) $validated['name'],
+                'name' => $validated['name'],
                 'email' => $invitation->email,
-                'password' => Hash::make((string) $validated['password']),
+                'password' => Hash::make($validated['password']),
             ]));
 
             Auth::login($user);

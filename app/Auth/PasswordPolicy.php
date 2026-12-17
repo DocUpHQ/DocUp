@@ -9,7 +9,6 @@ namespace App\Auth;
 
 use App\Models\Organisation;
 use App\Models\User;
-use Illuminate\Contracts\Validation\Rule;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\Rules\Password;
@@ -106,7 +105,7 @@ final class PasswordPolicy
      *
      * @param  User|null  $user  the account whose password is being set, when
      *                           known; its name and email join the denylist
-     * @return list<Rule|ValidationRule|array<mixed>|string>
+     * @return list<Password|ValidationRule|array<mixed>|string>
      */
     public static function rules(?User $user = null): array
     {

@@ -9,8 +9,8 @@ namespace App\Actions\Fortify;
 
 use App\Auth\PasswordPolicy;
 use App\Models\User;
-use Illuminate\Contracts\Validation\Rule;
 use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Validation\Rules\Password;
 
 trait PasswordValidationRules
 {
@@ -30,7 +30,7 @@ trait PasswordValidationRules
      * @param  User|null  $user  the account whose password is being set, when
      *                           the caller knows it; its name and email join
      *                           the denylist
-     * @return list<Rule|ValidationRule|array<mixed>|string>
+     * @return list<Password|ValidationRule|array<mixed>|string>
      */
     protected function passwordRules(?User $user = null): array
     {
