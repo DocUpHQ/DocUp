@@ -774,6 +774,8 @@ final class CompositionServingTest extends TestCase
     #[DataProvider('columnsANewerReleaseMayChange')]
     public function test_a_manifest_from_a_newer_release_is_refused_and_the_refusal_is_not_kept(string $column, string $path): void
     {
+        // As a visitor gets it: the debug page reads every class file there is.
+        config(['app.debug' => false]);
         $this->composeTwoComponents(withInventory: true);
 
         $manifestId = $this->version->refresh()->getRawOriginal('published_manifest_id');
