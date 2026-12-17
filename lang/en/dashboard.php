@@ -459,6 +459,7 @@ return [
         'title' => 'Repositories — :organisation',
         'heading' => 'Repositories',
         'intro' => 'Where the documentation comes from. Connect an account once, then choose from the repositories it can reach.',
+        'builds_off' => 'This installation does not build documentation yet, so a connected repository publishes nothing. Whoever runs the server can turn building on. Until then, build in your own CI and upload the result.',
         'projects' => 'Projects',
         'connections' => 'Accounts',
         'connections_intro' => 'A token DocUp uses to read private repositories and to set up their webhooks. It is encrypted, and it is never shown again.',

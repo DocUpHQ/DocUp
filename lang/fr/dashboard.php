@@ -455,6 +455,7 @@ return [
         'title' => 'Dépôts — :organisation',
         'heading' => 'Dépôts',
         'intro' => 'D’où vient la documentation. Connectez un compte une fois, puis choisissez parmi les dépôts qu’il peut atteindre.',
+        'builds_off' => 'Cette installation ne construit pas encore de documentation : un dépôt connecté ne publie donc rien. La personne qui gère le serveur peut activer la construction. En attendant, construisez dans votre propre CI et envoyez le résultat.',
         'projects' => 'Projets',
         'connections' => 'Comptes',
         'connections_intro' => 'Un jeton que DocUp utilise pour lire les dépôts privés et configurer leurs webhooks. Il est chiffré et n’est plus jamais affiché.',

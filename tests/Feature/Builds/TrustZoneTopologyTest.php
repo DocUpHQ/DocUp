@@ -37,9 +37,16 @@ final class TrustZoneTopologyTest extends TestCase
     {
         parent::setUp();
 
-        /** @var array<string, mixed> $production */
-        $production = Yaml::parseFile(base_path('compose.yaml'));
-        $this->production = $production;
+        // With building on, which is when all five zones exist.
+        $core = Yaml::parseFile(base_path('compose.yaml'));
+        $builds = Yaml::parseFile(base_path('compose.builds.yaml'));
+        $this->assertIsArray($core);
+        $this->assertIsArray($builds);
+
+        $this->production = [
+            'services' => (array) $core['services'] + (array) $builds['services'],
+            'networks' => (array) $core['networks'] + (array) $builds['networks'],
+        ];
 
         /** @var array<string, mixed> $development */
         $development = Yaml::parseFile(base_path('compose.dev.yaml'));

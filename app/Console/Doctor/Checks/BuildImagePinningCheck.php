@@ -35,7 +35,7 @@ final class BuildImagePinningCheck implements DoctorCheck
 {
     public function run(DoctorReport $report): void
     {
-        if (config('builds.enabled') === false) {
+        if (config('builds.enabled') !== true) {
             return;
         }
 

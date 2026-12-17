@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Building, in a checkout: compose.source.yaml's treatment of the runner.
+#
+#   docker compose -f compose.yaml -f compose.source.yaml \
+#     -f compose.builds.yaml -f compose.builds-source.yaml up
+#
+# 🛑 For development, NEVER for an installation. Anybody who can write a file
+# here can write the code the runner executes beside the Docker socket.
+#
+# A file of its own, because Compose would otherwise make a runner out of these
+# lines alone, with no socket and no spool, in a stack that does not build.
+
+name: docup
+
+services:
+
+  runner:
+    image: docup-runner:latest
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: runner-source
+    read_only: !reset false
+    cap_drop: !reset []
+    cap_add: !reset []
+    security_opt: !reset []
+    tmpfs: !reset []
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+    volumes:
+      - .:/app
+      # 🛑 `.env` is masked, and this is the difference between a claim and a
+      # fact. compose.builds.yaml gives the runner no DB_* and no APP_KEY, and
+      # Laravel's dotenv loader would read both from `/app/.env` all the same.
+      # `RunnerIsolationTest` asserts the mask.
+      - /dev/null:/app/.env:ro

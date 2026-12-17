@@ -101,11 +101,13 @@ return [
      * arrive - which is the difference between "this installation does not
      * build" and "your build is taking a very long time".
      *
-     * "This is the single most important enterprise concession: it lets a
-     * security team adopt DocUp with the RCE surface removed and builds
-     * running in their own CI."
+     * 🛑 Off until an operator turns it on (RM-303). Building runs other
+     * people's code, and starting a build takes the container runtime's
+     * socket, which is root on the host. Compose sets this from
+     * compose.builds.yaml, the file that adds the runner, and `.env` does not
+     * decide it.
      */
-    'enabled' => filter_var(env('DOCUP_BUILDS_ENABLED', true), FILTER_VALIDATE_BOOL),
+    'enabled' => filter_var(env('DOCUP_BUILDS_ENABLED', false), FILTER_VALIDATE_BOOL),
 
     /*
      * SPEC 8.5.18's defaults: "30 minutes, 4 GB, 1 CPU, 512 PIDs — all

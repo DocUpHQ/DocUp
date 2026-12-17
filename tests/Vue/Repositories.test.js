@@ -128,10 +128,22 @@ describe('Repositories page', () => {
       browse: null,
       webhook: null,
       status: null,
+      builds_enabled: true,
       ...overrides,
     })
 
   const labelled = (label) => page.el.querySelector(`[aria-label="${label}"]`)
+
+  it('says when a connected repository will publish nothing', async () => {
+    page = await render()
+    expect(page.el.querySelector('[data-testid="builds-off"]')).toBeNull()
+    page.unmount()
+
+    page = await render({ builds_enabled: false })
+    expect(page.el.querySelector('[data-testid="builds-off"]').textContent).toContain(
+      '[builds_off]',
+    )
+  })
 
   it('sends an account and forgets its token whatever the answer', async () => {
     page = await render()

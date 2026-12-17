@@ -9,15 +9,22 @@
 # asserts this file contains neither image name.
 #
 #   production:   docker compose up
+#   with builds:  the same, once `.env` names compose.builds.yaml as well
 #   a checkout:   docker compose -f compose.yaml -f compose.source.yaml up
 #   development:  the same, and -f compose.dev.yaml
+#
+# 🛑 Nothing here can control Docker (SPEC 8.1.7, RM-303). Building runs code
+# from the repositories you connect, and the service that starts those builds
+# holds the container runtime's socket, which is root on this host. So that
+# service is ABSENT from this file, for the reason MailPit is, and
+# `compose.builds.yaml` adds it when an operator decides to build here.
 #
 # 🛑 Nothing here mounts the project directory (RM-29). Each service runs the
 # code its image carries; `compose.source.yaml` is the one file that mounts a
 # working tree over it, and it is for development and CI.
 #
-# Eight services and no external account, per SPEC 8.1.1. The specification
-# names five components; three of them run as more than one service:
+# Six services and no external account, per SPEC 8.1.1. The specification names
+# four components here, and one of them runs as more than one service:
 #
 #   the application   app, scheduler (the same image running schedule:work),
 #                     containment (a one-shot that proves the app's edge
@@ -25,9 +32,8 @@
 #   MySQL             db
 #   Valkey            cache
 #   a queue worker    worker
-#   a build runner    runner, proxy (the runner's egress proxy, SPEC 8.5.9)
 #
-# tests/Feature/ComposeFilesTest.php holds this list to the file, so a ninth
+# tests/Feature/ComposeFilesTest.php holds this list to the file, so a seventh
 # service has to say which component it belongs to.
 
 name: docup
@@ -91,7 +97,10 @@ x-app-environment: &app-environment
   # one where the operator sees a working site and a silent queue.
   DOCUP_BUILD_ISOLATION: ${DOCUP_BUILD_ISOLATION:-}
   DOCUP_SANDBOX_EGRESS: ${DOCUP_SANDBOX_EGRESS:-allowlist}
-  DOCUP_BUILDS_ENABLED: ${DOCUP_BUILDS_ENABLED:-true}
+  # 🛑 Not read from `.env`, because this file has nothing that could run a
+  # build: `true` here would queue builds for ever. compose.builds.yaml sets it
+  # beside the services that make it so, and the two cannot disagree.
+  DOCUP_BUILDS_ENABLED: "false"
   DOCUP_SEARCH_DRIVER: ${DOCUP_SEARCH_DRIVER:-mysql_fulltext}
   # Compiled templates, in memory and never in the `storage` volume. Laravel
   # recompiles one when its source is NEWER, and an upgraded image can be
@@ -436,7 +445,7 @@ services:
   # --- the queue worker (SPEC 11.2 'app' zone) ---
   # 🛑 SPEC 8.5.13: the runner is the SOLE holder of the container-runtime
   # socket and no request-handling process may hold one, so the runner is a
-  # service of its own, below, and this is not it. This one holds the database
+  # service of its own, in compose.builds.yaml, and this is not it. This one holds the database
   # credentials and the APP_KEY, which SPEC 11.2 places in the app zone and
   # which the runner zone must not have - so calling it `runner` would be the
   # one name guaranteed to mislead whoever next reads the trust-zone table.
@@ -581,244 +590,15 @@ services:
       DOCUP_CONTAINMENT_SCHEME: auto
       DOCUP_CONTAINMENT_WAIT: ${DOCUP_CONTAINMENT_WAIT:-180}
 
-  # --- the build runner (SPEC 8.5.13, SPEC 11.2 'runner' zone) ---
-  #
-  # 🛑 "No request-handling or queue-worker process MUST hold a
-  # container-runtime socket. The runner is the sole holder, and it MUST
-  # accept only a typed run specification rendered through a fixed argv
-  # template."
-  #
-  # 🛑 Phase 06's exit criterion, visible in this block: the environment below
-  # contains NO DB_* variables and NO APP_KEY. It cannot read the database, it
-  # cannot open an envelope-encrypted credential, and it cannot decrypt a
-  # session cookie. What it can do is start containers - so a compromise of
-  # the one process holding the socket yields no tenant data and no key.
-  # `RunnerIsolationTest` asserts this against the file, because a comment
-  # saying so is worth nothing the day somebody adds a variable "just to
-  # debug something".
-  runner:
-    # An image of its own, so that no process in another zone can write the
-    # code that runs beside the socket (RM-29).
-    image: ghcr.io/docuphq/docup-runner:${DOCUP_VERSION:-unreleased}
-    build:
-      context: .
-      dockerfile: deploy/Dockerfile
-      target: runner
-    restart: unless-stopped
-    command: ["php", "artisan", "docup:runner"]
-
-    # 🛑 Root, because the socket is root's and a workspace is given to the
-    # sandbox's user by `chown` (SPEC §19, decision 48). These three are what
-    # that takes: CHOWN for the workspace, DAC_OVERRIDE to read what a build
-    # left in it and the worker's credential socket, FOWNER to set the mode of
-    # a file another user owns. Nothing else is left of root's powers here.
-    cap_drop: [ALL]
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
-    security_opt:
-      - no-new-privileges:true
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev,mode=0700
-      - /run/docup:rw,noexec,nosuid,nodev,mode=0700
-      - /app/storage/framework:rw,noexec,nosuid,nodev,mode=0700
-
-    # 🛑 The spool is the one writable path this service shares, and it shares
-    # it with the app zone because it is the exchange between the two. It holds
-    # typed documents and tarballs, and nothing in it is ever executed here. No
-    # mount of the project directory, so no `.env` and no code anybody else can
-    # write; not the artifact volume either: the runner never touches a
-    # published byte, it hands the worker a tarball and the worker ingests it
-    # (SPEC 8.19.6).
-    volumes:
-      # 🛑 The socket, and the reason this service exists. Read-only: the
-      # runner needs to create and remove containers, which the API allows over
-      # a read-only bind of the socket file itself - the flag stops the socket
-      # being replaced, not the calls being made.
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - spool:/var/lib/docup/spool
-
-      # 🛑 SPEC 8.5.15 requires OOM to be read "authoritatively from cgroup
-      # `memory.events:oom_kill`" rather than inferred from an exit code.
-      # Read-only, and the whole hierarchy rather than one path, because
-      # the layout differs between cgroup v1 and v2 and between the systemd
-      # and cgroupfs drivers - `CgroupSampler` probes all four.
-      #
-      # Measured: a container's cgroup is REMOVED when it
-      # exits, so this is sampled while the build runs. Without this mount
-      # the runner falls back to the daemon's own OOM flag and says so;
-      # what is lost is the kill COUNT and `pids.events:max`, which has no
-      # daemon equivalent at all and is the only evidence a fork bomb
-      # leaves behind.
-      - /sys/fs/cgroup:/hostcg:ro
-
-      # 🛑 The build workspaces, bind-mounted AT THE SAME PATH the host
-      # knows them by. That is not a coincidence of naming: the runner is
-      # itself a container, so a path it hands to `docker run -v` is
-      # resolved by the daemon against the HOST - and binding the identical
-      # path here is what makes one directory both "the workspace the build
-      # writes to" and "a directory this process can measure".
-      #
-      # SPEC 8.5.18 requires an enforced disk limit and the kernel has no
-      # portable way to give one here (ADR 0011 and `Workspace` record the
-      # two that were measured and refused), so the runner polls the tree
-      # while the build runs and kills a container that passes the cap.
-      - ${DOCUP_WORKSPACE_ROOT:-/var/lib/docup/workspaces}:/var/lib/docup/workspaces
-
-    # 🛑 SPEC 11.2's `runner` zone, and the absence is the point: this
-    # service is on NEITHER `data` NOR `app`. It cannot reach MySQL, it
-    # cannot reach Valkey, and it cannot reach the application. What it can
-    # do is talk to the container runtime over the socket above and read
-    # the spool. The build containers it starts go on `sandboxes`, which it
-    # is not on either.
-    networks: [runner]
-
-    # Proves it can reach the runtime, which is the only thing it does.
-    # `queue:monitor` would need the database it deliberately cannot see.
-    healthcheck:
-      test: ["CMD", "docker", "version", "--format", "{{.Server.Version}}"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 20s
-
-    environment:
-      APP_ENV: ${APP_ENV:-production}
-      DOCUP_RUNNER_SPOOL: /var/lib/docup/spool
-      # Needed only because AppServiceProvider asserts the SPEC 8.1.4 origin
-      # separation at boot. Hostnames, not credentials.
-      DOCUP_APP_HOST: ${DOCUP_APP_HOST}
-      DOCUP_DOCS_APEX: ${DOCUP_DOCS_APEX}
-      # The container's log is this service's only one: it keeps no file.
-      LOG_CHANNEL: stderr
-      LOG_LEVEL:
-      VIEW_COMPILED_PATH: /run/docup/views
-      # 🛑 How a build is run, and nothing secret. Until RM-29 none of these
-      # arrived here: `.env` was masked in this container, so a memory limit or
-      # a pinned image set there was read by the application and ignored by the
-      # process that starts the build.
-      DOCUP_BUILD_ISOLATION: ${DOCUP_BUILD_ISOLATION:-}
-      DOCUP_SANDBOX_EGRESS: ${DOCUP_SANDBOX_EGRESS:-allowlist}
-      DOCUP_ACKNOWLEDGE_UNSANDBOXED:
-      DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES:
-      DOCUP_ANTORA_UI_BUNDLE:
-      DOCUP_BUILD_CPUS:
-      DOCUP_BUILD_DISK_MB:
-      DOCUP_BUILD_MEMORY_MB:
-      DOCUP_BUILD_PIDS:
-      DOCUP_BUILD_TMPFS_MB:
-      DOCUP_BUILD_WALL_CLOCK:
-      DOCUP_IMAGE_FETCH: ${DOCUP_IMAGE_FETCH:-ghcr.io/docuphq/docup-fetch:${DOCUP_VERSION:-unreleased}}
-      DOCUP_IMAGE_FETCH_DIGEST:
-      DOCUP_IMAGE_MDBOOK: ${DOCUP_IMAGE_MDBOOK:-ghcr.io/docuphq/docup-build-mdbook:${DOCUP_VERSION:-unreleased}}
-      DOCUP_IMAGE_MDBOOK_DIGEST:
-      DOCUP_IMAGE_MKDOCS: ${DOCUP_IMAGE_MKDOCS:-ghcr.io/docuphq/docup-build-mkdocs:${DOCUP_VERSION:-unreleased}}
-      DOCUP_IMAGE_MKDOCS_DIGEST:
-      DOCUP_IMAGE_NODE: ${DOCUP_IMAGE_NODE:-ghcr.io/docuphq/docup-build-node:${DOCUP_VERSION:-unreleased}}
-      DOCUP_IMAGE_NODE_DIGEST:
-      DOCUP_IMAGE_SPHINX: ${DOCUP_IMAGE_SPHINX:-ghcr.io/docuphq/docup-build-sphinx:${DOCUP_VERSION:-unreleased}}
-      DOCUP_IMAGE_SPHINX_DIGEST:
-      DOCUP_IMAGE_WARDEN: ${DOCUP_IMAGE_WARDEN:-ghcr.io/docuphq/docup-warden:${DOCUP_VERSION:-unreleased}}
-      DOCUP_PROXY_PORT:
-      DOCUP_SANDBOX_NETWORK:
-
-  # --- the egress proxy (SPEC 8.5.9, SPEC 11.2 'egress' zone) -------------
-  #
-  # 🛑 "Egress MUST default to an allowlisted CONNECT proxy (PyPI, npm,
-  # crates.io, `proxy.golang.org`, rubygems.org, configured git hosts,
-  # operator additions) plus an nftables backstop inside the build network
-  # namespace so proxy bypass still fails at layer 3. TLS MUST NOT be
-  # intercepted."
-  #
-  # It is the ONLY service on both `sandboxes` and `egress`, and that is the
-  # whole topology: `sandboxes` is `internal: true`, so a build container has
-  # no route off this host except through this one address - and the warden's
-  # nftables ruleset narrows that to this address at this port, which also
-  # closes the route to a SIBLING build that `internal` leaves open.
-  #
-  # The allowlist is a file, deliberately (ADR 0011): the proxy renders its
-  # configuration from it at start-up and the application reads the same file
-  # for `docup:doctor` and the user-facing refusal message, so the list an
-  # author is told about is the list actually enforced.
-  proxy:
-    image: ghcr.io/docuphq/docup-proxy:${DOCUP_VERSION:-unreleased}
-    build:
-      context: .
-      dockerfile: deploy/Dockerfile.proxy
-    restart: unless-stopped
-
-    # 🛑 How the runner finds it. A label rather than a container name,
-    # because the name depends on the compose project name and a renamed
-    # project would leave every build with no egress at all - failing closed,
-    # but silently and for the wrong reason.
-    labels:
-      docup.role: egress-proxy
-
-    networks: [sandboxes, egress]
-
-    # Holds no credentials, mounts no volume, publishes no port. An operator
-    # editing the allowlist edits the file and restarts this service.
-    volumes:
-      - ./deploy/egress-allowlist.conf:/etc/docup/egress-allowlist.conf:ro
-
-    # 🛑 The proxy is reachable by code the installation did not write, so it
-    # gets the same hardening as a build container. It needs no capabilities
-    # at all: it binds 3128 as an unprivileged port, as an unprivileged user.
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    read_only: true
-    # 🛑 uid 31 is the `squid` user in the image, read from the image rather
-    # than guessed - a tmpfs mounted with the wrong owner is a container that
-    # restart-loops on "Permission denied" from a path the Dockerfile chowned
-    # correctly, which reads like anything but a mount option.
-    #
-    # The generated configuration lands in `/var/run/squid` rather than in
-    # `/etc/squid`: a tmpfs over the package's own directory hides `mime.conf`
-    # and squid exits citing a missing MIME table, which reads like a broken
-    # image rather than a mount option. This way the root filesystem stays
-    # read-only AND the rendered policy exists only in memory, so an operator
-    # cannot edit it in place and have the edit survive - the allowlist file
-    # is the only way in, which is the property ADR 0011 wanted.
-    tmpfs:
-      - /var/run/squid:rw,noexec,nosuid,nodev,uid=31,gid=31,mode=0700
-      - /var/log/squid:rw,noexec,nosuid,nodev,uid=31,gid=31,mode=0700
-      - /var/cache/squid:rw,noexec,nosuid,nodev,uid=31,gid=31,mode=0700
-
-    healthcheck:
-      # A CONNECT to a host that is NOT on the allowlist must be refused.
-      # Checking that the port answers would pass on a proxy that had lost
-      # its policy entirely, which is the failure worth detecting. The check
-      # is a script in the image rather than a one-liner here, because the
-      # request needs CRLF and YAML reads those escapes as its own - the
-      # first version of this line sent a malformed request and reported a
-      # working proxy permanently unhealthy.
-      test: ["CMD", "docup-proxy-healthcheck"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 15s
-
 networks:
-  # 🛑 SPEC 11.2's five trust zones, "enforced by compose networks, not
-  # convention". The two `internal: true` declarations are the enforcement:
-  # Docker gives an internal network no gateway and no NAT, so nothing on it
-  # has a route off this host.
+  # 🛑 SPEC 11.2's trust zones, "enforced by compose networks, not convention".
+  # `internal: true` is the enforcement: Docker gives an internal network no
+  # gateway and no NAT, so nothing on it has a route off this host.
+  # compose.builds.yaml adds the three zones a build needs.
   app:
-  runner:
-  egress:
 
   data:
     internal: true
-
-  sandboxes:
-    internal: true
-
-    # Named explicitly because the runner has to pass this name to
-    # `docker run --network` for every build container it starts, and
-    # compose's default name is <project>_<network> - which changes when an
-    # operator renames their project. `config/builds.php` carries the same
-    # default and `docup:doctor` reports a mismatch.
-    name: docup_sandboxes
 
 volumes:
   db:
@@ -827,6 +607,6 @@ volumes:
   artifacts:
   backups:
   caddy:
-  # The SPEC 8.5.13 exchange between the worker and the runner. A named volume
-  # rather than a bind: the two containers are the only things that mount it.
+  # The SPEC 8.5.13 exchange between the application and the runner, where
+  # compose.builds.yaml adds one. Nothing else mounts it.
   spool:

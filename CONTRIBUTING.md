@@ -95,7 +95,7 @@ for you than a redirected issue, and scope is the usual reason for rejection.
 
 ```bash
 cp .env.example .env
-export COMPOSE_FILE=compose.yaml:compose.source.yaml:compose.dev.yaml
+export COMPOSE_FILE=compose.yaml:compose.source.yaml:compose.dev.yaml:compose.builds.yaml:compose.builds-source.yaml
 docker compose -f compose.images.yaml create
 docker compose up -d
 docker compose exec app composer install
@@ -107,8 +107,10 @@ docker compose exec app php artisan docup:doctor
 
 `compose.source.yaml` mounts this directory over the code in the images, so an
 edit is live. An installation never uses it: it runs the images' own code,
-read-only (`compose.yaml`). `COMPOSE_FILE` saves naming the three files on every
-command; on Windows the separator is `;`. The second `up` picks up the keys
+read-only (`compose.yaml`). `COMPOSE_FILE` saves naming the five files on every
+command; on Windows the separator is `;`. The last two are for building
+documentation, which is off without them: the runner they add holds your
+Docker's socket, so leave them out if you are not working on builds. The second `up` picks up the keys
 `docup:install` writes to `.env`.
 
 🛑 **Both build steps are required and neither is optional on a fresh clone.**

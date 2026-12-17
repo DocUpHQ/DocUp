@@ -3276,12 +3276,12 @@ The defences are the ones V15.1.3 documents, asserted: a stage timeout, a PID ce
 
 **Tested** · Level 2
 
-🛑 MailPit and phpMyAdmin are ABSENT from the production compose file as images, not merely disabled - a disabled service is a service somebody enables. The production stack is exactly eight services, each mapped to one of the five components the specification names; the development overlay provides the rest on loopback only, and the Docker client exists in the runner image alone.
+🛑 MailPit and phpMyAdmin are ABSENT from the production compose file as images, not merely disabled - a disabled service is a service somebody enables. The production stack is exactly six services, each mapped to a component the specification names. The build runner is not among them: it comes from a file of its own, with building, and the Docker client exists in its image alone. The development overlay provides the rest on loopback only.
 
 <details><summary>Evidence (4)</summary>
 
 - `tests/Feature/ComposeFilesTest.php::test_the_production_compose_file_contains_no_development_images`
-- `tests/Feature/ComposeFilesTest.php::test_the_production_stack_is_the_five_components_the_spec_names`
+- `tests/Feature/ComposeFilesTest.php::test_the_production_stack_is_the_components_the_spec_names`
 - `tests/Feature/ComposeFilesTest.php::test_the_development_overlay_provides_them_on_loopback_only`
 - `tests/Feature/Builds/RunnerIsolationTest.php::test_the_docker_client_is_only_in_the_runner_image`
 
@@ -3306,10 +3306,11 @@ Every build image is drawn from the allowlist and run with `--pull never`, so an
 
 **Tested** · Level 3
 
-🛑 This is the requirement DocUp's architecture is built around, and the strongest row in this matrix. The dangerous functionality - running a project's own build - executes in a container with no credential, no database reachability, an egress allowlist enforced at nftables, a PID ceiling, a disk ceiling and a timeout; the runner REFUSES TO START if the sandbox can reach the database; a build cannot reach a sibling on its own network; and it cannot alter the backstop that enforces any of it.
+🛑 This is the requirement DocUp's architecture is built around, and the strongest row in this matrix. The dangerous functionality - running a project's own build - executes in a container with no credential, no database reachability, an egress allowlist enforced at nftables, a PID ceiling, a disk ceiling and a timeout; the runner REFUSES TO START if the sandbox can reach the database; a build cannot reach a sibling on its own network; and it cannot alter the backstop that enforces any of it. And none of it is there until an operator turns building on: as shipped, no container can start another.
 
-<details><summary>Evidence (5)</summary>
+<details><summary>Evidence (6)</summary>
 
+- `tests/Feature/Builds/BuildingIsOffByDefaultTest.php::test_nothing_in_the_default_stack_can_control_docker`
 - `tests/Feature/Builds/SandboxIsolationTest.php::test_the_runner_refuses_to_start_when_the_sandbox_can_reach_the_database`
 - `tests/Feature/Builds/SandboxIsolationTest.php::test_a_build_cannot_reach_a_sibling_on_the_sandbox_network`
 - `tests/Feature/Builds/SandboxIsolationTest.php::test_a_build_cannot_alter_the_backstop`

@@ -13,6 +13,7 @@ use App\Builds\Runner\RunnerDriver;
 use App\Builds\Runner\RunOutcome;
 use App\Builds\Runner\Spool;
 use App\Builds\RunSpecification;
+use App\Builds\Sandbox\SandboxPolicy;
 use Illuminate\Console\Command;
 
 /**
@@ -49,6 +50,19 @@ final class RunnerCommand extends Command
      */
     public function handle(RunnerDriver $driver, Spool $spool, IsolationSelfTest $selfTest): int
     {
+        /*
+         * 🛑 §8.1.7: with building off, nothing here may hold the runtime's
+         * socket, so a runner started by hand says so and stops. It would
+         * otherwise skip §8.5.11's isolation declaration as well, which is
+         * asked only of an installation that builds.
+         */
+        if (! SandboxPolicy::fromConfig()->buildsEnabled) {
+            $this->error('§8.1.7: building is off here (DOCUP_BUILDS_ENABLED), so there is nothing for a runner to do.');
+            $this->line('compose.builds.yaml turns it on, and adds the runner with everything it needs.');
+
+            return self::FAILURE;
+        }
+
         $spool->ensure();
 
         $swept = $driver->sweep();
@@ -88,7 +102,7 @@ final class RunnerCommand extends Command
                 .(string) config('builds.sandbox.cgroup_root')
                 .', so OOM kills and PID-ceiling hits cannot be read authoritatively. '
                 .'Builds will still run; a fork bomb will not be detected. Mount '
-                .'/sys/fs/cgroup read-only, as compose.yaml does.',
+                .'/sys/fs/cgroup read-only, as compose.builds.yaml does.',
             );
         }
 
@@ -102,7 +116,7 @@ final class RunnerCommand extends Command
             if (! $result->available) {
                 $this->line('');
                 $this->line('The sandbox is not configured on this host. The runner needs the');
-                $this->line('egress proxy and the sandboxes network from compose.yaml; without');
+                $this->line('egress proxy and the sandboxes network from compose.builds.yaml; without');
                 $this->line('them a build would run with an isolation nobody has verified.');
             }
 

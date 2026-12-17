@@ -96,6 +96,12 @@ $pinned = [
      * used to agree on. A test that needs debug off sets it explicitly.
      */
     'APP_DEBUG' => 'true',
+    /*
+     * RM-303: an installation builds nothing until it is told to, and most of
+     * what there is to test is what a build does. `ComposeFilesTest` and
+     * `BuildAvailabilityTest` hold the default itself.
+     */
+    'DOCUP_BUILDS_ENABLED' => 'true',
 ];
 
 foreach ($pinned as $name => $value) {

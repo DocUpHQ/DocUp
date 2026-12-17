@@ -90,6 +90,20 @@ final class RepositoriesPageTest extends TestCase
         $this->assertSame(0, $this->repositories());
     }
 
+    /** §8.1.7: connecting a repository publishes nothing while building is off, and the page says so. */
+    public function test_the_page_is_told_whether_this_installation_builds(): void
+    {
+        $this->signedInAs(Role::OrgAdmin);
+
+        foreach ([false, true] as $builds) {
+            config()->set('builds.enabled', $builds);
+
+            $this->get($this->page)
+                ->assertOk()
+                ->assertInertia(static fn (AssertableInertia $page): AssertableInertia => $page->where('builds_enabled', $builds));
+        }
+    }
+
     /** §8.13.5: a stored token reads private source for as long as it lives. */
     public function test_a_change_asks_for_the_password_again(): void
     {

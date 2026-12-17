@@ -75,8 +75,11 @@ Open <http://handbook.docup-docs.localhost:8080/en/latest/>.
 
 ## Then: building from a repository
 
-An upload is a publish without a build. To have DocUp build from a repository
-instead, the token also needs `organisation.repository.manage` and
+An upload is a publish without a build, and it is all a new installation does.
+DocUp can build from a repository instead, once you have [turned building
+on](installing.md#building-from-repositories). That gives DocUp control of the
+host, so read what it allows first. For a build,
+the token also needs `organisation.repository.manage` and
 `organisation.component.manage`. Then:
 
 1. `POST /api/v3/repositories` registers the repository. For a private one,

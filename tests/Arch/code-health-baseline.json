@@ -94,7 +94,6 @@
         "compose.meilisearch.yaml": 1,
         "compose.oidc.yaml": 1,
         "compose.tls.yaml": 1,
-        "compose.yaml": 1,
         "config/docup.php": 2,
         "config/logging.php": 1,
         "config/retention.php": 1,

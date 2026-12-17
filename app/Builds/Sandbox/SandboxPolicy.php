@@ -61,7 +61,7 @@ final readonly class SandboxPolicy
             isolation: $declared,
             runtime: is_string($runtime) ? $runtime : null,
             egress: EgressMode::fromConfig(config('builds.sandbox.egress')),
-            buildsEnabled: config('builds.enabled') !== false,
+            buildsEnabled: config('builds.enabled') === true,
             // §8.22.11: the registry is the sole reader of a §20.4 flag, and it
             // parses it strictly, which `(bool) config(...)` did not:
             // `DOCUP_ACKNOWLEDGE_UNSANDBOXED=no` was read here as TRUE.
@@ -111,8 +111,8 @@ final readonly class SandboxPolicy
                 .'with every repository it builds). There is no default, deliberately: '
                 .'documentation builds execute arbitrary code from the repositories you '
                 .'connect, and the choice of what separates that code from this host is '
-                .'not one DocUp will make on your behalf. To run no builds at all, set '
-                .'DOCUP_BUILDS_ENABLED=false (§8.1.7).'
+                .'not one DocUp will make on your behalf. To run no builds at all, take '
+                .'compose.builds.yaml out of COMPOSE_FILE (§8.1.7).'
             );
         }
 

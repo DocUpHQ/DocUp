@@ -81,7 +81,8 @@ final class ScalingPreconditionsTest extends TestCase
     /** "The `runner` service mounts the container runtime's socket", and only it. */
     public function test_only_the_runner_holds_the_runtime_socket(): void
     {
-        $compose = (string) file_get_contents(base_path('compose.yaml'));
+        $compose = (string) file_get_contents(base_path('compose.yaml'))
+            ."\n".(string) file_get_contents(base_path('compose.builds.yaml'));
         $holders = [];
         $service = null;
 

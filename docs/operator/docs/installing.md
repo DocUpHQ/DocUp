@@ -1,7 +1,9 @@
 # Installing
 
 The shipped stack is `docker compose`. It brings up the application, a MySQL
-8.4 database, Valkey, a queue worker, a scheduler and the build runner.
+8.4 database, Valkey, a queue worker and a scheduler. It does not build
+documentation, and nothing in it can control Docker, until you
+[turn building on](#building-from-repositories).
 
 The install is the same sequence as the README's, command for command
 (`InstallSequenceTest` holds the two to each other):
@@ -10,7 +12,6 @@ The install is the same sequence as the README's, command for command
 cp .env.example .env
 sed -i "s|^APP_KEY=$|APP_KEY=base64:$(openssl rand -base64 32)|; s/^DOCUP_AUDIT_KEY=$/DOCUP_AUDIT_KEY=$(openssl rand -hex 32)/; s/^DB_PASSWORD=$/DB_PASSWORD=$(openssl rand -hex 24)/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=$(openssl rand -hex 24)/; s/^DB_MAINTENANCE_PASSWORD=$/DB_MAINTENANCE_PASSWORD=$(openssl rand -hex 24)/" .env
 # for a real installation, set DOCUP_APP_HOST, DOCUP_DOCS_APEX and DOCUP_PREVIEW_APEX in .env
-docker compose -f compose.images.yaml create
 docker compose up -d
 docker compose exec app php artisan docup:install
 docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" docup' < deploy/mysql/init/10-audit-append-only.sql
@@ -49,8 +50,8 @@ checks its signature.
 | Image | What it runs |
 |---|---|
 | `docup` | the application, the queue worker, the scheduler and the containment self-test |
-| `docup-runner` | the build runner, which alone holds the container runtime's socket |
-| `docup-proxy` | the builds' egress proxy |
+| `docup-runner` | the build runner, which alone holds the container runtime's socket. Only [with building on](#building-from-repositories) |
+| `docup-proxy` | the builds' egress proxy. Only with building on |
 | `docup-warden`, `docup-fetch`, `docup-build-*` | started by the runner, for each build |
 
 They are built for x86-64. On another processor, or to run a checkout that is
@@ -60,6 +61,69 @@ not a release, build them where you are:
 docker compose build
 docker compose -f compose.images.yaml build
 ```
+
+The second line is only for an installation that builds.
+
+## Building from repositories
+
+A new installation publishes what you upload: you build in your own CI, and
+send DocUp the finished site ([your first project](first-project.md) does it
+once, by hand). DocUp can do the building as well, and that is **off** until
+you turn it on, because of what it takes.
+
+### What you would be allowing
+
+🛑 **Building gives DocUp control of the machine it runs on.**
+
+- A build runs code from the repositories you connect: their plugins, their
+  scripts and whatever they install. DocUp runs each one in a container of its
+  own, with no password, no route to the database and almost no network
+  ([the build sandbox](operations.md#the-build-sandbox)).
+- Something has to start those containers. That is the `runner` service, and to
+  do it, it holds Docker's socket. Docker has no smaller permission to give:
+  whoever controls that socket controls the host, and everything else on it.
+- The runner is kept apart for that reason. It answers no request, sits on no
+  network with the application or the database, and holds no password and no
+  key. It accepts one fixed form of instruction. That makes it hard to reach. It
+  does not make what it holds smaller.
+
+So if you turn it on, **give DocUp a machine of its own**, with nothing else on
+it that matters to you. If your security team will not allow a service to hold
+Docker's socket, leave building off. You lose what only a build can do: a push
+that publishes by itself, pull-request previews, and one site built from
+several repositories. Serving, search, access control and domains are the same.
+
+A runner on a different machine from the application is not supported. The two
+pass work to each other through a directory they share.
+
+### Turning it on
+
+```bash
+echo 'COMPOSE_FILE=compose.yaml:compose.builds.yaml' >> .env
+docker compose -f compose.images.yaml create
+docker compose up -d
+```
+
+- The first line adds `compose.builds.yaml` to the stack: the runner, the
+  proxy that limits what a build can reach, and the setting that tells the
+  application it may build. On Windows the separator is `;` and not `:`. If
+  `.env` already has a `COMPOSE_FILE`, add the file to that line instead.
+- The second fetches [the images a build runs in](#the-images-a-build-runs-in).
+- `DOCUP_BUILD_ISOLATION` in `.env` says what separates a build from this host.
+  It ships as `runc`. `gvisor` is stronger, and needs `runsc` installed.
+
+Then run `docup:doctor`. Its `Build network isolation self-test` passes once
+the runner has proved that a build cannot reach the database.
+
+### Turning it off again
+
+Take `compose.builds.yaml` out of `COMPOSE_FILE`, then remove what it started:
+
+```bash
+docker compose up -d --remove-orphans
+```
+
+What was already published stays published.
 
 ### The images a build runs in
 
@@ -87,9 +151,10 @@ change the code another one runs. Compose hands each service the settings it
 needs and no others: the database's root password goes to `db` alone.
 
 The application's containers run as `www-data` (uid 33) with a read-only
-filesystem and no Linux capability. The runner is root, because the container
-runtime's socket is; it keeps three capabilities, holds no database credential
-and no key, and its code is its own image's.
+filesystem and no Linux capability. With building on there is one exception:
+the runner is root, because the container runtime's socket is. It keeps three
+capabilities, holds no database credential and no key, and its code is its own
+image's.
 
 The database and the cache run as their images' own accounts (uid 999), also
 with no capability. A volume Compose made is already theirs. If you mount a
@@ -209,7 +274,8 @@ docker compose exec app php artisan docup:doctor
 
 It checks the things that are wrong in a way nothing else notices: the two
 origins, the audit hardening above, the queue and scheduler actually running,
-the build sandbox's network isolation, and the edge driver's configuration. A
+whether this installation builds and, if it does, the build sandbox's network
+isolation, and the edge driver's configuration. A
 failure names the remedy rather than the symptom.
 
 Run it after installing, after upgrading, and when something is strange.
@@ -356,7 +422,7 @@ default is what it is.
 | `DOCUP_AUDIT_KEY` | *empty* | `config/docup.php` |
 | `DOCUP_AUDIT_RETENTION_DAYS` | `400` (commented out) | `config/retention.php` |
 | `DOCUP_BACKUP_ROOT` | `/var/lib/docup/backups` | `config/operations.php` |
-| `DOCUP_BUILDS_ENABLED` | `true` | `config/builds.php` |
+| `DOCUP_BUILDS_ENABLED` | `false` (commented out) | `config/builds.php` |
 | `DOCUP_BUILD_ARTIFACT_COPIES` | `3` (commented out) | `config/retention.php` |
 | `DOCUP_BUILD_CPUS` | `1` | `config/builds.php` |
 | `DOCUP_BUILD_DISK_MB` | `2048` | `config/builds.php` |

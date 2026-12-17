@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Organisations;
 
+use App\Builds\Sandbox\SandboxPolicy;
 use App\Http\Controllers\Organisations\Concerns\AuthorisesRepositories;
 use App\Http\Controllers\Organisations\Concerns\ShowsWebhookSetup;
 use App\Models\Repository;
@@ -79,6 +80,8 @@ final class RepositoriesController
             ], array_filter(Provider::cases(), static fn (Provider $p): bool => $p !== Provider::Generic)),
             'browse' => $account === null ? null : $this->browse($account, $request),
             'webhook' => $request->session()->get('repositories.webhook'),
+            // §8.1.7: a repository connected here is never built while this is false.
+            'builds_enabled' => SandboxPolicy::fromConfig()->buildsEnabled,
             'status' => $request->session()->get('status'),
             // §9.5.2: the page's copy comes from the message file (RM-71).
             't' => __('dashboard.repositories'),

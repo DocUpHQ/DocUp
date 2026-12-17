@@ -1,7 +1,10 @@
 # Connecting repositories
 
-DocUp builds documentation from git repositories. A public repository needs
-only its address. For a private one you first connect an **account**: a token
+DocUp can build documentation from git repositories, once you have [turned
+building on](installing.md#building-from-repositories). Until then a connected
+repository publishes nothing, and the page says so.
+
+A public repository needs only its address. For a private one you first connect an **account**: a token
 that lets DocUp read the repository and, where the provider allows it, set up
 the webhook that tells DocUp about a push.
 
