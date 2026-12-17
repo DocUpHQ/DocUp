@@ -86,7 +86,11 @@ ARG TEXLIVE_PACKAGES="texlive texmf-dist-latexextra texmf-dist-fontsrecommended"
 # shell this Alpine base already runs.
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 
-RUN printf '%s\n' "$TEXLIVE_PACKAGES" | xargs apk add --no-cache \
+# 🛑 `apk upgrade` first, for the reason deploy/Dockerfile.fetch gives (§9.3.6).
+# sqlite-libs for CVE-2026-119586 was fixed in the repository and not yet in
+# the Python base (RM-299).
+RUN apk upgrade --no-cache \
+ && printf '%s\n' "$TEXLIVE_PACKAGES" | xargs apk add --no-cache \
  && rm -rf /var/cache/apk/* \
  && latexmk --version >/dev/null
 
