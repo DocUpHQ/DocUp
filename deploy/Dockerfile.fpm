@@ -92,8 +92,19 @@ RUN set -eux; \
     # were all undefined against this base image's headers, and five integration
     # jobs went red on a branch that had not touched the image. A pin turns that
     # class of failure into a deliberate version bump with a diff behind it.
-    pecl install redis-6.3.0 pcov-1.0.12; \
-    docker-php-ext-enable redis; \
+    #
+    # From GitHub at the commits deploy/Dockerfile names, 6.3.0 and 1.0.12, for
+    # the reason it gives: pecl.php.net's bad day was everybody's (RM-306).
+    for source in \
+        redis=phpredis/phpredis/tar.gz/df4fab2de7fc327c54c94a13af2b9542e4fbd720 \
+        pcov=krakjoe/pcov/tar.gz/e16c08e14da0a74fd19e2e14960382bc8f28292d \
+    ; do \
+        mkdir -p "/usr/src/php/ext/${source%%=*}"; \
+        curl -fsSL --retry 5 "https://codeload.github.com/${source#*=}" \
+            | tar -xz --strip-components=1 -C "/usr/src/php/ext/${source%%=*}"; \
+    done; \
+    docker-php-ext-install -j"$(nproc)" redis pcov; \
+    docker-php-source delete; \
     # What the built extensions load is kept, the packages installed above and
     # the base image's compiler are purged, and eight packages are upgraded. The
     # reasons for all three are under this RUN.

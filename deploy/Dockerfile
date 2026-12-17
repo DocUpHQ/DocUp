@@ -71,6 +71,15 @@ FROM dunglas/frankenphp:1-php8.5@sha256:5d79780df5aabf790f6812481b2515a209a5a9a1
 # extension, while the shipped container has it and the driver works out of the
 # box. The driver's probe names the extension when it is absent.
 #
+# 🛑 `redis` and `pcov` come from their own GitHub repositories, each at the
+# commit its release tag names: 6.3.0 and 1.0.12 (§9.3.6, RM-306). By name they
+# come from pecl.php.net, at whatever version it calls current that day, and on
+# a day it answers HTTP 500 nobody can build DocUp. A commit also fixes the
+# source, which a version number does not. Dockerfile.fpm names the same two.
+# GitHub's copy of redis carries no liblzf, which install-php-extensions asks
+# for, so the two are built by PHP's own tool. DocUp compresses nothing it
+# sends to Valkey.
+#
 # 🛑 The base image's record of which packages it installed only as
 # dependencies is saved first and put back afterwards (CI-10).
 # install-php-extensions ends by reinstalling, by name, every package it found
@@ -88,9 +97,19 @@ RUN apt-mark showauto > /tmp/base-auto \
         sodium \
         pcntl \
         opcache \
-        redis \
-        pcov \
         ldap \
+    && for source in \
+        redis=phpredis/phpredis/tar.gz/df4fab2de7fc327c54c94a13af2b9542e4fbd720 \
+        pcov=krakjoe/pcov/tar.gz/e16c08e14da0a74fd19e2e14960382bc8f28292d \
+    ; do \
+        mkdir -p "/usr/src/php/ext/${source%%=*}" \
+        && curl -fsSL --retry 5 -o /tmp/source.tar.gz "https://codeload.github.com/${source#*=}" \
+        && tar -xzf /tmp/source.tar.gz --strip-components=1 -C "/usr/src/php/ext/${source%%=*}" \
+        || exit 1; \
+    done \
+    && docker-php-ext-install -j"$(nproc)" redis pcov \
+    && docker-php-source delete \
+    && rm -f /tmp/source.tar.gz \
     && xargs -r apt-mark auto < /tmp/base-auto > /dev/null \
     && rm -f /tmp/base-auto \
     && rm -rf /var/lib/apt/lists/*
