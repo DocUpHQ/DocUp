@@ -3,6 +3,8 @@
 
 # DocUp
 
+**Your docs, your servers, nothing held back.**
+
 A self-hosted documentation portal. Upload the site your own CI builds, or let
 DocUp build it from your repository, and it is served on your own domains:
 versioned, searchable, and private if you want it private.
