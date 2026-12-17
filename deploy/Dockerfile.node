@@ -34,17 +34,23 @@ FROM node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed
 # are fixed in tar 8, which npm has not adopted yet (npm/cli#10404). Pinned
 # exactly, for the SPEC 8.5.2 `env_digest` reason in Dockerfile.sphinx.
 #
-# 🛑 From a lock file, not `npm install -g npm@…` (RM-309). A global install
-# fetches by name and checks nothing; `npm ci` checks the tarball against
-# the integrity hash in deploy/npm/package-lock.json. npm then replaces the
-# bundled one in place, so `npm` and `npx` keep their paths.
-COPY deploy/npm/package.json deploy/npm/package-lock.json /opt/npm/
-RUN npm ci --prefix /opt/npm --ignore-scripts --no-audit --no-fund \
+# 🛑 From the registry's file for that version, checked against its SHA-512
+# before it is unpacked, not `npm install -g npm@…` (RM-309), which fetches
+# by name and checks nothing. The hash is the `integrity` the registry
+# publishes for npm 11.21.3, in hex. The file carries npm's own dependencies,
+# so it replaces the bundled npm whole, and `npm` and `npx` keep their paths.
+# Not a lock file in the repository: that would put npm's bundled tar, which
+# only this image's scan accepts, in front of the repository's scanners too.
+ARG NPM_VERSION=11.21.3
+ARG NPM_SHA512=e427fe8c4f9772d6e11ffce338ea970be8adcbb79e73f4e4938425dfcb5feb0fb586da76c183c7984e1cd51d44b370d8db6ec0735e3e48bae5609c2406271b4e
+RUN wget -q -O /tmp/npm.tgz "https://registry.npmjs.org/npm/-/npm-${NPM_VERSION}.tgz" \
+ && echo "${NPM_SHA512}  /tmp/npm.tgz" > /tmp/npm.tgz.sha512 \
+ && sha512sum -c /tmp/npm.tgz.sha512 \
  && rm -rf /usr/local/lib/node_modules/npm \
- && mv /opt/npm/node_modules/npm /usr/local/lib/node_modules/npm \
- && rm -rf /opt/npm \
- && npm --version | grep -qx 11.21.3 \
- && npm cache clean --force
+ && mkdir /usr/local/lib/node_modules/npm \
+ && tar -xzf /tmp/npm.tgz -C /usr/local/lib/node_modules/npm --strip-components=1 \
+ && rm /tmp/npm.tgz /tmp/npm.tgz.sha512 \
+ && [ "$(npm --version)" = "${NPM_VERSION}" ]
 
 # 🛑 Antora, from a lock file (CI-10; §9.3.6).
 #

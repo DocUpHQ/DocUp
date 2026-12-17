@@ -399,18 +399,16 @@ final class ImageSupplyChainTest extends TestCase
     {
         $dockerfile = str_replace("\\\n", '', self::read('deploy/Dockerfile.node'));
 
-        // RM-309: npm comes from a lock too. A global install fetches a
-        // package by name, and nothing checks its hash.
-        $this->assertMatchesRegularExpression('#^COPY\s+deploy/npm/package\.json\s+deploy/npm/package-lock\.json\s+/opt/npm/\s*$#m', $dockerfile, "the node image does not take npm's own manifest and lock");
-        $this->assertMatchesRegularExpression('#^RUN\s+npm\s+ci\s+--prefix\s+/opt/npm\s(?:(?!&&)[^\n])*--ignore-scripts\b#m', $dockerfile, 'the node image does not install npm from its lock');
+        // RM-309: npm comes from its release file, checked by SHA-512 before
+        // it is unpacked. A global install fetches by name and checks nothing.
+        $this->assertMatchesRegularExpression('#^ARG\s+NPM_SHA512=[0-9a-f]{128}\s*$#m', $dockerfile, "the node image records no SHA-512 for npm's release file");
+        $this->assertMatchesRegularExpression('#^RUN\s+wget\s[^\n]*https://registry\.npmjs\.org/npm/-/npm-\$\{NPM_VERSION\}\.tgz[^\n]*&&\s*echo\s+"\$\{NPM_SHA512\}\s+/tmp/npm\.tgz"\s*>\s*/tmp/npm\.tgz\.sha512\s*&&\s*sha512sum\s+-c\s+/tmp/npm\.tgz\.sha512\s*&&[^\n]*\btar\s+-xzf\s+/tmp/npm\.tgz\b[^\n]*\[\s+"\$\(npm --version\)"\s+=\s+"\$\{NPM_VERSION\}"\s+\]#m', $dockerfile, "the node image does not check npm's release file before unpacking it, or does not check the version it ends with");
         $this->assertDoesNotMatchRegularExpression('#^RUN\b[^\n]*\bnpm\s+(?:install|i|add)\s(?:(?!&&)[^\n])*?(?<=\s)(?:-g|--global)\b#m', $dockerfile, 'the node image installs a package globally, by name rather than from a lock');
         $this->assertMatchesRegularExpression('#^COPY\s+deploy/node/package\.json\s+deploy/node/package-lock\.json\s+\S+/\s*$#m', $dockerfile, "the node image does not take Antora's manifest and lock");
         $this->assertMatchesRegularExpression('#^RUN\s+npm\s+ci\s(?:(?!&&)[^\n])*--ignore-scripts\b#m', $dockerfile, 'the node image does not install the lock as written, or runs install scripts as root');
         $this->assertDoesNotMatchRegularExpression('#\bnpm\s+(?:install|i|add)\b[^\n]*@antora/#', $dockerfile, 'Antora is installed from outside its lock');
 
-        foreach (['deploy/node', 'deploy/npm'] as $directory) {
-            $this->assertLockedExactly($directory);
-        }
+        $this->assertLockedExactly('deploy/node');
     }
 
     /**
@@ -464,10 +462,10 @@ final class ImageSupplyChainTest extends TestCase
 
         $watching = array_values(array_filter(
             $config['updates'],
-            static fn (array $update): bool => $update['package-ecosystem'] === 'npm' && in_array($update['directory'], ['/deploy/node', '/deploy/npm'], true),
+            static fn (array $update): bool => $update['package-ecosystem'] === 'npm' && $update['directory'] === '/deploy/node',
         ));
 
-        $this->assertCount(2, $watching, "Dependabot does not read both of the node image's locks");
+        $this->assertCount(1, $watching, "Dependabot does not read the node image's lock");
         foreach ($watching as $update) {
             $this->assertGreaterThanOrEqual(7, $update['cooldown']['default-days'] ?? 0, "Dependabot proposes a release younger than a week for {$update['directory']}");
         }

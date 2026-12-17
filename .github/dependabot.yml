@@ -26,8 +26,9 @@
 # - what a builder image's base brings with it, such as the npm Node bundles.
 #   The base image's digest pins it, and the image scan (CI-10) watches it.
 #   The builder images install nothing else by name: the Python packages
-#   come from `deploy/python/requirements/`, and npm and Antora from their
-#   locks (RM-309).
+#   come from `deploy/python/requirements/`, Antora from its lock, and npm
+#   from its release file checked by hash in `deploy/Dockerfile.node`, which
+#   the image scan watches (RM-309).
 # - image digests in `.github/workflows/`. GitHub documents Dependabot updating
 #   a workflow's `uses:` references, and says nothing of `container:` or
 #   `services:` images, so until a pull request shows otherwise those digests
@@ -59,7 +60,8 @@ updates:
 
   # Antora, as deploy/Dockerfile.node installs it: a manifest and lock of its
   # own, so the node image's tree has a pull request like the application's
-  # (CI-10). npm itself has the next entry. One group, so the CLI and the
+  # (CI-10). npm itself is fetched by hash in that image and stays with the
+  # image scan, as the head of this file says. One group, so the CLI and the
   # site generator move together, as Antora releases them.
   - package-ecosystem: npm
     directory: /deploy/node
@@ -71,16 +73,6 @@ updates:
     groups:
       antora:
         patterns: ['@antora/*']
-
-  # npm itself, for the node image (RM-309). Its own entry, not Antora's
-  # group: a new npm changes every JavaScript build, not only Antora's.
-  - package-ecosystem: npm
-    directory: /deploy/npm
-    schedule:
-      interval: weekly
-    # A week: see the head of this file.
-    cooldown:
-      default-days: 7
 
   # The MkDocs and Sphinx images' Python packages, every one pinned by hash
   # (RM-309). Dependabot's pip support reads the `.txt` files in a

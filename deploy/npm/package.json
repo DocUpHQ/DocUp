@@ -1,9 +1,0 @@
-{
-    "$schema": "https://www.schemastore.org/package.json",
-    "name": "docup-build-node-npm",
-    "private": true,
-    "description": "npm itself for deploy/Dockerfile.node, which installs this lock with npm ci, so the tarball is checked against the integrity recorded here (RM-309).",
-    "dependencies": {
-        "npm": "11.21.3"
-    }
-}
