@@ -9,6 +9,7 @@ namespace App\Http\Controllers\Serving;
 
 use App\Access\AccessSurface;
 use App\Access\ComponentCeiling;
+use App\Access\DecisionLog;
 use App\Access\ReaderContext;
 use App\Access\ReaderGate;
 use App\Addons\AddonsContext;
@@ -263,7 +264,8 @@ final readonly class AddonsController
             }
         }
 
-        $rows = $this->authorisedVersions($mount, $reader->context);
+        // One write for every version decided (RM-302).
+        $rows = DecisionLog::together(fn (): array => $this->authorisedVersions($mount, $reader->context));
         $remainder = $version instanceof SnapshotVersion ? $route->remainder : '';
         $pageExists = $this->readablePages(
             $mount,
