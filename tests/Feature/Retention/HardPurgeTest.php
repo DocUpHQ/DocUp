@@ -266,8 +266,7 @@ final class HardPurgeTest extends TestCase
         );
 
         $this->assertSame('maintenance-principal', $report['delegated']['audit_events']);
-        // One, not two: `quarantined_objects` has its sweeper (§8.8.9).
-        $this->assertSame(['manifest_revisions'], $report['unswept']);
+        $this->assertSame([], $report['unswept']);
     }
 
     /**

@@ -872,11 +872,14 @@ jobs:
       #
       # A runtime environment variable, never a build argument: it must not
       # reach an image layer.
+      #
+      # As root, because `vendor/` is written into a checkout the runner's own
+      # user owns. Nothing that serves a request runs this way (RM-295).
       - name: Install dependencies
         env:
           COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
         run: |
-          docker compose run --rm --no-deps \
+          docker compose run --rm --no-deps --user 0:0 \
             -e COMPOSER_AUTH -e COMPOSER_MAX_PARALLEL_HTTP app \
             composer install --no-interaction --prefer-dist --no-progress
 
@@ -971,8 +974,10 @@ jobs:
       # and renders the installation branding. Here, through each edge driver,
       # because each serves the dashboard and its assets its own way.
       #
-      # The runner's own Google Chrome is the browser, so nothing is downloaded
-      # for it. `DOCUP_E2E=1` turns the tests' skip into a failure.
+      # The runner's own Google Chrome is the browser for every test. The
+      # passworded reader's journey also runs in Firefox and WebKit, Safari's
+      # engine, because keeping its cookies is each browser's own decision
+      # (SPEC 18.10). `DOCUP_E2E=1` turns the tests' skip into a failure.
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -1005,6 +1010,11 @@ jobs:
           docker compose up -d --no-deps --wait app
           npm ci
           npm run build
+          # The pinned Playwright's own builds. Only the leg with a TLS edge
+          # runs the journey that needs them.
+          if [ '${{ matrix.tls_port }}' != none ]; then
+            node_modules/.bin/playwright-core install --with-deps firefox webkit
+          fi
           npm run test:browser
 
       - name: Logs, on failure

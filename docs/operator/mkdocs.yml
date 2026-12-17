@@ -32,6 +32,8 @@ nav:
   - Upgrading: upgrading.md
   - Running it: operations.md
   - Incident runbooks: incidents.md
+  - Accessibility statement: accessibility.md
+  - Accessibility conformance report: accessibility-report.md
 
 # 🛑 This manual's page list is declared in four places: here, `.docup.yaml`,
 # the root `mkdocs.yml` and `DogfoodPlan::guides()`. `DogfoodManualTest` ties

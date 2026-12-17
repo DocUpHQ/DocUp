@@ -244,14 +244,21 @@ RUN mkdir -p /var/lib/docup/artifacts \
 # because the two must agree and only one of them is in this repository.
 EXPOSE 9000
 
-# 🛑 An entrypoint, which the primary image does not need. php-fpm drops
-# privileges to www-data while the bind-mounted tree arrives owned by whoever
-# owns the checkout, so Laravel cannot write its own log; FrankenPHP serves as
-# root and never meets it. The script says why in full, and fails at start-up
+# 🛑 An entrypoint, which the primary image does not need. The process is
+# www-data while the bind-mounted tree arrives owned by whoever owns the
+# checkout, so Laravel cannot write its own log. The primary image carries its
+# code and never meets it. The script says why in full, and fails at start-up
 # rather than letting it surface as a Monolog 500 on the first request.
 COPY deploy/fpm-entrypoint.sh /usr/local/bin/docup-fpm-entrypoint
 RUN chmod +x /usr/local/bin/docup-fpm-entrypoint
 
 ENTRYPOINT ["/usr/local/bin/docup-fpm-entrypoint"]
+
+# 🛑 www-data, as the primary image is, and for `docker compose exec` as much as
+# for php-fpm (RM-295). While this image was root, php-fpm dropped to www-data
+# and an operator's `exec app php artisan …` did not. A command that wrote the
+# day's first log line left a log file only root could write, and every request
+# that logs anything then answered 500 with nothing logged.
+USER 33:33
 
 CMD ["php-fpm", "--nodaemonize"]

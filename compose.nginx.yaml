@@ -36,12 +36,28 @@ services:
       - .:/app:ro
       - artifacts:/var/lib/docup/artifacts:ro
 
-  # --- php-fpm, the application ---
-  app:
-    build:
+  # --- storage, handed to www-data before anything needs to write it ---
+  #
+  # 🛑 The one step here that needs root, so it is a container that does it and
+  # exits, and the application never runs as root (RM-295). It is started
+  # whenever `app` is, so a checkout whose files were made by another user is
+  # put right on every start.
+  prepare:
+    build: &fpm
       context: .
       dockerfile: deploy/Dockerfile.fpm
+    user: "0:0"
+    command: ["true"]
+    network_mode: none
+    volumes:
+      - .:/app
+      - artifacts:/var/lib/docup/artifacts
+
+  # --- php-fpm, the application ---
+  app:
+    build: *fpm
     depends_on:
+      prepare: { condition: service_completed_successfully }
       db: { condition: service_healthy }
       cache: { condition: service_started }
     volumes:

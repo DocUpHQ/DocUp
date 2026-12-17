@@ -48,24 +48,15 @@ final class Retention
      * is permanently red for two classes that were deliberately deferred, and
      * a report that is always red is a report nobody reads. The ceiling keeps
      * the pressure without the noise — the state is printed every run as a
-     * finding, and a THIRD unswept class fails the command.
+     * finding, and one unswept class more than the ceiling fails the command.
      *
-     * The one today, with the reason beside it in `config/retention.php`:
-     *
-     * - `manifest_revisions` — the count is not the hard part; a revision
-     *   referenced by a live preview or an unpromoted candidate must survive,
-     *   and §18.26 has not measured whether twenty is affordable. Pruning on a
-     *   guess deletes the manifest a rollback needs.
-     *
-     * ~~`quarantined_objects` — §15's two-phase collection was not yet built.~~
-     * **CLOSED (2026-12-08).** §8.8.9's collector now runs inside
-     * `docup:purge` and expires quarantined objects on the deadline stored at
-     * sweep time, so the ceiling drops from 2 to 1. Amended in place per §1.1:
-     * a deferral that was honoured is worth as much on the record as one that
-     * failed, because the next reader needs to know the ceiling moved for a
-     * reason and not because somebody found it inconvenient.
+     * Zero since `manifest_revisions` gained its sweep ({@see ManifestRevisions}),
+     * which waited for §18.26 to measure whether twenty revisions are
+     * affordable. `quarantined_objects` was the other, until §8.8.9's
+     * collector. A class added with a period and no owner now fails the
+     * command at once.
      */
-    public const int UNSWEPT_CEILING = 1;
+    public const int UNSWEPT_CEILING = 0;
 
     /**
      * The owner name that means "not this application".

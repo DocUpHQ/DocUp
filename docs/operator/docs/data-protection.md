@@ -185,13 +185,12 @@ worth knowing about the output:
 - A value that cannot be read as a number falls to the **documented default**,
   never to the minimum. `DOCUP_ANALYTICS_RETENTION_DAYS=ninety` gives you 90
   days and a finding — not one day.
-- A class no job sweeps is listed as swept by **nothing**. Today that is
-  manifest revisions alone: the last 20 per version are kept, plus any a live
-  preview or an unpromoted candidate still needs, and nothing prunes them until
-  §18.26 measures whether 20 is affordable. That is stated rather than hidden,
-  because a published retention period that no job enforces is exactly the kind
-  of quietly-false claim one retention table exists to prevent. The command
-  exits non-zero if a second class joins it.
+- A class no job sweeps is listed as swept by **nothing**, and the command
+  exits non-zero. Today there is none. A published period that no job enforces
+  would be a false promise, so it is reported as a fault.
+- **Manifest revisions** are the record of what each publication was made of.
+  The last 20 of each version are kept, and three more whatever their age: the
+  one being served, the one it replaced, and the one a rollback returns to.
 
 Each class has exactly one owner, and seven share the twenty-one classes:
 `docup:purge` takes most; four other commands sweep beside the data they
@@ -217,7 +216,7 @@ puts in force.
 | `build_artifacts_failed` | immediately, at the terminal state | fixed | `docup:purge` | — |
 | `preview_artifacts` | 7 days | 1 – 90 days | `docup:previews:purge` | `version_previews` |
 | `quarantined_objects` | 14 days | 7 – 90 days | `docup:purge` | `gc_candidates` |
-| `manifest_revisions` | last 20 revisions | at least 2 revisions | **nothing** (see below) | `project_version_manifests` |
+| `manifest_revisions` | last 20 revisions | at least 2 revisions | `docup:purge` | `project_version_manifests` |
 | `domain_verification_events` | 400 days | at least 90 days | `docup:domains:verify --purge` | `domain_verification_events` |
 | `domain_tombstones` | 90 days | 30 – 365 days | `docup:purge` | `domain_tombstones` |
 | `soft_deleted_rows` | 30 days | 1 – 90 days | `docup:purge` | — |
