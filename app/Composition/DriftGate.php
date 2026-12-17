@@ -12,6 +12,7 @@ use App\Audit\Audit;
 use App\Models\Build;
 use App\Models\DriftEvent;
 use App\Models\ProjectVersion;
+use App\Operations\StoredFormats;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
@@ -215,7 +216,15 @@ final readonly class DriftGate
 
         $decoded = json_decode($json, true);
 
-        if (! is_array($decoded) || ! is_array($decoded['mounts'] ?? null)) {
+        if (! is_array($decoded)) {
+            return [];
+        }
+
+        // §15.3: read as empty, a newer release's composition would look like a
+        // first publish, which needs nobody's approval.
+        StoredFormats::assertReadable('version-manifest', $decoded);
+
+        if (! is_array($decoded['mounts'] ?? null)) {
             return [];
         }
 

@@ -22,6 +22,7 @@ use App\Models\MountResolution;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Operations\Exceptions\UnreadableStoredFormat;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
@@ -193,6 +194,32 @@ final class DriftApprovalTest extends TestCase
         $this->assertNotSame($changes[0]['before']['build_id'], $changes[0]['after']['build_id']);
 
         $this->assertSame('success_unpublished', $second->refresh()->state);
+    }
+
+    /**
+     * 🛑 §15.3: a published composition this release cannot read is not an
+     * absent one. Read as empty, it would count as a first publish, which
+     * nobody has to approve.
+     */
+    public function test_a_published_composition_from_a_newer_release_does_not_pass_for_a_first_publish(): void
+    {
+        [$version, $component] = $this->releaseVersionMounting();
+        app(Publisher::class)->publishExistingBuild($version, $this->buildFor($component));
+        $served = $version->refresh()->getRawOriginal('published_manifest_id');
+
+        DB::table('project_version_manifests')->where('id', $served)->update([
+            'mounts_json' => json_encode(['schema' => 'docup.version-manifest/9', 'mounts' => []], JSON_THROW_ON_ERROR),
+        ]);
+        Cache::flush();
+
+        $next = $this->buildFor($component, str_repeat('b', 40));
+
+        try {
+            app(Publisher::class)->publishExistingBuild($version, $next);
+            $this->fail('a change was published over a composition nobody could compare it with');
+        } catch (UnreadableStoredFormat) {
+            $this->assertSame($served, $version->refresh()->getRawOriginal('published_manifest_id'), 'what is served stays');
+        }
     }
 
     /** An approval opens the gate exactly once. */
