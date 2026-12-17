@@ -53,7 +53,7 @@ enum SealedRecord: string
     public function holds(): string
     {
         return match ($this) {
-            self::RepositoryCredentials => 'source-forge tokens and deploy keys',
+            self::RepositoryCredentials => 'source-forge tokens',
             self::ComponentVariables => 'private build variables',
             self::WebhookIntegrations => 'incoming webhook signing secrets',
             self::WebhookEndpoints => 'outgoing webhook signing secrets',
@@ -100,7 +100,7 @@ enum SealedRecord: string
     public function reentry(): string
     {
         return match ($this) {
-            self::RepositoryCredentials => 'issue a new token or deploy key at the forge and re-add the credential; '
+            self::RepositoryCredentials => 'issue a new token at the forge and re-add the credential; '
                 .'the old one should be revoked there, since DocUp can no longer tell you what it was',
             self::ComponentVariables => 're-enter each private variable through the API, PUT /api/v3/components/{component}/variables/{name}; '
                 .'the variable NAMES survive in plaintext, so the list of what to re-enter is intact',
