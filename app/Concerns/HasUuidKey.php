@@ -70,7 +70,7 @@ trait HasUuidKey
     }
 
     /** The canonical form, for JSON, URLs and the UI. */
-    public function getUuidAttribute(): ?string
+    protected function getUuidAttribute(): ?string
     {
         $key = $this->getAttribute($this->getKeyName());
 

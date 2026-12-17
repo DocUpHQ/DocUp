@@ -4176,6 +4176,24 @@
       "input": "GET /_/addons?path=/en/v1/ for a public page of a version that also mounts a min_access=restricted component with no menu of its own, anonymously and as a member who may not read it",
       "expect": "absent_from_page_data",
       "note": "RM-296. The navigation filter judged links, and a component with no menu was a name without one, so its name passed. The cross-reference map was not filtered at all, and gave its name and its address. Expected: neither list holds a component the reader may not open, and both still hold the ones they may."
+    },
+    {
+      "id": "saml-040",
+      "category": "saml",
+      "defends": "8.12.18",
+      "builder": "xxe_disguised_encoding",
+      "expect": "saml.response_malformed",
+      "note": "RM-307. saml-011's DOCTYPE in UTF-7, UTF-16 and EBCDIC. The scan of the bytes does not see it and libxml reads it, so the document reached a parser and was refused only afterwards. Expected: refused on its encoding, before a parser exists."
+    },
+    {
+      "id": "branding-042",
+      "category": "branding",
+      "subject": "svg",
+      "defends": "8.14.11",
+      "input": "an SVG declaring UTF-7, with the DOCTYPE of branding-025 spelled in it",
+      "expect": "svg_not_well_formed",
+      "note": "RM-307. UTF-7 is valid UTF-8, so the check on the bytes passed, libxml read the declaration, and the logo was accepted. The allowlist copy kept the entity out of the result; the parser should never have seen it.",
+      "builder": "doctype_utf7"
     }
   ]
 }

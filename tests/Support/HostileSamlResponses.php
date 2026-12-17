@@ -593,6 +593,25 @@ final class HostileSamlResponses
             : $body;
     }
 
+    /**
+     * `saml-040`: `saml-011`'s declaration in an encoding that hides it from a
+     * scan of the bytes, and that libxml reads without being told to.
+     */
+    public function xxe_disguised_encoding(string $encoding): string
+    {
+        $xml = str_replace(
+            '<?xml version="1.0"?>',
+            '<?xml version="1.0" encoding="'.$encoding.'"?>',
+            $this->xxe_external_entity(),
+        );
+
+        return match ($encoding) {
+            'UTF-7' => str_replace('<!', '+ADwAIQ-', $xml),
+            'UTF-16' => "\xFE\xFF".iconv('UTF-8', 'UTF-16BE', $xml),
+            default => (string) iconv('UTF-8', $encoding, $xml),
+        };
+    }
+
     /** The internal-entity half: no network, just expansion. */
     public function xxe_billion_laughs(?string $requestId = 'docup-request-1'): string
     {

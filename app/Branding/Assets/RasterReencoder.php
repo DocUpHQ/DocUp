@@ -136,65 +136,54 @@ final class RasterReencoder
             throw TokenRefused::of(TokenRejection::AssetNotDecodable, 'asset', 'the image header parsed but the pixels did not');
         }
 
-        try {
-            /*
-             * 🛑 The DECODED dimensions, not the header's.
-             *
-             * `$width` and `$height` above are what the header declared, and
-             * they exist for the pixel cap — which has to run before any
-             * decode, so it has nothing else to go on. They are **not** the
-             * size of the image GD produced, and for a malformed file or a GIF
-             * whose logical canvas is larger than its frame (which is legal,
-             * and what every animated GIF looks like) they differ.
-             *
-             * Measured: a GIF declaring 256 × 128 whose image descriptor
-             * covers 1 × 1 decodes to a 1 × 1 buffer. Scaling that by the
-             * header's ratio produced a 64 × 32 output from one pixel and
-             * recorded 64 × 32 on the row — so the `<img width height>` the
-             * chrome payload emits would have been a lie, and the reader would
-             * get the layout shift those attributes exist to prevent. On CI's
-             * libgd the same path segfaulted the test process.
-             */
-            $decodedWidth = imagesx($source);
-            $decodedHeight = imagesy($source);
+        /*
+         * 🛑 The DECODED dimensions, not the header's.
+         *
+         * `$width` and `$height` above are what the header declared, and
+         * they exist for the pixel cap — which has to run before any
+         * decode, so it has nothing else to go on. They are **not** the
+         * size of the image GD produced, and for a malformed file or a GIF
+         * whose logical canvas is larger than its frame (which is legal,
+         * and what every animated GIF looks like) they differ.
+         *
+         * Measured: a GIF declaring 256 × 128 whose image descriptor
+         * covers 1 × 1 decodes to a 1 × 1 buffer. Scaling that by the
+         * header's ratio produced a 64 × 32 output from one pixel and
+         * recorded 64 × 32 on the row — so the `<img width height>` the
+         * chrome payload emits would have been a lie, and the reader would
+         * get the layout shift those attributes exist to prevent. On CI's
+         * libgd the same path segfaulted the test process.
+         */
+        // No `imagedestroy()`: since PHP 8 a GdImage is freed with its last
+        // reference, so both buffers go when this method returns.
+        $decodedWidth = imagesx($source);
+        $decodedHeight = imagesy($source);
 
-            $target = self::fit($source, $decodedWidth, $decodedHeight, $maxEdge);
+        $target = self::fit($source, $decodedWidth, $decodedHeight, $maxEdge);
 
-            /*
-             * 🛑 Alpha is preserved explicitly. GD's default is to composite
-             * the alpha channel away on save, which turns a transparent logo
-             * into one with a black box behind it — and the operator's remedy
-             * would be to give up and use a JPEG.
-             */
-            imagealphablending($target['image'], false);
-            imagesavealpha($target['image'], true);
+        /*
+         * 🛑 Alpha is preserved explicitly. GD's default is to composite
+         * the alpha channel away on save, which turns a transparent logo
+         * into one with a black box behind it — and the operator's remedy
+         * would be to give up and use a JPEG.
+         */
+        imagealphablending($target['image'], false);
+        imagesavealpha($target['image'], true);
 
-            ob_start();
-            $written = imagepng($target['image'], null, 9);
-            $png = (string) ob_get_clean();
+        ob_start();
+        $written = imagepng($target['image'], null, 9);
+        $png = (string) ob_get_clean();
 
-            if ($written === false || $png === '') {
-                throw TokenRefused::of(TokenRejection::AssetNotDecodable, 'asset', 're-encoding produced no bytes');
-            }
-
-            return [
-                'bytes' => $png,
-                'width' => $target['width'],
-                'height' => $target['height'],
-                'sourceMediaType' => self::DECODABLE[$type],
-            ];
-        } finally {
-            /*
-             * Freed in a `finally` because a 4-megapixel buffer held until the
-             * request ends is a 16 MB leak per upload, and §9.2's memory budget
-             * is the operator's problem rather than the uploader's.
-             */
-            if (isset($target) && $target['image'] !== $source) {
-                imagedestroy($target['image']);
-            }
-
-            imagedestroy($source);
+        if ($written === false || $png === '') {
+            throw TokenRefused::of(TokenRejection::AssetNotDecodable, 'asset', 're-encoding produced no bytes');
         }
+
+        return [
+            'bytes' => $png,
+            'width' => $target['width'],
+            'height' => $target['height'],
+            'sourceMediaType' => self::DECODABLE[$type],
+        ];
     }
 
     /**

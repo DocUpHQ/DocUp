@@ -112,6 +112,9 @@ final class SamlCorpusTest extends TestCase
         'saml-037' => [ResponseValidatorTest::class, 'test_a_bearer_confirmation_without_an_end_is_refused'],
         'saml-038' => [ResponseValidatorTest::class, 'test_an_expired_second_bearer_confirmation_is_refused'],
         'saml-039' => [ResponseValidatorTest::class, 'test_a_bearer_confirmation_not_yet_valid_is_refused'],
+
+        /* RM-307: a declaration the byte scan cannot read, and libxml can. */
+        'saml-040' => [SafeXmlTest::class, 'test_a_doctype_in_another_encoding_never_reaches_a_parser'],
     ];
 
     /**

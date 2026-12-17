@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Auth\Providers\Saml;
 
+use App\Support\XmlEncoding;
 use DOMDocument;
 
 /**
@@ -44,6 +45,11 @@ use DOMDocument;
  * referenced by namespace — so there is nothing to lose and the proof is by
  * construction: on the XXE path, no parser is reached.
  *
+ * 🛑 The bytes only mean what the scan takes them to mean in an encoding that
+ * keeps ASCII, so {@see XmlEncoding} settles that first. Until RM-307 a
+ * UTF-16, UTF-7 or EBCDIC response hid its declaration from the scan, and only
+ * the check after the parse refused it.
+ *
  * That is testable in a way a flag is not: `SafeXmlTest` asserts the refusal
  * happens with the parser uninstantiated, and the corpus case records it.
  *
@@ -78,8 +84,8 @@ final readonly class SafeXml
     /**
      * Parse a SAML document, or refuse it.
      *
-     * 🛑 The order is the requirement. Size, then the DOCTYPE scan, then — and
-     * only then — a parser. Anything that reorders these loses §17's proof.
+     * 🛑 The order is the requirement. Size, then the encoding, then the
+     * DOCTYPE scan, then — and only then — a parser. Anything that reorders these loses §17's proof.
      *
      * @throws SamlRefused
      */
@@ -93,6 +99,15 @@ final readonly class SafeXml
             throw SamlRefused::of(
                 SamlRejection::ResponseTooLarge,
                 'the response exceeds '.self::MAX_BYTES.' bytes',
+            );
+        }
+
+        // 🛑 RM-307 — before the scan, which reads nothing in an encoding that
+        // spells `<` another way.
+        if (! XmlEncoding::isReadable($xml)) {
+            throw SamlRefused::of(
+                SamlRejection::ResponseMalformed,
+                'the response is not in UTF-8 or ISO-8859-1, so it cannot be checked before it is parsed',
             );
         }
 

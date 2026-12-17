@@ -9,6 +9,7 @@ namespace App\Branding\Assets;
 
 use App\Branding\TokenRefused;
 use App\Branding\TokenRejection;
+use App\Support\XmlEncoding;
 use DOMDocument;
 
 /**
@@ -145,8 +146,10 @@ final class SvgSanitiser
      */
     public static function sanitise(string $svg): SanitisedSvg
     {
-        if (! mb_check_encoding($svg, 'UTF-8')) {
-            throw TokenRefused::of(TokenRejection::SvgNotWellFormed, 'svg', 'not valid UTF-8');
+        // 🛑 RM-307 — the declared encoding as well as the bytes. UTF-7 is
+        // valid UTF-8, and hides a DOCTYPE from the check below.
+        if (! XmlEncoding::isReadable($svg)) {
+            throw TokenRefused::of(TokenRejection::SvgNotWellFormed, 'svg', 'not in UTF-8 or ISO-8859-1');
         }
 
         /*
