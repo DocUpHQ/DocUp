@@ -119,7 +119,7 @@ services:
 
   cache:
     # Tag for the reader and Dependabot, digest for the bytes (CI-10).
-    image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
+    image: valkey/valkey:9-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
 
 volumes:
   artifacts:
