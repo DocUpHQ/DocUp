@@ -399,20 +399,34 @@ final class ImageSupplyChainTest extends TestCase
     {
         $dockerfile = str_replace("\\\n", '', self::read('deploy/Dockerfile.node'));
 
-        // RM-309: npm is the one the digest-pinned base bundles. A global
-        // install fetches a package by name, and nothing checks its hash.
+        // RM-309: npm comes from a lock too. A global install fetches a
+        // package by name, and nothing checks its hash.
+        $this->assertMatchesRegularExpression('#^COPY\s+deploy/npm/package\.json\s+deploy/npm/package-lock\.json\s+/opt/npm/\s*$#m', $dockerfile, "the node image does not take npm's own manifest and lock");
+        $this->assertMatchesRegularExpression('#^RUN\s+npm\s+ci\s+--prefix\s+/opt/npm\s(?:(?!&&)[^\n])*--ignore-scripts\b#m', $dockerfile, 'the node image does not install npm from its lock');
         $this->assertDoesNotMatchRegularExpression('#^RUN\b[^\n]*\bnpm\s+(?:install|i|add)\s(?:(?!&&)[^\n])*?(?<=\s)(?:-g|--global)\b#m', $dockerfile, 'the node image installs a package globally, by name rather than from a lock');
         $this->assertMatchesRegularExpression('#^COPY\s+deploy/node/package\.json\s+deploy/node/package-lock\.json\s+\S+/\s*$#m', $dockerfile, "the node image does not take Antora's manifest and lock");
         $this->assertMatchesRegularExpression('#^RUN\s+npm\s+ci\s(?:(?!&&)[^\n])*--ignore-scripts\b#m', $dockerfile, 'the node image does not install the lock as written, or runs install scripts as root');
         $this->assertDoesNotMatchRegularExpression('#\bnpm\s+(?:install|i|add)\b[^\n]*@antora/#', $dockerfile, 'Antora is installed from outside its lock');
 
+        foreach (['deploy/node', 'deploy/npm'] as $directory) {
+            $this->assertLockedExactly($directory);
+        }
+    }
+
+    /**
+     * A manifest of exact versions, and a lock written from it in which every
+     * package comes from the npm registry with an integrity hash and no
+     * install script.
+     */
+    private function assertLockedExactly(string $directory): void
+    {
         /** @var array{dependencies: array<string, string>} $manifest */
-        $manifest = self::json('deploy/node/package.json');
+        $manifest = self::json($directory.'/package.json');
 
-        /** @var array{packages: array<string, array{resolved?: string, integrity?: string, hasInstallScript?: bool, dependencies?: array<string, string>}>} $lock */
-        $lock = self::json('deploy/node/package-lock.json');
+        /** @var array{packages: array<string, array{resolved?: string, integrity?: string, hasInstallScript?: bool, inBundle?: bool, dependencies?: array<string, string>}>} $lock */
+        $lock = self::json($directory.'/package-lock.json');
 
-        $this->assertNotEmpty($manifest['dependencies'], 'the manifest names no Antora');
+        $this->assertNotEmpty($manifest['dependencies'], "{$directory}'s manifest names nothing");
 
         foreach ($manifest['dependencies'] as $name => $version) {
             $this->assertMatchesRegularExpression('/^\d+\.\d+\.\d+$/', $version, "{$name} is a range, so env_digest (§8.5.2) would not name what built the output");
@@ -423,10 +437,12 @@ final class ImageSupplyChainTest extends TestCase
         ksort($wanted);
         ksort($locked);
 
-        $this->assertSame($wanted, $locked, 'the lock was not written from this manifest; run `npm install --package-lock-only` in deploy/node');
+        $this->assertSame($wanted, $locked, "the lock was not written from this manifest; run `npm install --package-lock-only` in {$directory}");
 
         foreach ($lock['packages'] as $path => $package) {
-            if ($path === '') {
+            // A bundled package arrives inside its parent's tarball, which the
+            // parent's integrity already covers: npm's own dependencies.
+            if ($path === '' || ($package['inBundle'] ?? false)) {
                 continue;
             }
 
@@ -448,11 +464,13 @@ final class ImageSupplyChainTest extends TestCase
 
         $watching = array_values(array_filter(
             $config['updates'],
-            static fn (array $update): bool => $update['package-ecosystem'] === 'npm' && $update['directory'] === '/deploy/node',
+            static fn (array $update): bool => $update['package-ecosystem'] === 'npm' && in_array($update['directory'], ['/deploy/node', '/deploy/npm'], true),
         ));
 
-        $this->assertCount(1, $watching, "Dependabot does not read the node image's lock");
-        $this->assertGreaterThanOrEqual(7, $watching[0]['cooldown']['default-days'] ?? 0, 'Dependabot proposes an Antora release younger than a week');
+        $this->assertCount(2, $watching, "Dependabot does not read both of the node image's locks");
+        foreach ($watching as $update) {
+            $this->assertGreaterThanOrEqual(7, $update['cooldown']['default-days'] ?? 0, "Dependabot proposes a release younger than a week for {$update['directory']}");
+        }
     }
 
     /**
@@ -492,8 +510,11 @@ final class ImageSupplyChainTest extends TestCase
                     $this->assertMatchesRegularExpression('#\s--require-hashes\b#', $command, "{$path}: `pip install` without --require-hashes: ".trim($command));
                     $this->assertMatchesRegularExpression('#\s-r\s+/tmp/requirements/[a-z]+\.txt\s*$#', $command, "{$path}: `pip install` names a package rather than a requirements file: ".trim($command));
 
-                    preg_match('#/tmp/requirements/([a-z]+\.txt)#', $command, $file);
-                    $this->assertArrayHasKey($file[1] ?? '', $copied, "{$path}: installs {$file[1]} without copying it in");
+                    if (preg_match('#/tmp/requirements/([a-z]+\.txt)#', $command, $file) !== 1) {
+                        $this->fail("{$path}: no requirements file in: ".trim($command));
+                    }
+
+                    $this->assertArrayHasKey($file[1], $copied, "{$path}: installs {$file[1]} without copying it in");
                     $this->assertFileExists(self::ROOT.'/'.$copied[$file[1]]);
                 }
             }
