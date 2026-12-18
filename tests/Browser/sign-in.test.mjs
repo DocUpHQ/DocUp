@@ -149,13 +149,13 @@ test('a person signs in through the rendered login page and lands on a page that
         assert.equal(new Set(seen).size, seen.length, `a redirect repeated:\n${redirects.join('\n')}`)
         assert.ok(redirects.length <= 3, `too many redirects:\n${redirects.join('\n')}`)
 
-        // Every organisation listed opens. The link is found by the
-        // organisation's name inside the page's own content: since RM-318
-        // the dashboard frame comes first, and its first link ("Organisations")
+        // Every organisation listed opens. The link is the one in the
+        // organisation's own row of the page's content: since RM-318 the
+        // dashboard frame comes first, and its first link ("Organisations")
         // leads back to this page, so "the first link" waited here for 30s.
         await Promise.all([
             page.waitForURL((target) => target.pathname === `/o/${person.organisation.slug}/projects`, { timeout: 30_000 }),
-            page.locator('main').getByRole('link', { name: person.organisation.name }).click(),
+            page.locator('main li', { hasText: person.organisation.name }).getByRole('link').click(),
         ])
         const projects = await page.goto(url(`/o/${person.organisation.slug}/projects`))
         assert.equal(projects.status(), 200)
