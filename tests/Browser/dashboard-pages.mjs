@@ -19,24 +19,27 @@ import { chromium } from 'playwright-core'
 export const base = process.env.DOCUP_BROWSER_BASE
 const seed = process.env.DOCUP_CONTRAST_SEED
 const required = process.env.DOCUP_E2E === '1'
-export const skip = !required && (!base || !seed) ? 'DOCUP_BROWSER_BASE and DOCUP_CONTRAST_SEED are not set' : false
+export const skip =
+  !required && (!base || !seed) ? 'DOCUP_BROWSER_BASE and DOCUP_CONTRAST_SEED are not set' : false
 
 export const contextOptions = { reducedMotion: 'reduce' }
 
 export const url = (path) => new URL(path, base).href
 
 export function seedFixture() {
-    assert.ok(base && seed, 'DOCUP_E2E=1 needs DOCUP_BROWSER_BASE and DOCUP_CONTRAST_SEED')
+  assert.ok(base && seed, 'DOCUP_E2E=1 needs DOCUP_BROWSER_BASE and DOCUP_CONTRAST_SEED')
 
-    const lines = execSync(seed, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim().split('\n')
+  const lines = execSync(seed, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
+    .trim()
+    .split('\n')
 
-    return JSON.parse(lines[lines.length - 1])
+  return JSON.parse(lines[lines.length - 1])
 }
 
 export function launch() {
-    const executablePath = process.env.DOCUP_BROWSER_EXECUTABLE
+  const executablePath = process.env.DOCUP_BROWSER_EXECUTABLE
 
-    return chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' })
+  return chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' })
 }
 
 /*
@@ -46,49 +49,56 @@ export function launch() {
  * shrinks to whatever still renders.
  */
 export function pagesFor(person) {
-    const org = `/o/${person.organisation.slug}`
-    const project = `${org}/projects/${person.project.slug}`
+  const org = `/o/${person.organisation.slug}`
+  const project = `${org}/projects/${person.project.slug}`
 
-    return {
-        guest: ['/login', '/forgot-password', '/reset-password/not-a-token', `/invitations/${person.invitation}`],
-        signedIn: [
-            '/dashboard',
-            '/account/two-factor',
-            '/user/confirm-password',
-            '/installation/audit-export',
-            `${org}/projects`,
-            `${org}/new-project`,
-            `${org}/search?q=handbook`,
-            `${org}/repositories`,
-            `${org}/members`,
-            `${org}/webhooks`,
-            `${org}/domains`,
-            `${org}/teams`,
-            `${org}/tokens`,
-            `${org}/audit`,
-            project,
-            `${project}/versions`,
-            `${project}/builds`,
-            `${project}/builds/${person.build}`,
-            `${project}/domains`,
-            `${project}/access`,
-            `${project}/analytics`,
-            `${project}/reader-chrome`,
-            `${project}/search`,
-            `${project}/theme`,
-            `${project}/policy/simulate`,
-        ],
-    }
+  return {
+    guest: [
+      '/login',
+      '/forgot-password',
+      '/reset-password/not-a-token',
+      `/invitations/${person.invitation}`,
+    ],
+    signedIn: [
+      '/dashboard',
+      '/account/two-factor',
+      '/user/confirm-password',
+      '/installation/audit-export',
+      '/installation/organisations',
+      '/installation/health',
+      `${org}/projects`,
+      `${org}/new-project`,
+      `${org}/search?q=handbook`,
+      `${org}/repositories`,
+      `${org}/members`,
+      `${org}/webhooks`,
+      `${org}/domains`,
+      `${org}/teams`,
+      `${org}/tokens`,
+      `${org}/audit`,
+      project,
+      `${project}/versions`,
+      `${project}/builds`,
+      `${project}/builds/${person.build}`,
+      `${project}/domains`,
+      `${project}/access`,
+      `${project}/analytics`,
+      `${project}/reader-chrome`,
+      `${project}/search`,
+      `${project}/theme`,
+      `${project}/policy/simulate`,
+    ],
+  }
 }
 
 export async function signIn(page, person) {
-    await page.goto(url('/login'))
-    await page.fill('#email', person.email)
-    await page.fill('#password', person.password)
-    await Promise.all([
-        page.waitForURL((target) => target.pathname === '/dashboard', { timeout: 30_000 }),
-        page.click('button[type=submit]'),
-    ])
+  await page.goto(url('/login'))
+  await page.fill('#email', person.email)
+  await page.fill('#password', person.password)
+  await Promise.all([
+    page.waitForURL((target) => target.pathname === '/dashboard', { timeout: 30_000 }),
+    page.click('button[type=submit]'),
+  ])
 }
 
 /**
@@ -96,17 +106,18 @@ export async function signIn(page, person) {
  * would, and fail when it never gets there.
  */
 export async function tabTo(page, selector) {
-    const there = () => page.evaluate((wanted) => document.activeElement?.matches(wanted) ?? false, selector)
+  const there = () =>
+    page.evaluate((wanted) => document.activeElement?.matches(wanted) ?? false, selector)
 
-    await page.locator(selector).first().waitFor({ timeout: 30_000 })
+  await page.locator(selector).first().waitFor({ timeout: 30_000 })
 
-    for (let presses = 0; presses < 150; presses++) {
-        if (await there()) {
-            return
-        }
-
-        await page.keyboard.press('Tab')
+  for (let presses = 0; presses < 150; presses++) {
+    if (await there()) {
+      return
     }
 
-    assert.fail(`150 presses of Tab never reached ${selector} on ${new URL(page.url()).pathname}`)
+    await page.keyboard.press('Tab')
+  }
+
+  assert.fail(`150 presses of Tab never reached ${selector} on ${new URL(page.url()).pathname}`)
 }

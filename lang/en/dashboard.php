@@ -62,11 +62,13 @@ return [
         'intro' => 'Choose an organisation to open it.',
         'empty' => 'You do not hold a role in any organisation yet. An administrator of one can invite you.',
         // RM-316: the installation owner is the one person "an administrator can invite you" is wrong for.
-        'empty_owner' => 'There is no organisation yet. As the owner of this installation, you create the first one with a command on the server, and become its administrator:',
+        'empty_owner' => 'There is no organisation yet. As the owner of this installation, you create the first one, and become its administrator.',
+        'empty_owner_or' => 'Or create it with a command on the server:',
         'empty_owner_command' => 'docker compose exec app php artisan docup:organisations:create <slug> "<Name>" --as=<your e-mail>',
         'empty_owner_next' => 'Then reload this page. The operator guide\'s "Your first project" page goes on from there.',
         'sign_out' => 'Sign out',
         'audit_export' => 'Audit export',
+        'create_organisation' => 'Create an organisation',
     ],
 
     /*
@@ -94,6 +96,71 @@ return [
         'details' => ':bytes bytes. Deleted after :expires.',
         'download' => 'Download',
         'download_label' => 'Download the export ready since :at',
+    ],
+
+    /*
+    | RM-321: every organisation on the installation, and creating one.
+    */
+    'installation_organisations' => [
+        'title' => 'Organisations',
+        'intro' => 'Every organisation on this installation. You become the administrator of one you create, and invite its people from its Members page.',
+        'list' => 'All organisations',
+        'empty' => 'There is no organisation yet. Create the first below.',
+        'search' => 'Find an organisation',
+        'search_submit' => 'Find',
+        'search_clear' => 'Show all',
+        'no_match' => 'No organisation has a name or address containing “:search”.',
+        'pages_label' => 'Pages of organisations',
+        'page_of' => 'Page :current of :last, :total organisations',
+        'previous' => 'Previous page',
+        'next' => 'Next page',
+        'col_name' => 'Organisation',
+        'col_projects' => 'Projects',
+        'col_timezone' => 'Time zone',
+        'col_created' => 'Created',
+        'open' => 'Open',
+        'open_label' => 'Open :name',
+        'create_title' => 'Create an organisation',
+        'name' => 'Name',
+        'slug' => 'Address',
+        'slug_help' => 'It appears in links as /o/<address>. Lower-case letters, digits, hyphens and underscores, starting and ending with a letter or digit; at most 64 characters.',
+        'timezone' => 'Time zone',
+        'timezone_help' => 'Dates on its pages are shown in this zone.',
+        'create' => 'Create organisation',
+        'created' => 'Created :name. You are its administrator.',
+        'refused' => [
+            'organisation_slug_unusable' => 'That address cannot be used. Use lower-case letters, digits, hyphens and underscores, and not a reserved word.',
+            'organisation_slug_taken' => 'Another organisation already uses that address.',
+            'role_may_not_grant' => 'The organisation could not be given an administrator, so it was not created.',
+            'other' => 'The organisation could not be created.',
+        ],
+    ],
+
+    /*
+    | RM-321: docup:doctor's checks, for the installation's owner.
+    */
+    'health' => [
+        'title' => 'Health',
+        'intro' => 'The checks docup:doctor runs on the server, run now. Each one names the part of the specification that requires it.',
+        'checked_at' => 'Checked at :at.',
+        'summary' => 'Summary',
+        'failing' => 'Failing',
+        'warnings' => 'Warnings',
+        'passing' => 'Passing',
+        'all_pass' => 'Every check passes.',
+        'checks' => 'Checks',
+        'col_status' => 'Result',
+        'col_check' => 'Check',
+        'col_detail' => 'What it found',
+        'col_ref' => 'Requirement',
+        'states' => [
+            'fail' => 'Failing',
+            'warn' => 'Warning',
+            'pending' => 'Not yet checked',
+            'pass' => 'Passing',
+        ],
+        'english' => 'The checks report in English, in the words the command prints, so they match what the operator guide and a support conversation quote.',
+        'again' => 'Check again',
     ],
 
     /*

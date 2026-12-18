@@ -36,6 +36,7 @@ return [
     'audit' => 'Audit log',
     'installation' => 'Installation',
     'organisations' => 'Organisations',
+    'health' => 'Health',
     'audit_export' => 'Audit export',
     'account_menu' => 'Account menu',
     'account' => 'Your account',

@@ -14,6 +14,7 @@
 <script setup>
 import { Link } from '@inertiajs/vue3'
 import {
+  Activity,
   BookOpen,
   Building2,
   FileText,
@@ -107,7 +108,16 @@ const sections = computed(() => {
     }
   }
 
-  const installation = [{ key: 'organisations', href: '/dashboard', icon: Building2, exact: true }]
+  // Whoever may create organisations gets the page that lists every one and
+  // creates them; everyone else gets the list of their own.
+  const installation = [
+    can.installation_organisations
+      ? { key: 'organisations', href: '/installation/organisations', icon: Building2 }
+      : { key: 'organisations', href: '/dashboard', icon: Building2, exact: true },
+  ]
+  if (can.health) {
+    installation.push({ key: 'health', href: '/installation/health', icon: Activity })
+  }
   if (can.audit_export) {
     installation.push({
       key: 'audit_export',

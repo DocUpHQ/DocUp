@@ -8,11 +8,11 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Auth\Capability;
-use App\Auth\OrganisationContext;
+use App\Auth\Exceptions\RoleGrantRefused;
 use App\Auth\Role;
-use App\Auth\RoleGrants;
 use App\Console\Concerns\ResolvesCliSubjects;
 use App\Models\User;
+use App\Organisations\OrganisationFounding;
 use App\Organisations\OrganisationRefused;
 use App\Organisations\Organisations;
 use App\Support\Uuid;
@@ -50,7 +50,7 @@ final class OrganisationsCreateCommand extends Command
     protected $description = 'Create an organisation and its first administrator (§8.2.1)';
 
     /** Create an organisation and its first administrator (§8.2.1). */
-    public function handle(Organisations $organisations, RoleGrants $grants, OrganisationContext $context): int
+    public function handle(OrganisationFounding $founding): int
     {
         $email = $this->option('as');
         $actor = is_string($email) && $email !== '' ? $this->resolveUser($email) : null;
@@ -79,20 +79,18 @@ final class OrganisationsCreateCommand extends Command
         $timezone = $this->option('timezone');
 
         try {
-            $organisation = $organisations->create(
+            $organisation = $founding->found(
+                founder: $actor,
+                administrator: $admin,
                 slug: (string) $this->argument('slug'),
                 name: (string) $this->argument('name'),
                 defaultTimezone: is_string($timezone) && $timezone !== '' ? $timezone : 'UTC',
-                actorId: $actor->id,
             );
-        } catch (OrganisationRefused $refused) {
+        } catch (OrganisationRefused|RoleGrantRefused $refused) {
             $this->components->error($refused->getMessage());
 
             return self::FAILURE;
         }
-
-        $context->for($organisation->id);
-        $grants->grantFirstAdministrator($actor, $admin, $organisation);
 
         if ($this->option('json') === true) {
             $this->emitJson([

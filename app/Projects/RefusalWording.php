@@ -85,6 +85,17 @@ final class RefusalWording
         return self::worded('dashboard.webhooks.refused', $identifier);
     }
 
+    /**
+     * Why creating an organisation was refused (`organisation.*`, `role.*`, §8.2.1).
+     *
+     * @param  string  $identifier  the refusal's stable identifier
+     * @return string the message-file sentence and the identifier
+     */
+    public static function organisation(string $identifier): string
+    {
+        return self::worded('dashboard.installation_organisations.refused', $identifier);
+    }
+
     private static function worded(string $group, string $identifier): string
     {
         $key = $group.'.'.str_replace('.', '_', $identifier);

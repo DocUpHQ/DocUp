@@ -17,6 +17,7 @@ import NameMonogram from '@/Components/NameMonogram.vue'
 import PageBody from '@/Components/PageBody.vue'
 import PageHeader from '@/Components/PageHeader.vue'
 import PagePanel from '@/Components/PagePanel.vue'
+import { Button } from '@/Components/ui/button'
 import { Card } from '@/Components/ui/card'
 
 defineProps({
@@ -46,12 +47,19 @@ function openRow(event, organisation) {
 
     <!--
       RM-316: the installation owner of a new installation used to read "an
-      administrator of one can invite you", with nobody to invite them.
-      Creating an organisation is a command or the API (operator guide, "Your
-      first project"), so the page says which.
+      administrator of one can invite you", with nobody to invite them. Since
+      RM-321 they create it here; the command stays beside the
+      link, because it is what the operator guide's "Your first project" page
+      shows.
     -->
     <Card v-if="organisations.length === 0 && can_create_organisation" class="gap-3 p-5">
       <p>{{ t.empty_owner }}</p>
+      <div>
+        <Button as-child data-organisation-create-link>
+          <Link href="/installation/organisations">{{ t.create_organisation }}</Link>
+        </Button>
+      </div>
+      <p class="text-muted-foreground">{{ t.empty_owner_or }}</p>
       <pre
         class="bg-muted overflow-x-auto rounded-md p-3 font-mono text-sm"
         tabindex="0"

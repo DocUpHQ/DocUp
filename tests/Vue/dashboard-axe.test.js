@@ -148,6 +148,50 @@ const PAGES = {
   'Auth/TwoFactorChallenge': { installationName: 'DocUp', t },
   'Auth/TwoFactorEnrol': { required: true, t },
   'Dashboard/Home': { organisations: [organisation], can_export_audit: true, t },
+  'Installation/Health': {
+    t,
+    checks: [
+      {
+        status: 'fail',
+        check: 'Installation owner',
+        detail: 'Nobody owns this installation.',
+        ref: 'SPEC 12.1',
+      },
+      {
+        status: 'warn',
+        check: 'Mail delivery',
+        detail: 'Mail goes to the log.',
+        ref: 'SPEC 8.18.5',
+      },
+      { status: 'pending', check: 'A later check', detail: 'Arrives later.', ref: 'SPEC 8.1.9' },
+      { status: 'pass', check: 'Application key', detail: 'APP_KEY is set.', ref: 'SPEC 15.2' },
+    ],
+    counts: { fail: 1, warn: 1, pass: 1 },
+    checked_at: '2026-12-18 21:00:00 UTC',
+  },
+  'Installation/Organisations': {
+    t,
+    organisations: [
+      {
+        id: 'o-1',
+        slug: 'acme',
+        name: 'Acme',
+        projects: 2,
+        timezone: 'UTC',
+        created_at: '2026-12-18',
+      },
+    ],
+    timezones: ['Europe/London', 'UTC'],
+    pages: {
+      current: 2,
+      last: 3,
+      total: 120,
+      previous: '/installation/organisations?page=1',
+      next: '/installation/organisations?page=3',
+    },
+    search: 'ac',
+    status: 'Created Acme. You are its administrator.',
+  },
   'Installation/AuditExport': {
     t,
     exports: [

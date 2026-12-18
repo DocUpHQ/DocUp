@@ -15,8 +15,10 @@ use App\Http\Controllers\Dashboard\AccountController;
 use App\Http\Controllers\Dashboard\OrganisationOverviewController;
 use App\Http\Controllers\Dashboard\OrganisationSearchController;
 use App\Http\Controllers\DashboardHomeController;
+use App\Http\Controllers\Installation\AllOrganisationsController;
 use App\Http\Controllers\Installation\AuditExportController;
 use App\Http\Controllers\Installation\DisallowCrawlingController;
+use App\Http\Controllers\Installation\HealthController;
 use App\Http\Controllers\Installation\IndexController as InstallationIndexController;
 use App\Http\Controllers\Installation\SecurityTxtController;
 use App\Http\Controllers\InvitationAcceptanceController;
@@ -147,6 +149,26 @@ Route::middleware(['auth', 'stepup:'.Capability::InstallationAuditExport->value]
         Route::get('/', [AuditExportController::class, 'index'])->name('dashboard.audit-export');
         Route::post('/', [AuditExportController::class, 'store'])->name('dashboard.audit-export.store');
         Route::get('{export}', [AuditExportController::class, 'show'])->name('dashboard.audit-export.download');
+    });
+
+/*
+| §8.2.1 and §8.1.9 (RM-321): the installation's own pages, for whoever may use each.
+| Session only, because §8.13.6 forbids a token holding an installation
+| administrative capability; each controller answers 404 to anyone else.
+| Creating an organisation takes the step-up every administrative change
+| takes. The health page runs §8.1.9's checks on each visit, so it is
+| throttled.
+*/
+Route::middleware('auth')
+    ->prefix('installation')
+    ->group(function (): void {
+        Route::get('organisations', [AllOrganisationsController::class, 'index'])->name('dashboard.installation.organisations');
+        Route::post('organisations', [AllOrganisationsController::class, 'store'])
+            ->middleware('stepup:'.Capability::InstallationOrganisationCreate->value)
+            ->name('dashboard.installation.organisations.store');
+        Route::get('health', HealthController::class)
+            ->middleware('throttle:30,1')
+            ->name('dashboard.installation.health');
     });
 
 /*

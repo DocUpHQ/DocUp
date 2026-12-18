@@ -9,7 +9,11 @@ namespace App\Http\Controllers\Api\Dashboard;
 
 use App\Api\Presenter;
 use App\Auth\Capability;
+use App\Auth\Exceptions\RoleGrantRefused;
 use App\Auth\InstallationOwners;
+use App\Models\User;
+use App\Organisations\OrganisationFounding;
+use App\Organisations\OrganisationRefused;
 use App\Organisations\Organisations;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -46,10 +50,15 @@ use Illuminate\Http\Request;
  */
 final class OrganisationController
 {
-    /** @param  Organisations  $organisations  creates a tenant (§8.2.1) */
-    public function __construct(private readonly Organisations $organisations) {}
+    /** @param  OrganisationFounding  $founding  creates a tenant and seats its first administrator (§8.2.1) */
+    public function __construct(private readonly OrganisationFounding $founding) {}
 
-    /** Create an organisation (§8.2.1). */
+    /**
+     * Create an organisation, with the creator as its first administrator (§8.2.1).
+     *
+     * @throws OrganisationRefused when the slug is unusable or taken
+     * @throws RoleGrantRefused when the grant is refused
+     */
     public function store(Request $request): JsonResponse
     {
         /*
@@ -61,8 +70,10 @@ final class OrganisationController
          * conceal — answering 404 would tell an administrator that the
          * endpoint does not exist.
          */
+        $user = $request->user();
+
         abort_unless(
-            $request->user()?->can(Capability::InstallationOrganisationCreate->value) === true,
+            $user instanceof User && $user->can(Capability::InstallationOrganisationCreate->value) === true,
             403,
         );
 
@@ -72,11 +83,19 @@ final class OrganisationController
             'default_timezone' => ['sometimes', 'string', 'timezone'],
         ]);
 
-        $organisation = $this->organisations->create(
+        /*
+         * 🛑 With its first administrator, the creator (RM-321). This endpoint
+         * used to create the organisation alone, which left an owner who used
+         * it holding an organisation nobody could enter: installation roles
+         * do not reach inside a tenant (§12.1), and `docup:organisations:create`
+         * was the only path that seated anyone.
+         */
+        $organisation = $this->founding->found(
+            founder: $user,
+            administrator: $user,
             slug: (string) $validated['slug'],
             name: (string) $validated['name'],
             defaultTimezone: (string) ($validated['default_timezone'] ?? 'UTC'),
-            actorId: $request->user()->id,
         );
 
         /*

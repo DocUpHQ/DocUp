@@ -22,6 +22,12 @@ installation owner creates the first one and becomes its administrator:
 docker compose exec -T app php artisan docup:organisations:create acme "Acme" --as=you@example.com
 ```
 
+Or, signed in to the dashboard as the owner, open **Installation →
+Organisations** and fill in the form. Both do the same thing: the organisation
+is created and the person creating it becomes its administrator, in one step
+that either happens completely or not at all. The same page lists every
+organisation on the installation.
+
 ## 2. A token
 
 The token carries exactly what this walk needs and nothing else. It is
