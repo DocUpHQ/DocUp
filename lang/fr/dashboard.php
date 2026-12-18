@@ -1023,4 +1023,23 @@ return [
             'other' => 'La modification a été refusée (:code).',
         ],
     ],
+    // RM-320 (§17 P48 D3) : les domaines de l’organisation, en plus de `domains` ci-dessus.
+    'org_domains' => [
+        'title' => 'Domaines',
+        'intro' => 'Tous les noms d’hôte que détient :organisation, et les projets que chacun sert.',
+        'list' => 'Domaines',
+        'empty' => 'Cette organisation n’a pas encore de domaine.',
+        'col_address' => 'Domaine',
+        'col_projects' => 'Sert',
+        // Une seule formulation pour aucun projet et aucun projet visible, afin de ne révéler aucun projet privé.
+        'no_projects' => 'Aucun que vous pouvez ouvrir',
+        'release' => 'Abandonner',
+        'release_named' => 'Abandonner :host',
+        'release_question' => 'Abandonner :host ? Chaque projet servi à cette adresse cesse de l’être. Seule cette organisation peut le reprendre, pendant :days jours.',
+        'add_help' => 'Un nom d’hôte que vous contrôlez, par exemple `docs.example.com`. Rattachez-le à un projet depuis la page Domaines de ce projet.',
+        'no_manage' => 'Seule une personne qui gère les domaines de l’organisation peut les modifier.',
+        'added' => ':host a été ajouté. Ajoutez son enregistrement DNS, puis vérifiez-le.',
+        'verified' => ':host est prouvé.',
+        'released' => ':host a été abandonné. Seule cette organisation peut le reprendre, jusqu’au :until.',
+    ],
 ];

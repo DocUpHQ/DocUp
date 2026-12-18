@@ -28,6 +28,7 @@ return [
     'overview' => 'Overview',
     'projects' => 'Projects',
     'repositories' => 'Repositories',
+    'domains' => 'Domains',
     'teams' => 'Teams',
     'tokens' => 'API tokens',
     'audit' => 'Audit log',

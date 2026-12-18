@@ -24,6 +24,8 @@ use App\Http\Controllers\MfaEnrolmentController;
 use App\Http\Controllers\Organisations\ApiTokenRotationController;
 use App\Http\Controllers\Organisations\ApiTokensController;
 use App\Http\Controllers\Organisations\AuditLogController;
+use App\Http\Controllers\Organisations\OrganisationDomainsController;
+use App\Http\Controllers\Organisations\OrganisationDomainVerificationController;
 use App\Http\Controllers\Organisations\RepositoriesController;
 use App\Http\Controllers\Organisations\RepositoryWebhookController;
 use App\Http\Controllers\Organisations\SourceAccountController;
@@ -393,6 +395,18 @@ Route::middleware(['auth', 'tenant'])
          * with `organisation.team.manage` in §8.13.5's routine window, as
          * the API splits them.
          */
+        /*
+         * §8.10: every domain the organisation holds (RM-320). Changed with
+         * `organisation.domain.manage` in §8.13.5's five-minute window, as
+         * the project's domains page is, for the reason given there.
+         */
+        Route::get('domains', [OrganisationDomainsController::class, 'index'])->name('domains.index');
+        Route::middleware('stepup:'.Capability::OrganisationDomainManage->value)->group(function (): void {
+            Route::post('domains', [OrganisationDomainsController::class, 'store'])->name('domains.store');
+            Route::post('domains/{domain}/verify', OrganisationDomainVerificationController::class)->name('domains.verify');
+            Route::delete('domains/{domain}', [OrganisationDomainsController::class, 'destroy'])->name('domains.destroy');
+        });
+
         Route::get('teams', [TeamsController::class, 'index'])->name('teams.index');
         Route::get('teams/{team}', [TeamsController::class, 'show'])->name('teams.show');
         Route::middleware('stepup:'.Capability::OrganisationTeamManage->value)->group(function (): void {

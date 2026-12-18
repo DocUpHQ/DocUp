@@ -1035,4 +1035,23 @@ return [
             'other' => 'The change was refused (:code).',
         ],
     ],
+    // RM-320 (§17 P48 D3): the organisation's domains, on top of `domains` above.
+    'org_domains' => [
+        'title' => 'Domains',
+        'intro' => 'Every hostname :organisation holds, and the projects each one serves.',
+        'list' => 'Domains',
+        'empty' => 'This organisation has no domains yet.',
+        'col_address' => 'Domain',
+        'col_projects' => 'Serves',
+        // One wording for none and for none the reader may open, so the list reveals no private project.
+        'no_projects' => 'None that you can open',
+        'release' => 'Give up',
+        'release_named' => 'Give up :host',
+        'release_question' => 'Give up :host? Every project served there stops being served there. Only this organisation can take it back, for :days days.',
+        'add_help' => 'A hostname you control, such as `docs.example.com`. Attach it to a project from that project’s Domains page.',
+        'no_manage' => 'Only somebody who manages the organisation’s domains can change these.',
+        'added' => ':host was added. Add its DNS record, then check it.',
+        'verified' => ':host is proved.',
+        'released' => ':host was given up. Only this organisation can take it back, until :until.',
+    ],
 ];

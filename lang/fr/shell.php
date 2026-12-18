@@ -25,6 +25,7 @@ return [
     'overview' => 'Vue d\'ensemble',
     'projects' => 'Projets',
     'repositories' => 'Dépôts',
+    'domains' => 'Domaines',
     'teams' => 'Équipes',
     'tokens' => 'Jetons d’API',
     'audit' => 'Journal d’audit',

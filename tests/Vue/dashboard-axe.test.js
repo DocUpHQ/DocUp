@@ -316,6 +316,35 @@ const PAGES = {
       ],
     },
   },
+  // RM-320: the organisation's domains, one waiting with its record, one given by DocUp.
+  'Organisations/Domains': {
+    t,
+    organisation,
+    domains: [
+      {
+        id: 'd-1',
+        host: 'docs.example.com',
+        kind: 'custom',
+        state: 'pending',
+        projects: [{ slug: 'guide', name: 'Guide' }],
+        dns: {
+          apex: false,
+          required: [{ type: 'CNAME', name: 'docs.example.com', value: 'acme.docs.example.net' }],
+          alternatives: [{ type: 'TXT', name: '_docup.docs.example.com', value: 'docup-proof' }],
+        },
+      },
+      {
+        id: 'd-2',
+        host: 'guide.acme.docs.example.net',
+        kind: 'default_subdomain',
+        state: 'active',
+        projects: [],
+        dns: null,
+      },
+    ],
+    may: { manage: true },
+    status: 'docs.example.com was added.',
+  },
   // RM-320: a team list and one team, for a manager, with a refusal shown.
   'Organisations/Teams': {
     t,

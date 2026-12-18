@@ -22,6 +22,7 @@ import { CircleCheck, CirclePause, CircleX, Clock, RefreshCw } from '@lucide/vue
 import { computed, ref } from 'vue'
 import CodedText from '@/Components/CodedText.vue'
 import ConfirmButton from '@/Components/ConfirmButton.vue'
+import DnsRecordsPanel from '@/Components/DnsRecordsPanel.vue'
 import FormField from '@/Components/FormField.vue'
 import PageBody from '@/Components/PageBody.vue'
 import PageHeader from '@/Components/PageHeader.vue'
@@ -186,71 +187,13 @@ function remove(address) {
     </PagePanel>
 
     <!-- ──────────────────────────────── §8.10.8: the record to publish ── -->
-    <PagePanel
+    <DnsRecordsPanel
       v-for="address in waiting"
       :key="address.domain"
-      :title="fill(t.dns_title, { host: address.host })"
-      :intro="t.dns_intro"
-      :data-dns-for="address.host"
-    >
-      <div class="flex flex-col gap-4">
-        <Table
-          :label="fill(t.dns_records, { host: address.host })"
-          class="min-w-[36rem] rounded-md border"
-        >
-          <thead>
-            <tr>
-              <th scope="col" class="w-[14%]">{{ t.col_type }}</th>
-              <th scope="col" class="w-[40%]">{{ t.col_name }}</th>
-              <th scope="col" class="w-[46%]">{{ t.col_value }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="record in address.dns.required" :key="record.type + record.name">
-              <th scope="row" class="font-mono">{{ record.type }}</th>
-              <td>
-                <code class="font-mono break-all">{{ record.name }}</code>
-              </td>
-              <td>
-                <code class="font-mono break-all">{{ record.value }}</code>
-              </td>
-            </tr>
-          </tbody>
-        </Table>
-
-        <template v-if="address.dns.alternatives.length > 0">
-          <p class="text-muted-foreground text-sm">
-            {{ address.dns.apex ? t.dns_route : t.dns_instead }}
-          </p>
-          <Table
-            :label="fill(t.dns_other_records, { host: address.host })"
-            class="min-w-[36rem] rounded-md border"
-          >
-            <thead>
-              <tr>
-                <th scope="col" class="w-[14%]">{{ t.col_type }}</th>
-                <th scope="col" class="w-[40%]">{{ t.col_name }}</th>
-                <th scope="col" class="w-[46%]">{{ t.col_value }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="record in address.dns.alternatives"
-                :key="record.type + record.name + record.value"
-              >
-                <th scope="row" class="font-mono">{{ record.type }}</th>
-                <td>
-                  <code class="font-mono break-all">{{ record.name }}</code>
-                </td>
-                <td>
-                  <code class="font-mono break-all">{{ record.value }}</code>
-                </td>
-              </tr>
-            </tbody>
-          </Table>
-        </template>
-      </div>
-    </PagePanel>
+      :host="address.host"
+      :dns="address.dns"
+      :t="t"
+    />
 
     <PagePanel v-if="may.manage" :title="t.add_title" class="max-w-3xl">
       <form class="flex flex-col gap-4" data-testid="add-domain" @submit.prevent="add">

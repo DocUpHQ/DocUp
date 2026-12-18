@@ -21,6 +21,7 @@ import {
   KeyRound,
   LayoutGrid,
   ScrollText,
+  Globe,
   Users,
 } from '@lucide/vue'
 import { computed } from 'vue'
@@ -80,6 +81,9 @@ const sections = computed(() => {
     const organisation = []
     if (can.repositories) {
       organisation.push({ key: 'repositories', href: `${base}/repositories`, icon: GitBranch })
+    }
+    if (can.domains) {
+      organisation.push({ key: 'domains', href: `${base}/domains`, icon: Globe })
     }
     if (can.teams) {
       organisation.push({ key: 'teams', href: `${base}/teams`, icon: Users })
