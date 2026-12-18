@@ -19,6 +19,7 @@ import { Head, Link, useForm } from '@inertiajs/vue3'
 defineProps({
   organisations: { type: Array, required: true },
   can_export_audit: { type: Boolean, default: false },
+  can_create_organisation: { type: Boolean, default: false },
   t: { type: Object, required: true },
 })
 
@@ -44,7 +45,21 @@ const signOut = useForm({})
       </form>
     </div>
 
-    <p v-if="organisations.length === 0" class="mt-6 text-slate-600">
+    <!--
+      RM-316: the installation owner of a new installation used to read "an
+      administrator of one can invite you", with nobody to invite them.
+      Creating an organisation is a command or the API (operator guide, "Your
+      first project"), so the page says which.
+    -->
+    <div v-if="organisations.length === 0 && can_create_organisation" class="mt-6 text-slate-600">
+      <p>{{ t.empty_owner }}</p>
+      <pre
+        class="mt-3 overflow-x-auto rounded bg-slate-100 p-3 text-sm text-slate-900"
+      ><code>{{ t.empty_owner_command }}</code></pre>
+      <p class="mt-3">{{ t.empty_owner_next }}</p>
+    </div>
+
+    <p v-else-if="organisations.length === 0" class="mt-6 text-slate-600">
       {{ t.empty }}
     </p>
 
