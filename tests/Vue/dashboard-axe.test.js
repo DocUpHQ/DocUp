@@ -316,6 +316,23 @@ const PAGES = {
       ],
     },
   },
+  // RM-320: a team list and one team, for a manager, with a refusal shown.
+  'Organisations/Teams': {
+    t,
+    organisation,
+    teams: [{ name: 'Writers', slug: 'writers', members: 2, members_label: '2 people' }],
+    may: { manage: true },
+    errors: { team: 'Another team here already uses that short name. (team.slug_taken)' },
+  },
+  'Organisations/Team': {
+    t,
+    organisation,
+    team: { name: 'Writers', slug: 'writers' },
+    members: [{ id: 'm-1', name: 'Ada', email: 'ada@example.com' }],
+    candidates: [{ id: 'u-3', name: 'Grace', email: 'grace@example.com' }],
+    may: { manage: true },
+    status: 'added',
+  },
   // RM-320: an event by a person with its detail, one by DocUp, and paging.
   'Organisations/AuditLog': {
     t,

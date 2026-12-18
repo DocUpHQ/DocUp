@@ -33,7 +33,7 @@ const t = new Proxy(
 )
 
 function shell(
-  can = { repositories: false, tokens: false, audit_export: false },
+  can = { repositories: false, teams: false, tokens: false, audit: false, audit_export: false },
   current = { slug: 'acme', name: 'Acme' },
 ) {
   return {

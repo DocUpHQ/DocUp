@@ -21,6 +21,7 @@ import {
   KeyRound,
   LayoutGrid,
   ScrollText,
+  Users,
 } from '@lucide/vue'
 import { computed } from 'vue'
 import BrandMark from '@/Components/BrandMark.vue'
@@ -79,6 +80,9 @@ const sections = computed(() => {
     const organisation = []
     if (can.repositories) {
       organisation.push({ key: 'repositories', href: `${base}/repositories`, icon: GitBranch })
+    }
+    if (can.teams) {
+      organisation.push({ key: 'teams', href: `${base}/teams`, icon: Users })
     }
     if (can.tokens) {
       organisation.push({ key: 'tokens', href: `${base}/tokens`, icon: KeyRound })

@@ -27,6 +27,8 @@ use App\Http\Controllers\Organisations\AuditLogController;
 use App\Http\Controllers\Organisations\RepositoriesController;
 use App\Http\Controllers\Organisations\RepositoryWebhookController;
 use App\Http\Controllers\Organisations\SourceAccountController;
+use App\Http\Controllers\Organisations\TeamMembersController;
+use App\Http\Controllers\Organisations\TeamsController;
 use App\Http\Controllers\PolicySimulatorController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\Projects\AccessBindingController;
@@ -385,6 +387,21 @@ Route::middleware(['auth', 'tenant'])
 
         // §8.22.5's chain, read-only, for `audit.read` (§17 P48 D3; RM-320).
         Route::get('audit', AuditLogController::class)->name('audit');
+
+        /*
+         * §8.2.3's teams (RM-320): read with `organisation.view`, changed
+         * with `organisation.team.manage` in §8.13.5's routine window, as
+         * the API splits them.
+         */
+        Route::get('teams', [TeamsController::class, 'index'])->name('teams.index');
+        Route::get('teams/{team}', [TeamsController::class, 'show'])->name('teams.show');
+        Route::middleware('stepup:'.Capability::OrganisationTeamManage->value)->group(function (): void {
+            Route::post('teams', [TeamsController::class, 'store'])->name('teams.store');
+            Route::patch('teams/{team}', [TeamsController::class, 'update'])->name('teams.update');
+            Route::delete('teams/{team}', [TeamsController::class, 'destroy'])->name('teams.destroy');
+            Route::post('teams/{team}/members', [TeamMembersController::class, 'store'])->name('teams.members.store');
+            Route::delete('teams/{team}/members/{member}', [TeamMembersController::class, 'destroy'])->name('teams.members.destroy');
+        });
 
         /*
          * §8.3's repositories, and the accounts they are read with (RM-39).

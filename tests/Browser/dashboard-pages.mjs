@@ -60,6 +60,7 @@ export function pagesFor(person) {
             `${org}/new-project`,
             `${org}/search?q=handbook`,
             `${org}/repositories`,
+            `${org}/teams`,
             `${org}/tokens`,
             `${org}/audit`,
             project,

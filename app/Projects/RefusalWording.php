@@ -51,6 +51,17 @@ final class RefusalWording
         return self::worded('dashboard.tokens.refused', $identifier);
     }
 
+    /**
+     * Why a team change was refused (`team.*`, §8.2.3).
+     *
+     * @param  string  $identifier  the refusal's stable identifier
+     * @return string the message-file sentence and the identifier
+     */
+    public static function team(string $identifier): string
+    {
+        return self::worded('dashboard.teams.refused', $identifier);
+    }
+
     private static function worded(string $group, string $identifier): string
     {
         $key = $group.'.'.str_replace('.', '_', $identifier);
