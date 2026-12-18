@@ -176,6 +176,42 @@ final class IndexCorpusTest extends TestCase
     }
 
     /**
+     * 🛑 `index-005` (§8.9.1): the document root holds an allowlist and
+     * nothing else.
+     *
+     * `index-003` names four files; this holds the directory, because the
+     * file that shadowed every site's `/favicon.ico` (RM-313) was a fifth
+     * name nobody had listed. `build/`, `hot` and `storage` are generated
+     * and git-ignored, and they are skipped: Vite's names are content-hashed
+     * under one prefix, and the other two exist only on a developer's machine.
+     */
+    public function test_corpus_index_005_the_document_root_holds_only_its_allowlist(): void
+    {
+        $case = $this->case('index-005');
+
+        $this->assertSame('8.9.1', $case['defends']);
+        $this->assertFileDoesNotExist(public_path('favicon.ico'), $case['note']);
+
+        $root = public_path();
+        $found = [];
+
+        /** @var \SplFileInfo $file */
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', substr($file->getPathname(), strlen($root) + 1));
+
+            if (preg_match('#^(build/|hot$|storage(/|$))#', $relative) === 1) {
+                continue;
+            }
+
+            $found[] = $relative;
+        }
+
+        sort($found);
+
+        $this->assertSame(['.htaccess', '.well-known/security.txt', 'index.php'], $found, $case['expect']);
+    }
+
+    /**
      * @return array{id: string, category: string, defends: string, input: string, expect: string, note: string}
      */
     private function case(string $id): array

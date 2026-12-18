@@ -6,6 +6,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title inertia>{{ config('app.name', 'DocUp') }}</title>
+    {{-- RM-313: DocUp's mark as the dashboard's tab icon, as a data: URI so it
+         is a file nowhere (DocUpMark says why that matters). A credential page
+         adds the installation's own favicon after it, which the browser
+         prefers. --}}
+    <link rel="icon" type="image/svg+xml" href="{{ \App\Branding\DocUpMark::favicon() }}">
     {{--
         🛑 §8.14.16 (D1-02): the response's CSP nonce, for the styles
         Inertia injects at runtime (its progress bar and error dialog). In the

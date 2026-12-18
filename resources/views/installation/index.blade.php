@@ -38,9 +38,8 @@
         <meta name="robots" content="noindex">
     @endunless
 
-    @if ($branding->faviconUrl !== null)
-        <link rel="icon" href="{{ $branding->faviconUrl }}">
-    @endif
+    {{-- RM-313: the installation's favicon, or DocUp's while it has none. --}}
+    <link rel="icon" href="{{ $branding->faviconUrl ?? \App\Branding\DocUpMark::favicon() }}">
 
     {{-- The installation's compiled theme: a `:root` block of `--docup-*`
          custom properties, with its own dark-scheme variants. The rules below
@@ -120,6 +119,16 @@
                      logo stands for. An empty alt would hide the only thing
                      identifying the page from a screen reader. --}}
                 <img class="docup-index__logo" src="{{ $branding->logoUrl }}" alt="{{ $branding->installationName }}">
+            @elseif (\App\Branding\DocUpMark::standsIn($branding->installationName))
+                {{-- RM-313: an installation with neither a logo nor a name of
+                     its own shows DocUp's logo in place of the word. Still the
+                     page's heading, and its alt text is the name it shows. --}}
+                <h1 class="docup-index__name">
+                    <picture>
+                        <source media="(prefers-color-scheme: dark)" srcset="{{ \App\Branding\DocUpMark::logoDark() }}">
+                        <img class="docup-index__logo" src="{{ \App\Branding\DocUpMark::logo() }}" alt="{{ $branding->installationName }}" data-docup-mark>
+                    </picture>
+                </h1>
             @else
                 <h1 class="docup-index__name">{{ $branding->installationName }}</h1>
             @endif
