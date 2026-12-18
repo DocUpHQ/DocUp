@@ -52,3 +52,37 @@ export function modalDialogs() {
     this.dispatchEvent(new Event('close'))
   }
 }
+
+/*
+ * What the component kit's menus and dialogs need that jsdom does not have
+ * (RM-323). They measure themselves to find where to open, and jsdom lays
+ * nothing out, so each of these stands in with an answer of "nothing".
+ */
+export function kitEnvironment() {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  Element.prototype.hasPointerCapture ??= () => false
+  Element.prototype.releasePointerCapture ??= () => {}
+  Element.prototype.scrollIntoView ??= () => {}
+}
+
+/**
+ * Open one of the kit's menus the way a keyboard does, with Enter. A pointer
+ * opens it too, on pointer-down, but jsdom has no PointerEvent to send; and
+ * the keyboard is the route that must never break (WCAG 2.1.1).
+ */
+export async function openMenu(trigger) {
+  trigger.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }))
+  await settle()
+}
+
+/**
+ * The alert dialog that is open, or null. The kit moves it to the end of
+ * `<body>`, outside the page, so it is looked for in the whole document.
+ */
+export function alertDialog() {
+  return document.body.querySelector('[role="alertdialog"]')
+}

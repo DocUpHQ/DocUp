@@ -2,16 +2,25 @@
   SPDX-FileCopyrightText: 2026 The DocUp contributors
   SPDX-License-Identifier: Apache-2.0
 
-  An organisation's front page (RM-318, §17 P48): its figures, and the latest
-  builds of the projects this person may see. The controller decides both.
+  An organisation's front page (RM-318, rebuilt on the kit by RM-323; §17
+  P48): its figures, and the latest builds of the projects this person may
+  see. The controller decides both.
 
-  A build's state is written out as well as coloured, so it never rests on
-  colour alone (WCAG 1.4.1).
+  A build's state is a word with an icon as well as a colour, so it never
+  rests on colour alone (WCAG 1.4.1).
 -->
 <script setup>
 import { Head, Link } from '@inertiajs/vue3'
+import { BookOpen, CircleX, Layers, Package } from '@lucide/vue'
 import { computed } from 'vue'
-import { fill } from '../../messages.js'
+import BuildState from '@/Components/BuildState.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PageHeader from '@/Components/PageHeader.vue'
+import PagePanel from '@/Components/PagePanel.vue'
+import { Button } from '@/Components/ui/button'
+import { Card } from '@/Components/ui/card'
+import { Table } from '@/Components/ui/table'
+import { fill } from '@/messages.js'
 
 const props = defineProps({
   organisation: { type: Object, required: true },
@@ -29,43 +38,33 @@ const cards = computed(() => [
     label: props.t.projects,
     value: props.stats.projects,
     note: fill(props.t.public_projects, { count: props.stats.public_projects }),
-    tone: 'bg-blue-50 text-blue-800',
-    icon: 'M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z',
+    icon: BookOpen,
   },
   {
     key: 'versions',
     label: props.t.versions,
     value: props.stats.versions,
-    note: null,
-    tone: 'bg-violet-50 text-violet-800',
-    icon: 'M6 3v12m0 0a3 3 0 1 0 0 6 3 3 0 0 0 0-6m12-6a3 3 0 1 0 0-6 3 3 0 0 0 0 6m0 0c0 6-12 3-12 9',
+    note: props.t.no_note,
+    icon: Layers,
   },
   {
     key: 'builds',
     label: fill(props.t.builds, days.value),
     value: props.stats.builds,
     note: `${fill(props.t.published, days.value)}: ${props.stats.published}`,
-    tone: 'bg-emerald-50 text-emerald-800',
-    icon: 'M4 7h16M4 12h16M4 17h10',
+    icon: Package,
   },
   {
     key: 'failed',
     label: fill(props.t.failed, days.value),
     value: props.stats.failed,
-    note: null,
-    tone: props.stats.failed > 0 ? 'bg-red-50 text-red-800' : 'bg-slate-100 text-slate-700',
-    icon: 'M12 8v5m0 3h.01M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0',
+    note: props.t.no_note,
+    icon: CircleX,
+    // Red only when there is something to look at: a red zero is an alarm
+    // with nothing behind it.
+    alarm: props.stats.failed > 0,
   },
 ])
-
-const STATE_TONES = {
-  queued: 'bg-slate-100 text-slate-800',
-  running: 'bg-blue-100 text-blue-900',
-  published: 'bg-emerald-100 text-emerald-900',
-  success_unpublished: 'bg-amber-100 text-amber-900',
-  failed: 'bg-red-100 text-red-900',
-  cancelled: 'bg-slate-100 text-slate-800',
-}
 
 function when(iso) {
   if (!iso) return ''
@@ -76,109 +75,71 @@ function when(iso) {
 
 <template>
   <Head :title="t.title" />
+  <PageBody>
+    <PageHeader :title="t.title" :intro="fill(t.intro, { organisation: organisation.name })">
+      <Button as-child>
+        <Link :href="`/o/${organisation.slug}/projects`">{{ t.all_projects }}</Link>
+      </Button>
+    </PageHeader>
 
-  <main class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-    <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-      <div class="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p class="text-xs font-semibold uppercase tracking-wider text-blue-800">
-            {{ organisation.name }}
-          </p>
-          <h1 class="mt-1 text-3xl font-semibold tracking-tight">{{ t.title }}</h1>
-          <p class="mt-2 text-slate-600">
-            {{ fill(t.intro, { organisation: organisation.name }) }}
-          </p>
-        </div>
-        <Link
-          :href="`/o/${organisation.slug}/projects`"
-          class="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-800"
-        >
-          {{ t.all_projects }}
-        </Link>
-      </div>
-
-      <ul class="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <li
-          v-for="card in cards"
-          :key="card.key"
-          class="flex items-start gap-4 rounded-xl border border-slate-200 bg-white p-5"
-          :data-stat="card.key"
-        >
-          <span
-            :class="['flex h-11 w-11 shrink-0 items-center justify-center rounded-lg', card.tone]"
-            aria-hidden="true"
-          >
-            <svg
-              class="h-6 w-6"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.75"
-              stroke-linecap="round"
-              stroke-linejoin="round"
+    <ul class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <li v-for="card in cards" :key="card.key" :data-stat="card.key">
+        <Card class="h-full gap-1.5 p-5">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-muted-foreground text-sm font-semibold">{{ card.label }}</p>
+            <span
+              :class="[
+                'flex size-9 shrink-0 items-center justify-center rounded-md',
+                card.alarm
+                  ? 'bg-destructive-subtle text-destructive'
+                  : 'bg-primary-subtle text-primary',
+              ]"
+              aria-hidden="true"
             >
-              <path :d="card.icon" />
-            </svg>
-          </span>
-          <div class="min-w-0">
-            <p class="text-sm text-slate-600">{{ card.label }}</p>
-            <p class="mt-1 text-2xl font-semibold tabular-nums">{{ card.value }}</p>
-            <p v-if="card.note" class="mt-1 text-xs text-slate-600">{{ card.note }}</p>
+              <component :is="card.icon" class="size-[1.125rem]" />
+            </span>
           </div>
-        </li>
-      </ul>
-    </section>
+          <p class="text-3xl leading-tight font-bold tabular-nums">{{ card.value }}</p>
+          <p class="text-muted-foreground text-sm">{{ card.note }}</p>
+        </Card>
+      </li>
+    </ul>
 
-    <section
-      class="mt-6 rounded-2xl border border-slate-200 bg-white shadow-sm"
-      aria-labelledby="recent-builds"
-    >
-      <h2 id="recent-builds" class="border-b border-slate-200 px-6 py-4 text-lg font-semibold">
-        {{ t.recent }}
-      </h2>
-
-      <p v-if="recent_builds.length === 0" class="px-6 py-8 text-slate-600">{{ t.recent_empty }}</p>
-
-      <div v-else class="overflow-x-auto">
-        <table class="w-full text-left text-sm">
-          <thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-600">
-            <tr>
-              <th scope="col" class="px-6 py-3 font-semibold">{{ t.project }}</th>
-              <th scope="col" class="px-6 py-3 font-semibold">{{ t.version }}</th>
-              <th scope="col" class="px-6 py-3 font-semibold">{{ t.state }}</th>
-              <th scope="col" class="px-6 py-3 font-semibold">{{ t.when }}</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-200">
-            <tr v-for="build in recent_builds" :key="build.id">
-              <td class="px-6 py-3 font-medium">
-                <Link
-                  :href="`/o/${organisation.slug}/projects/${build.project_slug}`"
-                  class="text-blue-800 underline"
-                >
-                  {{ build.project }}
-                </Link>
-              </td>
-              <td class="px-6 py-3">
-                <code>{{ build.version }}</code>
-              </td>
-              <td class="px-6 py-3">
-                <span
-                  :class="[
-                    'rounded-full px-2.5 py-1 text-xs font-semibold',
-                    STATE_TONES[build.state] ?? STATE_TONES.queued,
-                  ]"
-                >
-                  {{ t.states?.[build.state] ?? build.state }}
-                </span>
-              </td>
-              <td class="px-6 py-3 text-slate-600">
-                <time :datetime="build.at ?? undefined">{{ when(build.at) }}</time>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </main>
+    <PagePanel :title="t.recent" flush>
+      <p v-if="recent_builds.length === 0" class="text-muted-foreground p-5">
+        {{ t.recent_empty }}
+      </p>
+      <Table v-else :label="t.recent" class="min-w-[36rem]">
+        <thead>
+          <tr>
+            <th scope="col">{{ t.project }}</th>
+            <th scope="col">{{ t.version }}</th>
+            <th scope="col">{{ t.state }}</th>
+            <th scope="col">{{ t.when }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="build in recent_builds" :key="build.id">
+            <th scope="row">
+              <Link
+                :href="`/o/${organisation.slug}/projects/${build.project_slug}`"
+                class="text-primary font-semibold underline-offset-4 hover:underline"
+              >
+                {{ build.project }}
+              </Link>
+            </th>
+            <td>
+              <code class="font-mono">{{ build.version }}</code>
+            </td>
+            <td>
+              <BuildState :state="build.state" :labels="t.states" />
+            </td>
+            <td class="text-muted-foreground">
+              <time :datetime="build.at ?? undefined">{{ when(build.at) }}</time>
+            </td>
+          </tr>
+        </tbody>
+      </Table>
+    </PagePanel>
+  </PageBody>
 </template>

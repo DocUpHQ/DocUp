@@ -21,16 +21,12 @@
 -->
 <script setup>
 import { Head, useForm } from '@inertiajs/vue3'
-import { computed } from 'vue'
-import { themeVariables as installationThemeVariables } from '../../branding.js'
-// RM-313: DocUp's symbol, shown while the installation has neither a logo
-// nor a name of its own. Bundled by Vite, so it is served from the build
-// directory beside the dashboard's scripts under a content-hashed name, not
-// as a fixed path in the document root (App\Branding\DocUpMark says why).
-import docupSymbol from '../../../brand/docup-symbol.svg'
-import docupSymbolDark from '../../../brand/docup-symbol-dark.svg'
+import FormField from '@/Components/FormField.vue'
+import PageNotice from '@/Components/PageNotice.vue'
+import { Button } from '@/Components/ui/button'
+import CredentialFrame from '@/Layouts/CredentialFrame.vue'
 
-const props = defineProps({
+defineProps({
   installationName: { type: String, default: 'DocUp' },
   branding: { type: Object, required: true },
   locale: { type: String, default: 'en' },
@@ -39,16 +35,6 @@ const props = defineProps({
 })
 
 const form = useForm({ email: '', password: '' })
-
-// The installation theme's tokens as custom properties; branding.js says
-// why each is a light-dark() pair.
-const themeVariables = computed(() => installationThemeVariables(props.branding.tokens))
-
-// The name `brand.name` defaults to. An installation still called this has
-// branded nothing, so DocUp's mark stands beside the heading.
-const unbranded = computed(
-  () => !props.branding.logo && (props.branding.installation ?? props.installationName) === 'DocUp',
-)
 
 function submit() {
   form.post('/login', {
@@ -69,117 +55,63 @@ function submit() {
     <link v-if="branding.favicon" head-key="favicon" rel="icon" :href="branding.favicon" />
   </Head>
 
-  <div
-    class="flex min-h-screen items-center justify-center bg-[var(--docup-color-surface-page,#f8fafc)] px-4 dark:bg-slate-950"
-    :style="themeVariables"
-    data-installation-branding
+  <CredentialFrame
+    :title="branding.installation ?? installationName"
+    :intro="t.subtitle"
+    :branding="branding"
+    :installation-name="installationName"
   >
-    <main class="w-full max-w-sm">
-      <div class="mb-8 text-center">
-        <img
-          v-if="branding.logo"
-          :src="branding.logo"
-          :alt="branding.installation ?? installationName"
-          class="mx-auto mb-4 h-10 w-auto"
-          data-installation-logo
-        />
-        <!-- Decorative: the heading below already says "DocUp". -->
-        <picture v-else-if="unbranded">
-          <source media="(prefers-color-scheme: dark)" :srcset="docupSymbolDark" />
-          <img :src="docupSymbol" alt="" class="mx-auto mb-4 h-12 w-12" data-docup-mark />
-        </picture>
-        <h1 class="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-50">
-          {{ branding.installation ?? installationName }}
-        </h1>
-        <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          {{ t.subtitle }}
-        </p>
-      </div>
+    <PageNotice v-if="status" tone="success">{{ status }}</PageNotice>
 
-      <div
-        class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+    <form
+      class="flex flex-col gap-4"
+      method="post"
+      action="/login"
+      novalidate
+      @submit.prevent="submit"
+    >
+      <FormField
+        v-model="form.email"
+        :label="t.email"
+        name="email"
+        type="email"
+        autocomplete="username"
+        required
+        autofocus
+        :error="form.errors.email"
+      />
+      <FormField
+        v-model="form.password"
+        :label="t.password"
+        name="password"
+        type="password"
+        autocomplete="current-password"
+        required
+        :error="form.errors.password"
+      />
+
+      <!--
+        🛑 SPEC 8.14.12: the button wears the installation's brand colour
+        where it has one, and the kit's where it has none. The browser test
+        compares the two (RM-74).
+      -->
+      <Button
+        type="submit"
+        class="w-full bg-[var(--docup-color-brand-primary,var(--primary))] text-[var(--docup-color-brand-on-primary,var(--primary-foreground))] hover:bg-[var(--docup-color-brand-primary,var(--primary))] hover:opacity-90"
+        :disabled="form.processing"
       >
-        <p v-if="status" class="mb-4 text-sm text-green-700 dark:text-green-400" role="status">
-          {{ status }}
-        </p>
+        {{ t.submit }}
+      </Button>
+    </form>
 
-        <form class="space-y-4" method="post" action="/login" novalidate @submit.prevent="submit">
-          <div>
-            <label for="email" class="block text-sm font-medium text-slate-700 dark:text-slate-300">
-              {{ t.email }}
-            </label>
-            <input
-              id="email"
-              v-model="form.email"
-              name="email"
-              type="email"
-              autocomplete="username"
-              required
-              autofocus
-              :aria-invalid="form.errors.email ? 'true' : undefined"
-              :aria-describedby="form.errors.email ? 'email-error' : undefined"
-              class="mt-1 block w-full rounded-md border border-slate-500 px-3 py-2 text-slate-900 shadow-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:border-slate-500 dark:bg-slate-950 dark:text-slate-100"
-            />
-            <p
-              v-if="form.errors.email"
-              id="email-error"
-              class="mt-1 text-sm text-red-700 dark:text-red-400"
-              role="alert"
-            >
-              {{ form.errors.email }}
-            </p>
-          </div>
+    <p class="text-center text-sm">
+      <a href="/forgot-password" class="text-primary font-semibold underline underline-offset-4">
+        {{ t.forgot }}
+      </a>
+    </p>
 
-          <div>
-            <label
-              for="password"
-              class="block text-sm font-medium text-slate-700 dark:text-slate-300"
-            >
-              {{ t.password }}
-            </label>
-            <input
-              id="password"
-              v-model="form.password"
-              name="password"
-              type="password"
-              autocomplete="current-password"
-              required
-              :aria-invalid="form.errors.password ? 'true' : undefined"
-              :aria-describedby="form.errors.password ? 'password-error' : undefined"
-              class="mt-1 block w-full rounded-md border border-slate-500 px-3 py-2 text-slate-900 shadow-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 dark:border-slate-500 dark:bg-slate-950 dark:text-slate-100"
-            />
-            <p
-              v-if="form.errors.password"
-              id="password-error"
-              class="mt-1 text-sm text-red-700 dark:text-red-400"
-              role="alert"
-            >
-              {{ form.errors.password }}
-            </p>
-          </div>
-
-          <button
-            type="submit"
-            :disabled="form.processing"
-            class="w-full rounded-md bg-[var(--docup-color-brand-primary,#2563eb)] px-3 py-2 text-sm font-semibold text-[var(--docup-color-brand-on-primary,#ffffff)] shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {{ t.submit }}
-          </button>
-        </form>
-
-        <p class="mt-4 text-center text-sm">
-          <a
-            href="/forgot-password"
-            class="text-slate-600 underline hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
-          >
-            {{ t.forgot }}
-          </a>
-        </p>
-      </div>
-
-      <p class="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
-        {{ t.locale_label }}: <code>{{ locale }}</code>
-      </p>
-    </main>
-  </div>
+    <template #footer>
+      {{ t.locale_label }}: <code class="font-mono">{{ locale }}</code>
+    </template>
+  </CredentialFrame>
 </template>

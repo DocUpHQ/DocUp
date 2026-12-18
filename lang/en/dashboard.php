@@ -42,6 +42,7 @@ return [
         'state' => 'State',
         'when' => 'When',
         'all_projects' => 'All projects',
+        'no_note' => 'Across every project',
         'states' => [
             'queued' => 'Queued',
             'running' => 'Running',
@@ -58,13 +59,12 @@ return [
     */
     'home' => [
         'title' => 'Your organisations',
-        'intro' => 'Choose an organisation to open its projects.',
+        'intro' => 'Choose an organisation to open it.',
         'empty' => 'You do not hold a role in any organisation yet. An administrator of one can invite you.',
         // RM-316: the installation owner is the one person "an administrator can invite you" is wrong for.
         'empty_owner' => 'There is no organisation yet. As the owner of this installation, you create the first one with a command on the server, and become its administrator:',
         'empty_owner_command' => 'docker compose exec app php artisan docup:organisations:create <slug> "<Name>" --as=<your e-mail>',
         'empty_owner_next' => 'Then reload this page. The operator guide\'s "Your first project" page goes on from there.',
-        'open' => 'Open projects',
         'sign_out' => 'Sign out',
         'audit_export' => 'Audit export',
     ],
@@ -80,7 +80,13 @@ return [
         'to' => 'Up to, not including',
         'range_help' => 'Days are in UTC. Leave both empty for the whole log.',
         'submit' => 'Request export',
+        'request' => 'Request an export',
         'held' => 'Exports',
+        'states' => [
+            'pending' => 'Being written',
+            'ready' => 'Ready',
+            'failed' => 'Failed',
+        ],
         'none' => 'No exports are held. A finished export is deleted after a few days.',
         'state_pending' => 'Being written since :at',
         'state_ready' => 'Ready since :at',
@@ -95,6 +101,8 @@ return [
     */
     'access' => [
         'title' => 'Access — :project',
+        // The page's heading. The project's name is in the header above it.
+        'heading' => 'Access',
         'intro' => 'Who may read this project, and how they prove it.',
         'bindings_heading' => 'Authentication bindings',
         'col_name' => 'Name',
@@ -150,6 +158,7 @@ return [
         'expires' => 'Expires',
         'uses' => 'Uses',
         'col_status' => 'Status',
+        'col_actions' => 'Actions',
         'revoked' => 'revoked',
         'live' => 'live',
         'revoke' => 'Revoke',
@@ -307,6 +316,10 @@ return [
         'choose' => 'Choose…',
         'address' => 'From address (optional)',
         'surface' => 'Surface',
+        'surface_help' => 'Where the reader is asking: the pages, a download, search or the reader add-ons.',
+        'request' => 'Request',
+        'result' => 'Result',
+        'result_empty' => 'Choose a host, a path and an identity, then simulate. The answer appears here.',
         'simulate' => 'Simulate',
         'refused_deprovisioned' => 'That identity has been deprovisioned, so there is no reader to simulate.',
         'refused_unknown' => 'No such identity on this organisation.',
@@ -346,7 +359,20 @@ return [
     | One project's page (RM-71, §9.5.2).
     */
     'project' => [
-        'nav_label' => 'Project settings',
+        'nav_label' => 'Project pages',
+        'nav_overview' => 'Overview',
+        // The breadcrumb above the project's name (RM-323).
+        'trail_label' => 'You are here',
+        'trail_projects' => 'Projects',
+        'default_version' => 'Default version',
+        // A level as a label on its own. `levels` below is the same four as
+        // the end of a sentence, "open only to :level".
+        'level_names' => [
+            'public' => 'Public',
+            'authenticated' => 'Signed in',
+            'members' => 'Members',
+            'restricted' => 'Restricted',
+        ],
         'nav_access' => 'Access',
         'nav_search' => 'Search',
         'nav_policy_simulator' => 'Policy simulator',
@@ -354,6 +380,9 @@ return [
         'nav_theme' => 'Theme',
         'nav_reader_chrome' => 'Reader chrome',
         'visibility' => 'Visibility',
+        'who_can_read' => 'Who can read it',
+        'change_access' => 'Change',
+        'open_simulator' => 'Open the policy simulator',
         'levels' => [
             'public' => 'everyone',
             'authenticated' => 'anyone signed in',
@@ -407,8 +436,19 @@ return [
     */
     'projects' => [
         'title' => 'Projects',
+        'intro' => 'Every documentation site in :organisation. Open one to manage who can read it and how it looks.',
         'repositories' => 'Repositories',
         'empty' => 'No projects yet.',
+        'list' => 'All projects',
+        'count' => 'Projects: :count',
+        'col_project' => 'Project',
+        'col_visibility' => 'Visibility',
+        'col_default_version' => 'Default version',
+        'col_open' => 'Open',
+        'open' => 'Open',
+        'open_named' => 'Open :name',
+        'no_default_version' => 'Not set',
+        'hidden' => 'You cannot open this project',
     ],
 
     /*
@@ -548,6 +588,7 @@ return [
             'manual_required' => 'Has to be added by hand. Until then DocUp checks for changes regularly.',
             'failed' => 'Could not be set up. DocUp checks for changes regularly instead.',
         ],
+        'actions' => 'Actions',
         'set_up' => 'Set up the webhook',
         'set_up_named' => 'Set up the webhook of :name',
         'new_secret' => 'Make a new secret',

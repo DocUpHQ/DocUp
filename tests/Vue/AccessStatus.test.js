@@ -2,14 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, nextTick, reactive } from 'vue'
-import { modalDialogs, mount, projectNav } from './mount.js'
+import { defineComponent, h, nextTick, reactive } from 'vue'
+import { alertDialog, kitEnvironment, mount, projectNav, settle } from './mount.js'
 
 const remove = vi.fn()
 let errors = {}
 let formErrors = {}
 
 vi.mock('@inertiajs/vue3', () => ({
+  Link: {
+    props: { href: { type: String, default: '#' } },
+    setup:
+      (props, { slots }) =>
+      () =>
+        h('a', { href: props.href }, slots.default?.()),
+  },
   Head: defineComponent({ render: () => null }),
   router: { patch: vi.fn(), post: vi.fn(), delete: (...args) => remove(...args) },
   usePage: () => ({ props: { errors } }),
@@ -97,7 +104,7 @@ describe('Access page', () => {
     ['remove-rule-blocked', 'Remove blocked? Readers may get in.', '/access/policy/rules/r-2'],
     ['revoke-press', 'Revoke press?', '/access/share-links/s-1'],
   ])('asks before %s, and acts only on the second press', async (button, question, path) => {
-    modalDialogs()
+    kitEnvironment()
     page = await mount(Access, {
       ...props(null),
       bindings: [{ id: 'b-1', name: 'corp', type: 'oidc', state: 'active', probe: null }],
@@ -112,24 +119,32 @@ describe('Access page', () => {
     })
 
     const opener = page.el.querySelector(`[data-testid="${button}"]`)
-    const dialog = opener.parentElement.querySelector('dialog')
-    const [cancel, confirm] = dialog.querySelectorAll('button')
+    expect(alertDialog(), 'nothing is asked before the button is pressed').toBeNull()
 
     opener.click()
-    expect(dialog.open).toBe(true)
-    expect(dialog.getAttribute('role')).toBe('alertdialog')
-    expect(document.getElementById(dialog.getAttribute('aria-labelledby')).textContent).toBe(
-      question,
-    )
+    await settle()
+    const dialog = alertDialog()
+    const [cancel] = dialog.querySelectorAll('button')
+
+    // The dialog is named by what will be done and described by the question.
+    expect(
+      document.getElementById(dialog.getAttribute('aria-describedby')).textContent.trim(),
+    ).toBe(question)
+    expect(
+      document.getElementById(dialog.getAttribute('aria-labelledby')).textContent.trim(),
+    ).not.toBe('')
     expect(cancel.textContent.trim(), 'the safe answer comes first').toBe('Cancel')
 
     cancel.click()
-    expect(dialog.open).toBe(false)
+    await settle()
+    expect(alertDialog()).toBeNull()
     expect(remove).not.toHaveBeenCalled()
 
     opener.click()
-    confirm.click()
-    expect(dialog.open).toBe(false)
+    await settle()
+    alertDialog().querySelector('[data-testid="confirm"]').click()
+    await settle()
+    expect(alertDialog()).toBeNull()
     expect(remove).toHaveBeenCalledTimes(1)
     expect(remove.mock.calls[0][0]).toBe(`/o/acme/projects/guide${path}`)
   })

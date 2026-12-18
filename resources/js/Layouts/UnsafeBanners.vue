@@ -7,8 +7,9 @@
   banner no page renders tells an operator running with, say, the sandbox
   acknowledged away nothing. This is the default layout of every page
   (resources/js/app.js), so a new page cannot forget it. It also puts the
-  application shell (Layouts/AppShell.vue) round every signed-in page, below
-  the banners, so a banner is the first thing on the page.
+  application shell (Layouts/AppShell.vue) round every signed-in page. On a
+  page with no shell a banner is the first thing on it; inside the shell it is
+  the first thing in the page column, beside the sidebar.
 
   The text is the server's, unchanged: `UnsafeMode::banner()` names the
   variable that turned the mode on and how to turn it off. They are in English
@@ -26,23 +27,32 @@ const banners = computed(() => page.props.unsafeBanners ?? [])
 
 <template>
   <div>
-    <div
-      v-if="banners.length > 0"
-      role="alert"
-      lang="en"
-      data-unsafe-banners
-      class="bg-red-700 text-white"
-    >
-      <p
-        v-for="banner in banners"
-        :key="banner"
-        class="mx-auto max-w-5xl px-4 py-2 text-sm font-semibold"
-      >
-        {{ banner }}
-      </p>
-    </div>
-    <!-- RM-318: the application shell, on every signed-in page but sign-in's own. -->
-    <AppShell><slot /></AppShell>
+    <!--
+      RM-318, RM-323: the application shell, on every signed-in page but
+      sign-in's own. The banners go to the shell, which puts them at the top
+      of the page column: above the whole frame, their left end was under the
+      sidebar.
+    -->
+    <AppShell>
+      <template #banners>
+        <div
+          v-if="banners.length > 0"
+          role="alert"
+          lang="en"
+          data-unsafe-banners
+          class="bg-destructive text-destructive-foreground"
+        >
+          <p
+            v-for="banner in banners"
+            :key="banner"
+            class="mx-auto max-w-5xl px-4 py-2 text-sm font-semibold"
+          >
+            {{ banner }}
+          </p>
+        </div>
+      </template>
+      <slot />
+    </AppShell>
     <SessionWarning />
   </div>
 </template>

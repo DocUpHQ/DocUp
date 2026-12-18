@@ -3,8 +3,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import { computed, reactive } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
-import { fill } from '../../messages.js'
-import ProjectNav from '../../Components/ProjectNav.vue'
+import { CircleCheck, CircleDashed, CircleX, Play, TriangleAlert } from '@lucide/vue'
+import LabelledField from '@/Components/LabelledField.vue'
+import PageNotice from '@/Components/PageNotice.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PageHeader from '@/Components/PageHeader.vue'
+import PagePanel from '@/Components/PagePanel.vue'
+import ProjectFrame from '@/Components/ProjectFrame.vue'
+import { Button } from '@/Components/ui/button'
+import { Input } from '@/Components/ui/input'
+import { NativeSelect } from '@/Components/ui/native-select'
+import { fill } from '@/messages.js'
 
 const props = defineProps({
   organisation: { type: Object, required: true },
@@ -39,6 +48,8 @@ const props = defineProps({
 // §8.12.21's four surfaces, shown by their identifiers, which are not copy.
 const SURFACES = ['proxy', 'download', 'search', 'addons']
 const PATH_EXAMPLE = '/en/latest/guide/internal.html'
+// RFC 5737's documentation range: an example that is nobody's address.
+const ADDRESS_EXAMPLE = '198.51.100.4'
 
 const form = reactive({
   host: props.asked.host ?? props.hosts[0]?.host ?? '',
@@ -60,6 +71,17 @@ const verdict = computed(() => {
   return props.answer.decision.challenge ? 'challenge' : 'deny'
 })
 
+/*
+ * How each verdict looks. A word and an icon as well as a colour, so the
+ * answer never rests on colour alone (WCAG 1.4.1).
+ */
+const VERDICTS = {
+  allow: { classes: 'bg-success-subtle text-success', icon: CircleCheck },
+  deny: { classes: 'bg-destructive-subtle text-destructive', icon: CircleX },
+  challenge: { classes: 'bg-warning-subtle text-warning', icon: TriangleAlert },
+  unresolved: { classes: 'bg-muted text-muted-foreground', icon: CircleDashed },
+}
+
 // A GET, so the answer is linkable: see the route's own note. `replace` keeps
 // one history entry per question rather than one per keystroke of refinement.
 function ask() {
@@ -80,282 +102,282 @@ function ask() {
 
 <template>
   <Head :title="`${t.title} — ${project.name}`" />
+  <ProjectFrame :nav="nav" />
+  <PageBody>
+    <PageHeader :title="t.title" :intro="t.intro" />
 
-  <ProjectNav :nav="nav" />
+    <div class="flex flex-wrap items-start gap-6">
+      <!--
+        🛑 RM-323: every control here is the kit's, at one height, on one
+        grid. The first version sized each field by its own class and no two
+        agreed, which is what the maintainer saw.
+      -->
+      <PagePanel :title="t.request" class="min-w-0 flex-[3_1_28rem]">
+        <form class="flex flex-col gap-5" data-testid="simulator-form" @submit.prevent="ask">
+          <div class="flex flex-wrap gap-4">
+            <LabelledField v-slot="{ id }" :label="t.host" class="min-w-0 flex-[1_1_16rem]">
+              <NativeSelect :id="id" v-model="form.host" name="host">
+                <option v-for="host in hosts" :key="host.host" :value="host.host">
+                  {{ host.host }}{{ host.state === 'verified' ? '' : ` (${host.state})` }}
+                </option>
+              </NativeSelect>
+            </LabelledField>
+            <LabelledField v-slot="{ id }" :label="t.path" class="min-w-0 flex-[1_1_16rem]">
+              <Input
+                :id="id"
+                v-model="form.path"
+                class="font-mono"
+                name="path"
+                :placeholder="PATH_EXAMPLE"
+              />
+            </LabelledField>
+          </div>
 
-  <main class="mx-auto max-w-3xl p-8">
-    <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
-    <p class="mt-2 text-sm text-gray-600">
-      {{ t.intro }}
-    </p>
+          <div class="flex flex-wrap gap-4">
+            <LabelledField v-slot="{ id }" :label="t.identity" class="min-w-0 flex-[3_1_12rem]">
+              <NativeSelect :id="id" v-model="form.identity" name="identity">
+                <!-- 🛑 Anonymous first and selected by default: SPEC 19/40's
+                     observed failure mode is a project that is public without
+                     anybody meaning it, and this is the question that catches it. -->
+                <option value="anonymous">{{ t.anonymous }}</option>
+                <option value="reader">{{ t.reader }}</option>
+                <option value="member">{{ t.member }}</option>
+              </NativeSelect>
+            </LabelledField>
+            <LabelledField
+              v-if="form.identity !== 'anonymous'"
+              v-slot="{ id }"
+              :label="t.who"
+              class="min-w-0 flex-[2_1_10rem]"
+            >
+              <NativeSelect :id="id" v-model="form.subject" name="subject">
+                <option value="">{{ t.choose }}</option>
+                <option v-for="subject in subjects" :key="subject.uuid" :value="subject.uuid">
+                  {{ subject.label }}
+                </option>
+              </NativeSelect>
+            </LabelledField>
+            <!-- 🛑 Beside the identity, not inside it. SPEC 8.12.17 classifies
+                 `ip_allowlist` as a {gate} and never an identity: being on a
+                 network does not make somebody anybody. -->
+            <LabelledField v-slot="{ id }" :label="t.address" class="min-w-0 flex-[2_1_10rem]">
+              <Input
+                :id="id"
+                v-model="form.address"
+                class="font-mono"
+                name="address"
+                :placeholder="ADDRESS_EXAMPLE"
+              />
+            </LabelledField>
+          </div>
 
-    <form class="mt-8 space-y-4" data-testid="simulator-form" @submit.prevent="ask">
-      <div class="grid grid-cols-3 gap-4">
-        <label class="col-span-1 block text-sm">
-          <span class="text-gray-500">{{ t.host }}</span>
-          <select
-            v-model="form.host"
-            class="mt-1 w-full rounded border border-gray-500 text-sm"
-            name="host"
-          >
-            <option v-for="host in hosts" :key="host.host" :value="host.host">
-              {{ host.host }}{{ host.state === 'verified' ? '' : ` (${host.state})` }}
-            </option>
-          </select>
-        </label>
+          <LabelledField v-slot="{ id, describedBy }" :label="t.surface" :help="t.surface_help">
+            <div class="max-w-56">
+              <NativeSelect
+                :id="id"
+                v-model="form.surface"
+                name="surface"
+                :aria-describedby="describedBy"
+              >
+                <!-- SPEC 8.12.21's four. `search` legitimately answers differently
+                     while a project's search generation lags its policy. -->
+                <option v-for="surface in SURFACES" :key="surface" :value="surface">
+                  {{ surface }}
+                </option>
+              </NativeSelect>
+            </div>
+          </LabelledField>
 
-        <label class="col-span-2 block text-sm">
-          <span class="text-gray-500">{{ t.path }}</span>
-          <input
-            v-model="form.path"
-            class="mt-1 w-full rounded border border-gray-500 font-mono text-sm"
-            name="path"
-            :placeholder="PATH_EXAMPLE"
-          />
-        </label>
-      </div>
+          <div class="flex flex-wrap justify-end gap-3 border-t pt-5">
+            <Button type="submit" data-testid="simulate">
+              <Play aria-hidden="true" />
+              {{ t.simulate }}
+            </Button>
+          </div>
+        </form>
+      </PagePanel>
 
-      <div class="grid grid-cols-3 gap-4">
-        <label class="block text-sm">
-          <span class="text-gray-500">{{ t.identity }}</span>
-          <select
-            v-model="form.identity"
-            class="mt-1 w-full rounded border border-gray-500 text-sm"
-            name="identity"
-          >
-            <!-- 🛑 Anonymous first and selected by default: SPEC 19/40's
-                 observed failure mode is a project that is public without
-                 anybody meaning it, and this is the question that catches it. -->
-            <option value="anonymous">{{ t.anonymous }}</option>
-            <option value="reader">{{ t.reader }}</option>
-            <option value="member">{{ t.member }}</option>
-          </select>
-        </label>
-
-        <label v-if="form.identity !== 'anonymous'" class="block text-sm">
-          <span class="text-gray-500">{{ t.who }}</span>
-          <select
-            v-model="form.subject"
-            class="mt-1 w-full rounded border border-gray-500 text-sm"
-            name="subject"
-          >
-            <option value="">{{ t.choose }}</option>
-            <option v-for="subject in subjects" :key="subject.uuid" :value="subject.uuid">
-              {{ subject.label }}
-            </option>
-          </select>
-        </label>
-
-        <label class="block text-sm">
-          <!-- 🛑 Beside the identity, not inside it. SPEC 8.12.17 classifies
-               `ip_allowlist` as a {gate} and never an identity: being on a
-               network does not make somebody anybody. -->
-          <span class="text-gray-500">{{ t.address }}</span>
-          <input
-            v-model="form.address"
-            class="mt-1 w-full rounded border border-gray-500 font-mono text-sm"
-            name="address"
-            placeholder="198.51.100.4"
-          />
-        </label>
-      </div>
-
-      <div class="flex items-end gap-4">
-        <label class="block text-sm">
-          <span class="text-gray-500">{{ t.surface }}</span>
-          <select
-            v-model="form.surface"
-            class="mt-1 rounded border border-gray-500 text-sm"
-            name="surface"
-          >
-            <!-- SPEC 8.12.21's four. `search` legitimately answers differently
-                 while a project's search generation lags its policy. -->
-            <option v-for="surface in SURFACES" :key="surface" :value="surface">
-              {{ surface }}
-            </option>
-          </select>
-        </label>
-
-        <button
-          type="submit"
-          class="rounded bg-gray-900 px-4 py-2 text-sm font-medium text-white"
-          data-testid="simulate"
-        >
-          {{ t.simulate }}
-        </button>
-      </div>
-    </form>
-
-    <p
-      v-if="refused"
-      role="status"
-      class="mt-8 rounded bg-amber-50 p-4 text-sm text-amber-900"
-      data-testid="refused"
-    >
-      <!-- 🛑 Not a denial. The simulator could not be asked, which is a
-           statement about the identity and not about the policy. -->
-      {{ refused === 'identity_deprovisioned' ? t.refused_deprovisioned : t.refused_unknown }}
-    </p>
-
-    <section v-if="answer" class="mt-8" data-testid="answer">
-      <div
-        role="status"
-        class="rounded p-4"
-        :class="{
-          'bg-green-50 text-green-900': verdict === 'allow',
-          'bg-red-50 text-red-900': verdict === 'deny',
-          'bg-amber-50 text-amber-900': verdict === 'challenge',
-          'bg-gray-100 text-gray-700': verdict === 'unresolved',
-        }"
-      >
-        <p class="text-lg font-semibold" data-testid="verdict">
-          <template v-if="verdict === 'unresolved'">{{ t.unresolved }}</template>
-          <template v-else-if="verdict === 'allow'">{{ t.allowed }}</template>
-          <template v-else-if="verdict === 'challenge'">
-            {{ fill(t.challenged, { status: answer.decision.status }) }}
-          </template>
-          <template v-else>{{ fill(t.denied, { status: answer.decision.status }) }}</template>
+      <PagePanel :title="t.result" class="min-w-0 flex-[2_1_22rem]">
+        <p v-if="!answer && !refused" class="text-muted-foreground text-sm" data-testid="no-answer">
+          {{ t.result_empty }}
         </p>
 
-        <!-- The decision header's own vocabulary, so this page and a reader's
-             own response say the same thing in the same words. -->
-        <code class="mt-1 block text-xs" lang="en" data-testid="summary">{{ answer.summary }}</code>
-      </div>
+        <!-- 🛑 Not a denial. The simulator could not be asked, which is a
+             statement about the identity and not about the policy. -->
+        <PageNotice v-if="refused" tone="warning" data-testid="refused">
+          {{ refused === 'identity_deprovisioned' ? t.refused_deprovisioned : t.refused_unknown }}
+        </PageNotice>
 
-      <dl v-if="answer.resolved" class="mt-6 grid grid-cols-3 gap-2 text-sm">
-        <dt class="text-gray-500">{{ t.rule }}</dt>
-        <dd class="col-span-2" data-testid="rule">
-          <template v-if="answer.decision.rule">
+        <section v-if="answer" class="flex flex-col gap-5" data-testid="answer">
+          <div
+            role="status"
+            :class="['flex items-start gap-3 rounded-md px-4 py-3.5', VERDICTS[verdict].classes]"
+          >
+            <component
+              :is="VERDICTS[verdict].icon"
+              class="mt-0.5 size-6 shrink-0"
+              aria-hidden="true"
+            />
+            <div class="min-w-0">
+              <p class="text-base font-bold" data-testid="verdict">
+                <template v-if="verdict === 'unresolved'">{{ t.unresolved }}</template>
+                <template v-else-if="verdict === 'allow'">{{ t.allowed }}</template>
+                <template v-else-if="verdict === 'challenge'">
+                  {{ fill(t.challenged, { status: answer.decision.status }) }}
+                </template>
+                <template v-else>{{ fill(t.denied, { status: answer.decision.status }) }}</template>
+              </p>
+              <!-- The decision header's own vocabulary, so this page and a reader's
+                   own response say the same thing in the same words. -->
+              <code
+                class="mt-1 block font-mono text-xs break-all"
+                lang="en"
+                data-testid="summary"
+                >{{ answer.summary }}</code
+              >
+            </div>
+          </div>
+
+          <dl
+            v-if="answer.resolved"
+            class="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-2.5 text-sm [&_dd]:min-w-0 [&_dd]:break-words [&_dt]:text-muted-foreground"
+          >
+            <dt>{{ t.rule }}</dt>
+            <dd data-testid="rule">
+              <template v-if="answer.decision.rule">
+                {{
+                  fill(t.rule_matched, {
+                    position: answer.decision.rule.position,
+                    label: answer.decision.rule.label,
+                    effect: answer.decision.rule.allow ? t.allow : t.deny,
+                  })
+                }}
+              </template>
+              <template v-else>
+                <!-- SPEC 12.3's lattice can decide without a rule: see
+                     ReaderContext::strongestLeaf(). -->
+                {{ t.no_rule }}
+              </template>
+            </dd>
+
+            <dt>{{ t.satisfied_by }}</dt>
+            <dd data-testid="satisfied-by">
+              <template v-if="answer.decision.satisfied_by">
+                {{ answer.decision.satisfied_by
+                }}<template v-if="answer.decision.satisfied_by_binding">
+                  {{ fill(t.binding, { binding: answer.decision.satisfied_by_binding }) }}</template
+                >
+              </template>
+              <template v-else>{{ t.nothing }}</template>
+            </dd>
+
+            <dt>{{ t.reason }}</dt>
+            <dd>
+              <code class="font-mono text-xs">{{ answer.decision.reason }}</code>
+            </dd>
+
+            <dt>{{ t.level }}</dt>
+            <dd>
+              {{
+                fill(t.level_detail, {
+                  required: answer.decision.required,
+                  established: answer.decision.established,
+                })
+              }}
+            </dd>
+
+            <dt>{{ t.resolved_to }}</dt>
+            <dd>{{ answer.project_slug }} · {{ answer.language }}/{{ answer.version_slug }}</dd>
+
+            <!-- 🛑 The space SPEC 12.3's `path_patterns` are written in. An
+                 operator is at least as likely to have the wrong path space as
+                 the wrong rule. -->
+            <dt>{{ t.policy_path }}</dt>
+            <dd>
+              <code class="font-mono text-xs">{{
+                answer.mount_relative_path || t.mount_root
+              }}</code>
+            </dd>
+
+            <dt>{{ t.routed_by }}</dt>
+            <dd>
+              <code class="font-mono text-xs">{{ answer.route_rule }}</code>
+            </dd>
+
+            <template v-if="answer.identity_label">
+              <dt>{{ t.identity_label }}</dt>
+              <dd>
+                {{ answer.identity_label
+                }}<template v-if="answer.identity_groups.length">
+                  {{ fill(t.groups, { groups: answer.identity_groups.join(', ') })
+                  }}<span v-if="answer.identity_groups_lapsed" class="text-warning">
+                    {{ t.groups_lapsed }}</span
+                  ></template
+                >
+              </dd>
+            </template>
+
+            <dt>{{ t.publicly_cacheable }}</dt>
+            <dd>{{ answer.decision.publicly_cacheable ? t.yes : t.no }}</dd>
+          </dl>
+
+          <dl
+            v-else
+            class="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-2.5 text-sm [&_dd]:min-w-0 [&_dd]:break-words [&_dt]:text-muted-foreground"
+          >
+            <dt>{{ t.routed_by }}</dt>
+            <dd>
+              <code class="font-mono text-xs">{{ answer.route_rule }}</code>
+            </dd>
+            <template v-if="answer.redirect_to">
+              <dt>{{ t.redirects_to }}</dt>
+              <!-- 🛑 Reported, not followed: following it would answer about a
+                   different URL and label the answer with this one. -->
+              <dd>
+                <code class="font-mono text-xs">{{ answer.redirect_to }}</code>
+              </dd>
+            </template>
+            <template v-if="answer.rejection">
+              <dt>{{ t.because }}</dt>
+              <dd>
+                <code class="font-mono text-xs">{{ answer.rejection }}</code>
+              </dd>
+            </template>
+          </dl>
+
+          <!--
+            🛑 SPEC 8.12.25 is only useful if the operator can tell two denials
+            apart: "your policy refuses this identity" and "this identity was never
+            the one that rule is for". SPEC 9.1.4 stores a share link's and a reader
+            token's secret hashed, so no simulation can establish those leaves —
+            and saying so is the honest answer, not hand-building the leaf.
+          -->
+          <p
+            v-if="answer.unsimulatable.length"
+            class="bg-warning-subtle text-warning rounded-md p-4 text-sm"
+            data-testid="unsimulatable"
+          >
+            {{ t.unsimulatable_before }}
+            <strong>{{ answer.unsimulatable.join(', ') }}</strong>{{ t.unsimulatable_after }}
+          </p>
+
+          <!-- A shadow rule is the next edit's behaviour, visible before the edit —
+               which is the same reachability SPEC 8.12.22's nightly linter watches. -->
+          <p
+            v-if="answer.resolved && answer.decision.shadow_rule"
+            class="bg-primary-subtle text-foreground rounded-md p-4 text-sm"
+            data-testid="shadow-rule"
+          >
             {{
-              fill(t.rule_matched, {
-                position: answer.decision.rule.position,
-                label: answer.decision.rule.label,
-                effect: answer.decision.rule.allow ? t.allow : t.deny,
+              fill(t.shadow_rule, {
+                position: answer.decision.shadow_rule.position,
+                label: answer.decision.shadow_rule.label,
+                effect: answer.decision.shadow_rule.allow ? t.allow : t.deny,
               })
             }}
-          </template>
-          <template v-else>
-            <!-- SPEC 12.3's lattice can decide without a rule: see
-                 ReaderContext::strongestLeaf(). -->
-            {{ t.no_rule }}
-          </template>
-        </dd>
-
-        <dt class="text-gray-500">{{ t.satisfied_by }}</dt>
-        <dd class="col-span-2" data-testid="satisfied-by">
-          <template v-if="answer.decision.satisfied_by">
-            {{ answer.decision.satisfied_by
-            }}<template v-if="answer.decision.satisfied_by_binding">
-              {{ fill(t.binding, { binding: answer.decision.satisfied_by_binding }) }}</template
-            >
-          </template>
-          <template v-else>{{ t.nothing }}</template>
-        </dd>
-
-        <dt class="text-gray-500">{{ t.reason }}</dt>
-        <dd class="col-span-2">
-          <code class="text-xs">{{ answer.decision.reason }}</code>
-        </dd>
-
-        <dt class="text-gray-500">{{ t.level }}</dt>
-        <dd class="col-span-2">
-          {{
-            fill(t.level_detail, {
-              required: answer.decision.required,
-              established: answer.decision.established,
-            })
-          }}
-        </dd>
-
-        <dt class="text-gray-500">{{ t.resolved_to }}</dt>
-        <dd class="col-span-2">
-          {{ answer.project_slug }} · {{ answer.language }}/{{ answer.version_slug }}
-        </dd>
-
-        <!-- 🛑 The space SPEC 12.3's `path_patterns` are written in. An
-             operator is at least as likely to have the wrong path space as
-             the wrong rule. -->
-        <dt class="text-gray-500">{{ t.policy_path }}</dt>
-        <dd class="col-span-2">
-          <code class="text-xs">{{ answer.mount_relative_path || t.mount_root }}</code>
-        </dd>
-
-        <dt class="text-gray-500">{{ t.routed_by }}</dt>
-        <dd class="col-span-2">
-          <code class="text-xs">{{ answer.route_rule }}</code>
-        </dd>
-
-        <template v-if="answer.identity_label">
-          <dt class="text-gray-500">{{ t.identity_label }}</dt>
-          <dd class="col-span-2">
-            {{ answer.identity_label
-            }}<template v-if="answer.identity_groups.length">
-              {{ fill(t.groups, { groups: answer.identity_groups.join(', ') })
-              }}<span v-if="answer.identity_groups_lapsed" class="text-amber-700">
-                {{ t.groups_lapsed }}</span
-              ></template
-            >
-          </dd>
-        </template>
-
-        <dt class="text-gray-500">{{ t.publicly_cacheable }}</dt>
-        <dd class="col-span-2">{{ answer.decision.publicly_cacheable ? t.yes : t.no }}</dd>
-      </dl>
-
-      <dl v-else class="mt-6 grid grid-cols-3 gap-2 text-sm">
-        <dt class="text-gray-500">{{ t.routed_by }}</dt>
-        <dd class="col-span-2">
-          <code class="text-xs">{{ answer.route_rule }}</code>
-        </dd>
-
-        <template v-if="answer.redirect_to">
-          <dt class="text-gray-500">{{ t.redirects_to }}</dt>
-          <!-- 🛑 Reported, not followed: following it would answer about a
-               different URL and label the answer with this one. -->
-          <dd class="col-span-2">
-            <code class="text-xs">{{ answer.redirect_to }}</code>
-          </dd>
-        </template>
-
-        <template v-if="answer.rejection">
-          <dt class="text-gray-500">{{ t.because }}</dt>
-          <dd class="col-span-2">
-            <code class="text-xs">{{ answer.rejection }}</code>
-          </dd>
-        </template>
-      </dl>
-
-      <!--
-        🛑 SPEC 8.12.25 is only useful if the operator can tell two denials
-        apart: "your policy refuses this identity" and "this identity was never
-        the one that rule is for". SPEC 9.1.4 stores a share link's and a reader
-        token's secret hashed, so no simulation can establish those leaves —
-        and saying so is the honest answer, not hand-building the leaf.
-      -->
-      <p
-        v-if="answer.unsimulatable.length"
-        class="mt-6 rounded bg-amber-50 p-4 text-sm text-amber-900"
-        data-testid="unsimulatable"
-      >
-        {{ t.unsimulatable_before }}
-        <strong>{{ answer.unsimulatable.join(', ') }}</strong>{{ t.unsimulatable_after }}
-      </p>
-
-      <!-- A shadow rule is the next edit's behaviour, visible before the edit —
-           which is the same reachability SPEC 8.12.22's nightly linter watches. -->
-      <p
-        v-if="answer.resolved && answer.decision.shadow_rule"
-        class="mt-4 rounded bg-blue-50 p-4 text-sm text-blue-900"
-        data-testid="shadow-rule"
-      >
-        {{
-          fill(t.shadow_rule, {
-            position: answer.decision.shadow_rule.position,
-            label: answer.decision.shadow_rule.label,
-            effect: answer.decision.shadow_rule.allow ? t.allow : t.deny,
-          })
-        }}
-      </p>
-    </section>
-  </main>
+          </p>
+        </section>
+      </PagePanel>
+    </div>
+  </PageBody>
 </template>

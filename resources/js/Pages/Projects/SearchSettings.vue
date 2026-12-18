@@ -4,10 +4,16 @@
 
 import { Head } from '@inertiajs/vue3'
 import { computed } from 'vue'
-import CodedText from '../../Components/CodedText.vue'
-import { fill } from '../../messages.js'
-import ProjectNav from '../../Components/ProjectNav.vue'
-import ScrollTable from '../../Components/ScrollTable.vue'
+import { Check, X } from '@lucide/vue'
+import CodedText from '@/Components/CodedText.vue'
+import PageNotice from '@/Components/PageNotice.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PageHeader from '@/Components/PageHeader.vue'
+import PagePanel from '@/Components/PagePanel.vue'
+import ProjectFrame from '@/Components/ProjectFrame.vue'
+import StatusLine from '@/Components/StatusLine.vue'
+import { Table } from '@/Components/ui/table'
+import { fill } from '@/messages.js'
 
 const props = defineProps({
   project: { type: Object, required: true },
@@ -55,64 +61,95 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
 <template>
   <Head :title="`${t.title} — ${project.name}`" />
 
-  <ProjectNav :nav="nav" />
+  <ProjectFrame :nav="nav" />
 
-  <main class="mx-auto max-w-3xl p-8">
-    <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
-    <p class="mt-2 text-sm text-gray-600">
-      {{ t.intro_before }} <strong>{{ project.name }}</strong>{{ t.intro_after }}
-    </p>
+  <PageBody>
+    <PageHeader :title="t.title" :intro="`${t.intro_before} ${project.name}${t.intro_after}`" />
 
-    <!-- ──────────────────────────────────────────── SPEC 8.12.21's state -->
-    <section class="mt-8" data-testid="search-state">
-      <h2 class="text-lg font-medium">{{ t.state }}</h2>
+    <div class="grid items-start gap-6 lg:grid-cols-2">
+      <!-- ──────────────────────────────────────────── SPEC 8.12.21's state -->
+      <PagePanel :title="t.state" data-testid="search-state">
+        <PageNotice
+          v-if="indexState === 'disabled'"
+          tone="warning"
+          role="note"
+          :title="t.disabled_title"
+          data-testid="search-disabled"
+        >
+          {{
+            fill(t.disabled_detail, {
+              built: generations.built_under_policy_generation,
+              current: generations.policy_generation,
+            })
+          }}
+        </PageNotice>
 
-      <p
-        v-if="indexState === 'disabled'"
-        class="mt-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
-        data-testid="search-disabled"
-      >
-        <strong>{{ t.disabled_title }}</strong>
-        {{
-          fill(t.disabled_detail, {
-            built: generations.built_under_policy_generation,
-            current: generations.policy_generation,
-          })
-        }}
-      </p>
+        <StatusLine
+          v-else-if="indexState === 'never-indexed'"
+          tone="neutral"
+          class="text-sm"
+          data-testid="search-never-indexed"
+        >
+          {{ t.never_indexed }}
+        </StatusLine>
 
-      <p
-        v-else-if="indexState === 'never-indexed'"
-        class="mt-2 rounded border border-gray-300 bg-gray-50 p-3 text-sm text-gray-700"
-        data-testid="search-never-indexed"
-      >
-        {{ t.never_indexed }}
-      </p>
+        <StatusLine v-else tone="success" class="text-sm" data-testid="search-live">
+          {{ t.indexed }}
+          <time v-if="generations.indexed_at" :datetime="generations.indexed_at">
+            {{ generations.indexed_at }}
+          </time>
+          <span v-else>{{ t.unrecorded_time }}</span>
+          {{
+            fill(t.indexed_detail, {
+              sections: generations.section_count.toLocaleString(),
+              generation: generations.search_generation,
+            })
+          }}
+        </StatusLine>
+      </PagePanel>
 
-      <p v-else class="mt-2 text-sm text-gray-700" data-testid="search-live">
-        {{ t.indexed }}
-        <time v-if="generations.indexed_at" :datetime="generations.indexed_at">
-          {{ generations.indexed_at }}
-        </time>
-        <span v-else>{{ t.unrecorded_time }}</span>
-        {{
-          fill(t.indexed_detail, {
-            sections: generations.section_count.toLocaleString(),
-            generation: generations.search_generation,
-          })
-        }}
-      </p>
-    </section>
+      <!-- ───────────────────────────────── SPEC 8.16.1's threshold -->
+      <PagePanel :title="t.engine_title" data-testid="search-engine">
+        <p class="text-sm">
+          {{ engine.label }} —
+          <span v-if="engine.needs_a_service">{{ t.needs_service }}</span>
+          <span v-else>{{ t.no_service }}</span>.
+          <span
+            v-if="!engine.reachable"
+            class="text-destructive font-semibold"
+            data-testid="engine-unreachable"
+          >
+            {{ t.unreachable }}
+          </span>
+        </p>
+
+        <PageNotice
+          v-if="engine.above_threshold"
+          tone="warning"
+          role="note"
+          class="mt-4"
+          data-testid="engine-threshold"
+        >
+          {{
+            fill(t.threshold, {
+              sections: engine.sections.toLocaleString(),
+              threshold: engine.threshold.toLocaleString(),
+            })
+          }}
+        </PageNotice>
+      </PagePanel>
+    </div>
 
     <!-- ───────────────────────────────── SPEC 8.16.2, the whole point -->
-    <section class="mt-8" data-testid="search-limits">
-      <h2 class="text-lg font-medium">{{ t.limits_title }}</h2>
-      <p class="mt-2 text-sm text-gray-600">
-        <strong>{{ limits.driver_label }}</strong>{{ t.limits_intro }}
-      </p>
+    <PagePanel :title="t.limits_title" flush data-testid="search-limits">
+      <template #intro>
+        <strong class="text-foreground">{{ limits.driver_label }}</strong>{{ t.limits_intro }}
+      </template>
 
-      <dl class="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
-        <dt class="text-gray-500">{{ t.shortest_word }}</dt>
+      <dl
+        class="grid grid-cols-[minmax(10rem,auto)_1fr] gap-x-6 gap-y-2.5 p-5 text-sm [&_dt]:text-muted-foreground"
+      >
+        <dt>{{ t.shortest_word }}</dt>
         <dd data-testid="min-token-size">
           {{
             fill(limits.min_token_size === 1 ? t.characters_one : t.characters_many, {
@@ -121,18 +158,18 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
           }}
         </dd>
 
-        <dt class="text-gray-500">{{ t.stopwords }}</dt>
+        <dt>{{ t.stopwords }}</dt>
         <dd data-testid="stopword-count">
           {{ limits.stopword_count }}
-          <span v-if="limits.stopword_table" class="text-gray-500">
+          <span v-if="limits.stopword_table" class="text-muted-foreground">
             {{ fill(t.stopwords_from, { table: limits.stopword_table }) }}
           </span>
         </dd>
 
-        <dt class="text-gray-500">{{ t.stemming }}</dt>
+        <dt>{{ t.stemming }}</dt>
         <dd>{{ limits.stemming ? t.yes : t.no }}</dd>
 
-        <dt class="text-gray-500">{{ t.typo }}</dt>
+        <dt>{{ t.typo }}</dt>
         <dd>{{ limits.typo_tolerance ? t.yes : t.no }}</dd>
       </dl>
 
@@ -141,153 +178,122 @@ const supported = computed(() => props.capabilities.filter((row) => row.supporte
            every example a well-meaning author reaches for (api, ssl, jwt) works
            and the surprise is never met until a reader reports it. ADR 0004
            calls "Why can't I find go?" the real first support question. -->
-      <ScrollTable :label="t.examples_caption">
-        <table class="mt-6 w-full text-left text-sm" data-testid="search-illustrations">
+      <div class="border-t">
+        <Table :label="t.examples_caption" class="min-w-[36rem]" data-testid="search-illustrations">
           <caption class="sr-only">
             {{
               t.examples_caption
             }}
           </caption>
           <thead>
-            <tr class="border-b text-gray-500">
-              <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_searching }}</th>
-              <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_returns }}</th>
-              <th scope="col" class="py-1 font-medium">{{ t.col_why }}</th>
+            <tr>
+              <th scope="col">{{ t.col_searching }}</th>
+              <th scope="col">{{ t.col_returns }}</th>
+              <th scope="col">{{ t.col_why }}</th>
             </tr>
           </thead>
           <tbody>
-            <tr
-              v-for="row in limits.illustrations"
-              :key="row.term"
-              class="border-b border-gray-100 align-top"
-            >
-              <th scope="row" class="py-2 pr-4 font-mono font-normal">{{ row.term }}</th>
-              <td class="py-2 pr-4">{{ row.outcome }}</td>
-              <td class="py-2 text-gray-600">
+            <tr v-for="row in limits.illustrations" :key="row.term">
+              <th scope="row" class="font-mono">{{ row.term }}</th>
+              <td>{{ row.outcome }}</td>
+              <td class="text-muted-foreground">
                 {{ row.why }}
                 <!-- 🛑 A measurement is labelled as one. ADR 0004's figure was
                    measured at 200,000 sections and no page render can repeat
                    it; presenting it as a live reading would over-claim a
                    precision this page does not have. -->
-                <span v-if="!row.live" class="text-gray-500">{{ t.measured }}</span>
+                <span v-if="!row.live">{{ t.measured }}</span>
               </td>
             </tr>
           </tbody>
-        </table>
-      </ScrollTable>
-    </section>
+        </Table>
+      </div>
+    </PagePanel>
 
-    <!-- ──────────────────────────── SPEC 8.16.12's capability matrix -->
-    <section class="mt-8" data-testid="search-capabilities">
-      <h2 class="text-lg font-medium">{{ t.syntax_title }}</h2>
-      <p class="mt-2 text-sm text-gray-600">
-        <CodedText :text="t.syntax_intro" />
-      </p>
+    <div class="grid items-start gap-6 lg:grid-cols-2">
+      <!-- ──────────────────────────── SPEC 8.16.12's capability matrix -->
+      <PagePanel :title="t.syntax_title" data-testid="search-capabilities">
+        <template #intro><CodedText :text="t.syntax_intro" /></template>
 
-      <ul class="mt-4 space-y-1 text-sm">
-        <li v-for="row in supported" :key="row.capability" class="text-gray-700">
-          <span aria-hidden="true">✓</span>
-          <span class="sr-only">{{ t.supported }}</span>
-          {{ row.label }}
-        </li>
-      </ul>
+        <ul class="flex flex-col gap-2 text-sm">
+          <li v-for="row in supported" :key="row.capability" class="flex items-start gap-2">
+            <Check class="text-success mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>
+              <span class="sr-only">{{ t.supported }}</span>
+              {{ row.label }}
+            </span>
+          </li>
+        </ul>
 
-      <ul class="mt-4 space-y-2 text-sm" data-testid="search-unsupported">
-        <li v-for="row in unsupported" :key="row.capability" class="text-gray-600">
-          <span aria-hidden="true">✗</span>
-          <span class="sr-only">{{ t.not_supported }}</span>
-          <strong class="font-medium">{{ row.label }}</strong>
-          <span v-if="row.note"> — {{ row.note }}</span>
-        </li>
-      </ul>
-    </section>
+        <ul class="mt-4 flex flex-col gap-2 border-t pt-4 text-sm" data-testid="search-unsupported">
+          <li v-for="row in unsupported" :key="row.capability" class="flex items-start gap-2">
+            <X class="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>
+              <span class="sr-only">{{ t.not_supported }}</span>
+              <strong class="font-semibold">{{ row.label }}</strong>
+              <span v-if="row.note" class="text-muted-foreground [&_code]:font-mono">
+                — <CodedText :text="row.note"
+              /></span>
+            </span>
+          </li>
+        </ul>
+      </PagePanel>
+
+      <!-- ────────────────────────────────────── SPEC 8.16.3's ranking -->
+      <PagePanel :title="t.ranking_title" data-testid="search-ranking">
+        <template #intro>
+          <CodedText :text="t.ranking_intro" />
+          <!-- The space is written out: one between two tags is dropped. -->
+          <span v-if="!ranking.declared">{{ ' ' }}<CodedText :text="t.ranking_defaults" /></span>
+        </template>
+
+        <ul v-if="ranking.ranking.length" class="flex flex-col gap-1 font-mono text-sm">
+          <li v-for="row in ranking.ranking" :key="row.pattern" class="break-all">
+            {{ row.pattern }} → {{ row.rank > 0 ? '+' : '' }}{{ row.rank }}
+          </li>
+        </ul>
+        <p v-else class="text-muted-foreground text-sm">{{ t.no_ranking }}</p>
+
+        <p class="text-muted-foreground mt-4 border-t pt-4 text-sm">
+          {{ t.never_indexed_patterns }}
+        </p>
+        <ul class="mt-2 flex flex-col gap-1 font-mono text-sm">
+          <li v-for="pattern in ranking.ignore" :key="pattern" class="break-all">{{ pattern }}</li>
+        </ul>
+      </PagePanel>
+    </div>
 
     <!-- ─────────────────────────────────── SPEC 8.16.9's three channels -->
-    <section class="mt-8" data-testid="search-versions">
-      <h2 class="text-lg font-medium">{{ t.indexed_title }}</h2>
-      <p class="mt-2 text-sm text-gray-600">
-        <CodedText :text="t.indexed_intro" />
-      </p>
+    <PagePanel :title="t.indexed_title" flush data-testid="search-versions">
+      <template #intro><CodedText :text="t.indexed_intro" /></template>
 
-      <ScrollTable :label="t.indexed_title">
-        <table class="mt-4 w-full text-left text-sm">
-          <thead>
-            <tr class="border-b text-gray-500">
-              <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_channel }}</th>
-              <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_version }}</th>
-              <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_extracted }}</th>
-              <th scope="col" class="py-1 pr-4 font-medium">{{ t.col_sections }}</th>
-              <th scope="col" class="py-1 font-medium">{{ t.col_skipped }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in versions" :key="row.channel" class="border-b border-gray-100">
-              <th scope="row" class="py-2 pr-4 font-mono font-normal">{{ row.channel }}</th>
-              <td class="py-2 pr-4">
-                {{ row.slug ?? '—' }}
-                <span v-if="row.slug && !row.indexed" class="text-amber-700">
-                  {{ t.not_indexed }}
-                </span>
-              </td>
-              <td class="py-2 pr-4">{{ row.report?.extracted_from ?? '—' }}</td>
-              <td class="py-2 pr-4">{{ row.report?.sections ?? '—' }}</td>
-              <!-- A skipped page is a page that is not findable, so it is a
+      <Table :label="t.indexed_title" class="min-w-[40rem]">
+        <thead>
+          <tr>
+            <th scope="col">{{ t.col_channel }}</th>
+            <th scope="col">{{ t.col_version }}</th>
+            <th scope="col">{{ t.col_extracted }}</th>
+            <th scope="col">{{ t.col_sections }}</th>
+            <th scope="col">{{ t.col_skipped }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in versions" :key="row.channel">
+            <th scope="row" class="font-mono">{{ row.channel }}</th>
+            <td>
+              {{ row.slug ?? '—' }}
+              <span v-if="row.slug && !row.indexed" class="text-warning font-semibold">
+                {{ t.not_indexed }}
+              </span>
+            </td>
+            <td>{{ row.report?.extracted_from ?? '—' }}</td>
+            <td>{{ row.report?.sections ?? '—' }}</td>
+            <!-- A skipped page is a page that is not findable, so it is a
                  number an operator needs rather than a detail. -->
-              <td class="py-2">{{ row.report?.skipped ?? '—' }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </ScrollTable>
-    </section>
-
-    <!-- ────────────────────────────────────── SPEC 8.16.3's ranking -->
-    <section class="mt-8" data-testid="search-ranking">
-      <h2 class="text-lg font-medium">{{ t.ranking_title }}</h2>
-      <p class="mt-2 text-sm text-gray-600">
-        <CodedText :text="t.ranking_intro" />
-        <span v-if="!ranking.declared">
-          <CodedText :text="t.ranking_defaults" />
-        </span>
-      </p>
-
-      <ul v-if="ranking.ranking.length" class="mt-3 space-y-1 font-mono text-sm">
-        <li v-for="row in ranking.ranking" :key="row.pattern">
-          {{ row.pattern }} → {{ row.rank > 0 ? '+' : '' }}{{ row.rank }}
-        </li>
-      </ul>
-      <p v-else class="mt-3 text-sm text-gray-500">{{ t.no_ranking }}</p>
-
-      <p class="mt-4 text-sm text-gray-500">{{ t.never_indexed_patterns }}</p>
-      <ul class="mt-1 space-y-1 font-mono text-sm">
-        <li v-for="pattern in ranking.ignore" :key="pattern">{{ pattern }}</li>
-      </ul>
-    </section>
-
-    <!-- ───────────────────────────────── SPEC 8.16.1's threshold -->
-    <section class="mt-8" data-testid="search-engine">
-      <h2 class="text-lg font-medium">{{ t.engine_title }}</h2>
-
-      <p class="mt-2 text-sm text-gray-700">
-        {{ engine.label }} —
-        <span v-if="engine.needs_a_service">{{ t.needs_service }}</span>
-        <span v-else>{{ t.no_service }}</span>.
-        <span v-if="!engine.reachable" class="text-red-700" data-testid="engine-unreachable">
-          {{ t.unreachable }}
-        </span>
-      </p>
-
-      <p
-        v-if="engine.above_threshold"
-        class="mt-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
-        data-testid="engine-threshold"
-      >
-        {{
-          fill(t.threshold, {
-            sections: engine.sections.toLocaleString(),
-            threshold: engine.threshold.toLocaleString(),
-          })
-        }}
-      </p>
-    </section>
-  </main>
+            <td>{{ row.report?.skipped ?? '—' }}</td>
+          </tr>
+        </tbody>
+      </Table>
+    </PagePanel>
+  </PageBody>
 </template>

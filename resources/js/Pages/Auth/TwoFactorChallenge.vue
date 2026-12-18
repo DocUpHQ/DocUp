@@ -3,10 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Head, useForm } from '@inertiajs/vue3'
-import FormField from '../../Components/FormField.vue'
+import FormField from '@/Components/FormField.vue'
+import { Button } from '@/Components/ui/button'
+import CredentialFrame from '@/Layouts/CredentialFrame.vue'
 
-// Plain by intention: §8.14 makes branding a closed registry of design tokens,
-// and anything invented here would sit outside it. The form posts to Fortify's
+// DocUp's own dashboard theme, from the kit (RM-323). §8.14's tokens are the
+// tenant's, a closed registry, and nothing here is one of them. The form posts to Fortify's
 // own handler, which owns the check and the §8.13.5 throttling.
 defineProps({
   installationName: { type: String, required: true },
@@ -22,12 +24,9 @@ const submit = () => form.post('/two-factor-challenge', { onFinish: () => form.r
 <template>
   <Head :title="t.title" />
 
-  <main class="mx-auto max-w-sm p-8">
-    <h1 class="text-xl font-semibold">{{ t.title }}</h1>
-    <p class="mt-2 text-sm text-gray-600">{{ t.intro }}</p>
-
+  <CredentialFrame :title="t.title" :intro="t.intro" :installation-name="installationName">
     <form
-      class="mt-6 space-y-4"
+      class="flex flex-col gap-4"
       method="post"
       action="/two-factor-challenge"
       novalidate
@@ -37,14 +36,19 @@ const submit = () => form.post('/two-factor-challenge', { onFinish: () => form.r
         v-model="form.code"
         :label="t.code"
         name="code"
+        class="[&_input]:font-mono"
         inputmode="numeric"
         autocomplete="one-time-code"
         :error="form.errors.code"
       />
 
       <details class="text-sm" :open="Boolean(form.errors.recovery_code)">
-        <summary class="cursor-pointer text-gray-600">{{ t.recovery_prompt }}</summary>
-        <div class="mt-2">
+        <summary
+          class="text-primary inline-flex min-h-11 cursor-pointer items-center font-semibold"
+        >
+          {{ t.recovery_prompt }}
+        </summary>
+        <div class="mt-1">
           <FormField
             v-model="form.recovery_code"
             :label="t.recovery_code"
@@ -55,13 +59,7 @@ const submit = () => form.post('/two-factor-challenge', { onFinish: () => form.r
         </div>
       </details>
 
-      <button
-        type="submit"
-        :disabled="form.processing"
-        class="w-full rounded bg-gray-900 px-3 py-2 text-white disabled:opacity-60"
-      >
-        {{ t.submit }}
-      </button>
+      <Button type="submit" class="w-full" :disabled="form.processing">{{ t.submit }}</Button>
     </form>
-  </main>
+  </CredentialFrame>
 </template>

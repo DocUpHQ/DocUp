@@ -6,8 +6,9 @@
 declare(strict_types=1);
 
 /*
-| The dashboard's application shell (RM-318, §17 P48): the sidebar, the top
-| bar and the account menu, on every signed-in page.
+| The dashboard's application shell (RM-318, RM-323, §17 P48): the sidebar,
+| the top bar, the appearance menu and the account menu, on every signed-in
+| page.
 */
 return [
     'skip' => 'Skip to content',
@@ -16,6 +17,10 @@ return [
     'collapse' => 'Collapse the sidebar',
     'expand' => 'Expand the sidebar',
     'main_navigation' => 'Main',
+    // What a screen reader hears when the narrow screen's menu opens.
+    'navigation' => 'Menu',
+    'navigation_description' => 'The pages of the dashboard you can open.',
+    'content' => 'Content',
     'organisation' => 'Organisation',
     'switch' => 'Switch organisation',
     'no_organisation' => 'No organisation chosen',
@@ -29,4 +34,9 @@ return [
     'account_menu' => 'Account menu',
     'account' => 'Your account',
     'sign_out' => 'Sign out',
+    // The appearance menu. `system` is the absence of a choice.
+    'theme' => 'Appearance',
+    'theme_system' => 'Match the system',
+    'theme_light' => 'Light',
+    'theme_dark' => 'Dark',
 ];

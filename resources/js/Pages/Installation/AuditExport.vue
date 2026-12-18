@@ -10,13 +10,23 @@
   file, which Inertia would try to read as a page.
 -->
 <script setup>
-import { Head, Link, useForm } from '@inertiajs/vue3'
-import { fill } from '../../messages.js'
+import { Head, useForm } from '@inertiajs/vue3'
+import { Download } from '@lucide/vue'
+import FormField from '@/Components/FormField.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PageHeader from '@/Components/PageHeader.vue'
+import PagePanel from '@/Components/PagePanel.vue'
+import StatusBadge from '@/Components/StatusBadge.vue'
+import { Button } from '@/Components/ui/button'
+import { fill } from '@/messages.js'
 
 defineProps({
   exports: { type: Array, default: () => [] },
   t: { type: Object, required: true },
 })
+
+/* How each export's state looks. The sentence beside it says the same in words. */
+const TONES = { ready: 'success', failed: 'danger' }
 
 const form = useForm({ from: '', to: '' })
 const ask = () => form.post('/installation/audit-export', { onSuccess: () => form.reset() })
@@ -25,76 +35,67 @@ const ask = () => form.post('/installation/audit-export', { onSuccess: () => for
 <template>
   <Head :title="t.title" />
 
-  <main class="mx-auto max-w-3xl p-8">
-    <p class="text-sm">
-      <Link href="/dashboard" class="text-blue-700 underline">{{ t.back }}</Link>
-    </p>
-    <h1 class="mt-2 text-2xl font-semibold text-slate-900">{{ t.title }}</h1>
-    <p class="mt-2 text-sm text-slate-600">{{ t.intro }}</p>
+  <PageBody width="narrow">
+    <PageHeader :title="t.title" :intro="t.intro" />
 
-    <form class="mt-6 flex flex-wrap items-end gap-4" @submit.prevent="ask">
-      <label class="block text-sm font-medium text-slate-900">
-        {{ t.from }}
-        <input
-          v-model="form.from"
-          type="date"
-          name="from"
-          :aria-invalid="form.errors.from ? 'true' : undefined"
-          :aria-describedby="form.errors.from ? 'from-error' : undefined"
-          class="mt-1 block rounded border border-slate-500 px-3 py-2"
-        />
-      </label>
-      <label class="block text-sm font-medium text-slate-900">
-        {{ t.to }}
-        <input
-          v-model="form.to"
-          type="date"
-          name="to"
-          :aria-invalid="form.errors.to ? 'true' : undefined"
-          :aria-describedby="form.errors.to ? 'to-error' : undefined"
-          class="mt-1 block rounded border border-slate-500 px-3 py-2"
-        />
-      </label>
-      <button
-        type="submit"
-        :disabled="form.processing"
-        class="rounded bg-gray-900 px-4 py-2 text-white"
-      >
-        {{ t.submit }}
-      </button>
-    </form>
-    <p v-if="form.errors.from" id="from-error" role="alert" class="mt-2 text-sm text-red-700">
-      {{ form.errors.from }}
-    </p>
-    <p v-if="form.errors.to" id="to-error" role="alert" class="mt-2 text-sm text-red-700">
-      {{ form.errors.to }}
-    </p>
-    <p class="mt-2 text-sm text-slate-600">{{ t.range_help }}</p>
+    <PagePanel :title="t.request">
+      <form class="flex flex-col gap-4" @submit.prevent="ask">
+        <div class="flex flex-wrap items-start gap-4">
+          <FormField
+            v-model="form.from"
+            class="min-w-0 flex-[1_1_11rem]"
+            :label="t.from"
+            name="from"
+            type="date"
+            :error="form.errors.from"
+          />
+          <FormField
+            v-model="form.to"
+            class="min-w-0 flex-[1_1_11rem]"
+            :label="t.to"
+            name="to"
+            type="date"
+            :error="form.errors.to"
+          />
+        </div>
+        <p class="text-muted-foreground text-sm">{{ t.range_help }}</p>
+        <div>
+          <Button type="submit" :disabled="form.processing">{{ t.submit }}</Button>
+        </div>
+      </form>
+    </PagePanel>
 
-    <h2 class="mt-10 text-lg font-medium text-slate-900">{{ t.held }}</h2>
-    <p v-if="exports.length === 0" class="mt-2 text-sm text-slate-600">{{ t.none }}</p>
+    <PagePanel :title="t.held" flush>
+      <p v-if="exports.length === 0" class="text-muted-foreground p-5 text-sm">{{ t.none }}</p>
 
-    <ul v-else class="mt-4 divide-y divide-slate-200 rounded-lg border border-slate-200">
-      <li
-        v-for="item in exports"
-        :key="item.id"
-        class="flex items-center justify-between gap-4 px-4 py-3 text-sm"
-      >
-        <span class="text-slate-900">
-          {{ fill(t[`state_${item.state}`], { at: item.at }) }}
-          <span v-if="item.state === 'ready'" class="block text-slate-600">
-            {{ fill(t.details, { bytes: item.bytes.toLocaleString(), expires: item.expires }) }}
-          </span>
-        </span>
-        <a
-          v-if="item.state === 'ready'"
-          :href="`/installation/audit-export/${item.id}`"
-          :aria-label="fill(t.download_label, { at: item.at })"
-          class="font-medium text-blue-700 underline"
+      <ul v-else class="divide-y">
+        <li
+          v-for="item in exports"
+          :key="item.id"
+          class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3 text-sm"
         >
-          {{ t.download }}
-        </a>
-      </li>
-    </ul>
-  </main>
+          <span class="flex min-w-0 flex-col gap-1">
+            <span class="flex flex-wrap items-center gap-2">
+              <StatusBadge :tone="TONES[item.state] ?? 'info'" :data-export-state="item.state">
+                {{ t.states?.[item.state] ?? item.state }}
+              </StatusBadge>
+              <span>{{ fill(t[`state_${item.state}`], { at: item.at }) }}</span>
+            </span>
+            <span v-if="item.state === 'ready'" class="text-muted-foreground">
+              {{ fill(t.details, { bytes: item.bytes.toLocaleString(), expires: item.expires }) }}
+            </span>
+          </span>
+          <Button v-if="item.state === 'ready'" as-child variant="outline" size="sm">
+            <a
+              :href="`/installation/audit-export/${item.id}`"
+              :aria-label="fill(t.download_label, { at: item.at })"
+            >
+              <Download aria-hidden="true" />
+              {{ t.download }}
+            </a>
+          </Button>
+        </li>
+      </ul>
+    </PagePanel>
+  </PageBody>
 </template>

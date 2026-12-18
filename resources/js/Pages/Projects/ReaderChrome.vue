@@ -3,9 +3,20 @@
 // SPDX-License-Identifier: Apache-2.0
 import { computed, reactive } from 'vue'
 import { Head, router, usePage } from '@inertiajs/vue3'
-import CodedText from '../../Components/CodedText.vue'
-import { fill } from '../../messages.js'
-import ProjectNav from '../../Components/ProjectNav.vue'
+import { ArrowDown, ArrowUp } from '@lucide/vue'
+import CheckField from '@/Components/CheckField.vue'
+import CodedText from '@/Components/CodedText.vue'
+import LabelledField from '@/Components/LabelledField.vue'
+import PageNotice from '@/Components/PageNotice.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PageHeader from '@/Components/PageHeader.vue'
+import PagePanel from '@/Components/PagePanel.vue'
+import ProjectFrame from '@/Components/ProjectFrame.vue'
+import { Button } from '@/Components/ui/button'
+import { Input } from '@/Components/ui/input'
+import { NativeSelect } from '@/Components/ui/native-select'
+import { RadioGroup, RadioGroupItem } from '@/Components/ui/radio-group'
+import { fill } from '@/messages.js'
 
 // 🛑 SPEC 8.15's per-project reader-chrome settings and SPEC 8.6.5's version order
 // (RM-55 D1-03, RM-111 A-12). Every rule is the server's: the
@@ -23,6 +34,9 @@ const props = defineProps({
   // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
   t: { type: Object, required: true },
 })
+
+// What each chrome mode does, by the mode's own identifier.
+const MODE_HELP = { injected: 'mode_injected', api_only: 'mode_api_only', off: 'mode_off' }
 
 const page = usePage()
 const errors = computed(() => page.props.errors ?? {})
@@ -65,154 +79,141 @@ function save() {
 <template>
   <Head :title="`${t.title} — ${project.name}`" />
 
-  <ProjectNav :nav="nav" />
+  <ProjectFrame :nav="nav" />
 
-  <main class="mx-auto max-w-4xl p-8">
-    <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
-    <p class="mt-2 text-sm text-gray-600">
-      {{ t.intro_before }} <strong>{{ project.name }}</strong> {{ t.intro_after }}
-    </p>
+  <PageBody>
+    <PageHeader :title="t.title" :intro="`${t.intro_before} ${project.name} ${t.intro_after}`" />
 
-    <p
-      v-if="status"
-      class="mt-4 rounded border border-green-300 bg-green-50 p-3 text-sm text-green-900"
-      role="status"
-      data-testid="reader-chrome-status"
-    >
-      {{ status }}
-    </p>
-    <p
+    <PageNotice v-if="status" tone="success" data-testid="reader-chrome-status">{{
+      status
+    }}</PageNotice>
+    <PageNotice
       v-if="errors.settings"
       lang="en"
-      class="mt-4 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-900"
+      tone="danger"
       role="alert"
       data-testid="reader-chrome-error"
     >
       {{ errors.settings }}
-    </p>
+    </PageNotice>
 
-    <form class="mt-8 space-y-8" @submit.prevent="save">
-      <!-- ───────────────────────────────────────────── SPEC 8.15.7's mode -->
-      <fieldset class="space-y-2">
-        <legend class="text-lg font-medium">{{ t.chrome }}</legend>
-        <label v-for="mode in chrome_modes" :key="mode" class="flex items-start gap-3 text-sm">
-          <input v-model="form.chrome_mode" type="radio" :value="mode" class="mt-1" />
-          <span>
-            <strong>{{ mode }}</strong>
-            <span v-if="mode === 'injected'" class="block text-gray-600">
-              {{ t.mode_injected }}
-            </span>
-            <span v-else-if="mode === 'api_only'" class="block text-gray-600">
-              <CodedText :text="t.mode_api_only" />
-            </span>
-            <span v-else class="block text-gray-600">
-              {{ t.mode_off }}
-            </span>
-          </span>
-        </label>
-      </fieldset>
+    <form class="flex flex-col gap-6" @submit.prevent="save">
+      <div class="grid items-start gap-6 lg:grid-cols-2">
+        <!-- ───────────────────────────────────────────── SPEC 8.15.7's mode -->
+        <PagePanel :title="t.chrome">
+          <RadioGroup v-model="form.chrome_mode" :aria-label="t.chrome" class="gap-4">
+            <div v-for="mode in chrome_modes" :key="mode" class="flex items-start gap-3">
+              <RadioGroupItem
+                :id="`chrome-mode-${mode}`"
+                :value="mode"
+                :aria-describedby="`chrome-mode-${mode}-help`"
+              />
+              <div class="min-w-0 pt-px text-sm">
+                <label :for="`chrome-mode-${mode}`" class="font-mono font-semibold">{{
+                  mode
+                }}</label>
+                <p
+                  :id="`chrome-mode-${mode}-help`"
+                  class="text-muted-foreground [&_code]:font-mono"
+                >
+                  <CodedText :text="t[MODE_HELP[mode] ?? 'mode_off']" />
+                </p>
+              </div>
+            </div>
+          </RadioGroup>
+        </PagePanel>
 
-      <!-- ─────────────────────────────────────────── SPEC 8.15.6's banners -->
-      <fieldset class="space-y-2">
-        <legend class="text-lg font-medium">{{ t.banners }}</legend>
-        <label class="flex items-center gap-3 text-sm">
-          <input v-model="form.notify_old_version" type="checkbox" />
-          {{ t.notify_old }}
-        </label>
-        <label class="flex items-center gap-3 text-sm">
-          <input v-model="form.notify_development_version" type="checkbox" />
-          {{ t.notify_development }}
-        </label>
-        <label class="flex items-center gap-3 text-sm">
-          <input v-model="form.notify_pull_request" type="checkbox" />
-          {{ t.notify_pull_request }}
-        </label>
-      </fieldset>
+        <!-- ─────────────────────────────────────────── SPEC 8.15.6's banners -->
+        <PagePanel :title="t.banners">
+          <div class="flex flex-col gap-4">
+            <CheckField v-model="form.notify_old_version">{{ t.notify_old }}</CheckField>
+            <CheckField v-model="form.notify_development_version">
+              {{ t.notify_development }}
+            </CheckField>
+            <CheckField v-model="form.notify_pull_request">{{ t.notify_pull_request }}</CheckField>
+          </div>
+        </PagePanel>
 
-      <!-- ─────────────────────────────────────────── SPEC 8.15.12's takeover -->
-      <fieldset class="space-y-2">
-        <legend class="text-lg font-medium">{{ t.search }}</legend>
-        <label class="flex items-center gap-3 text-sm">
-          <input v-model="form.addons_search_takeover" type="checkbox" />
-          {{ t.search_takeover }}
-        </label>
-        <label class="block text-sm" for="search-selector">
-          <strong>{{ t.search_selector }}</strong>
-          <span class="block text-gray-600">
-            <CodedText :text="t.search_selector_help" />
-          </span>
-        </label>
-        <input
-          id="search-selector"
-          v-model="form.addons_search_selector"
-          type="text"
-          class="w-full rounded border border-gray-500 p-1 font-mono text-sm"
-          spellcheck="false"
-        />
-      </fieldset>
+        <!-- ─────────────────────────────────────────── SPEC 8.15.12's takeover -->
+        <PagePanel :title="t.search">
+          <div class="flex flex-col gap-4">
+            <CheckField v-model="form.addons_search_takeover">{{ t.search_takeover }}</CheckField>
+            <LabelledField id="search-selector" v-slot="{ id }" :label="t.search_selector">
+              <Input
+                :id="id"
+                v-model="form.addons_search_selector"
+                type="text"
+                class="font-mono"
+                spellcheck="false"
+                aria-describedby="search-selector-help"
+              />
+              <p id="search-selector-help" class="text-muted-foreground text-sm [&_code]:font-mono">
+                <CodedText :text="t.search_selector_help" />
+              </p>
+            </LabelledField>
+          </div>
+        </PagePanel>
 
-      <!-- ─────────────────────────────────────── SPEC 8.6.5's version order -->
-      <fieldset class="space-y-2">
-        <legend class="text-lg font-medium">{{ t.version_order }}</legend>
-        <p class="text-sm text-gray-600">
-          <CodedText :text="t.version_order_intro" />
-        </p>
-        <label class="block text-sm" for="comparator">
-          <strong>{{ t.order_by }}</strong>
-        </label>
-        <select
-          id="comparator"
-          v-model="form.version_comparator"
-          class="rounded border border-gray-500 p-1 text-sm"
-        >
-          <option v-for="comparator in comparators" :key="comparator" :value="comparator">
-            {{ comparator }}
-          </option>
-        </select>
-        <label class="flex items-center gap-3 text-sm">
-          <input v-model="form.pin_channels_to_top" type="checkbox" />
-          <span><CodedText :text="t.pin_channels" /></span>
-        </label>
+        <!-- ─────────────────────────────────────── SPEC 8.6.5's version order -->
+        <PagePanel :title="t.version_order">
+          <div class="flex flex-col gap-4">
+            <p class="text-muted-foreground text-sm [&_code]:font-mono">
+              <CodedText :text="t.version_order_intro" />
+            </p>
+            <LabelledField id="comparator" v-slot="{ id }" :label="t.order_by" class="max-w-xs">
+              <NativeSelect :id="id" v-model="form.version_comparator">
+                <option v-for="comparator in comparators" :key="comparator" :value="comparator">
+                  {{ comparator }}
+                </option>
+              </NativeSelect>
+            </LabelledField>
+            <CheckField v-model="form.pin_channels_to_top">
+              <CodedText :text="t.pin_channels" />
+            </CheckField>
 
-        <ol
-          v-if="form.version_comparator === 'custom'"
-          class="mt-2 space-y-1 text-sm"
-          data-testid="version-order"
-        >
-          <li
-            v-for="(slug, index) in form.version_order"
-            :key="slug"
-            class="flex items-center gap-2"
-          >
-            <span class="w-8 text-right text-gray-500">{{ index + 1 }}.</span>
-            <code class="flex-1">{{ slug }}</code>
-            <button
-              type="button"
-              class="rounded border px-2"
-              :aria-label="fill(t.move_up, { slug })"
-              @click="move(index, -1)"
+            <ol
+              v-if="form.version_comparator === 'custom'"
+              class="divide-y rounded-md border text-sm"
+              data-testid="version-order"
             >
-              ↑
-            </button>
-            <button
-              type="button"
-              class="rounded border px-2"
-              :aria-label="fill(t.move_down, { slug })"
-              @click="move(index, 1)"
-            >
-              ↓
-            </button>
-          </li>
-        </ol>
-      </fieldset>
+              <li
+                v-for="(slug, index) in form.version_order"
+                :key="slug"
+                class="flex items-center gap-3 px-3 py-1.5"
+              >
+                <span class="text-muted-foreground w-6 text-right tabular-nums">{{
+                  index + 1
+                }}</span>
+                <code class="min-w-0 flex-1 font-mono break-all">{{ slug }}</code>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  :aria-label="fill(t.move_up, { slug })"
+                  :disabled="index === 0"
+                  @click="move(index, -1)"
+                >
+                  <ArrowUp aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  :aria-label="fill(t.move_down, { slug })"
+                  :disabled="index === form.version_order.length - 1"
+                  @click="move(index, 1)"
+                >
+                  <ArrowDown aria-hidden="true" />
+                </Button>
+              </li>
+            </ol>
+          </div>
+        </PagePanel>
+      </div>
 
-      <button
-        type="submit"
-        class="rounded bg-gray-900 px-3 py-1.5 text-sm font-medium text-white"
-        data-testid="save-reader-chrome"
-      >
-        {{ t.save }}
-      </button>
+      <div class="flex justify-end">
+        <Button type="submit" data-testid="save-reader-chrome">{{ t.save }}</Button>
+      </div>
     </form>
-  </main>
+  </PageBody>
 </template>

@@ -154,7 +154,7 @@ test('a person signs in through the rendered login page and lands on a page that
         // dashboard frame comes first, and its first link ("Organisations")
         // leads back to this page, so "the first link" waited here for 30s.
         await Promise.all([
-            page.waitForURL((target) => target.pathname === `/o/${person.organisation.slug}/projects`, { timeout: 30_000 }),
+            page.waitForURL((target) => target.pathname === `/o/${person.organisation.slug}`, { timeout: 30_000 }),
             page.locator('main li', { hasText: person.organisation.name }).getByRole('link').click(),
         ])
         const projects = await page.goto(url(`/o/${person.organisation.slug}/projects`))

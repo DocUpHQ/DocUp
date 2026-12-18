@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { reactive } from 'vue'
-import { modalDialogs, mount, settle } from './mount.js'
+import { h, reactive } from 'vue'
+import { alertDialog, kitEnvironment, mount, settle } from './mount.js'
 
 const post = vi.fn()
 const formPost = vi.fn()
@@ -11,6 +11,13 @@ const destroy = vi.fn()
 let forms
 
 vi.mock('@inertiajs/vue3', () => ({
+  Link: {
+    props: { href: { type: String, default: '#' } },
+    setup:
+      (props, { slots }) =>
+      () =>
+        h('a', { href: props.href }, slots.default?.()),
+  },
   Head: { render: () => null },
   router: { post: (...args) => post(...args), delete: (...args) => destroy(...args) },
   usePage: () => ({ props: { errors: {} } }),
@@ -52,7 +59,7 @@ describe('Repositories page', () => {
   let page
 
   beforeEach(() => {
-    modalDialogs()
+    kitEnvironment()
     forms = []
     post.mockClear()
     formPost.mockClear()
@@ -267,11 +274,13 @@ describe('Repositories page', () => {
 
     // 🛑 One press deletes nothing: the token cannot be brought back (RM-281).
     labelled('Remove Lab').click()
-    const dialog = page.el.querySelector('dialog[open]')
+    await settle()
+    const dialog = alertDialog()
     expect(dialog.textContent).toContain('Remove “Lab”?')
     expect(destroy).not.toHaveBeenCalled()
 
     dialog.querySelector('[data-testid="confirm"]').click()
+    await settle()
 
     expect(destroy).toHaveBeenCalledWith('/o/acme/source-accounts/a-2', expect.anything())
     expect(page.el.querySelectorAll('a[href*="?account="]')).toHaveLength(1)

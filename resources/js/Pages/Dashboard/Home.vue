@@ -2,19 +2,22 @@
   SPDX-FileCopyrightText: 2026 The DocUp contributors
   SPDX-License-Identifier: Apache-2.0
 
-  Where a signed-in person lands (RM-24, O-03): the organisations whose
-  dashboards they can open. `DashboardHomeController` decides the list with the
-  same rule `ResolveOrganisation` applies to each `/o/{organisation}` request,
-  so every link here opens.
+  Where a signed-in person lands (RM-24, O-03; on the kit since RM-323): the
+  organisations whose dashboards they can open. `DashboardHomeController`
+  decides the list with the same rule `ResolveOrganisation` applies to each
+  `/o/{organisation}` request, so every link here opens.
 
-  🛑 No `dark:` classes, like every other page in the default layout. That
-  layout has no dark surface, so this page's `dark:` text was light text on
-  white under a dark system preference, at 1.04:1 for the heading. The real-
-  browser contrast sweep found it (RM-74, tests/Browser/dashboard-contrast).
-  A dark dashboard is a layout's change, not one page's.
+  Signing out and the audit export are in the shell round this page, on every
+  page, so this page no longer carries its own copies of them.
 -->
 <script setup>
-import { Head, Link, useForm } from '@inertiajs/vue3'
+import { Head, Link, router } from '@inertiajs/vue3'
+import { ChevronRight } from '@lucide/vue'
+import NameMonogram from '@/Components/NameMonogram.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PageHeader from '@/Components/PageHeader.vue'
+import PagePanel from '@/Components/PagePanel.vue'
+import { Card } from '@/Components/ui/card'
 
 defineProps({
   organisations: { type: Array, required: true },
@@ -23,27 +26,23 @@ defineProps({
   t: { type: Object, required: true },
 })
 
-const signOut = useForm({})
+function href(organisation) {
+  return `/o/${organisation.slug}`
+}
+
+/* The whole row opens the organisation; the name is the link a keyboard uses. */
+function openRow(event, organisation) {
+  if (event.target instanceof Element && event.target.closest('a, button')) return
+  if (String(window.getSelection?.() ?? '') !== '') return
+
+  router.visit(href(organisation))
+}
 </script>
 
 <template>
   <Head :title="t.title" />
-
-  <main class="mx-auto max-w-2xl p-8">
-    <div class="flex items-baseline justify-between gap-4">
-      <h1 class="text-2xl font-semibold tracking-tight text-slate-900">
-        {{ t.title }}
-      </h1>
-      <form @submit.prevent="signOut.post('/logout')">
-        <button
-          type="submit"
-          :disabled="signOut.processing"
-          class="text-sm text-slate-600 underline"
-        >
-          {{ t.sign_out }}
-        </button>
-      </form>
-    </div>
+  <PageBody width="narrow">
+    <PageHeader :title="t.title" :intro="organisations.length ? t.intro : undefined" />
 
     <!--
       RM-316: the installation owner of a new installation used to read "an
@@ -51,45 +50,57 @@ const signOut = useForm({})
       Creating an organisation is a command or the API (operator guide, "Your
       first project"), so the page says which.
     -->
-    <div v-if="organisations.length === 0 && can_create_organisation" class="mt-6 text-slate-600">
+    <Card v-if="organisations.length === 0 && can_create_organisation" class="gap-3 p-5">
       <p>{{ t.empty_owner }}</p>
       <pre
-        class="mt-3 overflow-x-auto rounded bg-slate-100 p-3 text-sm text-slate-900"
+        class="bg-muted overflow-x-auto rounded-md p-3 font-mono text-sm"
+        tabindex="0"
       ><code>{{ t.empty_owner_command }}</code></pre>
-      <p class="mt-3">{{ t.empty_owner_next }}</p>
-    </div>
+      <p class="text-muted-foreground">{{ t.empty_owner_next }}</p>
+    </Card>
+    <Card v-else-if="organisations.length === 0" class="p-5">
+      <p class="text-muted-foreground">{{ t.empty }}</p>
+    </Card>
 
-    <p v-else-if="organisations.length === 0" class="mt-6 text-slate-600">
-      {{ t.empty }}
-    </p>
-
-    <template v-else>
-      <p class="mt-2 text-sm text-slate-600">{{ t.intro }}</p>
-
-      <ul class="mt-6 divide-y divide-slate-200 rounded-lg border border-slate-200">
+    <PagePanel v-else :title="t.title" flush>
+      <ul class="divide-y">
         <li
           v-for="organisation in organisations"
           :key="organisation.slug"
-          class="flex items-center justify-between gap-4 px-4 py-3"
+          class="hover:bg-muted/50 flex cursor-pointer items-center gap-3 px-5 py-3"
+          :data-organisation-row="organisation.slug"
+          @click="openRow($event, organisation)"
         >
-          <span>
-            <span class="font-medium text-slate-900">{{ organisation.name }}</span>
-            <code class="ml-2 text-xs text-slate-500">{{ organisation.slug }}</code>
+          <NameMonogram :name="organisation.name" />
+          <span class="flex min-w-0 flex-1 flex-col">
+            <!--
+              The name is the link, and the only one in the row: a link that
+              said "Open" beside each name read the same on every row.
+            -->
+            <span>
+              <Link
+                :href="href(organisation)"
+                class="text-foreground inline-flex min-h-6 items-center font-semibold break-words underline-offset-4 hover:underline"
+              >
+                {{ organisation.name }}
+              </Link>
+            </span>
+            <code class="text-muted-foreground font-mono text-[0.8125rem]">{{
+              organisation.slug
+            }}</code>
           </span>
-          <Link
-            :href="`/o/${organisation.slug}/projects`"
-            class="text-sm font-medium text-blue-700 underline"
-          >
-            {{ t.open }}
-          </Link>
+          <ChevronRight class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
         </li>
       </ul>
-    </template>
+    </PagePanel>
 
-    <p v-if="can_export_audit" class="mt-8 text-sm">
-      <Link href="/installation/audit-export" class="font-medium text-blue-700 underline">
+    <p v-if="can_export_audit">
+      <Link
+        href="/installation/audit-export"
+        class="text-primary font-semibold underline-offset-4 hover:underline"
+      >
         {{ t.audit_export }}
       </Link>
     </p>
-  </main>
+  </PageBody>
 </template>

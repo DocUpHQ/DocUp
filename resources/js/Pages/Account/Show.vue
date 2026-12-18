@@ -2,7 +2,8 @@
   SPDX-FileCopyrightText: 2026 The DocUp contributors
   SPDX-License-Identifier: Apache-2.0
 
-  The signed-in person's own account (RM-318, §17 P48).
+  The signed-in person's own account (RM-318, on the kit since RM-323; §17
+  P48).
 
   🛑 The password form posts to Fortify's `PUT /user/password`, whose action
   checks the current password, audits the change and ends the account's other
@@ -11,8 +12,15 @@
 -->
 <script setup>
 import { Head, Link, useForm, usePage } from '@inertiajs/vue3'
+import { ShieldAlert, ShieldCheck } from '@lucide/vue'
 import { computed } from 'vue'
-import FormField from '../../Components/FormField.vue'
+import FormField from '@/Components/FormField.vue'
+import PageNotice from '@/Components/PageNotice.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PageHeader from '@/Components/PageHeader.vue'
+import PagePanel from '@/Components/PagePanel.vue'
+import StatusLine from '@/Components/StatusLine.vue'
+import { Button } from '@/Components/ui/button'
 
 defineProps({
   account: { type: Object, required: true },
@@ -41,44 +49,29 @@ function changePassword() {
 
 <template>
   <Head :title="t.title" />
+  <PageBody width="narrow">
+    <PageHeader :title="t.title" :intro="t.intro" />
 
-  <main class="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
-    <h1 class="text-3xl font-semibold tracking-tight">{{ t.title }}</h1>
-    <p class="mt-2 text-slate-600">{{ t.intro }}</p>
+    <!-- Good news waits its turn: a status, not an alert (WCAG 4.1.3). -->
+    <PageNotice v-if="updated" tone="success" data-password-updated>{{
+      t.password_updated
+    }}</PageNotice>
 
-    <p
-      v-if="updated"
-      role="status"
-      class="mt-6 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900"
-    >
-      {{ t.password_updated }}
-    </p>
-
-    <section
-      class="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
-      aria-labelledby="profile"
-    >
-      <h2 id="profile" class="text-lg font-semibold">{{ t.profile }}</h2>
-      <dl class="mt-4 grid gap-4 sm:grid-cols-2">
+    <PagePanel :title="t.profile">
+      <dl class="grid gap-4 sm:grid-cols-2">
         <div>
-          <dt class="text-sm text-slate-600">{{ t.name }}</dt>
-          <dd class="mt-1 font-medium">{{ account.name }}</dd>
+          <dt class="text-muted-foreground text-sm">{{ t.name }}</dt>
+          <dd class="mt-1 font-medium break-words">{{ account.name }}</dd>
         </div>
         <div>
-          <dt class="text-sm text-slate-600">{{ t.email }}</dt>
-          <dd class="mt-1 font-medium">{{ account.email }}</dd>
+          <dt class="text-muted-foreground text-sm">{{ t.email }}</dt>
+          <dd class="mt-1 font-medium break-all">{{ account.email }}</dd>
         </div>
       </dl>
-    </section>
+    </PagePanel>
 
-    <section
-      class="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
-      aria-labelledby="password"
-    >
-      <h2 id="password" class="text-lg font-semibold">{{ t.password }}</h2>
-      <p class="mt-1 text-sm text-slate-600">{{ t.password_intro }}</p>
-
-      <form class="mt-5 grid max-w-md gap-4" data-password-form @submit.prevent="changePassword">
+    <PagePanel :title="t.password" :intro="t.password_intro">
+      <form class="grid max-w-md gap-4" data-password-form @submit.prevent="changePassword">
         <FormField
           v-model="password.current_password"
           :label="t.current_password"
@@ -107,31 +100,26 @@ function changePassword() {
           :error="password.errors.password_confirmation"
         />
         <div>
-          <button
-            type="submit"
-            :disabled="password.processing"
-            class="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-800 disabled:opacity-60"
-          >
-            {{ t.save_password }}
-          </button>
+          <Button type="submit" :disabled="password.processing">{{ t.save_password }}</Button>
         </div>
       </form>
-    </section>
+    </PagePanel>
 
-    <section
-      class="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
-      aria-labelledby="two-factor"
-    >
-      <h2 id="two-factor" class="text-lg font-semibold">{{ t.two_factor }}</h2>
-      <p class="mt-1 text-sm text-slate-700" data-two-factor-state>
-        {{ two_factor ? t.two_factor_on : t.two_factor_off }}
-      </p>
-      <Link
-        href="/account/two-factor"
-        class="mt-4 inline-block rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50"
-      >
-        {{ two_factor ? t.two_factor_manage : t.two_factor_enable }}
-      </Link>
-    </section>
-  </main>
+    <PagePanel :title="t.two_factor">
+      <div class="flex flex-col items-start gap-4">
+        <StatusLine
+          :tone="two_factor ? 'success' : 'warning'"
+          :icon="two_factor ? ShieldCheck : ShieldAlert"
+          data-two-factor-state
+        >
+          {{ two_factor ? t.two_factor_on : t.two_factor_off }}
+        </StatusLine>
+        <Button as-child variant="outline">
+          <Link href="/account/two-factor">{{
+            two_factor ? t.two_factor_manage : t.two_factor_enable
+          }}</Link>
+        </Button>
+      </div>
+    </PagePanel>
+  </PageBody>
 </template>

@@ -20,11 +20,21 @@
 <script setup>
 import { Head, useForm, router, usePage } from '@inertiajs/vue3'
 import { computed, ref } from 'vue'
-import { fieldError, fill, refusalLang } from '../../messages.js'
-import FieldError from '../../Components/FieldError.vue'
-import ProjectNav from '../../Components/ProjectNav.vue'
-import ConfirmButton from '../../Components/ConfirmButton.vue'
-import ScrollTable from '../../Components/ScrollTable.vue'
+import CheckField from '@/Components/CheckField.vue'
+import ConfirmButton from '@/Components/ConfirmButton.vue'
+import LabelledField from '@/Components/LabelledField.vue'
+import PageNotice from '@/Components/PageNotice.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PageHeader from '@/Components/PageHeader.vue'
+import PagePanel from '@/Components/PagePanel.vue'
+import ProjectFrame from '@/Components/ProjectFrame.vue'
+import StatusBadge from '@/Components/StatusBadge.vue'
+import { Button } from '@/Components/ui/button'
+import { Input } from '@/Components/ui/input'
+import { NativeSelect } from '@/Components/ui/native-select'
+import { Table } from '@/Components/ui/table'
+import { Textarea } from '@/Components/ui/textarea'
+import { fill, refusalLang } from '@/messages.js'
 
 const props = defineProps({
   organisation: { type: Object, required: true },
@@ -153,6 +163,12 @@ function revoke(link) {
   router.delete(`${base.value}/share-links/${link.id}`, { preserveScroll: true })
 }
 
+/*
+ * How a binding's state looks. The word is the server's own identifier for
+ * the state, shown as it is stored, so the screen and an audit entry agree.
+ */
+const STATE_TONES = { active: 'success', verifying: 'info', degraded: 'warning' }
+
 const nextStates = {
   draft: ['verifying'],
   verifying: ['active', 'draft', 'disabled'],
@@ -165,321 +181,323 @@ const nextStates = {
 <template>
   <Head :title="fill(t.title, { project: project.name })" />
 
-  <ProjectNav :nav="nav" />
+  <ProjectFrame :nav="nav" />
 
-  <main class="mx-auto max-w-4xl p-8">
-    <h1 class="text-xl font-semibold">{{ fill(t.title, { project: project.name }) }}</h1>
-    <p class="mt-1 text-sm text-gray-600">{{ t.intro }}</p>
+  <PageBody>
+    <PageHeader :title="t.heading" :intro="t.intro" />
 
-    <p
-      v-if="statusText"
-      class="mt-4 rounded border border-green-300 bg-green-50 p-3 text-sm text-green-800"
-      role="status"
-      data-testid="access-status"
-    >
-      {{ statusText }}
-    </p>
+    <PageNotice v-if="statusText" tone="success" data-testid="access-status">{{
+      statusText
+    }}</PageNotice>
 
     <!-- Bindings -->
-    <section class="mt-8" aria-labelledby="bindings-heading">
-      <h2 id="bindings-heading" class="text-lg font-semibold">{{ t.bindings_heading }}</h2>
-      <p
-        v-if="errors.binding"
-        :lang="refusalLang(errors.binding)"
-        class="mt-2 text-sm text-red-700"
-        role="alert"
-        data-testid="binding-error"
-      >
-        {{ errors.binding }}
-      </p>
+    <PagePanel :title="t.bindings_heading" flush>
+      <div v-if="errors.binding" class="border-b p-5">
+        <PageNotice
+          :lang="refusalLang(errors.binding)"
+          tone="danger"
+          role="alert"
+          data-testid="binding-error"
+        >
+          {{ errors.binding }}
+        </PageNotice>
+      </div>
 
-      <ScrollTable v-if="bindings.length" :label="t.bindings_heading">
-        <table class="mt-3 w-full text-left text-sm">
-          <thead>
-            <tr>
-              <th scope="col">{{ t.col_name }}</th>
-              <th scope="col">{{ t.type }}</th>
-              <th scope="col">{{ t.col_state }}</th>
-              <th scope="col">{{ t.probe }}</th>
-              <th scope="col">{{ t.col_verified }}</th>
-              <th scope="col"></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="binding in bindings" :key="binding.id" :data-binding="binding.name">
-              <td>{{ binding.name }}</td>
-              <td>{{ binding.type }}</td>
-              <td :data-testid="`binding-state-${binding.name}`">{{ binding.state }}</td>
-              <td>
-                {{
-                  binding.probe?.passed === true
-                    ? t.probe_passed
-                    : binding.probe?.passed === false
-                      ? t.probe_failed
-                      : '—'
-                }}
-              </td>
-              <td>{{ binding.verified_at ? t.yes : t.no }}</td>
-              <td class="space-x-2 whitespace-nowrap">
-                <button type="button" class="underline" @click="probe(binding)">
+      <Table v-if="bindings.length" :label="t.bindings_heading" class="min-w-[52rem]">
+        <thead>
+          <tr>
+            <th scope="col">{{ t.col_name }}</th>
+            <th scope="col">{{ t.type }}</th>
+            <th scope="col">{{ t.col_state }}</th>
+            <th scope="col">{{ t.probe }}</th>
+            <th scope="col">{{ t.col_verified }}</th>
+            <th scope="col">
+              <span class="sr-only">{{ t.col_actions }}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="binding in bindings" :key="binding.id" :data-binding="binding.name">
+            <th scope="row" class="break-words">{{ binding.name }}</th>
+            <td>
+              <code class="font-mono">{{ binding.type }}</code>
+            </td>
+            <td>
+              <StatusBadge
+                :tone="STATE_TONES[binding.state] ?? 'neutral'"
+                :data-testid="`binding-state-${binding.name}`"
+              >
+                {{ binding.state }}
+              </StatusBadge>
+            </td>
+            <td>
+              <StatusBadge v-if="binding.probe?.passed === true" tone="success">
+                {{ t.probe_passed }}
+              </StatusBadge>
+              <StatusBadge v-else-if="binding.probe?.passed === false" tone="danger">
+                {{ t.probe_failed }}
+              </StatusBadge>
+              <template v-else>—</template>
+            </td>
+            <td>{{ binding.verified_at ? t.yes : t.no }}</td>
+            <td>
+              <span class="flex flex-wrap justify-end gap-2">
+                <Button type="button" variant="outline" size="sm" @click="probe(binding)">
                   {{ t.probe }}
-                </button>
-                <button
+                </Button>
+                <Button
                   v-if="binding.type === 'oidc' && binding.state === 'verifying'"
                   type="button"
-                  class="underline"
+                  variant="outline"
+                  size="sm"
                   :data-testid="`test-login-${binding.name}`"
                   @click="testLogin(binding)"
                 >
                   {{ t.test_login }}
-                </button>
-                <button
+                </Button>
+                <Button
                   v-if="
                     ['shared_link', 'reader_token', 'password'].includes(binding.type) &&
                     binding.state === 'verifying'
                   "
                   type="button"
-                  class="underline"
+                  variant="outline"
+                  size="sm"
                   :data-testid="`test-login-${binding.name}`"
                   @click="testing = binding.id"
                 >
                   {{ t.test_login }}
-                </button>
-                <button
+                </Button>
+                <Button
                   v-for="next in nextStates[binding.state] ?? []"
                   :key="next"
                   type="button"
-                  class="underline"
+                  variant="outline"
+                  size="sm"
+                  class="font-mono"
                   :data-testid="`transition-${binding.name}-${next}`"
                   @click="transition(binding, next)"
                 >
                   {{ next }}
-                </button>
+                </Button>
                 <ConfirmButton
-                  class="text-red-700 underline"
                   :label="t.delete"
                   :question="fill(t.delete_binding_question, { name: binding.name })"
                   :cancel="t.cancel"
                   :data-testid="`delete-binding-${binding.name}`"
                   @confirm="removeBinding(binding)"
                 />
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </ScrollTable>
-      <p v-else class="mt-2 text-sm text-gray-600">{{ t.no_bindings }}</p>
+              </span>
+            </td>
+          </tr>
+        </tbody>
+      </Table>
+      <p v-else class="text-muted-foreground p-5 text-sm">{{ t.no_bindings }}</p>
 
       <form
         v-for="binding in bindings.filter((b) => b.id === testing)"
         :key="`test-${binding.id}`"
-        class="mt-3 flex flex-wrap items-end gap-3 rounded border border-blue-300 p-3 text-sm"
+        class="bg-primary-subtle flex flex-wrap items-end gap-4 border-t p-5 text-sm"
         data-testid="credential-test-form"
         @submit.prevent="testWithCredential(binding)"
       >
         <p class="w-full">
           {{ fill(t.test_intro, { binding: binding.name }) }}
         </p>
-        <div v-if="binding.type !== 'password'">
-          <label
-            >{{ t.credential }}
-            <input
-              v-model="credentialTest.credential"
-              v-bind="fieldError('test-credential-error', credentialTest.errors.credential)"
-              name="credential"
-              autocomplete="off"
-              class="mt-1 block rounded border px-2 py-1 font-mono"
-            /> </label
-          ><FieldError id="test-credential-error" :message="credentialTest.errors.credential" />
-        </div>
-        <div>
-          <label
-            >{{ t.password }}
-            <input
-              v-model="credentialTest.password"
-              v-bind="fieldError('test-password-error', credentialTest.errors.password)"
-              name="password"
-              type="password"
-              autocomplete="off"
-              class="mt-1 block rounded border px-2 py-1"
-            /> </label
-          ><FieldError id="test-password-error" :message="credentialTest.errors.password" />
-        </div>
-        <button
-          type="submit"
-          class="rounded bg-gray-900 px-3 py-1 text-white"
-          :disabled="credentialTest.processing"
+        <LabelledField
+          v-if="binding.type !== 'password'"
+          v-slot="{ field }"
+          :label="t.credential"
+          :error="credentialTest.errors.credential"
+          error-id="test-credential-error"
+          class="min-w-0 flex-[1_1_14rem]"
         >
-          {{ t.test }}
-        </button>
+          <Input
+            v-bind="field"
+            v-model="credentialTest.credential"
+            name="credential"
+            autocomplete="off"
+            class="bg-card font-mono"
+          />
+        </LabelledField>
+        <LabelledField
+          v-slot="{ field }"
+          :label="t.password"
+          :error="credentialTest.errors.password"
+          error-id="test-password-error"
+          class="min-w-0 flex-[1_1_14rem]"
+        >
+          <Input
+            v-bind="field"
+            v-model="credentialTest.password"
+            name="password"
+            type="password"
+            autocomplete="off"
+            class="bg-card"
+          />
+        </LabelledField>
+        <Button type="submit" :disabled="credentialTest.processing">{{ t.test }}</Button>
       </form>
 
       <form
-        class="mt-4 grid grid-cols-2 gap-3 rounded border p-4 text-sm"
+        class="grid gap-4 border-t p-5 sm:grid-cols-2"
         data-testid="binding-form"
         @submit.prevent="createBinding"
       >
-        <div>
-          <label
-            >{{ t.type }}
-            <select
-              v-model="bindingForm.type"
-              v-bind="fieldError('binding-type-error', bindingForm.errors.type)"
-              name="type"
-              class="mt-1 block w-full rounded border px-2 py-1"
-            >
-              <option value="oidc">{{ t.oidc }}</option>
-              <option value="shared_link">{{ t.share_link }}</option>
-              <option value="reader_token">{{ t.reader_token }}</option>
-              <option value="password">{{ t.password }}</option>
-            </select> </label
-          ><FieldError id="binding-type-error" :message="bindingForm.errors.type" />
-        </div>
-        <div>
-          <label
-            >{{ t.col_name }}
-            <input
-              v-model="bindingForm.name"
-              v-bind="fieldError('binding-name-error', bindingForm.errors.name)"
-              name="name"
-              required
-              class="mt-1 block w-full rounded border px-2 py-1" /></label
-          ><FieldError id="binding-name-error" :message="bindingForm.errors.name" />
-        </div>
+        <LabelledField
+          v-slot="{ field }"
+          :label="t.type"
+          :error="bindingForm.errors.type"
+          error-id="binding-type-error"
+        >
+          <NativeSelect v-bind="field" v-model="bindingForm.type" name="type">
+            <option value="oidc">{{ t.oidc }}</option>
+            <option value="shared_link">{{ t.share_link }}</option>
+            <option value="reader_token">{{ t.reader_token }}</option>
+            <option value="password">{{ t.password }}</option>
+          </NativeSelect>
+        </LabelledField>
+        <LabelledField
+          v-slot="{ field }"
+          :label="t.col_name"
+          :error="bindingForm.errors.name"
+          error-id="binding-name-error"
+        >
+          <Input v-bind="field" v-model="bindingForm.name" name="name" required />
+        </LabelledField>
         <template v-if="bindingForm.type === 'oidc'">
-          <div>
-            <label
-              >{{ t.issuer }}
-              <input
-                v-model="bindingForm.issuer"
-                v-bind="fieldError('binding-issuer-error', bindingForm.errors.issuer)"
-                name="issuer"
-                type="url"
-                class="mt-1 block w-full rounded border px-2 py-1" /></label
-            ><FieldError id="binding-issuer-error" :message="bindingForm.errors.issuer" />
-          </div>
-          <div>
-            <label
-              >{{ t.client_id }}
-              <input
-                v-model="bindingForm.client_id"
-                v-bind="fieldError('binding-client-id-error', bindingForm.errors.client_id)"
-                name="client_id"
-                class="mt-1 block w-full rounded border px-2 py-1" /></label
-            ><FieldError id="binding-client-id-error" :message="bindingForm.errors.client_id" />
-          </div>
-          <div>
-            <label
-              >{{ t.client_secret }}
-              <input
-                v-model="bindingForm.client_secret"
-                v-bind="fieldError('binding-client-secret-error', bindingForm.errors.client_secret)"
-                name="client_secret"
-                type="password"
-                autocomplete="off"
-                class="mt-1 block w-full rounded border px-2 py-1" /></label
-            ><FieldError
-              id="binding-client-secret-error"
-              :message="bindingForm.errors.client_secret"
+          <LabelledField
+            v-slot="{ field }"
+            :label="t.issuer"
+            :error="bindingForm.errors.issuer"
+            error-id="binding-issuer-error"
+          >
+            <Input v-bind="field" v-model="bindingForm.issuer" name="issuer" type="url" />
+          </LabelledField>
+          <LabelledField
+            v-slot="{ field }"
+            :label="t.client_id"
+            :error="bindingForm.errors.client_id"
+            error-id="binding-client-id-error"
+          >
+            <Input v-bind="field" v-model="bindingForm.client_id" name="client_id" />
+          </LabelledField>
+          <LabelledField
+            v-slot="{ field }"
+            :label="t.client_secret"
+            :error="bindingForm.errors.client_secret"
+            error-id="binding-client-secret-error"
+          >
+            <Input
+              v-bind="field"
+              v-model="bindingForm.client_secret"
+              name="client_secret"
+              type="password"
+              autocomplete="off"
             />
-          </div>
-          <div>
-            <label
-              >{{ t.provisioning }}
-              <select
-                v-model="bindingForm.provisioning"
-                v-bind="fieldError('binding-provisioning-error', bindingForm.errors.provisioning)"
-                name="provisioning"
-                class="mt-1 block w-full rounded border px-2 py-1"
-              >
-                <option value="create_reader">{{ t.create_readers }}</option>
-                <option value="existing_only">{{ t.existing_only }}</option>
-              </select> </label
-            ><FieldError
-              id="binding-provisioning-error"
-              :message="bindingForm.errors.provisioning"
-            />
-          </div>
+          </LabelledField>
+          <LabelledField
+            v-slot="{ field }"
+            :label="t.provisioning"
+            :error="bindingForm.errors.provisioning"
+            error-id="binding-provisioning-error"
+          >
+            <NativeSelect v-bind="field" v-model="bindingForm.provisioning" name="provisioning">
+              <option value="create_reader">{{ t.create_readers }}</option>
+              <option value="existing_only">{{ t.existing_only }}</option>
+            </NativeSelect>
+          </LabelledField>
         </template>
-        <div class="col-span-2">
-          <label
-            >{{ t.other_config }}
-            <textarea
-              v-model="bindingForm.config"
-              v-bind="fieldError('binding-config-error', bindingForm.errors.config)"
-              name="config"
-              rows="2"
-              class="mt-1 block w-full rounded border px-2 py-1 font-mono"
-            ></textarea></label
-          ><FieldError id="binding-config-error" :message="bindingForm.errors.config" />
+        <LabelledField
+          v-slot="{ field }"
+          :label="t.other_config"
+          :error="bindingForm.errors.config"
+          error-id="binding-config-error"
+          class="sm:col-span-2"
+        >
+          <Textarea
+            v-bind="field"
+            v-model="bindingForm.config"
+            name="config"
+            rows="2"
+            class="font-mono"
+          />
+        </LabelledField>
+        <CheckField id="binding-shareable" v-model="bindingForm.shareable" class="sm:col-span-2">
+          {{ t.shareable }}
+        </CheckField>
+        <div class="sm:col-span-2">
+          <Button type="submit" :disabled="bindingForm.processing">{{ t.create_binding }}</Button>
         </div>
-        <label class="flex items-center gap-2"
-          ><input v-model="bindingForm.shareable" type="checkbox" name="shareable" />
-          {{ t.shareable }}</label
-        >
-        <button
-          type="submit"
-          class="rounded bg-gray-900 px-3 py-1 text-white"
-          :disabled="bindingForm.processing"
-        >
-          {{ t.create_binding }}
-        </button>
       </form>
-    </section>
+    </PagePanel>
 
     <!-- Policy -->
-    <section class="mt-10" aria-labelledby="policy-heading">
-      <h2 id="policy-heading" class="text-lg font-semibold">{{ t.reader_policy }}</h2>
-      <p
-        v-if="errors.policy"
-        :lang="refusalLang(errors.policy)"
-        class="mt-2 text-sm text-red-700"
-        role="alert"
-        data-testid="policy-error"
-      >
-        {{ errors.policy }}
-      </p>
+    <PagePanel :title="t.reader_policy" flush>
+      <div v-if="errors.policy" class="border-b p-5">
+        <PageNotice
+          :lang="refusalLang(errors.policy)"
+          tone="danger"
+          role="alert"
+          data-testid="policy-error"
+        >
+          {{ errors.policy }}
+        </PageNotice>
+      </div>
 
-      <div v-if="!policy" class="mt-2 text-sm">
-        <p class="text-gray-600">
+      <div v-if="!policy" class="flex flex-col items-start gap-4 p-5 text-sm">
+        <p class="text-muted-foreground">
           {{ fill(t.no_policy, { visibility: project.visibility }) }}
         </p>
-        <button
-          type="button"
-          class="mt-2 rounded bg-gray-900 px-3 py-1 text-white"
-          data-testid="create-policy"
-          @click="createPolicy"
-        >
+        <Button type="button" data-testid="create-policy" @click="createPolicy">
           {{ t.create_policy }}
-        </button>
+        </Button>
       </div>
 
       <template v-else>
-        <div
-          v-if="policy.rules.length === 0"
-          class="mt-3 rounded border-2 border-red-600 bg-red-50 p-3 text-sm font-semibold text-red-800"
-          role="alert"
-          data-testid="zero-rule-banner"
-        >
-          {{ t.zero_rules }}
+        <!-- 🛑 SPEC 8.12.19: a zero-rule policy denies, and says so in red. -->
+        <div v-if="policy.rules.length === 0" class="p-5">
+          <PageNotice
+            tone="danger"
+            role="alert"
+            class="border-destructive border-2 font-semibold"
+            data-testid="zero-rule-banner"
+          >
+            {{ t.zero_rules }}
+          </PageNotice>
         </div>
 
-        <p
-          v-if="errors.rule"
-          :lang="refusalLang(errors.rule)"
-          class="mt-2 text-sm text-red-700"
-          role="alert"
-          data-testid="rule-error"
-        >
-          {{ errors.rule }}
-        </p>
+        <div v-if="errors.rule" class="border-b p-5">
+          <PageNotice
+            :lang="refusalLang(errors.rule)"
+            tone="danger"
+            role="alert"
+            data-testid="rule-error"
+          >
+            {{ errors.rule }}
+          </PageNotice>
+        </div>
 
-        <ol v-if="policy.rules.length" class="mt-3 list-decimal pl-6 text-sm">
-          <li v-for="rule in policy.rules" :key="rule.id" :data-rule="rule.label">
-            <strong>{{ rule.effect }}</strong> — {{ rule.label }}
-            <code class="ml-2 text-xs">{{ JSON.stringify(rule.requirement) }}</code>
+        <ol v-if="policy.rules.length" class="divide-y text-sm">
+          <li
+            v-for="(rule, index) in policy.rules"
+            :key="rule.id"
+            class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3"
+            :data-rule="rule.label"
+          >
+            <span class="text-muted-foreground w-5 text-right tabular-nums" aria-hidden="true">{{
+              index + 1
+            }}</span>
+            <StatusBadge :tone="rule.effect === 'deny' ? 'danger' : 'success'">
+              <strong class="font-mono font-semibold">{{ rule.effect }}</strong>
+            </StatusBadge>
+            <span class="min-w-0 flex-1 basis-48">
+              <span class="font-semibold break-words">{{ rule.label }}</span>
+              <code class="text-muted-foreground block font-mono text-xs break-all">{{
+                JSON.stringify(rule.requirement)
+              }}</code>
+            </span>
             <ConfirmButton
-              class="ml-2 text-red-700 underline"
               :label="t.remove"
               :question="
                 fill(rule.effect === 'deny' ? t.remove_deny_question : t.remove_allow_question, {
@@ -494,243 +512,225 @@ const nextStates = {
         </ol>
 
         <form
-          class="mt-4 grid grid-cols-2 gap-3 rounded border p-4 text-sm"
+          class="grid gap-4 border-t p-5 sm:grid-cols-2"
           data-testid="rule-form"
           @submit.prevent="addRule"
         >
-          <div>
-            <label
-              >{{ t.label }}
-              <input
-                v-model="ruleForm.label"
-                v-bind="fieldError('rule-label-error', ruleForm.errors.label)"
-                name="label"
-                required
-                class="mt-1 block w-full rounded border px-2 py-1" /></label
-            ><FieldError id="rule-label-error" :message="ruleForm.errors.label" />
-          </div>
-          <div>
-            <label
-              >{{ t.effect }}
-              <select
-                v-model="ruleForm.effect"
-                v-bind="fieldError('rule-effect-error', ruleForm.errors.effect)"
-                name="effect"
-                class="mt-1 block w-full rounded border px-2 py-1"
-              >
-                <option value="allow">{{ t.allow }}</option>
-                <option value="deny">{{ t.deny }}</option>
-              </select> </label
-            ><FieldError id="rule-effect-error" :message="ruleForm.errors.effect" />
-          </div>
-          <label class="col-span-2"
-            >{{ t.who }}
-            <select
-              :value="choice"
-              class="mt-1 block w-full rounded border px-2 py-1"
+          <LabelledField
+            v-slot="{ field }"
+            :label="t.label"
+            :error="ruleForm.errors.label"
+            error-id="rule-label-error"
+          >
+            <Input v-bind="field" v-model="ruleForm.label" name="label" required />
+          </LabelledField>
+          <LabelledField
+            v-slot="{ field }"
+            :label="t.effect"
+            :error="ruleForm.errors.effect"
+            error-id="rule-effect-error"
+          >
+            <NativeSelect v-bind="field" v-model="ruleForm.effect" name="effect">
+              <option value="allow">{{ t.allow }}</option>
+              <option value="deny">{{ t.deny }}</option>
+            </NativeSelect>
+          </LabelledField>
+          <LabelledField v-slot="{ field }" :label="t.who" class="sm:col-span-2">
+            <NativeSelect
+              v-bind="field"
+              :model-value="choice"
               data-testid="requirement-choice"
-              @change="chooseRequirement(Number($event.target.value))"
+              @update:model-value="chooseRequirement(Number($event))"
             >
               <option v-for="(c, index) in requirementChoices" :key="index" :value="index">
                 {{ c.label }}
               </option>
-            </select>
-          </label>
-          <div class="col-span-2">
-            <label
-              >{{ t.requirement }}
-              <textarea
-                v-model="ruleForm.requirement"
-                v-bind="fieldError('rule-requirement-error', ruleForm.errors.requirement)"
-                name="requirement"
-                rows="2"
-                class="mt-1 block w-full rounded border px-2 py-1 font-mono"
-              ></textarea></label
-            ><FieldError id="rule-requirement-error" :message="ruleForm.errors.requirement" />
-          </div>
-          <div>
-            <label
-              >{{ t.versions }}
-              <input
-                v-model="ruleForm.versions"
-                v-bind="fieldError('rule-versions-error', ruleForm.errors.versions)"
-                name="versions"
-                class="mt-1 block w-full rounded border px-2 py-1" /></label
-            ><FieldError id="rule-versions-error" :message="ruleForm.errors.versions" />
-          </div>
-          <div>
-            <label
-              >{{ t.paths }}
-              <input
-                v-model="ruleForm.paths"
-                v-bind="fieldError('rule-paths-error', ruleForm.errors.paths)"
-                name="paths"
-                class="mt-1 block w-full rounded border px-2 py-1" /></label
-            ><FieldError id="rule-paths-error" :message="ruleForm.errors.paths" />
-          </div>
-          <button
-            type="submit"
-            class="rounded bg-gray-900 px-3 py-1 text-white"
-            :disabled="ruleForm.processing"
+            </NativeSelect>
+          </LabelledField>
+          <LabelledField
+            v-slot="{ field }"
+            :label="t.requirement"
+            :error="ruleForm.errors.requirement"
+            error-id="rule-requirement-error"
+            class="sm:col-span-2"
           >
-            {{ t.add_rule }}
-          </button>
+            <Textarea
+              v-bind="field"
+              v-model="ruleForm.requirement"
+              name="requirement"
+              rows="2"
+              class="font-mono"
+            />
+          </LabelledField>
+          <LabelledField
+            v-slot="{ field }"
+            :label="t.versions"
+            :error="ruleForm.errors.versions"
+            error-id="rule-versions-error"
+          >
+            <Input v-bind="field" v-model="ruleForm.versions" name="versions" />
+          </LabelledField>
+          <LabelledField
+            v-slot="{ field }"
+            :label="t.paths"
+            :error="ruleForm.errors.paths"
+            error-id="rule-paths-error"
+          >
+            <Input v-bind="field" v-model="ruleForm.paths" name="paths" />
+          </LabelledField>
+          <div class="sm:col-span-2">
+            <Button type="submit" :disabled="ruleForm.processing">{{ t.add_rule }}</Button>
+          </div>
         </form>
       </template>
-    </section>
+    </PagePanel>
 
     <!-- Share links and reader tokens -->
-    <section class="mt-10" aria-labelledby="share-heading">
-      <h2 id="share-heading" class="text-lg font-semibold">{{ t.share_heading }}</h2>
-
-      <div
-        v-if="issuedSecret"
-        class="mt-3 rounded border border-amber-400 bg-amber-50 p-3 text-sm"
-        role="status"
-        data-testid="issued-secret"
-      >
-        <p class="font-semibold">{{ t.copy_now }}</p>
-        <p class="mt-1 break-all font-mono">{{ issuedSecret.url ?? issuedSecret.secret }}</p>
+    <PagePanel :title="t.share_heading" flush>
+      <div v-if="issuedSecret" class="border-b p-5">
+        <PageNotice tone="warning" :title="t.copy_now" data-testid="issued-secret">
+          <span class="text-foreground font-mono break-all">{{
+            issuedSecret.url ?? issuedSecret.secret
+          }}</span>
+        </PageNotice>
       </div>
 
-      <p
-        v-if="errors.share"
-        :lang="refusalLang(errors.share)"
-        class="mt-2 text-sm text-red-700"
-        role="alert"
-        data-testid="share-error"
-      >
-        {{ errors.share }}
-      </p>
+      <div v-if="errors.share" class="border-b p-5">
+        <PageNotice
+          :lang="refusalLang(errors.share)"
+          tone="danger"
+          role="alert"
+          data-testid="share-error"
+        >
+          {{ errors.share }}
+        </PageNotice>
+      </div>
 
-      <ScrollTable v-if="shareLinks.length" :label="t.share_heading">
-        <table class="mt-3 w-full text-left text-sm">
-          <thead>
-            <tr>
-              <th scope="col">{{ t.label }}</th>
-              <th scope="col">{{ t.kind }}</th>
-              <th scope="col">{{ t.expires }}</th>
-              <th scope="col">{{ t.uses }}</th>
-              <th scope="col">{{ t.col_status }}</th>
-              <th scope="col"></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="link in shareLinks" :key="link.id" :data-share="link.label">
-              <td>{{ link.label }}</td>
-              <td>{{ link.kind }}</td>
-              <td>{{ link.expires_at ?? '—' }}</td>
-              <td>
-                {{ link.uses }}<template v-if="link.max_uses"> / {{ link.max_uses }}</template>
-              </td>
-              <td>{{ link.revoked_at ? t.revoked : t.live }}</td>
-              <td>
-                <ConfirmButton
-                  v-if="!link.revoked_at"
-                  class="text-red-700 underline"
-                  :label="t.revoke"
-                  :question="fill(t.revoke_question, { name: link.label })"
-                  :cancel="t.cancel"
-                  :data-testid="`revoke-${link.label}`"
-                  @confirm="revoke(link)"
-                />
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </ScrollTable>
+      <Table v-if="shareLinks.length" :label="t.share_heading" class="min-w-[44rem]">
+        <thead>
+          <tr>
+            <th scope="col">{{ t.label }}</th>
+            <th scope="col">{{ t.kind }}</th>
+            <th scope="col">{{ t.expires }}</th>
+            <th scope="col">{{ t.uses }}</th>
+            <th scope="col">{{ t.col_status }}</th>
+            <th scope="col">
+              <span class="sr-only">{{ t.col_actions }}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="link in shareLinks" :key="link.id" :data-share="link.label">
+            <th scope="row" class="break-words">{{ link.label }}</th>
+            <td>
+              <code class="font-mono">{{ link.kind }}</code>
+            </td>
+            <td>{{ link.expires_at ?? '—' }}</td>
+            <td class="tabular-nums">
+              {{ link.uses }}<template v-if="link.max_uses"> / {{ link.max_uses }}</template>
+            </td>
+            <td>
+              <StatusBadge :tone="link.revoked_at ? 'neutral' : 'success'">
+                {{ link.revoked_at ? t.revoked : t.live }}
+              </StatusBadge>
+            </td>
+            <td class="text-right">
+              <ConfirmButton
+                v-if="!link.revoked_at"
+                :label="t.revoke"
+                :question="fill(t.revoke_question, { name: link.label })"
+                :cancel="t.cancel"
+                :data-testid="`revoke-${link.label}`"
+                @confirm="revoke(link)"
+              />
+            </td>
+          </tr>
+        </tbody>
+      </Table>
 
       <form
         v-if="shareBindings.length"
-        class="mt-4 grid grid-cols-2 gap-3 rounded border p-4 text-sm"
+        :class="['grid gap-4 p-5 sm:grid-cols-2', shareLinks.length ? 'border-t' : '']"
         data-testid="share-form"
         @submit.prevent="issue"
       >
-        <div>
-          <label
-            >{{ t.binding }}
-            <select
-              v-model="shareForm.binding_id"
-              v-bind="fieldError('share-binding-id-error', shareForm.errors.binding_id)"
-              name="binding_id"
-              required
-              class="mt-1 block w-full rounded border px-2 py-1"
-            >
-              <option v-for="b in shareBindings" :key="b.id" :value="b.id">{{ b.name }}</option>
-            </select> </label
-          ><FieldError id="share-binding-id-error" :message="shareForm.errors.binding_id" />
-        </div>
-        <div>
-          <label
-            >{{ t.kind }}
-            <select
-              v-model="shareForm.kind"
-              v-bind="fieldError('share-kind-error', shareForm.errors.kind)"
-              name="kind"
-              class="mt-1 block w-full rounded border px-2 py-1"
-            >
-              <option value="shared_link">{{ t.share_link }}</option>
-              <option value="reader_token">{{ t.reader_token }}</option>
-            </select> </label
-          ><FieldError id="share-kind-error" :message="shareForm.errors.kind" />
-        </div>
-        <div>
-          <label
-            >{{ t.label }}
-            <input
-              v-model="shareForm.label"
-              v-bind="fieldError('share-label-error', shareForm.errors.label)"
-              name="label"
-              required
-              class="mt-1 block w-full rounded border px-2 py-1" /></label
-          ><FieldError id="share-label-error" :message="shareForm.errors.label" />
-        </div>
-        <div>
-          <label
-            >{{ t.expires }}
-            <input
-              v-model="shareForm.expires_at"
-              v-bind="fieldError('share-expires-at-error', shareForm.errors.expires_at)"
-              name="expires_at"
-              type="datetime-local"
-              class="mt-1 block w-full rounded border px-2 py-1" /></label
-          ><FieldError id="share-expires-at-error" :message="shareForm.errors.expires_at" />
-        </div>
-        <div>
-          <label
-            >{{ t.max_uses }}
-            <input
-              v-model="shareForm.max_uses"
-              v-bind="fieldError('share-max-uses-error', shareForm.errors.max_uses)"
-              name="max_uses"
-              type="number"
-              min="1"
-              class="mt-1 block w-full rounded border px-2 py-1" /></label
-          ><FieldError id="share-max-uses-error" :message="shareForm.errors.max_uses" />
-        </div>
-        <div>
-          <label
-            >{{ t.password_optional }}
-            <input
-              v-model="shareForm.password"
-              v-bind="fieldError('share-password-error', shareForm.errors.password)"
-              name="password"
-              type="password"
-              autocomplete="new-password"
-              class="mt-1 block w-full rounded border px-2 py-1" /></label
-          ><FieldError id="share-password-error" :message="shareForm.errors.password" />
-        </div>
-        <button
-          type="submit"
-          class="rounded bg-gray-900 px-3 py-1 text-white"
-          :disabled="shareForm.processing"
+        <LabelledField
+          v-slot="{ field }"
+          :label="t.binding"
+          :error="shareForm.errors.binding_id"
+          error-id="share-binding-id-error"
         >
-          {{ t.issue }}
-        </button>
+          <NativeSelect v-bind="field" v-model="shareForm.binding_id" name="binding_id" required>
+            <option v-for="b in shareBindings" :key="b.id" :value="b.id">{{ b.name }}</option>
+          </NativeSelect>
+        </LabelledField>
+        <LabelledField
+          v-slot="{ field }"
+          :label="t.kind"
+          :error="shareForm.errors.kind"
+          error-id="share-kind-error"
+        >
+          <NativeSelect v-bind="field" v-model="shareForm.kind" name="kind">
+            <option value="shared_link">{{ t.share_link }}</option>
+            <option value="reader_token">{{ t.reader_token }}</option>
+          </NativeSelect>
+        </LabelledField>
+        <LabelledField
+          v-slot="{ field }"
+          :label="t.label"
+          :error="shareForm.errors.label"
+          error-id="share-label-error"
+        >
+          <Input v-bind="field" v-model="shareForm.label" name="label" required />
+        </LabelledField>
+        <LabelledField
+          v-slot="{ field }"
+          :label="t.expires"
+          :error="shareForm.errors.expires_at"
+          error-id="share-expires-at-error"
+        >
+          <Input
+            v-bind="field"
+            v-model="shareForm.expires_at"
+            name="expires_at"
+            type="datetime-local"
+          />
+        </LabelledField>
+        <LabelledField
+          v-slot="{ field }"
+          :label="t.max_uses"
+          :error="shareForm.errors.max_uses"
+          error-id="share-max-uses-error"
+        >
+          <Input
+            v-bind="field"
+            v-model="shareForm.max_uses"
+            name="max_uses"
+            type="number"
+            min="1"
+          />
+        </LabelledField>
+        <LabelledField
+          v-slot="{ field }"
+          :label="t.password_optional"
+          :error="shareForm.errors.password"
+          error-id="share-password-error"
+        >
+          <Input
+            v-bind="field"
+            v-model="shareForm.password"
+            name="password"
+            type="password"
+            autocomplete="new-password"
+          />
+        </LabelledField>
+        <div class="sm:col-span-2">
+          <Button type="submit" :disabled="shareForm.processing">{{ t.issue }}</Button>
+        </div>
       </form>
-      <p v-else class="mt-2 text-sm text-gray-600">
+      <p v-else class="text-muted-foreground p-5 text-sm">
         {{ t.no_share_bindings }}
       </p>
-    </section>
-  </main>
+    </PagePanel>
+  </PageBody>
 </template>
