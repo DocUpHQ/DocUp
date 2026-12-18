@@ -28,6 +28,8 @@ return [
     'overview' => 'Overview',
     'projects' => 'Projects',
     'repositories' => 'Repositories',
+    'tokens' => 'API tokens',
+    'audit' => 'Audit log',
     'installation' => 'Installation',
     'organisations' => 'Organisations',
     'audit_export' => 'Audit export',

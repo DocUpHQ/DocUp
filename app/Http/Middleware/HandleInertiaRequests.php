@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Auth\Capability;
+use App\Auth\RoleResolver;
 use App\Auth\SessionStamps;
 use App\Builds\Sandbox\SandboxPolicy;
 use App\Dashboard\OrganisationDirectory;
@@ -57,7 +58,7 @@ final class HandleInertiaRequests extends Middleware
      * 🛑 The links offered follow the same capabilities the routes check, so
      * the menu never shows a door that answers 403; the routes still decide.
      *
-     * @return array{user: array{name: string, email: string}, organisations: list<array{slug: string, name: string}>, current: array{slug: string, name: string}|null, can: array{repositories: bool, audit_export: bool}, t: mixed}|null
+     * @return array{user: array{name: string, email: string}, organisations: list<array{slug: string, name: string}>, current: array{slug: string, name: string}|null, can: array{repositories: bool, tokens: bool, audit: bool, audit_export: bool}, t: mixed}|null
      */
     private function shell(Request $request): ?array
     {
@@ -96,6 +97,15 @@ final class HandleInertiaRequests extends Middleware
             'can' => [
                 'repositories' => $organisation instanceof Organisation
                     && $user->can(Capability::OrganisationRepositoryManage->value, $organisation->id),
+                // §8.13.6: held anywhere in the organisation, as minting asks
+                // it, so a project administrator finds their tokens too.
+                'tokens' => $organisation instanceof Organisation && in_array(
+                    Capability::TokenMint,
+                    app(RoleResolver::class)->capabilitiesAnywhereIn($user, $organisation->id),
+                    true,
+                ),
+                'audit' => $organisation instanceof Organisation
+                    && $user->can(Capability::AuditRead->value, $organisation->id),
                 'audit_export' => $user->can(Capability::InstallationAuditExport->value),
             ],
             // §9.5.2: every user-visible string comes from a message file.

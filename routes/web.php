@@ -21,6 +21,9 @@ use App\Http\Controllers\Installation\IndexController as InstallationIndexContro
 use App\Http\Controllers\Installation\SecurityTxtController;
 use App\Http\Controllers\InvitationAcceptanceController;
 use App\Http\Controllers\MfaEnrolmentController;
+use App\Http\Controllers\Organisations\ApiTokenRotationController;
+use App\Http\Controllers\Organisations\ApiTokensController;
+use App\Http\Controllers\Organisations\AuditLogController;
 use App\Http\Controllers\Organisations\RepositoriesController;
 use App\Http\Controllers\Organisations\RepositoryWebhookController;
 use App\Http\Controllers\Organisations\SourceAccountController;
@@ -367,6 +370,21 @@ Route::middleware(['auth', 'tenant'])
         Route::get('search', OrganisationSearchController::class)->name('search');
 
         Route::get('projects', [ProjectController::class, 'index'])->name('projects.index');
+
+        /*
+         * 🛑 §8.13.6's tokens, the person's own (§17 P48 D3; RM-320). Creating
+         * and rotating hand out a secret, so they take §8.13.5's sensitive
+         * window; revoking only narrows access and takes none.
+         */
+        Route::get('tokens', [ApiTokensController::class, 'index'])->name('tokens.index');
+        Route::middleware('stepup:'.Capability::TokenMint->value)->group(function (): void {
+            Route::post('tokens', [ApiTokensController::class, 'store'])->name('tokens.store');
+            Route::post('tokens/{token}/rotate', ApiTokenRotationController::class)->name('tokens.rotate');
+        });
+        Route::delete('tokens/{token}', [ApiTokensController::class, 'destroy'])->name('tokens.destroy');
+
+        // §8.22.5's chain, read-only, for `audit.read` (§17 P48 D3; RM-320).
+        Route::get('audit', AuditLogController::class)->name('audit');
 
         /*
          * §8.3's repositories, and the accounts they are read with (RM-39).

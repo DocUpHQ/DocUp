@@ -25,6 +25,8 @@ return [
     'overview' => 'Vue d\'ensemble',
     'projects' => 'Projets',
     'repositories' => 'Dépôts',
+    'tokens' => 'Jetons d’API',
+    'audit' => 'Journal d’audit',
     'installation' => 'Installation',
     'organisations' => 'Organisations',
     'audit_export' => 'Export du journal d’audit',

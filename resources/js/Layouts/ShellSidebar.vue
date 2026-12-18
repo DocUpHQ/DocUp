@@ -13,7 +13,15 @@
 -->
 <script setup>
 import { Link } from '@inertiajs/vue3'
-import { BookOpen, Building2, FileText, GitBranch, LayoutGrid } from '@lucide/vue'
+import {
+  BookOpen,
+  Building2,
+  FileText,
+  GitBranch,
+  KeyRound,
+  LayoutGrid,
+  ScrollText,
+} from '@lucide/vue'
 import { computed } from 'vue'
 import BrandMark from '@/Components/BrandMark.vue'
 import {
@@ -68,12 +76,18 @@ const sections = computed(() => {
       ],
     })
 
+    const organisation = []
     if (can.repositories) {
-      out.push({
-        key: 'organisation',
-        label: t.value.organisation,
-        items: [{ key: 'repositories', href: `${base}/repositories`, icon: GitBranch }],
-      })
+      organisation.push({ key: 'repositories', href: `${base}/repositories`, icon: GitBranch })
+    }
+    if (can.tokens) {
+      organisation.push({ key: 'tokens', href: `${base}/tokens`, icon: KeyRound })
+    }
+    if (can.audit) {
+      organisation.push({ key: 'audit', href: `${base}/audit`, icon: ScrollText })
+    }
+    if (organisation.length) {
+      out.push({ key: 'organisation', label: t.value.organisation, items: organisation })
     }
   }
 

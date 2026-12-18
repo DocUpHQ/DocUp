@@ -8,8 +8,8 @@ declare(strict_types=1);
 namespace App\Projects;
 
 /**
- * A refusal from a project's dashboard pages, in the reader's words (§9.5.2,
- * §17 P48 D2; RM-319).
+ * A refusal from the dashboard's pages, in the reader's words (§9.5.2,
+ * §17 P48 D2 and D3; RM-319, RM-320).
  *
  * Each sentence ends with the identifier the API answers with (§8.19.1), so
  * what a person reads on the page can be quoted against what a script was
@@ -38,6 +38,17 @@ final class RefusalWording
     public static function projectCreation(string $identifier): string
     {
         return self::worded('dashboard.project_create.refused', $identifier);
+    }
+
+    /**
+     * Why a token was not created or rotated (`token.*`, §8.13.6).
+     *
+     * @param  string  $identifier  the refusal's stable identifier
+     * @return string the message-file sentence and the identifier
+     */
+    public static function token(string $identifier): string
+    {
+        return self::worded('dashboard.tokens.refused', $identifier);
     }
 
     private static function worded(string $group, string $identifier): string

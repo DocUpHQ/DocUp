@@ -316,6 +316,68 @@ const PAGES = {
       ],
     },
   },
+  // RM-320: an event by a person with its detail, one by DocUp, and paging.
+  'Organisations/AuditLog': {
+    t,
+    organisation,
+    events: [
+      {
+        sequence: 7,
+        occurred_at: '2026-12-18 10:00:00.000',
+        actor_type: 'user',
+        actor: 'Ada',
+        action: 'token.minted',
+        subject_type: 'api_token',
+        reason_code: null,
+        payload: '{"capabilities": ["project.view"]}',
+      },
+      {
+        sequence: 6,
+        occurred_at: '2026-12-18 09:00:00.000',
+        actor_type: 'system',
+        actor: null,
+        action: 'project.created',
+        subject_type: 'project',
+        reason_code: 'manual',
+        payload: null,
+      },
+    ],
+    filters: { from: '', to: '', action: 'token' },
+    older: 5,
+    paged: true,
+  },
+  // RM-320: a working token and a revoked one, a secret just issued, and the form.
+  'Organisations/ApiTokens': {
+    t,
+    organisation,
+    tokens: [
+      {
+        id: 't-1',
+        name: 'release',
+        project: 'Guide',
+        capabilities: ['project.version.publish'],
+        state: 'active',
+        expires_at: '2027-03-01T00:00:00Z',
+        last_used_at: null,
+        created_at: '2026-12-01T00:00:00Z',
+      },
+      {
+        id: 't-2',
+        name: 'old',
+        project: null,
+        capabilities: ['project.view'],
+        state: 'revoked',
+        expires_at: '2027-03-01T00:00:00Z',
+        last_used_at: '2026-12-02T00:00:00Z',
+        created_at: '2026-11-01T00:00:00Z',
+      },
+    ],
+    capabilities: [{ id: 'project.view', description: 'View a project.' }],
+    projects: [{ id: 'p-1', name: 'Guide' }],
+    latest: '2027-12-18',
+    may: { revoke: true },
+    issued: { name: 'release', secret: 'docup_pat_abcdef0123456789' },
+  },
   // RM-325: one result of each kind, and the note that there were more.
   'Organisations/Search': {
     t,
