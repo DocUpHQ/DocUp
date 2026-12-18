@@ -42,6 +42,8 @@ function shell(
     tokens: false,
     audit: false,
     audit_export: false,
+    installation_organisations: false,
+    health: false,
   },
   current = { slug: 'acme', name: 'Acme' },
 ) {
@@ -181,6 +183,37 @@ describe('AppShell', () => {
     expect(links).toContain('/o/acme/repositories')
     expect(links).toContain('/installation/audit-export')
     expect(links).not.toContain('/o/acme/tokens')
+  })
+
+  // RM-321: the owner's installation section opens the page that lists every
+  // organisation and creates them, and the health page; anybody else's opens
+  // their own organisations.
+  it('gives the owner the installation pages', async () => {
+    view = await render({
+      component: 'Installation/Health',
+      url: '/installation/health',
+      props: { shell: shell({ installation_organisations: true, health: true }) },
+    })
+
+    expect(view.el.querySelector('[data-shell-link="organisations"]').getAttribute('href')).toBe(
+      '/installation/organisations',
+    )
+    const health = view.el.querySelector('[data-shell-link="health"]')
+    expect(health.getAttribute('href')).toBe('/installation/health')
+    expect(health.getAttribute('aria-current')).toBe('page')
+  })
+
+  it('gives anybody else their own organisations and no health page', async () => {
+    view = await render({
+      component: 'Dashboard/Home',
+      url: '/dashboard',
+      props: { shell: shell(undefined, null) },
+    })
+
+    expect(view.el.querySelector('[data-shell-link="organisations"]').getAttribute('href')).toBe(
+      '/dashboard',
+    )
+    expect(view.el.querySelector('[data-shell-link="health"]')).toBeNull()
   })
 
   // RM-320: a project administrator holds `token.mint` and not the

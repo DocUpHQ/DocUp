@@ -7,47 +7,8 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Console\Doctor\Checks\AnalyticsCheck;
-use App\Console\Doctor\Checks\ApplicationKeyCheck;
-use App\Console\Doctor\Checks\ArgonCheck;
-use App\Console\Doctor\Checks\AssetHostCheck;
-use App\Console\Doctor\Checks\AuditAnchorDigestCheck;
-use App\Console\Doctor\Checks\AuditAppendOnlyCheck;
-use App\Console\Doctor\Checks\AuditKeyCheck;
-use App\Console\Doctor\Checks\AuditPrincipalCheck;
-use App\Console\Doctor\Checks\BuildImagePinningCheck;
-use App\Console\Doctor\Checks\BuildSandboxCheck;
-use App\Console\Doctor\Checks\ClockSkewCheck;
-use App\Console\Doctor\Checks\CompiledAssetsCheck;
-use App\Console\Doctor\Checks\ContainmentCheck;
-use App\Console\Doctor\Checks\DashboardDnsCheck;
-use App\Console\Doctor\Checks\DatabaseCheck;
-use App\Console\Doctor\Checks\DatabaseCredentialsCheck;
-use App\Console\Doctor\Checks\DatabaseTransportCheck;
-use App\Console\Doctor\Checks\DebugModeCheck;
-use App\Console\Doctor\Checks\DevelopmentServicesCheck;
-use App\Console\Doctor\Checks\DnsWildcardCheck;
-use App\Console\Doctor\Checks\EnforcementTierCheck;
-use App\Console\Doctor\Checks\FeatureFlagsCheck;
-use App\Console\Doctor\Checks\ForwardedClientsCheck;
-use App\Console\Doctor\Checks\HstsCheck;
-use App\Console\Doctor\Checks\InstallationOwnerCheck;
-use App\Console\Doctor\Checks\MailCheck;
-use App\Console\Doctor\Checks\MaintenanceWindowCheck;
-use App\Console\Doctor\Checks\MetricsEndpointCheck;
-use App\Console\Doctor\Checks\MetricsStoreCheck;
-use App\Console\Doctor\Checks\OriginsCheck;
-use App\Console\Doctor\Checks\PartitionsCheck;
-use App\Console\Doctor\Checks\SearchCheck;
-use App\Console\Doctor\Checks\SeparationOfDutyCheck;
-use App\Console\Doctor\Checks\SharedOriginCheck;
-use App\Console\Doctor\Checks\TelemetryCheck;
-use App\Console\Doctor\Checks\ThirdPartyDriversCheck;
-use App\Console\Doctor\Checks\TlsIssuanceCheck;
-use App\Console\Doctor\Checks\UnsafeModesCheck;
-use App\Console\Doctor\Checks\WildcardCertificateCheck;
+use App\Console\Doctor\Doctor;
 use App\Console\Doctor\DoctorCheck;
-use App\Console\Doctor\DoctorReport;
 use Illuminate\Console\Command;
 
 /**
@@ -64,7 +25,7 @@ use Illuminate\Console\Command;
  * is visible instead of assumed covered.
  *
  * Each check is its own class in App\Console\Doctor\Checks, behind
- * {@see DoctorCheck}, and this command runs them in {@see self::CHECKS}'s
+ * {@see DoctorCheck}, and this command runs them in {@see Doctor::CHECKS}'s
  * order and prints what they found. A class per check (Q-08), so that no check
  * has to be read or tested together with the other thirty-four.
  */
@@ -73,57 +34,6 @@ final class DoctorCommand extends Command
     protected $signature = 'docup:doctor {--json : Machine-readable output}';
 
     protected $description = 'Check this installation for misconfiguration (SPEC 8.1.9)';
-
-    /**
-     * The checks, in the order their rows print.
-     *
-     * The order is the one the rows printed in when each check was a method
-     * of this command, so an operator's saved output still lines up with a
-     * new run row for row.
-     *
-     * @var list<class-string<DoctorCheck>>
-     */
-    private const array CHECKS = [
-        ApplicationKeyCheck::class,
-        OriginsCheck::class,
-        DashboardDnsCheck::class,
-        DnsWildcardCheck::class,
-        ClockSkewCheck::class,
-        UnsafeModesCheck::class,
-        DebugModeCheck::class,
-        ForwardedClientsCheck::class,
-        FeatureFlagsCheck::class,
-        TelemetryCheck::class,
-        DatabaseCheck::class,
-        DatabaseTransportCheck::class,
-        DatabaseCredentialsCheck::class,
-        HstsCheck::class,
-        SharedOriginCheck::class,
-        ArgonCheck::class,
-        InstallationOwnerCheck::class,
-        SeparationOfDutyCheck::class,
-        ThirdPartyDriversCheck::class,
-        DevelopmentServicesCheck::class,
-        MailCheck::class,
-        AuditKeyCheck::class,
-        PartitionsCheck::class,
-        MaintenanceWindowCheck::class,
-        MetricsEndpointCheck::class,
-        MetricsStoreCheck::class,
-        AuditAppendOnlyCheck::class,
-        AuditPrincipalCheck::class,
-        AuditAnchorDigestCheck::class,
-        BuildSandboxCheck::class,
-        BuildImagePinningCheck::class,
-        EnforcementTierCheck::class,
-        ContainmentCheck::class,
-        TlsIssuanceCheck::class,
-        WildcardCertificateCheck::class,
-        AssetHostCheck::class,
-        SearchCheck::class,
-        AnalyticsCheck::class,
-        CompiledAssetsCheck::class,
-    ];
 
     /**
      * Runs every check, then prints the findings as a table or as JSON.
@@ -138,11 +48,7 @@ final class DoctorCommand extends Command
          * the first run's failures into the second, which a test that runs doctor
          * before and after hardening the database account catches.
          */
-        $report = new DoctorReport;
-
-        foreach (self::CHECKS as $check) {
-            $this->laravel->make($check)->run($report);
-        }
+        $report = $this->laravel->make(Doctor::class)->run();
 
         $this->notePending();
 

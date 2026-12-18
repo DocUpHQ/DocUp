@@ -54,11 +54,13 @@ return [
         'title' => 'Vos organisations',
         'intro' => 'Choisissez une organisation pour l’ouvrir.',
         'empty' => 'Vous n\'avez encore aucun rôle dans une organisation. Un administrateur de l\'une d\'elles peut vous inviter.',
-        'empty_owner' => 'Il n\'existe encore aucune organisation. En tant que propriétaire de cette installation, vous créez la première avec une commande sur le serveur, et vous en devenez l\'administrateur :',
+        'empty_owner' => 'Il n’y a encore aucune organisation. En tant que propriétaire de cette installation, vous créez la première, et vous en devenez l’administrateur.',
+        'empty_owner_or' => 'Ou créez-la avec une commande sur le serveur :',
         'empty_owner_command' => 'docker compose exec app php artisan docup:organisations:create <slug> "<Nom>" --as=<votre adresse e-mail>',
         'empty_owner_next' => 'Rechargez ensuite cette page. La page « Your first project » du guide d\'exploitation continue à partir de là.',
         'sign_out' => 'Se déconnecter',
         'audit_export' => 'Export du journal d’audit',
+        'create_organisation' => 'Créer une organisation',
     ],
 
     /*
@@ -86,6 +88,71 @@ return [
         'details' => ':bytes octets. Supprimé après le :expires.',
         'download' => 'Télécharger',
         'download_label' => 'Télécharger l’export prêt depuis le :at',
+    ],
+
+    /*
+    | RM-321 : toutes les organisations de l'installation, et en créer une.
+    */
+    'installation_organisations' => [
+        'title' => 'Organisations',
+        'intro' => 'Toutes les organisations de cette installation. Vous devenez l’administrateur de celle que vous créez, et vous invitez ses membres depuis sa page Membres.',
+        'list' => 'Toutes les organisations',
+        'empty' => 'Il n’y a encore aucune organisation. Créez la première ci-dessous.',
+        'search' => 'Trouver une organisation',
+        'search_submit' => 'Trouver',
+        'search_clear' => 'Tout afficher',
+        'no_match' => 'Aucune organisation n’a de nom ni d’adresse contenant « :search ».',
+        'pages_label' => 'Pages d’organisations',
+        'page_of' => 'Page :current sur :last, :total organisations',
+        'previous' => 'Page précédente',
+        'next' => 'Page suivante',
+        'col_name' => 'Organisation',
+        'col_projects' => 'Projets',
+        'col_timezone' => 'Fuseau horaire',
+        'col_created' => 'Créée le',
+        'open' => 'Ouvrir',
+        'open_label' => 'Ouvrir :name',
+        'create_title' => 'Créer une organisation',
+        'name' => 'Nom',
+        'slug' => 'Adresse',
+        'slug_help' => 'Elle apparaît dans les liens sous la forme /o/<adresse>. Lettres minuscules, chiffres, traits d’union et tirets bas, commençant et finissant par une lettre ou un chiffre ; 64 caractères au plus.',
+        'timezone' => 'Fuseau horaire',
+        'timezone_help' => 'Les dates de ses pages sont affichées dans ce fuseau.',
+        'create' => 'Créer l’organisation',
+        'created' => ':name a été créée. Vous en êtes l’administrateur.',
+        'refused' => [
+            'organisation_slug_unusable' => 'Cette adresse ne peut pas être utilisée. Utilisez des lettres minuscules, des chiffres, des traits d’union et des tirets bas, et pas un mot réservé.',
+            'organisation_slug_taken' => 'Une autre organisation utilise déjà cette adresse.',
+            'role_may_not_grant' => 'L’organisation n’a pas pu recevoir d’administrateur, elle n’a donc pas été créée.',
+            'other' => 'L’organisation n’a pas pu être créée.',
+        ],
+    ],
+
+    /*
+    | RM-321 : les vérifications de docup:doctor, pour le propriétaire de l'installation.
+    */
+    'health' => [
+        'title' => 'État de santé',
+        'intro' => 'Les vérifications que docup:doctor effectue sur le serveur, lancées maintenant. Chacune cite la partie de la spécification qui l’exige.',
+        'checked_at' => 'Vérifié à :at.',
+        'summary' => 'Résumé',
+        'failing' => 'En échec',
+        'warnings' => 'Avertissements',
+        'passing' => 'Réussies',
+        'all_pass' => 'Toutes les vérifications réussissent.',
+        'checks' => 'Vérifications',
+        'col_status' => 'Résultat',
+        'col_check' => 'Vérification',
+        'col_detail' => 'Ce qu’elle a trouvé',
+        'col_ref' => 'Exigence',
+        'states' => [
+            'fail' => 'En échec',
+            'warn' => 'Avertissement',
+            'pending' => 'Pas encore vérifiée',
+            'pass' => 'Réussie',
+        ],
+        'english' => 'Les vérifications s’expriment en anglais, avec les mots qu’affiche la commande, pour correspondre à ce que citent le guide de l’opérateur et une conversation avec le support.',
+        'again' => 'Vérifier à nouveau',
     ],
 
     /*

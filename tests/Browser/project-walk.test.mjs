@@ -1,8 +1,13 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 /*
- * A project, from nothing to a page somebody can read, in the dashboard alone
- * (§17 P48, D2; RM-319).
+ * An organisation and a project, from nothing to a page somebody can read, in
+ * the dashboard alone (§17 P48's first exit criterion; D2 RM-319, D4 RM-321).
+ *
+ * The seeded person holds the installation's owner role, as the account
+ * `docup:install` creates does, and the walk founds an organisation of its
+ * own from Installation → Organisations before anything else: the
+ * organisation the seed made is never used.
  *
  * tests/Feature/Projects/DashboardWalkTest.php proves each request of this
  * through the kernel. Only a browser proves the pages send those requests:
@@ -74,10 +79,11 @@ function readAt(host, path) {
     })
 }
 
-test('a person creates a project, uploads a site, makes it public and reads it, in the dashboard alone', { skip, timeout: 180_000 }, async () => {
+test('an owner creates an organisation and a project, uploads a site, makes it public and reads it, in the dashboard alone', { skip, timeout: 180_000 }, async () => {
     const person = seedFixture()
     const browser = await launch()
     const slug = `walk-${randomBytes(4).toString('hex')}`
+    const organisation = `walk-org-${randomBytes(4).toString('hex')}`
     const marker = `Hello from ${slug}`
 
     try {
@@ -85,7 +91,7 @@ test('a person creates a project, uploads a site, makes it public and reads it, 
         const failures = []
         page.on('pageerror', (error) => failures.push(String(error)))
 
-        const org = `/o/${person.organisation.slug}`
+        const org = `/o/${organisation}`
         const project = `${org}/projects/${slug}`
         const at = (path) => page.waitForURL((target) => target.pathname === path, { timeout: 30_000 })
         const row = page.locator('[data-version-row="latest"]')
@@ -100,6 +106,15 @@ test('a person creates a project, uploads a site, makes it public and reads it, 
         await page.fill('#password', person.password)
         await page.keyboard.press('Enter')
         await at('/dashboard')
+
+        // ---- the organisation, from the installation's page in the sidebar
+        await page.locator('a[href$="/installation/organisations"]').first().click()
+        await at('/installation/organisations')
+        await page.fill('#name', 'Walked Organisation')
+        await page.fill('#slug', organisation)
+        await page.click('[data-organisation-create]')
+        // Its founder is its administrator, so its own pages open.
+        await at(org)
 
         // ---- the project, from the list's own button
         await page.goto(url(`${org}/projects`))

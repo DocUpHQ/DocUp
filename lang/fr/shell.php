@@ -33,6 +33,7 @@ return [
     'audit' => 'Journal d’audit',
     'installation' => 'Installation',
     'organisations' => 'Organisations',
+    'health' => 'État de santé',
     'audit_export' => 'Export du journal d’audit',
     'account_menu' => 'Menu du compte',
     'account' => 'Votre compte',

@@ -98,6 +98,23 @@ DB::table('role_assignments')->insert([
     'updated_at' => now(),
 ]);
 
+// And the owner's, for the installation's organisations and health pages
+// (RM-321). One person holding both roles would be a finding of
+// the separation-of-duty check on a real installation; here it lets one
+// signed-in sweep reach every installation page.
+DB::table('role_assignments')->insert([
+    'id' => Uuid::v7(),
+    'organisation_id' => null,
+    'subject_type' => 'user',
+    'subject_id' => $person->id,
+    'scope_type' => 'installation',
+    'scope_id' => null,
+    'role' => Role::InstallationOwner->value,
+    'source' => 'manual',
+    'created_at' => now(),
+    'updated_at' => now(),
+]);
+
 foreach (['pending', 'ndjson', 'failed'] as $state) {
     Storage::disk(AuditExports::DISK)->put(Uuid::toText(Uuid::v7()).'.'.$state, '');
 }
