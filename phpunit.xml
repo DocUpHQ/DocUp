@@ -86,7 +86,7 @@
             peak at every test), not current usage. Read it as an upper
             bound, and use memory_get_usage() for a level.
 
-            🛑 RAISED 768M -> 896M (Phase 48 D2, RM-319, 2026-12-18). The
+            🛑 RAISED 768M -> 896M (RM-319, 2026-12-18). The
             source tree grew past it. The Arch suite on its own peaked at
             689 MiB on main and 701 MiB with D2's controllers and pages
             (PHPUnit's event log, the Arch suite alone), and both passed in
