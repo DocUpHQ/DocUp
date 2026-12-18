@@ -12,6 +12,8 @@
  *
  * The person is made by the seed for this run, and the new password is made
  * here, so neither reaches the repository or a log.
+ * It carries an upper-case letter, a lower-case one, a symbol and a fixed digit,
+ * so it meets the password policy whatever the random part turns out to be.
  *
  * Environment: see tests/Browser/dashboard-pages.mjs.
  */
@@ -35,7 +37,7 @@ test(
   async () => {
     const person = seedFixture()
     const browser = await launch()
-    const changed = `Walked-${randomBytes(8).toString('hex')}`
+    const changed = `Walked-${randomBytes(8).toString('hex')}-7`
 
     try {
       const mine = await (await browser.newContext(contextOptions)).newPage()
