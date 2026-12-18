@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Planted for §17's P39 demonstration: an action named by a tag. Never merged.
+name: planted
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  planted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
