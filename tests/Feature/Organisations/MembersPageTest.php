@@ -155,8 +155,17 @@ final class MembersPageTest extends TestCase
             'role' => Role::OrgMember->value,
         ])->assertRedirect($this->url());
 
-        $response->assertSessionHas('members.issued');
-        $issued = session()->get('members.issued');
+        /*
+         * Captured through the assertion rather than read with `session()`:
+         * Larastan resolves that helper by building the session driver, which
+         * is encrypted and needs an application key CI's analysis has not got.
+         */
+        $issued = null;
+        $response->assertSessionHas('members.issued', function (mixed $value) use (&$issued): bool {
+            $issued = $value;
+
+            return is_array($value);
+        });
         $this->assertIsArray($issued);
         $this->assertSame('new@example.test', $issued['email']);
         $code = substr((string) $issued['url'], (int) strrpos((string) $issued['url'], '/') + 1);
