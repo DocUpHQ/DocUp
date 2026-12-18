@@ -15,6 +15,8 @@ plain SVG, drawn from strokes, with no font and no script.
 | `docup-symbol.svg`, `docup-symbol-dark.svg` | The symbol alone, at 48 px and above. |
 | `docup-symbol-small.svg` | The symbol at 48 px and below: favicons and tabs. It is simpler, because fine detail turns to noise at small sizes. |
 | `docup-avatar.svg` | Profile pictures: the symbol in white on DocUp blue, with room for a circular crop. |
+| `docup-avatar.png` | The same at 512 × 512, for sites that take no SVG (GitHub's organisation picture). |
+| `docup-social-preview.png` | GitHub's social preview (repository settings), 1280 × 640: the logo and the tagline. |
 
 ## Colours
 
