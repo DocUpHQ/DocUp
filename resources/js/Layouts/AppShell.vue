@@ -21,6 +21,11 @@
     text spacing (1.4.12) a long organisation name wraps instead: a name cut
     off with an ellipsis is text the reader cannot get back. The browser
     layout test caught the switcher widening the page to 351px.
+  - 🛑 Movement only for people who have not asked for less (WCAG 2.3.3).
+    `motion-safe:` on every transition: with reduced motion the sidebar
+    snaps. The browser layout test runs with reduced motion, resizes from
+    1280px to 320px and measures at once, and caught the column still sliding
+    its 256px padding away: a page 490px wide.
   - 🛑 The page column is ordinary block layout, not a flex column. A flex
     item cannot shrink below its widest unbreakable content, so a page with a
     long URL or a wide table widened the whole page to 490px at 320px. In
@@ -173,7 +178,7 @@ onBeforeUnmount(() => {
 
     <aside
       :class="[
-        'fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200 bg-white transition-all duration-200',
+        'fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200 bg-white motion-safe:transition-all motion-safe:duration-200',
         collapsed ? 'lg:w-20' : 'lg:w-64',
         drawerOpen ? 'w-64 translate-x-0' : 'w-64 -translate-x-full lg:translate-x-0',
       ]"
@@ -270,7 +275,7 @@ onBeforeUnmount(() => {
           @click="toggleCollapsed"
         >
           <svg
-            :class="['h-5 w-5 shrink-0 transition-transform', collapsed ? 'rotate-180' : '']"
+            :class="['h-5 w-5 shrink-0 motion-safe:transition-transform', collapsed ? 'rotate-180' : '']"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -288,7 +293,7 @@ onBeforeUnmount(() => {
 
     <div
       :class="[
-        'min-h-screen min-w-0 transition-all duration-200',
+        'min-h-screen min-w-0 motion-safe:transition-all motion-safe:duration-200',
         collapsed ? 'lg:pl-20' : 'lg:pl-64',
       ]"
     >
