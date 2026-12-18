@@ -175,7 +175,10 @@ def sign_in(password):
 
 def main():
     limit = int(sys.argv[1])
-    password = secrets.token_urlsafe(24)
+    # The random part is the secret; the fixed suffix only guarantees the
+    # four character types the password policy asks for (RM-327), which a
+    # url-safe token lacks about one run in three.
+    password = secrets.token_urlsafe(24) + "-Aa1"
     steps = commands(open("README.md", encoding="utf-8").read())
 
     if len(steps) < 8:
