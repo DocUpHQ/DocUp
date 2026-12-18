@@ -17,6 +17,10 @@
     so the menu never shows a door that answers 403.
   - **Landmarks.** The page keeps its own `<main>`. The shell adds a banner, a
     navigation and a skip link, so there is still one `main` (WCAG 1.3.1).
+  - 🛑 Nothing in the frame truncates. At 320px (WCAG 1.4.10) and with wider
+    text spacing (1.4.12) a long organisation name wraps instead: a name cut
+    off with an ellipsis is text the reader cannot get back. The browser
+    layout test caught the switcher widening the page to 351px.
   - 🛑 The page background is `slate-50`, not anything darker. The older pages
     set secondary text in `gray-500` and `slate-500`, which reach 4.5:1 on
     `slate-50` (4.6 and 4.56) and fall short on `slate-100` (4.41 and 4.34).
@@ -213,7 +217,7 @@ onBeforeUnmount(() => {
         <div v-for="section in sections" :key="section.key" class="mb-6">
           <p
             :class="[
-              'mb-2 truncate px-3 text-xs font-semibold uppercase tracking-wider text-slate-600',
+              'mb-2 break-words px-3 text-xs font-semibold uppercase tracking-wider text-slate-600',
               collapsed ? 'lg:sr-only' : '',
             ]"
           >
@@ -284,7 +288,7 @@ onBeforeUnmount(() => {
       ]"
     >
       <header
-        class="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6"
+        class="sticky top-0 z-20 flex min-h-16 items-center gap-3 py-2 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6"
       >
         <button
           type="button"
@@ -307,26 +311,26 @@ onBeforeUnmount(() => {
         </button>
 
         <!-- The organisation switcher. -->
-        <div class="relative" data-shell-menu>
+        <div class="relative min-w-0 flex-1 sm:flex-none" data-shell-menu>
           <button
             type="button"
-            class="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-1.5 text-left hover:bg-slate-50"
+            class="flex w-full min-w-0 items-center gap-3 rounded-lg border border-slate-200 px-3 py-1.5 text-left hover:bg-slate-50"
             :aria-expanded="switcherOpen ? 'true' : 'false'"
             aria-controls="shell-switcher"
             data-shell-switcher
             @click="((switcherOpen = !switcherOpen), (accountOpen = false))"
           >
-            <span class="block">
+            <span class="block min-w-0">
               <span
                 class="block text-[11px] font-semibold uppercase tracking-wider text-slate-600"
                 >{{ t.organisation }}</span
               >
-              <span class="block max-w-48 truncate text-sm font-semibold">{{
+              <span class="block break-words text-sm font-semibold sm:max-w-64">{{
                 current ? current.name : t.no_organisation
               }}</span>
             </span>
             <svg
-              class="h-4 w-4 text-slate-600"
+              class="h-4 w-4 shrink-0 text-slate-600"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -340,7 +344,7 @@ onBeforeUnmount(() => {
           <div
             v-if="switcherOpen"
             id="shell-switcher"
-            class="absolute left-0 mt-2 w-72 overflow-hidden rounded-xl border border-slate-200 bg-white py-2 shadow-lg"
+            class="absolute left-0 mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white py-2 shadow-lg"
           >
             <ul>
               <li v-for="organisation in shell.organisations" :key="organisation.slug">
@@ -350,7 +354,7 @@ onBeforeUnmount(() => {
                   class="flex items-center justify-between px-4 py-2 text-sm hover:bg-slate-50"
                   @click="closeMenus"
                 >
-                  <span class="truncate font-medium">{{ organisation.name }}</span>
+                  <span class="min-w-0 break-words font-medium">{{ organisation.name }}</span>
                   <code class="ml-3 text-xs text-slate-600">{{ organisation.slug }}</code>
                 </Link>
               </li>
@@ -367,13 +371,13 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="ml-auto" />
+        <div class="hidden sm:ml-auto sm:block" />
 
         <!-- The account menu. -->
-        <div class="relative" data-shell-menu>
+        <div class="relative shrink-0" data-shell-menu>
           <button
             type="button"
-            class="flex items-center gap-3 rounded-full p-1 pr-3 hover:bg-slate-100"
+            class="flex items-center gap-3 rounded-full p-1 hover:bg-slate-100 sm:pr-3"
             :aria-expanded="accountOpen ? 'true' : 'false'"
             aria-controls="shell-account"
             data-shell-account
@@ -390,11 +394,11 @@ onBeforeUnmount(() => {
           <div
             v-if="accountOpen"
             id="shell-account"
-            class="absolute right-0 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg"
+            class="absolute right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg"
           >
             <div class="border-b border-slate-200 px-4 py-3">
-              <p class="truncate text-sm font-semibold">{{ shell.user.name }}</p>
-              <p class="truncate text-sm text-slate-600">{{ shell.user.email }}</p>
+              <p class="break-words text-sm font-semibold">{{ shell.user.name }}</p>
+              <p class="break-all text-sm text-slate-600">{{ shell.user.email }}</p>
             </div>
             <ul class="py-2">
               <li>
