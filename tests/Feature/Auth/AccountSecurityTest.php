@@ -92,8 +92,8 @@ final class AccountSecurityTest extends TestCase
 
         $this->put('/user/password', [
             'current_password' => 'password',
-            'password' => 'a-new-and-long-password-1',
-            'password_confirmation' => 'a-new-and-long-password-1',
+            'password' => 'A-new-and-long-password-1',
+            'password_confirmation' => 'A-new-and-long-password-1',
         ])->assertSessionHasNoErrors();
 
         $this->get('/dashboard')->assertOk();

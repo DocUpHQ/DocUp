@@ -93,6 +93,7 @@ function accept() {
         type="password"
         autocomplete="new-password"
         required
+        :help="t.password_help"
         :error="form.errors.password"
       />
       <FormField

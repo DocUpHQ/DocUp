@@ -18,6 +18,7 @@ return [
     'password_intro' => 'Changer votre mot de passe vous déconnecte partout ailleurs.',
     'current_password' => 'Mot de passe actuel',
     'new_password' => 'Nouveau mot de passe',
+    'password_help' => 'Au moins 10 caractères, avec une majuscule, une minuscule, un chiffre et un symbole.',
     'confirm_password' => 'Confirmez le nouveau mot de passe',
     'save_password' => 'Changer le mot de passe',
     'password_updated' => 'Votre mot de passe a été changé. Vos autres sessions ont été fermées.',

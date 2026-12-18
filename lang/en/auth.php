@@ -25,6 +25,7 @@ return [
         'sign_in' => 'Sign in to accept',
         'name' => 'Your name',
         'password' => 'Choose a password',
+        'password_help' => 'At least 10 characters, with an upper-case letter, a lower-case letter, a number and a symbol.',
         'password_confirmation' => 'Type it again',
         'create_and_accept' => 'Create my account and accept',
     ],
@@ -115,6 +116,7 @@ return [
     'reset' => [
         'title' => 'Choose a new password',
         'password' => 'New password',
+        'password_help' => 'At least 10 characters, with an upper-case letter, a lower-case letter, a number and a symbol.',
         'confirm' => 'Confirm new password',
         'submit' => 'Save password',
         'ask_again' => 'Ask for a new link',
@@ -152,18 +154,6 @@ return [
         'password' => 'Password',
         'submit' => 'Sign in',
         'failed' => 'That username and password did not work. Please try again.',
-    ],
-
-    /*
-    | The password policy's own refusals (SPEC 8.13, ASVS 5.0.0 V6.2).
-    |
-    | 🛑 The message does not name what it matched: that would teach the next
-    | attempt which padding to try instead. It says what to do rather than
-    | what was wrong, which is also the more useful thing for the person who
-    | typed it honestly.
-    */
-    'password' => [
-        'common' => 'That password is a common one, or reaches its length by repetition. Please choose a longer passphrase of unrelated words.',
     ],
 
     'failed' => 'Those credentials do not match our records.',

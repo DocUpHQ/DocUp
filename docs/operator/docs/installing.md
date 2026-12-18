@@ -480,7 +480,6 @@ default is what it is.
 | `DOCUP_METRICS_TOKEN` | *empty* | `config/docup.php` |
 | `DOCUP_MFA_REQUIRED` | `false` (commented out) | `config/docup.php` |
 | `DOCUP_NOTIFICATION_RETENTION_DAYS` | `90` (commented out) | `config/retention.php` |
-| `DOCUP_PASSWORD_BREACH_CHECK` | `false` (commented out) | `config/docup.php` |
 | `DOCUP_PERMITTED_AUTH_TYPES` | *empty* | `config/docup.php` |
 | `DOCUP_POLL_BATCH_SIZE` | `50` (commented out) | `config/webhooks.php` |
 | `DOCUP_POLL_INTERVAL_MINUTES` | `15` (commented out) | `config/webhooks.php` |

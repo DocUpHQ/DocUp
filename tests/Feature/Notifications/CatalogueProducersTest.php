@@ -227,8 +227,8 @@ final class CatalogueProducersTest extends TestCase
         $this->post('/reset-password', [
             'token' => Password::broker()->createToken($member),
             'email' => $member->email,
-            'password' => 'a long enough passphrase 42',
-            'password_confirmation' => 'a long enough passphrase 42',
+            'password' => 'A long enough passphrase 42',
+            'password_confirmation' => 'A long enough passphrase 42',
         ])->assertSessionHasNoErrors();
 
         $this->assertTold($member, 'user.password_reset');

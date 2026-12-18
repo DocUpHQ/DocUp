@@ -18,6 +18,7 @@ return [
     'password_intro' => 'Changing your password signs you out everywhere else.',
     'current_password' => 'Current password',
     'new_password' => 'New password',
+    'password_help' => 'At least 10 characters, with an upper-case letter, a lower-case letter, a number and a symbol.',
     'confirm_password' => 'Confirm the new password',
     'save_password' => 'Change password',
     'password_updated' => 'Your password has been changed. Your other sessions have been signed out.',

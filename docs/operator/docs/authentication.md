@@ -8,7 +8,7 @@ own page: [Who may read it](access.md).
 ASVS 5.0.0 V6.1 requires that this page exist. Three of its requirements are
 documentation requirements: the anti-automation controls must be written down
 (V6.1.1), any list of banned context words must be published (V6.1.2; DocUp
-has none, as [below](#no-banned-words) says), and
+has none, as [below](#nothing-else-is-checked) says), and
 every authentication pathway must be documented together with its strength
 (V6.1.3, with V6.3.4 checking that there are no undocumented ones). That last
 one is the reason to read this page even if you never change a password:
@@ -21,64 +21,30 @@ strong.
 |---|---|---|
 | Minimum length | **10 characters** | The standard's floor is 8 and its recommendation is 15. DocUp asked for 15 until 18 December 2026, and lowered it to 10 because 15 proved too long for a password people type every day. |
 | Maximum length | 256 characters | For Argon2id's sake, not yours. Accepting an unbounded body and feeding it to a deliberately expensive hash is a cheap way to spend a worker. |
-| Composition rules | **None** | No required upper case, digit or symbol. This is a requirement, not an oversight — composition rules shrink the search space an attacker must cover, and they are the reason `Password1!` is the most common corporate password in the world. |
-| Periodic rotation | **Never required** | A password stays valid until you change it or it is found compromised. Forced 90-day rotation produces `Summer2026!`, then `Autumn2026!`. The standard now forbids requiring it. |
+| Character types | **All four** | At least one upper-case letter, one lower-case letter, one number and one symbol. A space counts as a symbol. |
+| Periodic rotation | **Never required** | A password stays valid until you change it. Forced 90-day rotation produces `Summer2026!`, then `Autumn2026!`. The standard now forbids requiring it. |
 | Hashing | Argon2id, 19456 KiB, t=2, p=1 | OWASP's recommended parameters. Your password is hashed exactly as you typed it — no trimming, no case folding, no truncation. |
+
+Every form that sets a password states these rules under the field, before
+you type.
 
 Paste works. Password managers work. The field is `type="password"` and
 nothing interferes with your browser's own helper.
 
-### No banned words
+### Nothing else is checked
 
-DocUp does **not** refuse a password for containing the product's name, this
-installation's hostname, an organisation's name or your own name. It did until
-18 December 2026, and the check was removed because it refused ordinary
-passwords: on an installation called DocUp, any password with `docup` in it.
+Those five rules are the whole policy, by the maintainer's decision of
+18 December 2026. DocUp does **not** check a password against a list of
+common passwords, look it up in a breach corpus, refuse it for containing the
+product's, the installation's, an organisation's or your own name, or refuse
+it for repetition or a keyboard pattern. Earlier versions did, and the checks
+were removed because they refused ordinary passwords people had chosen.
 
-That leaves a real gap, stated here rather than discovered: someone attacking
-one installation tries its own names first. What reduces it is the
-common-password check below, which refuses the shapes those guesses usually
-take, the sign-in rate limits, and multi-factor sign-in, which an
-organisation can require of every member.
-
-### The common-password check, stated honestly
-
-The standard asks for a check against "the top 3000 passwords **which match
-the application's password policy**". Read the qualifier. Most entries of any
-published top-3000 list are shorter than ten characters and are refused on
-length. Of those that are not, nearly all take one of a few shapes, so that is
-what DocUp checks:
-
-- a common word with only digits after it — `password123`, `Password123!`,
-  `iloveyou12`, `football1234`
-- a short password repeated — `passwordpassword`, `abcabcabcabc`
-- one character held down — `aaaaaaaaaa`
-- a keyboard walk along a row or down the columns — `qwertyuiop`,
-  `1q2w3e4r5t`, in either direction
-- the long passphrases that are themselves famous — `correcthorsebatterystaple`
-  is the most predictable passphrase in the world, because a comic strip made
-  it so
-
-**This is not a breach corpus and DocUp does not claim it is.** If you want the
-real thing:
-
-```dotenv
-DOCUP_PASSWORD_BREACH_CHECK=true
-```
-
-That adds a check against the Have I Been Pwned range API on every password
-change. Two things to know before you depend on it:
-
-1. It is an **outbound HTTPS request**. On an installation with no egress —
-   which is a normal way to run a self-hosted documentation portal — every
-   password change will fail.
-2. The framework's implementation **fails open**. A timeout returns "not
-   compromised". An installation that believed it had the control would
-   silently not have it, which is worse than not having it, because it is
-   believed.
-
-It is off by default for those two reasons and not because the control is
-weak. Turn it on knowingly.
+The ASVS standard asks for some of those checks, and DocUp says so rather than
+claiming them: the [ASVS matrix](asvs.md) records V6.2.4, V6.2.5, V6.2.11 and
+V6.2.12 as accepted gaps. What limits the risk instead is the sign-in rate
+limits below, and multi-factor sign-in, which an organisation can require of
+every member.
 
 ## What stops somebody guessing
 

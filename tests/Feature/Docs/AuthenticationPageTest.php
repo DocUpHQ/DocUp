@@ -7,11 +7,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Docs;
 
-use App\Auth\NotACommonPassword;
 use App\Auth\PasswordPolicy;
 use App\Docs\DogfoodPlan;
 use App\Providers\FortifyServiceProvider;
-use Illuminate\Translation\PotentiallyTranslatedString;
 use Tests\TestCase;
 
 /**
@@ -70,48 +68,24 @@ final class AuthenticationPageTest extends TestCase
     }
 
     /**
-     * 🛑 V6.1.2: the page says there is NO context-word list.
+     * 🛑 V6.1.2: the page says nothing beyond the five rules is checked.
      *
-     * The check was removed on 2026-12-18 by the maintainer's decision. A
-     * page still describing it would be a control an operator believes in and
-     * does not have, which is worse than the gap itself.
+     * The common-password, breach, context-word and pattern checks were
+     * removed on 2026-12-18 by the maintainer's decision (RM-322, RM-327). A
+     * page still describing one would be a control an operator believes in
+     * and does not have, which is worse than the gap itself.
      */
-    public function test_the_page_says_no_context_words_are_banned(): void
+    public function test_the_page_says_nothing_else_is_checked(): void
     {
         $page = $this->page();
 
-        $this->assertStringContainsString('### No banned words', $page);
-        $this->assertStringContainsString('does **not** refuse a password for containing', $page);
-        $this->assertStringNotContainsString('### The banned words', $page);
-    }
+        $this->assertStringContainsString('### Nothing else is checked', $page);
+        $this->assertStringContainsString('**All four**', $page);
+        $this->assertStringContainsString('accepted gaps', $page);
 
-    /**
-     * 🛑 The page states what the common-password check is NOT.
-     *
-     * V6.2.4 asks for a top-3000 check and DocUp ships padding detection plus
-     * a short list instead, with a reason. A page that said "checked against
-     * breached passwords" and left it there would be a lie by omission, and
-     * the matrix row that cited it would be worthless.
-     */
-    public function test_the_page_does_not_overstate_the_breach_check(): void
-    {
-        $page = $this->page();
-
-        $this->assertStringContainsString('not a breach corpus', strtolower($page));
-        $this->assertStringContainsString('fails open', $page);
-        $this->assertStringContainsString('DOCUP_PASSWORD_BREACH_CHECK', $page);
-        $this->assertStringContainsString('no egress', $page);
-
-        // The padding patterns it does catch are named, so an operator can judge it.
-        foreach (['passwordpassword', 'aaaaaaaaaa', 'correcthorsebatterystaple', 'password123', '1q2w3e4r5t'] as $pattern) {
-            $this->assertStringContainsString($pattern, $page, 'an unstated padding pattern: '.$pattern);
-            $this->assertTrue(
-                $this->isRefused($pattern),
-                'the page claims `'.$pattern.'` is refused and it is not',
-            );
+        foreach (['DOCUP_PASSWORD_BREACH_CHECK', '### No banned words', 'common-password check below', 'correcthorsebatterystaple'] as $stale) {
+            $this->assertStringNotContainsString($stale, $page, 'the page still describes a removed check: '.$stale);
         }
-
-        $this->assertContains('correcthorsebatterystaple', NotACommonPassword::COMMON);
     }
 
     /**
@@ -206,39 +180,5 @@ final class AuthenticationPageTest extends TestCase
     private function page(): string
     {
         return (string) file_get_contents(self::PAGE);
-    }
-
-    /**
-     * Is this password refused by the shipped rules?
-     *
-     * 🛑 The rule is exercised directly rather than through the validator,
-     * so the assertion is about the shipped rule and not about Fortify's
-     * wiring. The application is booted because the rule translates its
-     * message, but no database is touched - the padding checks are pure
-     * string work, which is why they are the half of the policy a
-     * documentation test can verify.
-     */
-    private function isRefused(string $password): bool
-    {
-        $refused = false;
-
-        /*
-         * 🛑 The closure matches `ValidationRule`'s declared shape rather than
-         * being a bare `function (): void`. A rule may chain `->translate()`
-         * onto the call it is given, so a closure returning nothing would
-         * break a rule that did - and this test would then be asserting
-         * something about the test rather than about the rule.
-         */
-        (new NotACommonPassword)->validate(
-            'password',
-            $password,
-            function (string $message, ?string $replacement = null) use (&$refused): PotentiallyTranslatedString {
-                $refused = true;
-
-                return new PotentiallyTranslatedString($message, app('translator'));
-            },
-        );
-
-        return $refused;
     }
 }

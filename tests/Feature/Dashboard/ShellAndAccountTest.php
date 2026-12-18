@@ -137,8 +137,8 @@ final class ShellAndAccountTest extends TestCase
             ->from('/account')
             ->put('/user/password', [
                 'current_password' => 'password',
-                'password' => 'a-new-and-long-password-1',
-                'password_confirmation' => 'a-new-and-long-password-1',
+                'password' => 'A-new-and-long-password-1',
+                'password_confirmation' => 'A-new-and-long-password-1',
             ])
             ->assertRedirect('/account')
             ->assertSessionHasNoErrors();
@@ -146,7 +146,7 @@ final class ShellAndAccountTest extends TestCase
         $this->get('/account')
             ->assertInertia(fn (Assert $page) => $page->where('status', 'password-updated'));
 
-        $this->assertTrue(password_verify('a-new-and-long-password-1', (string) $person->fresh()?->password));
+        $this->assertTrue(password_verify('A-new-and-long-password-1', (string) $person->fresh()?->password));
     }
 
     public function test_a_wrong_current_password_comes_back_in_the_bag_the_page_reads(): void
@@ -157,8 +157,8 @@ final class ShellAndAccountTest extends TestCase
             ->from('/account')
             ->put('/user/password', [
                 'current_password' => 'not-it',
-                'password' => 'a-new-and-long-password-1',
-                'password_confirmation' => 'a-new-and-long-password-1',
+                'password' => 'A-new-and-long-password-1',
+                'password_confirmation' => 'A-new-and-long-password-1',
             ])
             ->assertRedirect('/account')
             ->assertSessionHasErrorsIn('updatePassword', ['current_password']);

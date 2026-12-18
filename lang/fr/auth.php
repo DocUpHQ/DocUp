@@ -16,6 +16,7 @@ return [
         'sign_in' => 'Se connecter pour accepter',
         'name' => 'Votre nom',
         'password' => 'Choisissez un mot de passe',
+        'password_help' => 'Au moins 10 caractères, avec une majuscule, une minuscule, un chiffre et un symbole.',
         'password_confirmation' => 'Saisissez-le à nouveau',
         'create_and_accept' => 'Créer mon compte et accepter',
     ],
@@ -102,6 +103,7 @@ return [
     'reset' => [
         'title' => 'Choisir un nouveau mot de passe',
         'password' => 'Nouveau mot de passe',
+        'password_help' => 'Au moins 10 caractères, avec une majuscule, une minuscule, un chiffre et un symbole.',
         'confirm' => 'Confirmer le nouveau mot de passe',
         'submit' => 'Enregistrer',
         'ask_again' => 'Demander un nouveau lien',
@@ -134,9 +136,5 @@ return [
         'password' => 'Mot de passe',
         'submit' => 'Se connecter',
         'failed' => "Cet identifiant et ce mot de passe n'ont pas fonctionné. Veuillez réessayer.",
-    ],
-
-    'password' => [
-        'common' => 'Ce mot de passe est trop courant, ou n’atteint sa longueur que par répétition. Veuillez choisir une phrase de passe plus longue, faite de mots sans rapport entre eux.',
     ],
 ];

@@ -156,7 +156,7 @@ final class InstallationOwnerTest extends TestCase
         DB::table('users')->delete();
 
         $file = tempnam(sys_get_temp_dir(), 'docup-admin-');
-        file_put_contents($file, "ferrous-lantern-antiquary-7\n");
+        file_put_contents($file, "Ferrous-lantern-antiquary-7\n");
 
         try {
             /** @var PendingCommand $command */
@@ -175,7 +175,7 @@ final class InstallationOwnerTest extends TestCase
         $user = User::query()->where('email', 'grace@example.test')->sole();
 
         $this->assertSame('Grace Hopper', $user->name);
-        $this->assertTrue(Hash::check('ferrous-lantern-antiquary-7', (string) $user->password), 'the trailing newline became part of the password');
+        $this->assertTrue(Hash::check('Ferrous-lantern-antiquary-7', (string) $user->password), 'the trailing newline became part of the password');
         $this->assertTrue($user->can(Capability::InstallationOrganisationCreate->value), 'the first administrator cannot create the first organisation');
         $this->assertDatabaseHas('role_assignments', ['subject_id' => $user->id, 'role' => Role::InstallationOwner->value]);
         $this->assertDatabaseHas('role_assignments', ['subject_id' => $user->id, 'role' => Role::InstallationSecurityAdmin->value]);
@@ -221,8 +221,8 @@ final class InstallationOwnerTest extends TestCase
             'a password under the policy' => [$named, 'short'],
             'no password file' => [$named, null],
             'a missing password file' => [[...$named, '--admin-password-file' => '/nonexistent/docup-admin'], null],
-            'no name' => [['--admin-email' => 'grace@example.test'], 'ferrous-lantern-antiquary-7'],
-            'not an e-mail address' => [['--admin-name' => 'Grace Hopper', '--admin-email' => 'grace'], 'ferrous-lantern-antiquary-7'],
+            'no name' => [['--admin-email' => 'grace@example.test'], 'Ferrous-lantern-antiquary-7'],
+            'not an e-mail address' => [['--admin-name' => 'Grace Hopper', '--admin-email' => 'grace'], 'Ferrous-lantern-antiquary-7'],
         ];
     }
 
@@ -245,17 +245,11 @@ final class InstallationOwnerTest extends TestCase
              */
             ->expectsQuestion(
                 sprintf(
-                    'Password (at least %d characters; not echoed, not stored in shell history)',
+                    'Password (at least %d characters, with upper and lower case, a number and a symbol; not echoed, not stored in shell history)',
                     PasswordPolicy::MINIMUM_LENGTH,
                 ),
-                /*
-                 * Long enough for the policy and deliberately not a famous
-                 * example: `NotACommonPassword` bans the canonical
-                 * correct-horse-battery-staple, and a fixture that sat one
-                 * word away from a banned string is a trap for whoever edits
-                 * this next.
-                 */
-                'ferrous-lantern-antiquary-7',
+                // Long enough, with all four character types the policy asks for.
+                'Ferrous-lantern-antiquary-7',
             )
             ->assertSuccessful();
     }

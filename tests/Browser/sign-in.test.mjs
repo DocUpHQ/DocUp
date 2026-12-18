@@ -194,7 +194,9 @@ const lands = (page, path) => page.waitForURL((target) => target.pathname === pa
 
 test('a person who forgot their password asks for a link, sets a new one and signs in with it', { skip, timeout: 120_000 }, async () => {
     const person = fixture()
-    const fresh = `${person.password}-changed`
+    // The seed's password is lower-case hex; the suffix adds the upper case,
+    // number and symbol the policy asks for (RM-327).
+    const fresh = `${person.password}-Changed-1`
 
     await withPage(async (page) => {
         await page.goto(url('/forgot-password'))

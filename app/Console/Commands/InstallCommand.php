@@ -392,7 +392,7 @@ DOCUP_AUDIT_KEY='.$key.'
             : null);
 
         $password = $this->secret(sprintf(
-            'Password (at least %d characters; not echoed, not stored in shell history)',
+            'Password (at least %d characters, with upper and lower case, a number and a symbol; not echoed, not stored in shell history)',
             PasswordPolicy::MINIMUM_LENGTH,
         ));
 

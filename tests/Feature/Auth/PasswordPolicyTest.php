@@ -7,10 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Auth;
 
-use App\Auth\NotACommonPassword;
 use App\Auth\PasswordPolicy;
-use App\Models\Organisation;
-use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
@@ -19,28 +16,20 @@ use Tests\TestCase;
 /**
  * The dashboard password policy (SPEC 8.13, ASVS 5.0.0 V6.1 and V6.2).
  *
- * 🛑 This file exists because the ASVS matrix found that it did not. The
- * application returned `Password::default()` with no `Password::defaults()`
- * configured anywhere, which is Laravel's bare eight-character minimum: no
- * common-password check (V6.2.4, which is LEVEL 1), no stated maximum, and
- * nothing asserting any of it. The gap was as old as sign-in itself, and
- * every test in the suite passed.
- *
- * The negative cases below are the ones a length rule alone admits, which is
- * the point: `aaaaaaaaaa` and `password123` are both long enough.
- *
- * 🛑 The context-word check (V6.1.2, V6.2.11) was removed on 2026-12-18 by
- * the maintainer's decision, and the minimum lowered from 15 to 10. Both are
- * recorded as such in the ASVS matrix; the tests below hold the new policy.
+ * 🛑 The policy is five rules and nothing else, by the maintainer's decision
+ * of 2026-12-18 (RM-327): at least 10 characters, and at least one lower-case
+ * letter, one upper-case letter, one number and one symbol. The common-word,
+ * repetition, keyboard-walk, context-word and breached-password checks were
+ * all removed after refusing the maintainer's own password. The tests below
+ * hold both halves: what is refused, and that nothing else is.
  */
 final class PasswordPolicyTest extends TestCase
 {
     use DatabaseTransactions;
 
     /**
-     * 🛑 The floor is ten: above the standard's eight, below its recommended
-     * fifteen, by the maintainer's decision of 2026-12-18. The ceiling is far
-     * above V6.2.9's floor.
+     * 🛑 The floor is ten, above the standard's eight, by the maintainer's
+     * decision of 2026-12-18. The ceiling is far above V6.2.9's floor.
      */
     public function test_the_length_bounds_are_the_published_ones(): void
     {
@@ -51,30 +40,66 @@ final class PasswordPolicyTest extends TestCase
             'V6.2.9 requires that passwords of at least 64 characters be permitted',
         );
 
-        $this->assertFails('vellum-fj');
-        $this->assertPasses('vellum-fjo');
-        $this->assertPasses('verbose-giraffe-lantern-hush');
-        $this->assertPasses(str_repeat('ab', 32).'-tail-words-here');
-        $this->assertFails(str_repeat('q', PasswordPolicy::MAXIMUM_LENGTH + 1));
+        $this->assertFails('Vellum-f1');
+        $this->assertPasses('Vellum-fj1');
+        $this->assertPasses('Verbose-giraffe-lantern-hush-7');
+        $this->assertPasses(str_repeat('Ab', 32).'-tail-words-1');
+        $this->assertFails('A1-'.str_repeat('q', PasswordPolicy::MAXIMUM_LENGTH));
     }
 
     /**
-     * 🛑 No composition rules, which is a requirement and not an omission.
-     *
-     * V6.2.5 forbids requiring upper case, digits or symbols. They shrink the
-     * search space an attacker must cover and they are the reason `Password1!`
-     * exists. A pure-lower-case passphrase of unrelated words must pass.
+     * 🛑 Each of the four character types is required: take any one away
+     * from an otherwise valid password and it is refused.
      */
-    public function test_no_composition_rule_is_imposed(): void
+    public function test_each_character_type_is_required(): void
+    {
+        $this->assertPasses('Thistle-gravel-7');
+
+        foreach ([
+            'no lower case' => 'THISTLE-GRAVEL-7',
+            'no upper case' => 'thistle-gravel-7',
+            'no number' => 'Thistle-gravel-x',
+            'no symbol' => 'Thistlegravel7x',
+        ] as $missing => $password) {
+            $this->assertFails($password, 'accepted a password with '.$missing.': '.$password);
+        }
+    }
+
+    /**
+     * 🛑 Nothing beyond length and the four character types is checked.
+     *
+     * Every password here was refused by a check that has since been removed
+     * (RM-322, RM-327): common words with digits, repetition, keyboard walks,
+     * the product's own name. Each meets the five rules, so each must pass.
+     */
+    public function test_nothing_but_length_and_character_types_is_checked(): void
     {
         foreach ([
-            'thistle gravel beacon umber',
-            'THISTLE GRAVEL BEACON UMBER',
-            'kumquat-plinth-vellum-fjord',
-            'yF3#mQ8!vR2@nW5$kL9',
+            'Password123!',
+            'MyDocUp2026!',
+            'Aaaaaaaaa1!',
+            'Qwertyuiop1!',
+            'Iloveyou12!',
+            'Docupadministrator1!',
         ] as $password) {
-            $this->assertPasses($password);
+            $this->assertPasses($password, 'refused a password that meets every rule');
         }
+
+        $this->assertFalse(class_exists('App\\Auth\\NotACommonPassword'), 'the common-password rule is back');
+        $this->assertFalse(class_exists('App\\Auth\\NotAContextWord'), 'the context-word rule is back');
+        $this->assertNull(config('docup.auth.password'), 'the breached-password setting is back');
+    }
+
+    /**
+     * The rule list is exactly the five rules, so a check added later shows
+     * up here and in the documentation test, not first in someone's face.
+     */
+    public function test_the_rule_list_is_length_and_character_types_only(): void
+    {
+        $rules = PasswordPolicy::rules();
+
+        $this->assertSame(['required', 'string', 'confirmed'], array_values(array_filter($rules, 'is_string')));
+        $this->assertCount(4, $rules, 'a rule was added to the password policy');
     }
 
     /**
@@ -87,7 +112,7 @@ final class PasswordPolicyTest extends TestCase
      */
     public function test_nothing_modifies_the_password_it_validates(): void
     {
-        $password = '  Leading And Trailing Spaces Matter  ';
+        $password = '  Leading And Trailing Spaces Matter 1  ';
 
         $this->assertPasses($password);
 
@@ -96,134 +121,6 @@ final class PasswordPolicyTest extends TestCase
             config('hashing.driver'),
             'the configured driver is no longer argon2id; bcrypt truncates at 72 bytes, '
             .'which would silently modify a long password and break V6.2.8',
-        );
-    }
-
-    /**
-     * 🛑 A password containing this installation's or the account's own words
-     * is ACCEPTED: the context-word check was removed on 2026-12-18 by the
-     * maintainer's decision, because it refused ordinary passwords such as
-     * any containing `docup`. V6.1.2 and V6.2.11 are recorded as gaps.
-     */
-    public function test_a_word_specific_to_this_installation_is_accepted(): void
-    {
-        Organisation::query()->create(['name' => 'Acme Platform Engineering', 'slug' => 'acme-platform']);
-        config(['app.url' => 'https://docup.acme.example']);
-        $user = User::factory()->create(['name' => 'Persimmon Hartwell', 'email' => 'hartwell@example.test']);
-
-        foreach (['MyDocUp2026!', 'docup-is-my-password', 'acmeplatformdocs-x', 'hartwell-persimmon-7'] as $password) {
-            $validator = Validator::make(
-                ['password' => $password, 'password_confirmation' => $password],
-                ['password' => PasswordPolicy::rules($user)],
-            );
-
-            $this->assertFalse($validator->fails(), 'refused a context word: '.$password);
-        }
-
-        $this->assertFalse(class_exists('App\\Auth\\NotAContextWord'), 'the context-word rule is back');
-    }
-
-    /**
-     * 🛑 Padding is what a length minimum lets through, so padding is what the
-     * common-password rule is built to catch (V6.2.4).
-     */
-    public function test_a_password_that_reaches_its_length_by_padding_is_refused(): void
-    {
-        foreach ([
-            'aaaaaaaaaaaaaaa',
-            'aaaaaaaaaa',
-            'abcabcabcabcabc',
-            'passwordpassword',
-            '1234567890',
-            'qwertyuiop',
-            'qwertyuiopasdfgh',
-            'correcthorsebatterystaple',
-            'poiuytrewqlkjhg',
-            'docupadministrator',
-        ] as $password) {
-            $this->assertFails($password, 'accepted padding: '.$password);
-        }
-    }
-
-    /**
-     * 🛑 A common word with only digits after it is refused (V6.2.4).
-     *
-     * At fifteen characters `password123` was refused on length. At ten it is
-     * long enough, and it is the commonest long password there is, so the
-     * stems carry that work now. Punctuation and case do not get past it,
-     * and a column walk is caught alongside the row walks.
-     */
-    public function test_a_common_word_with_digits_on_the_end_is_refused(): void
-    {
-        foreach (['password123', 'Password123!', 'password-1234', 'iloveyou12', 'football1234', 'princess123', '1q2w3e4r5t', '1qaz2wsx3edc'] as $password) {
-            $this->assertFails($password, 'accepted a common password: '.$password);
-        }
-
-        // A stem followed by more words is a passphrase, not the stem padded.
-        foreach (['sunshine-over-the-harbour', 'password-manager-made-this', 'docup-wiki-2026'] as $password) {
-            $this->assertPasses($password);
-        }
-    }
-
-    /**
-     * And a real passphrase of repeated-looking words is not refused.
-     *
-     * The repetition check only fires on a unit up to a third of the string,
-     * so `thistle thistle` - two halves - is caught while a genuine passphrase
-     * that merely contains a repeated syllable is not.
-     */
-    public function test_a_genuine_passphrase_is_not_mistaken_for_padding(): void
-    {
-        foreach ([
-            'thistle gravel beacon umber',
-            'banana-banana-split-fjord',
-            'mississippi-vellum-kumquat',
-        ] as $password) {
-            $this->assertPasses($password);
-        }
-    }
-
-    /**
-     * 🛑 The refusal does not name what it matched: it would teach the next
-     * attempt which padding to try instead.
-     */
-    public function test_neither_message_names_what_it_matched(): void
-    {
-        $common = Validator::make(
-            ['password' => 'qwertyuiopasdfgh', 'password_confirmation' => 'qwertyuiopasdfgh'],
-            ['password' => PasswordPolicy::rules()],
-        );
-
-        $commonMessage = implode(' ', $common->errors()->all());
-
-        $this->assertNotSame('', $commonMessage, 'the keyboard walk was accepted');
-        $this->assertStringNotContainsStringIgnoringCase('keyboard', $commonMessage);
-        $this->assertStringNotContainsStringIgnoringCase('qwerty', $commonMessage);
-    }
-
-    /**
-     * 🛑 The breach check is OFF unless an operator turns it on, and the
-     * default is the assertion.
-     *
-     * `uncompromised()` is an outbound request that fails OPEN on a network
-     * error, so an installation that believed it had the control would
-     * silently not have it. Defaulting it on would make that the normal case.
-     */
-    public function test_the_third_party_breach_check_is_off_by_default(): void
-    {
-        $this->assertFalse(
-            (bool) config('docup.auth.password.breach_check'),
-            'the Pwned Passwords check is on by default, which makes every password change '
-            .'depend on an outbound request that fails open',
-        );
-
-        $rules = PasswordPolicy::rules();
-
-        $this->assertCount(
-            5,
-            $rules,
-            'the rule list changed; the documentation and this count are the only things '
-            .'that would notice a control being removed',
         );
     }
 
@@ -246,14 +143,6 @@ final class PasswordPolicyTest extends TestCase
                 'the users table carries `'.$column.'`, which suggests periodic rotation - V6.2.10 forbids requiring it',
             );
         }
-    }
-
-    /** The common-password lists exist, and `docup` is not a stem. */
-    public function test_the_common_password_lists_are_present(): void
-    {
-        $this->assertNotSame([], NotACommonPassword::COMMON);
-        $this->assertNotSame([], NotACommonPassword::COMMON_STEMS);
-        $this->assertNotContains('docup', NotACommonPassword::COMMON_STEMS, 'the maintainer asked for docup passwords to be allowed');
     }
 
     /**
@@ -289,8 +178,7 @@ final class PasswordPolicyTest extends TestCase
         /*
          * And the reset flow, which is the other half: it has no current
          * password to ask for - that is the point of a reset - so the thing to
-         * assert is that it applies the same policy, with the account known so
-         * its own name and email are denied words.
+         * assert is that it applies the same policy.
          */
         $reset = (string) file_get_contents(
             __DIR__.'/../../../app/Actions/Fortify/ResetUserPassword.php',

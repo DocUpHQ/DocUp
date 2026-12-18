@@ -88,6 +88,7 @@ function changePassword() {
           type="password"
           autocomplete="new-password"
           required
+          :help="t.password_help"
           :error="password.errors.password"
         />
         <FormField
