@@ -13,6 +13,7 @@ use App\Http\Controllers\BreakGlassController;
 use App\Http\Controllers\ConfirmEmailChangeController;
 use App\Http\Controllers\Dashboard\AccountController;
 use App\Http\Controllers\Dashboard\OrganisationOverviewController;
+use App\Http\Controllers\Dashboard\OrganisationSearchController;
 use App\Http\Controllers\DashboardHomeController;
 use App\Http\Controllers\Installation\AuditExportController;
 use App\Http\Controllers\Installation\DisallowCrawlingController;
@@ -361,6 +362,9 @@ Route::middleware(['auth', 'tenant'])
     ->group(function (): void {
         // RM-318 (§17 P48): the organisation's front page.
         Route::get('/', OrganisationOverviewController::class)->name('overview');
+
+        // RM-325 (§17 P48 D2b): the top bar's search, inside this organisation.
+        Route::get('search', OrganisationSearchController::class)->name('search');
 
         Route::get('projects', [ProjectController::class, 'index'])->name('projects.index');
 

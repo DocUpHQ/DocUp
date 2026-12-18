@@ -5,7 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { kitEnvironment, mount, openMenu, settle } from './mount.js'
 
-const state = vi.hoisted(() => ({ page: null }))
+const state = vi.hoisted(() => ({ page: null, visits: [] }))
 
 vi.mock('@inertiajs/vue3', () => ({
   Link: {
@@ -16,6 +16,7 @@ vi.mock('@inertiajs/vue3', () => ({
         h('a', { href: props.href }, slots.default?.()),
   },
   usePage: () => state.page,
+  router: { get: (...args) => state.visits.push(args) },
 }))
 
 const { default: AppShell } = await import('../../resources/js/Layouts/AppShell.vue')
@@ -120,6 +121,42 @@ describe('AppShell', () => {
       a.getAttribute('href'),
     )
     expect(current).toEqual(['/o/acme/projects'])
+  })
+
+  // RM-325: the search box searches the organisation the person is in, and
+  // is not drawn when there is none to search.
+  it('searches the organisation the person is in, from the top bar', async () => {
+    state.visits = []
+    view = await render({
+      component: 'Projects/Index',
+      url: '/o/acme/projects',
+      props: { shell: shell() },
+    })
+
+    const form = view.el.querySelector('form[data-shell-search]')
+    expect(form.getAttribute('role')).toBe('search')
+    expect(form.getAttribute('action')).toBe('/o/acme/search')
+
+    const input = form.querySelector('input[type="search"]')
+    expect(view.el.querySelector(`label[for="${input.id}"]`).textContent).toBe('[search_label]')
+    expect(form.querySelector('button[type="submit"]').getAttribute('aria-label')).toBe('[search]')
+
+    input.value = '  handbook '
+    input.dispatchEvent(new Event('input'))
+    await settle()
+    form.dispatchEvent(new Event('submit', { cancelable: true }))
+
+    expect(state.visits).toEqual([['/o/acme/search', { q: 'handbook' }]])
+  })
+
+  it('draws no search box when no organisation is chosen', async () => {
+    view = await render({
+      component: 'Account/Show',
+      url: '/account',
+      props: { shell: shell(undefined, null) },
+    })
+
+    expect(view.el.querySelector('[data-shell-search]')).toBeNull()
   })
 
   it('offers only the doors the server says this person can open', async () => {

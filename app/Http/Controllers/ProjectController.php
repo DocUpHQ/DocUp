@@ -84,8 +84,6 @@ final class ProjectController
                     ? ($defaults[$project->default_version_id ?? ''] ?? null)
                     : null,
             ])->all(),
-            // §17 P48, D2: whether the list offers "New project". The form and
-            // the write each ask again (ProjectCreationController).
             // §17 P48 D2: whether the list offers "New project". The same
             // capability the creation routes ask for (§12.2).
             'can_create' => $request->user()?->can(Capability::ProjectCreate->value, $organisation->id) === true,

@@ -316,6 +316,28 @@ const PAGES = {
       ],
     },
   },
+  // RM-325: one result of each kind, and the note that there were more.
+  'Organisations/Search': {
+    t,
+    organisation,
+    query: 'guide',
+    more: true,
+    limit: 10,
+    projects: [{ name: 'Guide', slug: 'guide', href: '/o/acme/projects/guide' }],
+    versions: [
+      { slug: 'latest', language: 'en', project: 'Guide', href: '/o/acme/projects/guide/versions' },
+    ],
+    builds: [
+      {
+        id: '01a28a2e44d47353a420898654d6616d',
+        project: 'Guide',
+        version: 'latest',
+        state: 'failed',
+        finished_at: null,
+        href: '/o/acme/projects/guide/builds/01a28a2e44d47353a420898654d6616d',
+      },
+    ],
+  },
   // RM-319: a failed build with a log cut short, so the failure notice, the
   // focusable log and both of its links are all audited.
   'Projects/Build': {
