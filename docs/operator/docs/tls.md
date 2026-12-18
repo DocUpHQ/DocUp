@@ -111,6 +111,27 @@ consulted — but [the trusted-proxy settings](incidents.md#a-flood-docup-cannot
 become load-bearing, because every reader IP and every `X-Forwarded-Proto` now
 arrives from your terminator.
 
+### A terminator, load balancer or tunnel in front
+
+Your terminator holds the certificates and sends plain HTTP to the `app`
+container's port 80. Three things make that work:
+
+1. Set `DOCUP_TRUSTED_PROXIES` to the terminator's address or network, as a
+   CIDR. DocUp refuses `*` and `private` at boot.
+2. Have the terminator send `X-Forwarded-Proto: https` and the reader's
+   address in `X-Forwarded-For`. Cloudflare's tunnel does both.
+3. Keep the `Host` header the reader sent. DocUp picks the project from it and
+   never from `X-Forwarded-Host`.
+
+A plaintext request that carries `X-Forwarded-Proto` is decided by DocUp
+rather than redirected by the edge. It is served only when it comes from a
+trusted address that says the reader used HTTPS. A request from anywhere else
+is redirected to HTTPS, whatever the header says, so the header cannot switch
+the redirect off.
+
+If every page answers with a redirect to itself, the terminator's address is
+not in `DOCUP_TRUSTED_PROXIES`.
+
 ## The nginx edge terminates no TLS
 
 The nginx edge (`compose.nginx.yaml`, `deploy/nginx.conf`) is an equal

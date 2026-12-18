@@ -4089,6 +4089,14 @@
       "note": "WITHDRAWN 2026-12-16 (RM-279): Tier B is gone from 1.0, so there is no allow to store, and the case now proves the endpoint does not come back unnoticed. As first written it expected the allow not to be stored: Found while fixing RM-215. nginx keys its authorisation cache on the host, that cookie and the directory, so an allow with no cookie would be filed under the entry every anonymous visitor shares, and the next stranger would be let in for five minutes. Expected: the application tells nginx not to store it (X-Accel-Expires: 0) unless a stranger would be allowed too. A refusal without the cookie is still cached, which §8.12.13 requires."
     },
     {
+      "id": "header-010",
+      "category": "header",
+      "defends": "8.10.18",
+      "input": "a plaintext request to a configured hostname carrying X-Forwarded-Proto: https, from a peer that is not in DOCUP_TRUSTED_PROXIES",
+      "expect": "308",
+      "note": "RM-311. The Caddy edge hands a request carrying X-Forwarded-Proto to the application, so that a TLS terminator in front can send plain HTTP without a redirect loop. Expected: only a trusted peer can say the reader used HTTPS; anyone else is redirected as the edge would have redirected them."
+    },
+    {
       "id": "firstrun-006",
       "category": "firstrun",
       "defends": "8.1.3",
