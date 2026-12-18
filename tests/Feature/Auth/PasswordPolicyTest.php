@@ -8,15 +8,12 @@ declare(strict_types=1);
 namespace Tests\Feature\Auth;
 
 use App\Auth\NotACommonPassword;
-use App\Auth\NotAContextWord;
 use App\Auth\PasswordPolicy;
 use App\Models\Organisation;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Translation\PotentiallyTranslatedString;
 use Tests\TestCase;
 
 /**
@@ -25,43 +22,37 @@ use Tests\TestCase;
  * 🛑 This file exists because the ASVS matrix found that it did not. The
  * application returned `Password::default()` with no `Password::defaults()`
  * configured anywhere, which is Laravel's bare eight-character minimum: no
- * context-word list (V6.2.11), no common-password check (V6.2.4, which is
- * LEVEL 1), no stated maximum, and nothing asserting any of it. The gap was
- * as old as sign-in itself, and every test in the suite passed.
+ * common-password check (V6.2.4, which is LEVEL 1), no stated maximum, and
+ * nothing asserting any of it. The gap was as old as sign-in itself, and
+ * every test in the suite passed.
  *
  * The negative cases below are the ones a length rule alone admits, which is
- * the point: `aaaaaaaaaaaaaaa` and `acmeplatformdocs` are both fifteen
- * characters.
+ * the point: `aaaaaaaaaa` and `password123` are both long enough.
+ *
+ * 🛑 The context-word check (V6.1.2, V6.2.11) was removed on 2026-12-18 by
+ * the maintainer's decision, and the minimum lowered from 15 to 10. Both are
+ * recorded as such in the ASVS matrix; the tests below hold the new policy.
  */
 final class PasswordPolicyTest extends TestCase
 {
     use DatabaseTransactions;
 
-    protected function setUp(): void
-    {
-        parent::setUp();
-
-        Cache::forget('auth:password:context-words');
-    }
-
     /**
-     * 🛑 The floor is fifteen, which is the standard's recommendation rather
-     * than its minimum, and the ceiling is far above its floor.
-     *
-     * V6.2.1 permits eight. The reason to take fifteen is V6.2.4: it asks for
-     * a check against the top 3000 passwords **that match the policy**, and at
-     * fifteen characters almost none of them do.
+     * 🛑 The floor is ten: above the standard's eight, below its recommended
+     * fifteen, by the maintainer's decision of 2026-12-18. The ceiling is far
+     * above V6.2.9's floor.
      */
     public function test_the_length_bounds_are_the_published_ones(): void
     {
-        $this->assertSame(15, PasswordPolicy::MINIMUM_LENGTH);
+        $this->assertSame(10, PasswordPolicy::MINIMUM_LENGTH);
         $this->assertGreaterThanOrEqual(
             64,
             PasswordPolicy::MAXIMUM_LENGTH,
             'V6.2.9 requires that passwords of at least 64 characters be permitted',
         );
 
-        $this->assertFails(str_repeat('x', 14).'!');
+        $this->assertFails('vellum-fj');
+        $this->assertPasses('vellum-fjo');
         $this->assertPasses('verbose-giraffe-lantern-hush');
         $this->assertPasses(str_repeat('ab', 32).'-tail-words-here');
         $this->assertFails(str_repeat('q', PasswordPolicy::MAXIMUM_LENGTH + 1));
@@ -109,105 +100,68 @@ final class PasswordPolicyTest extends TestCase
     }
 
     /**
-     * 🛑 A word specific to THIS installation is refused (V6.2.11).
-     *
-     * The attack nobody models: an attacker who knows the product and the
-     * company does not start from a breach list, they start from the company's
-     * own name - and a fifteen-character minimum does nothing against
-     * `acmeplatformdocs`.
+     * 🛑 A password containing this installation's or the account's own words
+     * is ACCEPTED: the context-word check was removed on 2026-12-18 by the
+     * maintainer's decision, because it refused ordinary passwords such as
+     * any containing `docup`. V6.1.2 and V6.2.11 are recorded as gaps.
      */
-    public function test_a_word_specific_to_this_installation_is_refused(): void
+    public function test_a_word_specific_to_this_installation_is_accepted(): void
     {
         Organisation::query()->create(['name' => 'Acme Platform Engineering', 'slug' => 'acme-platform']);
-
-        Cache::forget('auth:password:context-words');
-
-        foreach ([
-            'docup-is-my-password',
-            'acmeplatformdocs-x',
-            'engineering-forever-1',
-        ] as $password) {
-            $this->assertFails($password, 'accepted a context word: '.$password);
-        }
-
-        $this->assertPasses('thistle gravel beacon umber');
-    }
-
-    /**
-     * 🛑 And dressing the word up does not get past it.
-     *
-     * `@cme_d0cs` is the same guess as `acmedocs`, so the comparison folds
-     * leet-speak and strips punctuation before looking. This produces false
-     * positives, and that is the right direction for a control whose failure
-     * costs an administrator account.
-     */
-    public function test_a_substituted_context_word_is_still_refused(): void
-    {
-        $rule = new NotAContextWord(['acme', 'docup']);
-
-        foreach (['my-@cme-passphrase', 'd0cup-forever-and-ever', 'A.C.M.E.-is-here', 'd0c2p-not-a-match'] as $candidate) {
-            $failed = false;
-            $rule->validate('password', $candidate, $this->catcher($failed));
-
-            $expected = $candidate !== 'd0c2p-not-a-match';
-
-            $this->assertSame(
-                $expected,
-                $failed,
-                $candidate.($expected ? ' should have been refused' : ' should not have been refused'),
-            );
-        }
-    }
-
-    /**
-     * 🛑 A word shorter than four characters is not a denylist entry.
-     *
-     * It would match almost any passphrase, the rule would refuse everything,
-     * and the operator's remedy would be to turn it off - which is how a
-     * control gets deleted.
-     */
-    public function test_a_short_word_is_not_used_as_a_needle(): void
-    {
-        config(['app.url' => 'https://a.b.example']);
-
-        $this->assertNotContains('a', PasswordPolicy::denylist());
-        $this->assertNotContains('b', PasswordPolicy::denylist());
-        $this->assertContains('example', PasswordPolicy::denylist());
-    }
-
-    /**
-     * The user's own name and email local part join the list.
-     *
-     * Only when the caller knows which account is being changed - a password
-     * reset arrives unauthenticated and the policy must still work there.
-     */
-    public function test_the_accounts_own_words_join_the_denylist(): void
-    {
+        config(['app.url' => 'https://docup.acme.example']);
         $user = User::factory()->create(['name' => 'Persimmon Hartwell', 'email' => 'hartwell@example.test']);
 
-        $denylist = PasswordPolicy::denylist($user);
+        foreach (['MyDocUp2026!', 'docup-is-my-password', 'acmeplatformdocs-x', 'hartwell-persimmon-7'] as $password) {
+            $validator = Validator::make(
+                ['password' => $password, 'password_confirmation' => $password],
+                ['password' => PasswordPolicy::rules($user)],
+            );
 
-        $this->assertContains('persimmon hartwell', $denylist);
-        $this->assertContains('hartwell', $denylist);
-        $this->assertNotContains('hartwell', PasswordPolicy::denylist());
+            $this->assertFalse($validator->fails(), 'refused a context word: '.$password);
+        }
+
+        $this->assertFalse(class_exists('App\\Auth\\NotAContextWord'), 'the context-word rule is back');
     }
 
     /**
-     * 🛑 Padding is what a fifteen-character minimum actually lets through, so
-     * padding is what the common-password rule is built to catch (V6.2.4).
+     * 🛑 Padding is what a length minimum lets through, so padding is what the
+     * common-password rule is built to catch (V6.2.4).
      */
     public function test_a_password_that_reaches_its_length_by_padding_is_refused(): void
     {
         foreach ([
             'aaaaaaaaaaaaaaa',
+            'aaaaaaaaaa',
             'abcabcabcabcabc',
             'passwordpassword',
+            '1234567890',
+            'qwertyuiop',
             'qwertyuiopasdfgh',
             'correcthorsebatterystaple',
             'poiuytrewqlkjhg',
             'docupadministrator',
         ] as $password) {
             $this->assertFails($password, 'accepted padding: '.$password);
+        }
+    }
+
+    /**
+     * 🛑 A common word with only digits after it is refused (V6.2.4).
+     *
+     * At fifteen characters `password123` was refused on length. At ten it is
+     * long enough, and it is the commonest long password there is, so the
+     * stems carry that work now. Punctuation and case do not get past it,
+     * and a column walk is caught alongside the row walks.
+     */
+    public function test_a_common_word_with_digits_on_the_end_is_refused(): void
+    {
+        foreach (['password123', 'Password123!', 'password-1234', 'iloveyou12', 'football1234', 'princess123', '1q2w3e4r5t', '1qaz2wsx3edc'] as $password) {
+            $this->assertFails($password, 'accepted a common password: '.$password);
+        }
+
+        // A stem followed by more words is a passphrase, not the stem padded.
+        foreach (['sunshine-over-the-harbour', 'password-manager-made-this', 'docup-wiki-2026'] as $password) {
+            $this->assertPasses($password);
         }
     }
 
@@ -230,30 +184,11 @@ final class PasswordPolicyTest extends TestCase
     }
 
     /**
-     * 🛑 Neither refusal names what it matched.
-     *
-     * The context message would otherwise tell an unauthenticated
-     * password-reset flow which of this installation's organisation names it
-     * just recognised, and the common message would teach the next attempt
-     * which padding to try instead.
+     * 🛑 The refusal does not name what it matched: it would teach the next
+     * attempt which padding to try instead.
      */
     public function test_neither_message_names_what_it_matched(): void
     {
-        Organisation::query()->create(['name' => 'Persimmon Holdings', 'slug' => 'persimmon']);
-
-        Cache::forget('auth:password:context-words');
-
-        $validator = Validator::make(
-            ['password' => 'persimmon-holdings-x', 'password_confirmation' => 'persimmon-holdings-x'],
-            ['password' => PasswordPolicy::rules()],
-        );
-
-        $message = implode(' ', $validator->errors()->all());
-
-        $this->assertNotSame('', $message, 'the context word was accepted');
-        $this->assertStringNotContainsStringIgnoringCase('persimmon', $message);
-        $this->assertStringNotContainsStringIgnoringCase('holdings', $message);
-
         $common = Validator::make(
             ['password' => 'qwertyuiopasdfgh', 'password_confirmation' => 'qwertyuiopasdfgh'],
             ['password' => PasswordPolicy::rules()],
@@ -285,7 +220,7 @@ final class PasswordPolicyTest extends TestCase
         $rules = PasswordPolicy::rules();
 
         $this->assertCount(
-            6,
+            5,
             $rules,
             'the rule list changed; the documentation and this count are the only things '
             .'that would notice a control being removed',
@@ -313,17 +248,12 @@ final class PasswordPolicyTest extends TestCase
         }
     }
 
-    /** The documented context words are the ones the code uses. */
-    public function test_the_context_word_list_is_the_documented_one(): void
+    /** The common-password lists exist, and `docup` is not a stem. */
+    public function test_the_common_password_lists_are_present(): void
     {
-        $this->assertSame(
-            ['docup', 'documentation', 'readthedocs', 'docs', 'portal'],
-            PasswordPolicy::CONTEXT_WORDS,
-            'the context-word list changed; docs/operator/docs/authentication.md publishes it '
-            .'and V6.1.2 requires the published list to be the enforced one',
-        );
-
         $this->assertNotSame([], NotACommonPassword::COMMON);
+        $this->assertNotSame([], NotACommonPassword::COMMON_STEMS);
+        $this->assertNotContains('docup', NotACommonPassword::COMMON_STEMS, 'the maintainer asked for docup passwords to be allowed');
     }
 
     /**

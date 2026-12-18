@@ -137,7 +137,6 @@ return [
     ],
 
     'password' => [
-        'context' => 'Ce mot de passe contient un mot lié à cette installation ou à votre compte. Veuillez choisir quelque chose qui n’a aucun rapport.',
         'common' => 'Ce mot de passe est trop courant, ou n’atteint sa longueur que par répétition. Veuillez choisir une phrase de passe plus longue, faite de mots sans rapport entre eux.',
     ],
 ];

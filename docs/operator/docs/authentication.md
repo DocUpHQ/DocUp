@@ -7,7 +7,8 @@ own page: [Who may read it](access.md).
 
 ASVS 5.0.0 V6.1 requires that this page exist. Three of its requirements are
 documentation requirements: the anti-automation controls must be written down
-(V6.1.1), the list of banned context words must be published (V6.1.2), and
+(V6.1.1), any list of banned context words must be published (V6.1.2; DocUp
+has none, as [below](#no-banned-words) says), and
 every authentication pathway must be documented together with its strength
 (V6.1.3, with V6.3.4 checking that there are no undocumented ones). That last
 one is the reason to read this page even if you never change a password:
@@ -18,7 +19,7 @@ strong.
 
 | Rule | Value | Why |
 |---|---|---|
-| Minimum length | **15 characters** | The standard's floor is 8 and its recommendation is 15. Length is the only lever that buys real entropy without pushing people towards `P@ssw0rd!`. |
+| Minimum length | **10 characters** | The standard's floor is 8 and its recommendation is 15. DocUp asked for 15 until 18 December 2026, and lowered it to 10 because 15 proved too long for a password people type every day. |
 | Maximum length | 256 characters | For Argon2id's sake, not yours. Accepting an unbounded body and feeding it to a deliberately expensive hash is a cheap way to spend a worker. |
 | Composition rules | **None** | No required upper case, digit or symbol. This is a requirement, not an oversight — composition rules shrink the search space an attacker must cover, and they are the reason `Password1!` is the most common corporate password in the world. |
 | Periodic rotation | **Never required** | A password stays valid until you change it or it is found compromised. Forced 90-day rotation produces `Summer2026!`, then `Autumn2026!`. The standard now forbids requiring it. |
@@ -27,43 +28,33 @@ strong.
 Paste works. Password managers work. The field is `type="password"` and
 nothing interferes with your browser's own helper.
 
-### The banned words
+### No banned words
 
-A password may not **contain** any of these, case-insensitively, and the
-comparison folds the obvious substitutions first — so `@cme_d0cs` is caught by
-the same rule as `acmedocs`:
+DocUp does **not** refuse a password for containing the product's name, this
+installation's hostname, an organisation's name or your own name. It did until
+18 December 2026, and the check was removed because it refused ordinary
+passwords: on an installation called DocUp, any password with `docup` in it.
 
-- `docup`, `documentation`, `readthedocs`, `docs`, `portal`
-- Every label of this installation's own hostname. On
-  `docs.acme.example` that is `docs`, `acme` and `example`.
-- Every organisation name and slug on the installation, and each word of a
-  multi-word name. "Acme Platform Engineering" bans `acme`, `platform`,
-  `engineering` and the whole phrase.
-- Your own name, and the part of your email address before the `@`.
-
-Words shorter than four characters are not used, because they would match
-almost any passphrase and the rule would stop being usable.
-
-The reason this list exists at all: an attacker who knows which product and
-which company they are attacking does not start from a leaked-password list.
-They start from `acme`, `acmedocs` and `acmeportal2026` — and a
-fifteen-character minimum does nothing whatsoever against `acmeplatformdocs`.
+That leaves a real gap, stated here rather than discovered: someone attacking
+one installation tries its own names first. What reduces it is the
+common-password check below, which refuses the shapes those guesses usually
+take, the sign-in rate limits, and multi-factor sign-in, which an
+organisation can require of every member.
 
 ### The common-password check, stated honestly
 
 The standard asks for a check against "the top 3000 passwords **which match
-the application's password policy**". Read the qualifier. At fifteen
-characters, almost every entry in every published top-3000 list is already too
-short to be accepted, so shipping one would be a three-thousand-line file in
-which every line is unreachable — an impressive-looking control that catches
-nothing.
+the application's password policy**". Read the qualifier. Most entries of any
+published top-3000 list are shorter than ten characters and are refused on
+length. Of those that are not, nearly all take one of a few shapes, so that is
+what DocUp checks:
 
-What fifteen characters actually lets through is **padding**, so that is what
-DocUp checks:
-
-- a short password repeated — `passwordpassword`, `abcabcabcabcabc`
-- one character held down — `aaaaaaaaaaaaaaa`
-- a keyboard walk — `qwertyuiopasdfg`, in either direction
+- a common word with only digits after it — `password123`, `Password123!`,
+  `iloveyou12`, `football1234`
+- a short password repeated — `passwordpassword`, `abcabcabcabc`
+- one character held down — `aaaaaaaaaa`
+- a keyboard walk along a row or down the columns — `qwertyuiop`,
+  `1q2w3e4r5t`, in either direction
 - the long passphrases that are themselves famous — `correcthorsebatterystaple`
   is the most predictable passphrase in the world, because a comic strip made
   it so

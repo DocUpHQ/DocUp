@@ -21,7 +21,7 @@ use Tests\TestCase;
  * 🛑 Three of V6's requirements are DOCUMENTATION requirements, and all three
  * once failed for want of a page rather than for want of a control: the
  * anti-automation limits were implemented and written down nowhere, the
- * context-word list did not exist, and DocUp's eleven authentication pathways
+ * context-word list was not published, and DocUp's eleven authentication pathways
  * had never been listed in one place with their strengths — which is V6.1.3's
  * entire concern and the reason V6.3.4 exists to check it.
  *
@@ -70,28 +70,19 @@ final class AuthenticationPageTest extends TestCase
     }
 
     /**
-     * 🛑 V6.1.2: the documented context-word list is the enforced one.
+     * 🛑 V6.1.2: the page says there is NO context-word list.
      *
-     * Published as a list an operator can read, so somebody choosing a
-     * passphrase knows why theirs was refused - and so the refusal message
-     * does not have to say, which would make it an enumeration oracle.
+     * The check was removed on 2026-12-18 by the maintainer's decision. A
+     * page still describing it would be a control an operator believes in and
+     * does not have, which is worse than the gap itself.
      */
-    public function test_the_published_context_words_are_the_enforced_ones(): void
+    public function test_the_page_says_no_context_words_are_banned(): void
     {
         $page = $this->page();
 
-        foreach (PasswordPolicy::CONTEXT_WORDS as $word) {
-            $this->assertStringContainsString(
-                '`'.$word.'`',
-                $page,
-                'the context word `'.$word.'` is enforced and not published',
-            );
-        }
-
-        // And the derived sources are explained, not just the fixed list.
-        foreach (['hostname', 'organisation name', 'four characters'] as $phrase) {
-            $this->assertStringContainsString($phrase, $page, 'the page does not explain: '.$phrase);
-        }
+        $this->assertStringContainsString('### No banned words', $page);
+        $this->assertStringContainsString('does **not** refuse a password for containing', $page);
+        $this->assertStringNotContainsString('### The banned words', $page);
     }
 
     /**
@@ -112,7 +103,7 @@ final class AuthenticationPageTest extends TestCase
         $this->assertStringContainsString('no egress', $page);
 
         // The padding patterns it does catch are named, so an operator can judge it.
-        foreach (['passwordpassword', 'aaaaaaaaaaaaaaa', 'correcthorsebatterystaple'] as $pattern) {
+        foreach (['passwordpassword', 'aaaaaaaaaa', 'correcthorsebatterystaple', 'password123', '1q2w3e4r5t'] as $pattern) {
             $this->assertStringContainsString($pattern, $page, 'an unstated padding pattern: '.$pattern);
             $this->assertTrue(
                 $this->isRefused($pattern),

@@ -15,14 +15,11 @@ use Illuminate\Translation\PotentiallyTranslatedString;
  *
  * ASVS 5.0.0 V6.2.4 asks for a check against "the top 3000 passwords **which
  * match the application's password policy**", and V6.2.12 for a check against
- * a set of breached passwords. 🛑 **Read the qualifier**: at DocUp's
- * fifteen-character minimum, the top 3000 passwords from any published breach
- * list are almost all too short to be accepted in the first place, so shipping
- * that list verbatim would be a 3000-line file whose every line is already
- * unreachable - an impressive-looking control that catches nothing.
- *
- * What a fifteen-character minimum actually lets through is **padding**, and
- * that is what this rule is built to catch:
+ * a set of breached passwords. 🛑 **Read the qualifier**: most of the top
+ * 3000 passwords from any published breach list are shorter than DocUp's
+ * ten-character minimum and are refused before this rule runs. Of those that
+ * are not, most are **padding** (`1234567890`, `qwertyuiop`, `aaaaaaaaaa`,
+ * `password12345`), and padding is what this rule is built to catch:
  *
  * - a short password repeated (`passwordpassword`, `abcabcabcabcabc`),
  * - a short password with a run on the end (`password1234567`),
@@ -41,7 +38,7 @@ use Illuminate\Translation\PotentiallyTranslatedString;
 final class NotACommonPassword implements ValidationRule
 {
     /**
-     * Passphrases that are common AT FIFTEEN CHARACTERS OR MORE.
+     * Passwords that are common AT TEN CHARACTERS OR MORE.
      *
      * 🛑 Not a breach corpus and not pretending to be one. These are the long
      * strings that recur across published lists and security advice - the ones
@@ -70,6 +67,30 @@ final class NotACommonPassword implements ValidationRule
         'defaultpassword1',
         'docupadministrator',
         'changethispassword',
+        // Keyboard COLUMN walks, which the row-walk check does not see.
+        '1q2w3e4r5t',
+        '1q2w3e4r5t6y',
+        '1qaz2wsx3edc',
+        'zaq12wsxcde3',
+    ];
+
+    /**
+     * The words a common password is built on, when digits make up the rest.
+     *
+     * 🛑 At a ten-character minimum the commonest long passwords in published
+     * lists are one of these with digits on the end: `password123`,
+     * `iloveyou12`, `football123`. A fifteen-character minimum refused them on
+     * length; ten does not, so this list does that work instead (V6.2.4).
+     * A stem refuses only a password that is the stem plus digits and
+     * punctuation: `sunshine-over-the-harbour` is a passphrase and passes.
+     */
+    public const array COMMON_STEMS = [
+        'password', 'passw0rd', 'iloveyou', 'princess', 'football', 'baseball',
+        'sunshine', 'welcome', 'letmein', 'monkey', 'dragon', 'master', 'shadow',
+        'superman', 'batman', 'starwars', 'trustno1', 'qwerty', 'abc123', 'admin',
+        'administrator', 'login', 'charlie', 'michael', 'jordan', 'hunter',
+        'freedom', 'whatever', 'computer', 'liverpool', 'chelsea', 'arsenal',
+        'secret', 'changeme', 'default',
     ];
 
     /**
@@ -112,6 +133,7 @@ final class NotACommonPassword implements ValidationRule
         }
 
         if (in_array($folded, self::COMMON, true)
+            || self::isACommonStem($folded)
             || self::isRepetition($folded)
             || self::containsKeyboardWalk($folded)) {
             /*
@@ -119,19 +141,36 @@ final class NotACommonPassword implements ValidationRule
              * was detected teaches the next attempt how to pad differently.
              */
             /*
-             * `__()` rather than `$fail('key')->translate()`, for the same
-             * reason as `NotAContextWord`: the latter needs the framework's own
-             * closure, which makes the rule untestable in isolation.
+             * `__()` rather than `$fail('key')->translate()`: the latter needs
+             * the framework's own closure, which makes the rule untestable in
+             * isolation.
              */
             $fail(__('auth.password.common'));
         }
     }
 
     /**
+     * Is the password one of the common stems with only digits after it?
+     *
+     * Punctuation is already gone by this point, so `Password123!` and
+     * `password-123` are the same guess as `password123`.
+     */
+    private static function isACommonStem(string $folded): bool
+    {
+        foreach (self::COMMON_STEMS as $stem) {
+            if (str_starts_with($folded, $stem) && ctype_digit(substr($folded, strlen($stem)) ?: '0')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Is the whole string one short string repeated, or one character held?
      *
      * 🛑 This is the check that makes the length minimum mean something. A
-     * fifteen-character rule is satisfied by `abcabcabcabcabc`, which has the
+     * ten-character rule is satisfied by `abcabcabcabc`, which has the
      * entropy of `abc`.
      */
     private static function isRepetition(string $folded): bool

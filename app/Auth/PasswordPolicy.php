@@ -7,10 +7,8 @@ declare(strict_types=1);
 
 namespace App\Auth;
 
-use App\Models\Organisation;
 use App\Models\User;
 use Illuminate\Contracts\Validation\ValidationRule;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\Rules\Password;
 
 /**
@@ -25,19 +23,21 @@ use Illuminate\Validation\Rules\Password;
  *
  * What it does, and the requirement each part answers:
  *
- * - **A 15-character minimum** (V6.2.1). The standard's floor is 8 and its
- *   recommendation is 15, and length is the only lever that buys real entropy
- *   without pushing people towards `P@ssw0rd!`.
+ * - **A 10-character minimum** (V6.2.1). The standard's floor is 8 and its
+ *   recommendation is 15. Ten is the maintainer's decision of 2026-12-18:
+ *   fifteen was refused in use as too long for a dashboard people sign in to
+ *   every day, and ten keeps two characters above the standard's floor.
  * - **No composition rules at all** (V6.2.5). No upper case, no digit, no
  *   symbol requirement - those reduce the search space an attacker must cover
  *   and they are why `Password1!` is the most common corporate password.
  * - **At least 64 characters accepted** (V6.2.9); the ceiling is 256, which
  *   exists so a megabyte POST cannot turn one Argon2id hash into a denial of
  *   service, not to constrain anybody's passphrase.
- * - **A context-specific denylist** (V6.1.2, V6.2.11), built from the things
- *   an attacker targeting THIS installation would try first: the product name,
- *   the installation's own hostname, every organisation name on it, and the
- *   user's own name and email local part.
+ * - 🛑 **No context-word denylist** (V6.1.2, V6.2.11 are recorded as gaps).
+ *   Removed by the maintainer's decision of 2026-12-18: refusing every
+ *   password that contained the product's, the host's or an organisation's
+ *   name was refused in use as more annoying than protective. The ASVS matrix
+ *   says so rather than claiming the control.
  * - **A common-password check** (V6.2.4, V6.2.12) against a list shipped with
  *   the product, so it works on an installation with no egress at all.
  *
@@ -55,15 +55,14 @@ use Illuminate\Validation\Rules\Password;
 final class PasswordPolicy
 {
     /**
-     * 🛑 15, not 8.
+     * 🛑 10: above the standard's floor of 8, below its recommended 15.
      *
-     * V6.2.1 permits 8 and recommends 15. The reason to take the
-     * recommendation is V6.2.4: it asks for a check against the top 3000
-     * passwords **that match the policy**, and at fifteen characters almost
-     * none of them do - the length floor does most of that requirement's work
-     * before the list is consulted.
+     * The maintainer's decision of 2026-12-18 (see the class docblock). At
+     * ten characters more of a published top-3000 list is reachable than at
+     * fifteen, so `NotACommonPassword` carries more of V6.2.4 than it did;
+     * the ASVS matrix records that.
      */
-    public const int MINIMUM_LENGTH = 15;
+    public const int MINIMUM_LENGTH = 10;
 
     /**
      * The ceiling, which exists for Argon2id's sake and not for the user's.
@@ -75,36 +74,11 @@ final class PasswordPolicy
     public const int MAXIMUM_LENGTH = 256;
 
     /**
-     * Words a password may not contain, before the installation's own are added.
-     *
-     * 🛑 V6.1.2 wants this list DOCUMENTED, which is why it is a constant and
-     * not an inline array: `docs/operator/docs/authentication.md` lists it and
-     * a test compares the two, so the documentation cannot quietly fall behind
-     * the code.
-     */
-    public const array CONTEXT_WORDS = [
-        'docup',
-        'documentation',
-        'readthedocs',
-        'docs',
-        'portal',
-    ];
-
-    /**
-     * How long the organisation-name part of the denylist is cached.
-     *
-     * The list is consulted on a password change - rare - and built from a
-     * table that changes rarely. A minute is enough to keep a reset flow from
-     * querying twice while being far too short for a renamed organisation to
-     * matter.
-     */
-    private const int CONTEXT_CACHE_SECONDS = 60;
-
-    /**
      * The validation rules, for Fortify's registration, reset and change actions.
      *
-     * @param  User|null  $user  the account whose password is being set, when
-     *                           known; its name and email join the denylist
+     * @param  User|null  $user  the account whose password is being set. Kept
+     *                           so every caller passes it: a rule that needs
+     *                           the account can be added without touching them
      * @return list<Password|ValidationRule|array<mixed>|string>
      */
     public static function rules(?User $user = null): array
@@ -124,105 +98,8 @@ final class PasswordPolicy
             'required',
             'string',
             $password,
-            new NotAContextWord(self::denylist($user)),
             new NotACommonPassword,
             'confirmed',
         ];
-    }
-
-    /**
-     * Every word this installation's passwords may not contain.
-     *
-     * @return list<string> lower-cased, de-duplicated, each at least 4
-     *                      characters - a shorter one would match almost any
-     *                      passphrase and the rule would stop being usable
-     */
-    public static function denylist(?User $user = null): array
-    {
-        $words = self::CONTEXT_WORDS;
-
-        /*
-         * The installation's own hostname, split on its separators: an
-         * attacker guessing at `docs.acme.example` tries `acme` long before
-         * they try the whole string.
-         */
-        $url = config('app.url');
-
-        $host = is_string($url)
-            ? (string) parse_url($url, PHP_URL_HOST)
-            : '';
-
-        foreach (preg_split('/[.\-_]/', $host) ?: [] as $label) {
-            $words[] = $label;
-        }
-
-        foreach (self::organisationWords() as $word) {
-            $words[] = $word;
-        }
-
-        if ($user instanceof User) {
-            $words[] = $user->name;
-            $words[] = (string) strtok($user->email, '@');
-        }
-
-        $words = array_map(
-            static fn (string $word): string => mb_strtolower(trim($word)),
-            $words,
-        );
-
-        return array_values(array_unique(array_filter(
-            $words,
-            static fn (string $word): bool => mb_strlen($word) >= 4,
-        )));
-    }
-
-    /**
-     * Every organisation name and slug on this installation, as denylist words.
-     *
-     * 🛑 `withoutGlobalScopes()`, because the policy is the installation's and
-     * not the current actor's: a password that contains ANOTHER organisation's
-     * name is just as guessable, and the request setting the password may have
-     * no organisation context at all - a password reset arrives
-     * unauthenticated.
-     *
-     * @return list<string>
-     */
-    private static function organisationWords(): array
-    {
-        /** @var list<string> */
-        return Cache::remember(
-            'auth:password:context-words',
-            self::CONTEXT_CACHE_SECONDS,
-            static function (): array {
-                $words = [];
-
-                /** @var list<array{name: string, slug: string}> $rows */
-                $rows = Organisation::query()
-                    ->withoutGlobalScopes()
-                    ->get(['name', 'slug'])
-                    ->map(static fn (Organisation $organisation): array => [
-                        'name' => $organisation->name,
-                        'slug' => $organisation->slug,
-                    ])
-                    ->all();
-
-                foreach ($rows as $row) {
-                    $words[] = $row['name'];
-                    $words[] = $row['slug'];
-
-                    /*
-                     * A multi-word name is also its words: "Acme Platform
-                     * Engineering" should block `acme` as well as the whole
-                     * phrase, because `acmeacmeacme` is the password somebody
-                     * actually chooses.
-                     */
-                    foreach (preg_split('/[\s.\-_]+/', $row['name']) ?: [] as $part) {
-                        $words[] = $part;
-                    }
-                }
-
-                return array_values(array_filter($words, static fn (string $word): bool => $word !== ''));
-            },
-        );
     }
 }
