@@ -23,6 +23,12 @@
 import { Head, useForm } from '@inertiajs/vue3'
 import { computed } from 'vue'
 import { themeVariables as installationThemeVariables } from '../../branding.js'
+// RM-313: DocUp's symbol, shown while the installation has neither a logo
+// nor a name of its own. Bundled by Vite, so it is served from the build
+// directory beside the dashboard's scripts under a content-hashed name, not
+// as a fixed path in the document root (App\Branding\DocUpMark says why).
+import docupSymbol from '../../../brand/docup-symbol.svg'
+import docupSymbolDark from '../../../brand/docup-symbol-dark.svg'
 
 const props = defineProps({
   installationName: { type: String, default: 'DocUp' },
@@ -37,6 +43,12 @@ const form = useForm({ email: '', password: '' })
 // The installation theme's tokens as custom properties; branding.js says
 // why each is a light-dark() pair.
 const themeVariables = computed(() => installationThemeVariables(props.branding.tokens))
+
+// The name `brand.name` defaults to. An installation still called this has
+// branded nothing, so DocUp's mark stands beside the heading.
+const unbranded = computed(
+  () => !props.branding.logo && (props.branding.installation ?? props.installationName) === 'DocUp',
+)
 
 function submit() {
   form.post('/login', {
@@ -71,6 +83,11 @@ function submit() {
           class="mx-auto mb-4 h-10 w-auto"
           data-installation-logo
         />
+        <!-- Decorative: the heading below already says "DocUp". -->
+        <picture v-else-if="unbranded">
+          <source media="(prefers-color-scheme: dark)" :srcset="docupSymbolDark" />
+          <img :src="docupSymbol" alt="" class="mx-auto mb-4 h-12 w-12" data-docup-mark />
+        </picture>
         <h1 class="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-50">
           {{ branding.installation ?? installationName }}
         </h1>

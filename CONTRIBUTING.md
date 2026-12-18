@@ -82,6 +82,8 @@ What **is** here, and is enough:
 5. **The voice guide** ([`VOICE.md`](VOICE.md)). How DocUp writes: in the
    interface, the documentation and the README. Text a reader sees is held to
    it in review, the same as code is held to the tests.
+6. **The brand guidelines** ([`BRAND.md`](BRAND.md)). The logo, colours and
+   type, for anything that carries the DocUp name: slides, posts, the website.
 
 **If a requirement looks wrong, say so in the pull request.** The specification
 has an amendment protocol — a failed assumption is struck in place, marked

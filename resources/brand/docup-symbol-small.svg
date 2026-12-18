@@ -1,0 +1,4 @@
+<!-- SPDX-FileCopyrightText: 2026 The DocUp contributors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- The DocUp name and logo are also covered by TRADEMARKS.md. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="32" height="32" role="img" aria-labelledby="t"><title id="t">DocUp</title><g fill="#E7F0FC" stroke="#16191F" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" ><path d="M32,27 C26,22 16,21 7,23 V52 C16,50 26,51 32,56 C38,51 48,50 57,52 V23 C48,21 38,22 32,27 Z"/></g><g fill="none" stroke="#0B5CD5" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" ><path d="M32,56 V5"/><path d="M23,14 L32,5 L41,14"/></g></svg>

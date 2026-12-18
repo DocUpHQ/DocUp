@@ -1,7 +1,14 @@
 <!-- SPDX-FileCopyrightText: 2026 The DocUp contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# DocUp
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="resources/brand/docup-logo-dark.svg">
+    <img src="resources/brand/docup-logo.svg" alt="DocUp" width="300">
+  </picture>
+</h1>
+
+**Your docs, your servers, nothing held back.**
 
 A self-hosted documentation portal. Upload the site your own CI builds, or let
 DocUp build it from your repository, and it is served on your own domains:

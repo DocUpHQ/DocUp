@@ -214,7 +214,7 @@ final class GovernanceArtefactsTest extends TestCase
      */
     public function test_a_finder_has_a_contact_that_is_not_github(): void
     {
-        $txt = (string) file_get_contents(base_path('public/.well-known/security.txt'));
+        $txt = (string) file_get_contents(resource_path('well-known/security.txt'));
 
         preg_match('/^Contact: mailto:(\S+@\S+)$/m', $txt, $contact);
         $address = $contact[1] ?? null;
