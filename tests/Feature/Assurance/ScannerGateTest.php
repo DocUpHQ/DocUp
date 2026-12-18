@@ -69,8 +69,11 @@ final class ScannerGateTest extends TestCase
     }
 
     /**
-     * 🛑 What the accepted Go advisories rest on (RM-290): the edge has no admin
-     * API and proxies to nobody, so a visitor has no way to the code they are in.
+     * 🛑 What the Go advisories accepted until FrankenPHP 1.14.2 rested on
+     * (RM-290): the edge has no admin API and proxies to nobody, so a visitor
+     * has no way to the code they were in. Kept with none accepted, because
+     * the next advisory in Caddy's proxy or admin code is judged the same way,
+     * and a Caddyfile that grew either would leave that judgement wrong.
      */
     public function test_the_edge_keeps_what_its_accepted_advisories_rely_on(): void
     {
