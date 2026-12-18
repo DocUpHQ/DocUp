@@ -24,7 +24,7 @@ use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
- * 🛑 RM-326, abuse corpus `authz-032` (§8.19.4, §8.13.6): what API v3's
+ * 🛑 RM-326, abuse corpus `api-036` (§8.19.4, §8.13.6): what API v3's
  * webhook reads give a token that may not manage webhooks.
  *
  * The reads take `organisation.view`, which every member holds. A Slack or
@@ -121,12 +121,13 @@ final class WebhookReaderViewTest extends TestCase
     {
         $base = '/api/v3/webhook-endpoints';
         $host = 'hooks.slack.test';
-        $this->assertSame('8.19.4', AbuseCorpus::defends('authz-032'));
+        $this->assertSame('8.19.4', AbuseCorpus::defends('api-036'));
+        $status = (int) AbuseCorpus::expect('api-036');
 
-        $list = $this->withToken($token)->getJson($base)->assertOk()->assertJsonPath('data.0.url', $host);
-        $one = $this->withToken($token)->getJson($base.'/'.$this->endpoint->uuid)->assertOk()->assertJsonPath('data.url', $host);
-        $log = $this->withToken($token)->getJson($base.'/'.$this->endpoint->uuid.'/deliveries')->assertOk()->assertJsonPath('data.0.body', null);
-        $row = $this->withToken($token)->getJson($base.'/'.$this->endpoint->uuid.'/deliveries/'.$this->delivery->uuid)->assertOk()->assertJsonPath('data.body', null);
+        $list = $this->withToken($token)->getJson($base)->assertStatus($status)->assertJsonPath('data.0.url', $host);
+        $one = $this->withToken($token)->getJson($base.'/'.$this->endpoint->uuid)->assertStatus($status)->assertJsonPath('data.url', $host);
+        $log = $this->withToken($token)->getJson($base.'/'.$this->endpoint->uuid.'/deliveries')->assertStatus($status)->assertJsonPath('data.0.body', null);
+        $row = $this->withToken($token)->getJson($base.'/'.$this->endpoint->uuid.'/deliveries/'.$this->delivery->uuid)->assertStatus($status)->assertJsonPath('data.body', null);
 
         foreach ([$list, $one, $log, $row] as $response) {
             $this->assertStringNotContainsString('made-up-path', (string) $response->getContent());
