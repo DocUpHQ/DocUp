@@ -3641,7 +3641,7 @@ requirements:
       says plainly that no such list is applied, so an operator reads the gap
       rather than assuming the control.
     accepted_on: '2026-12-18'
-    accepted_in: PENDING
+    accepted_in: 39d3f5a
   - req: V6.1.3
     level: 2
     disposition: test
@@ -3708,7 +3708,7 @@ requirements:
       password is the sign-in rate limits (V6.1.1) and multi-factor sign-in,
       which an organisation can require. The operator page states the gap.
     accepted_on: '2026-12-18'
-    accepted_in: PENDING
+    accepted_in: 39d3f5a
   - req: V6.2.5
     level: 1
     disposition: gap
@@ -3724,7 +3724,7 @@ requirements:
       the maintainer's chosen policy, recorded here rather than claimed as the
       standard's.
     accepted_on: '2026-12-18'
-    accepted_in: PENDING
+    accepted_in: 39d3f5a
   - req: V6.2.6
     level: 1
     disposition: test
@@ -3799,7 +3799,7 @@ requirements:
       for every organisation, which makes a guessed password alone
       insufficient.
     accepted_on: '2026-12-18'
-    accepted_in: PENDING
+    accepted_in: 39d3f5a
   - req: V6.2.12
     level: 2
     disposition: gap
@@ -3812,7 +3812,7 @@ requirements:
       Passwords setting went with it. The sign-in rate limits and
       multi-factor sign-in are what stand against a reused breached password.
     accepted_on: '2026-12-18'
-    accepted_in: PENDING
+    accepted_in: 39d3f5a
   - req: V6.3.1
     level: 1
     disposition: test
