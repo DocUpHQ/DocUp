@@ -711,6 +711,7 @@ final class Schema
         'api.v3.versions.update' => 'version',
         'api.v3.versions.uploads.store' => '?',
         'api.v3.versions.visibility' => 'version',
+        'api.v3.versions.default' => 'version',
         'api.v3.webhook-endpoints.deliveries.index' => 'webhookDelivery[]',
         'api.v3.webhook-endpoints.deliveries.replay' => 'webhookDelivery',
         'api.v3.webhook-endpoints.deliveries.show' => 'webhookDelivery',

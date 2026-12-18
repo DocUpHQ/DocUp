@@ -53,6 +53,15 @@ VERSION=$(curl -s -X POST http://docup.localhost:8080/api/v3/projects/$PROJECT/v
 curl -s -X PUT http://docup.localhost:8080/api/v3/projects/$PROJECT/versions/$VERSION/visibility -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"visibility":"public"}'
 ```
 
+Make it the project's default, so the project's own address,
+`handbook.docup-docs.localhost`, sends readers to it. A project that builds
+from a repository gets a default from its `latest` or `stable` version; one
+that only takes uploads needs telling:
+
+```bash
+curl -s -X PUT http://docup.localhost:8080/api/v3/projects/$PROJECT/versions/$VERSION/default -H "Authorization: Bearer $TOKEN"
+```
+
 ## 5. Something to publish
 
 The upload path takes a built site, so the first page needs no repository and

@@ -176,7 +176,30 @@ final class SignInJourneyTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Dashboard/Home')
                 ->has('organisations', 0)
+                ->where('can_create_organisation', false)
                 ->where('t.empty', __('dashboard.home.empty')));
+    }
+
+    /**
+     * RM-316: the owner of a new installation is told how to create the first
+     * organisation, not to wait for an invitation nobody can send.
+     */
+    public function test_an_owner_with_no_organisation_is_told_how_to_create_one(): void
+    {
+        $owner = User::factory()->create();
+        $this->grant($owner, Role::InstallationOwner, null, null);
+
+        // The list is every organisation for an owner, so whether it is empty
+        // depends on the database; the flag and the words do not.
+        $this->actingAs($owner)
+            ->get('/dashboard')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Dashboard/Home')
+                ->where('can_create_organisation', true)
+                ->where('t.empty_owner_command', __('dashboard.home.empty_owner_command')));
+
+        $this->assertStringContainsString('docup:organisations:create', __('dashboard.home.empty_owner_command'));
     }
 
     /**
