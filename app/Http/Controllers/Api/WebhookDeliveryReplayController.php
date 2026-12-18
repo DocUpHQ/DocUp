@@ -51,6 +51,7 @@ final class WebhookDeliveryReplayController
 
         $replay = $this->webhooks->replay($resolvedDelivery, $this->actor($request));
 
-        return new JsonResponse(['data' => Presenter::webhookDelivery($replay)], 202);
+        // Only a manager reaches this route (`organisation.webhook.manage`).
+        return new JsonResponse(['data' => Presenter::webhookDelivery($replay, true)], 202);
     }
 }

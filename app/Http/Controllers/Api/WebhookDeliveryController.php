@@ -8,7 +8,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Api\Presenter;
+use App\Auth\Capability;
 use App\Http\Controllers\Api\Concerns\ResolvesApiSubjects;
+use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use Illuminate\Http\JsonResponse;
@@ -27,6 +29,7 @@ use Illuminate\Http\Request;
 final class WebhookDeliveryController
 {
     use ResolvesApiSubjects;
+    use ResolvesTokenActor;
 
     /**
      * 🛑 Newest first, and capped. A busy endpoint's log is unbounded until
@@ -58,12 +61,14 @@ final class WebhookDeliveryController
             $query->where('state', $state);
         }
 
+        $withBody = $this->tokenMay($request, Capability::OrganisationWebhookManage);
+
         /** @var list<WebhookDelivery> $deliveries */
         $deliveries = array_values($query->limit(self::PAGE)->get()->all());
 
         return new JsonResponse([
             'data' => array_map(
-                fn (WebhookDelivery $delivery): array => Presenter::webhookDelivery($delivery),
+                fn (WebhookDelivery $delivery): array => Presenter::webhookDelivery($delivery, $withBody),
                 $deliveries,
             ),
             'limit' => self::PAGE,
@@ -78,6 +83,7 @@ final class WebhookDeliveryController
         return new JsonResponse([
             'data' => Presenter::webhookDelivery(
                 $this->locateWithin(WebhookDelivery::class, $delivery, 'endpoint_id', $resolved->id),
+                $this->tokenMay($request, Capability::OrganisationWebhookManage),
             ),
         ]);
     }

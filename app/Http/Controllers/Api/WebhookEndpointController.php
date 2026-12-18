@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Api\Presenter;
+use App\Auth\Capability;
 use App\Http\Controllers\Api\Concerns\ResolvesApiSubjects;
 use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
 use App\Models\Project;
@@ -48,10 +49,11 @@ final class WebhookEndpointController
     {
         /** @var list<WebhookEndpoint> $endpoints */
         $endpoints = array_values(WebhookEndpoint::query()->orderBy('created_at')->get()->all());
+        $manage = $this->tokenMay($request, Capability::OrganisationWebhookManage);
 
         return new JsonResponse([
             'data' => array_map(
-                fn (WebhookEndpoint $endpoint): array => Presenter::webhookEndpoint($endpoint),
+                fn (WebhookEndpoint $endpoint): array => Presenter::webhookEndpoint($endpoint, $manage),
                 $endpoints,
             ),
             /*
@@ -129,7 +131,7 @@ final class WebhookEndpointController
         );
 
         return new JsonResponse([
-            'data' => Presenter::webhookEndpoint($endpoint),
+            'data' => Presenter::webhookEndpoint($endpoint, true),
             'secret' => $secret->reveal(),
             'secret_note' => 'Shown once. Rotate to obtain a new one; it cannot be recovered.',
         ], 201);
@@ -139,7 +141,10 @@ final class WebhookEndpointController
     public function show(Request $request, string $endpoint): JsonResponse
     {
         return new JsonResponse([
-            'data' => Presenter::webhookEndpoint($this->locate(WebhookEndpoint::class, $endpoint)),
+            'data' => Presenter::webhookEndpoint(
+                $this->locate(WebhookEndpoint::class, $endpoint),
+                $this->tokenMay($request, Capability::OrganisationWebhookManage),
+            ),
         ]);
     }
 
@@ -179,7 +184,8 @@ final class WebhookEndpointController
             actorId: $this->actor($request),
         );
 
-        return new JsonResponse(['data' => Presenter::webhookEndpoint($resolved->refresh())]);
+        // Only a manager reaches this route, and they set the address.
+        return new JsonResponse(['data' => Presenter::webhookEndpoint($resolved->refresh(), true)]);
     }
 
     /** Delete an outgoing webhook endpoint (§8.19.4). */

@@ -47,7 +47,7 @@ final class WebhookEndpointRotationController
         $secret = $this->endpoints->rotate($resolved, $this->actor($request));
 
         return new JsonResponse([
-            'data' => Presenter::webhookEndpoint($resolved->refresh()),
+            'data' => Presenter::webhookEndpoint($resolved->refresh(), true),
             'secret' => $secret->reveal(),
             'secret_note' => sprintf(
                 'Shown once. The previous secret keeps verifying for %d hours.',
