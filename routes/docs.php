@@ -12,6 +12,7 @@ use App\Http\Controllers\Installation\DisallowCrawlingController;
 use App\Http\Controllers\Installation\IndexController;
 use App\Http\Controllers\Installation\IndexRobotsController;
 use App\Http\Controllers\Installation\IndexSitemapController;
+use App\Http\Controllers\Installation\SecurityTxtController;
 use App\Http\Controllers\Readers\AuthCallbackController;
 use App\Http\Controllers\Readers\AuthStartController;
 use App\Http\Controllers\Readers\LogoutController;
@@ -415,7 +416,7 @@ foreach ($apexes as $index => $apex) {
 | registered first and win on their own hosts"), so this follows the idiom
 | rather than adding a third mechanism.
 |
-| Only these three paths. Everything else on the bare apex still falls through
+| Only these four paths (security.txt joined them in RM-314). Everything else on the bare apex still falls through
 | to the custom-domain group and gets the resolver's not-servable 404, which is
 | the better 404: it carries `X-Docup-Resolver` and §9.3's absence cache
 | policy, and a bare apex genuinely serves no documentation.
@@ -451,6 +452,11 @@ if (is_string($docsApex) && $docsApex !== '') {
 
             Route::get('/sitemap.xml', IndexSitemapController::class)
                 ->name('installation.sitemap');
+
+            // RM-314: the installation's security.txt, on the apex and not on
+            // any documentation host below it.
+            Route::get('/.well-known/security.txt', SecurityTxtController::class)
+                ->name('installation.security_txt');
         });
 }
 

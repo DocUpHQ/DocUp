@@ -16,7 +16,7 @@ you a place to see progress.
 Please do not open a public issue for anything exploitable.
 
 If you cannot use GitHub, write to **security@docup.co.uk**. The same address is
-in [`security.txt`](public/.well-known/security.txt).
+in [`security.txt`](resources/well-known/security.txt).
 
 ## Supported versions
 

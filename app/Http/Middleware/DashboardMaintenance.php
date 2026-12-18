@@ -46,7 +46,7 @@ final class DashboardMaintenance
      *
      * @var list<string>
      */
-    private const array ANSWERS_DURING_MAINTENANCE = ['health.', 'metrics', 'dashboard.robots'];
+    private const array ANSWERS_DURING_MAINTENANCE = ['health.', 'metrics', 'dashboard.robots', 'dashboard.security_txt'];
 
     /**
      * Answer 503 while the dashboard is in maintenance, letting probes through (§15.3).
@@ -131,6 +131,10 @@ final class DashboardMaintenance
      * crawl of the dashboard: the one surface that is entirely credential
      * pages and things behind them. The file is four bytes of constant and
      * depends on nothing an upgrade can break.
+     *
+     * RM-314's `dashboard.security_txt` is exempt so that whoever found a
+     * flaw can still read who to tell during a maintenance window. It is one
+     * shipped file and depends on nothing an upgrade can break either.
      *
      * These routes live in `routes/web.php` and so are inside this group; the
      * exemption is by route NAME rather than by path, because a path prefix

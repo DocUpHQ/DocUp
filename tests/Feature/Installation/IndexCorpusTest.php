@@ -208,7 +208,7 @@ final class IndexCorpusTest extends TestCase
 
         sort($found);
 
-        $this->assertSame(['.htaccess', '.well-known/security.txt', 'index.php'], $found, $case['expect']);
+        $this->assertSame(['.htaccess', 'index.php'], $found, $case['expect']);
     }
 
     /**

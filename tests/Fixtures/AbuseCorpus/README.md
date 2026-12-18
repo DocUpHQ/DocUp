@@ -700,12 +700,13 @@ is one file in a directory and that is cheap to check on every run.
 ships an empty `public/favicon.ico`, and the same `php_server` rule meant every
 documentation site's own `/favicon.ico` was answered with zero bytes, until
 RM-313. Listing a fifth name would only wait for a sixth, so the case holds the
-whole document root to an allowlist: `index.php`, `.htaccess`,
-`.well-known/security.txt` and the generated `build/`. Anything else is a path
+whole document root to an allowlist: `index.php`, `.htaccess` and the
+generated `build/`. Anything else is a path
 some documentation site will one day need, answered by a file instead of the
 resolver (§8.9.1). DocUp's own logo reaches its pages as `data:` URIs for the
-same reason. `security.txt` is the one exception still listed, and RM-314
-decides whether it should stay.
+same reason. `security.txt` was the last file to go. It answered every
+documentation domain, customers' own included, with the installation's
+security contact, so RM-314 made it a route on the dashboard and the bare apex.
 
 `index-004` is a maintenance-window case with a security argument rather than
 an operational one. A 503 in place of `robots.txt` does not say `Disallow: /`

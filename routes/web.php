@@ -15,6 +15,7 @@ use App\Http\Controllers\DashboardHomeController;
 use App\Http\Controllers\Installation\AuditExportController;
 use App\Http\Controllers\Installation\DisallowCrawlingController;
 use App\Http\Controllers\Installation\IndexController as InstallationIndexController;
+use App\Http\Controllers\Installation\SecurityTxtController;
 use App\Http\Controllers\InvitationAcceptanceController;
 use App\Http\Controllers\MfaEnrolmentController;
 use App\Http\Controllers\Organisations\RepositoriesController;
@@ -163,6 +164,15 @@ Route::get('user/email/confirm/{code}', ConfirmEmailChangeController::class)
 */
 Route::get('/robots.txt', DisallowCrawlingController::class)
     ->name('dashboard.robots');
+
+/*
+| RM-314: the installation's security.txt, on the dashboard host. It is a
+| route rather than a file in the document root so that documentation hosts,
+| customers' own domains included, do not answer with it.
+| SecurityTxtController says why.
+*/
+Route::get('/.well-known/security.txt', SecurityTxtController::class)
+    ->name('dashboard.security_txt');
 
 /*
 | 🛑 `/login` and `/user/confirm-password` are registered by FORTIFY, not here.
