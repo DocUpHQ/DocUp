@@ -7,8 +7,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Serving;
 
-use App\Console\Commands\DoctorCommand;
 use App\Console\Doctor\Checks\DebugModeCheck;
+use App\Console\Doctor\Doctor;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
 
@@ -216,7 +216,7 @@ final class HttpMethodTest extends TestCase
     {
         $this->assertContains(
             DebugModeCheck::class,
-            (new \ReflectionClassConstant(DoctorCommand::class, 'CHECKS'))->getValue(),
+            (new \ReflectionClassConstant(Doctor::class, 'CHECKS'))->getValue(),
             'the debug-mode check has been removed from doctor',
         );
 
