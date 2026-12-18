@@ -214,6 +214,29 @@ final class Schema
             'email' => 'string',
             'created_at' => 'string',
         ],
+        // §8.2.3, §12.1: a person's role in the organisation or on one of its projects.
+        'roleAssignment' => [
+            'id' => 'string',
+            'user_id' => 'string',
+            'name' => 'string',
+            'email' => 'string',
+            'role' => 'string',
+            'scope_type' => 'string',
+            'scope_id' => 'string',
+            'source' => 'string',
+            'expires_at' => 'string',
+            'created_at' => 'string',
+        ],
+        // §8.2.4: an open invitation. Never its code, which is shown once.
+        'invitation' => [
+            'id' => 'string',
+            'email' => 'string',
+            'role' => 'string',
+            'scope_type' => 'string',
+            'scope_id' => 'string',
+            'expires_at' => 'string',
+            'created_at' => 'string',
+        ],
         'componentGrant' => [
             'id' => 'string',
             'component_id' => 'string',
@@ -694,6 +717,12 @@ final class Schema
         'api.v3.teams.members.store' => 'teamMember',
         'api.v3.teams.show' => 'team',
         'api.v3.teams.store' => 'team',
+        'api.v3.role-assignments.index' => 'roleAssignment[]',
+        'api.v3.role-assignments.store' => 'roleAssignment',
+        'api.v3.role-assignments.destroy' => '-',
+        'api.v3.invitations.index' => 'invitation[]',
+        'api.v3.invitations.store' => 'invitation',
+        'api.v3.invitations.destroy' => '-',
         'api.v3.teams.update' => 'team',
         'api.v3.tokens.destroy' => '-',
         'api.v3.tokens.index' => 'apiToken[]',
@@ -757,6 +786,8 @@ final class Schema
     public const array EXTRAS = [
         'api.v3.tokens.index' => ['capabilities', 'mintable', 'scopes', 'limits'],
         'api.v3.tokens.store' => ['token'],
+        // §8.2.4: the acceptance link, which holds the code, returned once.
+        'api.v3.invitations.store' => ['url'],
         // §8.12.19: the provider URL a person opens to finish the test login.
         'api.v3.projects.bindings.test-login' => ['test_login'],
         // §8.22.1: the cursor for the next page of the chain.

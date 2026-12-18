@@ -16,6 +16,7 @@ use App\Auth\Providers\EdgeAssertion;
 use App\Auth\Providers\Oidc\IdTokenVerifier;
 use App\Builds\BuildEnvironment;
 use App\Builds\Toolchain\ToolchainPresets;
+use App\Http\Controllers\Organisations\ApiTokensController;
 use App\Logging\RedactSecrets;
 use App\Logging\StructuredLogs;
 use App\Metrics\MetricStore;
@@ -28,6 +29,7 @@ use App\Serving\CanonicalPath;
 use App\Source\SourceRejection;
 use App\Versions\VersioningScheme;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\Support\CookieTable;
@@ -2322,7 +2324,7 @@ final class ArchitectureTest extends TestCase
          * which is what the shared declaration is for.
          */
         $this->assertSame(
-            WebhookSurface::management(),
+            WebhookSurface::declared(),
             $managed,
             'SPEC 8.19.4: a webhook route outside the `_/` ingress namespace must be '
                 .'one of the management routes declared in Tests\Support\WebhookSurface',
@@ -4490,6 +4492,79 @@ final class ArchitectureTest extends TestCase
      * a controller fails nothing, reads as deliberate, and is invisible in a
      * diff.
      */
+    /**
+     * The proof the rule above asks of a dashboard page is a real one: the
+     * same controller on a route without the step-up, or reachable with a
+     * bearer token, is named as a breach (RM-320).
+     */
+    public function test_a_dashboard_token_page_without_its_proof_is_a_breach(): void
+    {
+        $file = base_path('app/Http/Controllers/Organisations/ApiTokensController.php');
+
+        $this->assertSame([], $this->sessionOnlyTokenIssuer($file), 'the real routes should prove it');
+
+        \Illuminate\Support\Facades\Route::post('_arch/unstepped', [ApiTokensController::class, 'store'])
+            ->middleware(['web', 'auth']);
+        \Illuminate\Support\Facades\Route::get('_arch/bearer', [ApiTokensController::class, 'index'])
+            ->middleware(['web', 'auth', 'api.token']);
+        \Illuminate\Support\Facades\Route::getRoutes()->refreshNameLookups();
+
+        $problems = $this->sessionOnlyTokenIssuer($file);
+
+        $this->assertContains('POST _arch/unstepped hands out a secret without the token.mint step-up', $problems);
+        $this->assertContains('GET|HEAD _arch/bearer is reachable with a bearer token', $problems);
+    }
+
+    /**
+     * Why a dashboard controller that mints or rotates tokens is not
+     * provably session-only, or an empty list when it is (RM-320).
+     *
+     * Asked of the live route table, not of `routes/web.php`'s text, so a
+     * route group's middleware counts as Laravel applies it.
+     *
+     * @return list<string>
+     */
+    private function sessionOnlyTokenIssuer(string $file): array
+    {
+        $class = 'App\\'.str_replace(
+            [DIRECTORY_SEPARATOR, '.php'],
+            ['\\', ''],
+            substr($file, strlen(base_path('app').DIRECTORY_SEPARATOR)),
+        );
+
+        $routes = array_values(array_filter(
+            \Illuminate\Support\Facades\Route::getRoutes()->getRoutes(),
+            static fn (Route $route): bool => $route->getControllerClass() === $class,
+        ));
+
+        if ($routes === []) {
+            return ['no route reaches it, so nothing proves who may'];
+        }
+
+        $problems = [];
+
+        foreach ($routes as $route) {
+            $middleware = $route->gatherMiddleware();
+            $name = implode('|', $route->methods()).' '.$route->uri();
+
+            if (! in_array('web', $middleware, true) || ! array_intersect(['auth', 'auth:web'], $middleware)) {
+                $problems[] = $name.' is not session-authenticated';
+            }
+
+            foreach ($middleware as $entry) {
+                if (is_string($entry) && (str_starts_with($entry, 'api.token') || str_starts_with($entry, 'token.can'))) {
+                    $problems[] = $name.' is reachable with a bearer token';
+                }
+            }
+
+            if (in_array('POST', $route->methods(), true) && ! in_array('stepup:token.mint', $middleware, true)) {
+                $problems[] = $name.' hands out a secret without the token.mint step-up';
+            }
+        }
+
+        return $problems;
+    }
+
     public function test_no_api_controller_mints_a_token_without_the_credential_clamp(): void
     {
         $reaching = [];
@@ -4510,8 +4585,32 @@ final class ArchitectureTest extends TestCase
                 continue;
             }
 
-            if (preg_match('/->mint\(|->rotate\(/', $code) === 1) {
-                $reaching[] = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+            if (preg_match('/->mint\(|->rotate\(/', $code) !== 1) {
+                continue;
+            }
+
+            $relative = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
+
+            /*
+             * 🛑 The one way a controller may call them: a dashboard page that
+             * acts for a signed-in person (RM-320), where there is no
+             * credential in between and the holder's clamp in `mint()` is the
+             * whole rule, as the paragraph above says. That is not taken on
+             * trust. The routes must PROVE it: session-authenticated only,
+             * never reachable with a bearer token, and §8.13.5's `token.mint`
+             * step-up on every route that hands out a secret. An API
+             * controller has no such way out.
+             */
+            if (str_contains($file, DIRECTORY_SEPARATOR.'Api'.DIRECTORY_SEPARATOR)) {
+                $reaching[] = $relative;
+
+                continue;
+            }
+
+            $unproven = $this->sessionOnlyTokenIssuer($file);
+
+            if ($unproven !== []) {
+                $reaching[] = $relative.' ('.implode('; ', $unproven).')';
             }
         }
 

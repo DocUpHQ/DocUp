@@ -37,6 +37,7 @@ use App\Http\Controllers\Api\DomainProofController;
 use App\Http\Controllers\Api\HeaderPolicyController;
 use App\Http\Controllers\Api\HostedOwnerController;
 use App\Http\Controllers\Api\HostedRepositoryController;
+use App\Http\Controllers\Api\InvitationController;
 use App\Http\Controllers\Api\NotificationSubscriptionController;
 use App\Http\Controllers\Api\OpenApiController;
 use App\Http\Controllers\Api\OrganisationController;
@@ -52,6 +53,7 @@ use App\Http\Controllers\Api\RedirectRuleController;
 use App\Http\Controllers\Api\RepositoryController;
 use App\Http\Controllers\Api\RepositoryCredentialController;
 use App\Http\Controllers\Api\RepositoryWebhookController;
+use App\Http\Controllers\Api\RoleAssignmentController;
 use App\Http\Controllers\Api\ShareCredentialController;
 use App\Http\Controllers\Api\TeamController;
 use App\Http\Controllers\Api\TeamMemberController;
@@ -692,6 +694,36 @@ Route::prefix('api/v3')
         Route::delete('teams/{team}', [TeamController::class, 'destroy'])
             ->middleware('token.can:'.Capability::OrganisationTeamManage->value)
             ->name('api.v3.teams.destroy');
+
+        /*
+         * §8.2.3, §12.1: who holds which role here. 🛑 Only organisation and
+         * project roles, and only for somebody already in the organisation;
+         * the reasons are on RoleAssignmentController (RM-320).
+         */
+        Route::get('role-assignments', [RoleAssignmentController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.role-assignments.index');
+
+        Route::post('role-assignments', [RoleAssignmentController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationRoleAssign->value)
+            ->name('api.v3.role-assignments.store');
+
+        Route::delete('role-assignments/{assignment}', [RoleAssignmentController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationRoleAssign->value)
+            ->name('api.v3.role-assignments.destroy');
+
+        // §8.2.4: invitations. The acceptance link is returned once, by the call that issues it.
+        Route::get('invitations', [InvitationController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationMemberInvite->value)
+            ->name('api.v3.invitations.index');
+
+        Route::post('invitations', [InvitationController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationMemberInvite->value)
+            ->name('api.v3.invitations.store');
+
+        Route::delete('invitations/{invitation}', [InvitationController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationMemberInvite->value)
+            ->name('api.v3.invitations.destroy');
 
         Route::get('teams/{team}/members', [TeamMemberController::class, 'index'])
             ->middleware('token.can:'.Capability::OrganisationView->value)

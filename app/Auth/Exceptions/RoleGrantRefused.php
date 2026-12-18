@@ -17,8 +17,12 @@ use App\Support\Refusal;
 final class RoleGrantRefused extends \RuntimeException implements Refusal
 {
     private function __construct(
-        /** The second half of the `role.<reason>` identifier. */
-        public readonly string $reason,
+        /*
+         * The whole `role.<reason>` identifier, spelled out at each factory
+         * rather than joined here, so every one is a literal a reader, grep
+         * and the abuse corpus's coverage check can find (§9.4).
+         */
+        private readonly string $refusal,
         string $message,
     ) {
         parent::__construct($message);
@@ -29,7 +33,7 @@ final class RoleGrantRefused extends \RuntimeException implements Refusal
      */
     public static function mayNotGrant(Role $role): self
     {
-        return new self('may_not_grant', "You may not grant or revoke the [{$role->value}] role here.");
+        return new self('role.may_not_grant', "You may not grant or revoke the [{$role->value}] role here.");
     }
 
     /**
@@ -38,7 +42,7 @@ final class RoleGrantRefused extends \RuntimeException implements Refusal
      */
     public static function needsScope(Role $role): self
     {
-        return new self('needs_scope', "The [{$role->value}] role is held at [{$role->scope()->value}] scope; name the "
+        return new self('role.needs_scope', "The [{$role->value}] role is held at [{$role->scope()->value}] scope; name the "
             .($role->scope()->value === 'project' ? 'project with --project' : 'organisation with --organisation').'.');
     }
 
@@ -49,7 +53,18 @@ final class RoleGrantRefused extends \RuntimeException implements Refusal
      */
     public static function lastOwner(): self
     {
-        return new self('last_owner', 'That is the installation\'s last owner; grant the role to someone else first.');
+        return new self('role.last_owner', 'That is the installation\'s last owner; grant the role to someone else first.');
+    }
+
+    /**
+     * 🛑 The organisation's last administrator. Revoking it would leave the
+     * organisation with nobody inside it who may grant a role, change a
+     * domain or invite anybody, recoverable only by the installation's
+     * owner. Grant the role to somebody else first.
+     */
+    public static function lastOrganisationAdministrator(): self
+    {
+        return new self('role.last_organisation_administrator', 'That is the organisation\'s last administrator; grant the role to someone else first.');
     }
 
     /**
@@ -57,7 +72,7 @@ final class RoleGrantRefused extends \RuntimeException implements Refusal
      */
     public static function notHeld(Role $role): self
     {
-        return new self('not_held', "That person does not hold the [{$role->value}] role there.");
+        return new self('role.not_held', "That person does not hold the [{$role->value}] role there.");
     }
 
     /**
@@ -65,6 +80,6 @@ final class RoleGrantRefused extends \RuntimeException implements Refusal
      */
     public function identifier(): string
     {
-        return 'role.'.$this->reason;
+        return $this->refusal;
     }
 }

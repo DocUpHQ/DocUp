@@ -33,7 +33,16 @@ const t = new Proxy(
 )
 
 function shell(
-  can = { repositories: false, audit_export: false },
+  can = {
+    repositories: false,
+    members: false,
+    domains: false,
+    teams: false,
+    webhooks: false,
+    tokens: false,
+    audit: false,
+    audit_export: false,
+  },
   current = { slug: 'acme', name: 'Acme' },
 ) {
   return {
@@ -171,6 +180,22 @@ describe('AppShell', () => {
     )
     expect(links).toContain('/o/acme/repositories')
     expect(links).toContain('/installation/audit-export')
+    expect(links).not.toContain('/o/acme/tokens')
+  })
+
+  // RM-320: a project administrator holds `token.mint` and not the
+  // repositories capability, so the group is drawn for the one link.
+  it('offers API tokens on their own when that is the only door', async () => {
+    view = await render({
+      component: 'Organisations/ApiTokens',
+      url: '/o/acme/tokens',
+      props: { shell: shell({ repositories: false, tokens: true, audit_export: false }) },
+    })
+
+    const link = view.el.querySelector('[data-shell-link="tokens"]')
+    expect(link.getAttribute('href')).toBe('/o/acme/tokens')
+    expect(link.getAttribute('aria-current')).toBe('page')
+    expect(view.el.querySelector('[data-shell-link="repositories"]')).toBeNull()
   })
 
   it('lists every organisation in the switcher', async () => {

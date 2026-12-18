@@ -13,7 +13,19 @@
 -->
 <script setup>
 import { Link } from '@inertiajs/vue3'
-import { BookOpen, Building2, FileText, GitBranch, LayoutGrid } from '@lucide/vue'
+import {
+  BookOpen,
+  Building2,
+  FileText,
+  GitBranch,
+  KeyRound,
+  LayoutGrid,
+  ScrollText,
+  Globe,
+  UserRound,
+  Users,
+  Webhook,
+} from '@lucide/vue'
 import { computed } from 'vue'
 import BrandMark from '@/Components/BrandMark.vue'
 import {
@@ -68,12 +80,30 @@ const sections = computed(() => {
       ],
     })
 
+    const organisation = []
     if (can.repositories) {
-      out.push({
-        key: 'organisation',
-        label: t.value.organisation,
-        items: [{ key: 'repositories', href: `${base}/repositories`, icon: GitBranch }],
-      })
+      organisation.push({ key: 'repositories', href: `${base}/repositories`, icon: GitBranch })
+    }
+    if (can.members) {
+      organisation.push({ key: 'members', href: `${base}/members`, icon: UserRound })
+    }
+    if (can.domains) {
+      organisation.push({ key: 'domains', href: `${base}/domains`, icon: Globe })
+    }
+    if (can.teams) {
+      organisation.push({ key: 'teams', href: `${base}/teams`, icon: Users })
+    }
+    if (can.webhooks) {
+      organisation.push({ key: 'webhooks', href: `${base}/webhooks`, icon: Webhook })
+    }
+    if (can.tokens) {
+      organisation.push({ key: 'tokens', href: `${base}/tokens`, icon: KeyRound })
+    }
+    if (can.audit) {
+      organisation.push({ key: 'audit', href: `${base}/audit`, icon: ScrollText })
+    }
+    if (organisation.length) {
+      out.push({ key: 'organisation', label: t.value.organisation, items: organisation })
     }
   }
 

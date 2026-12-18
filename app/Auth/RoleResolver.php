@@ -280,6 +280,33 @@ final class RoleResolver
     }
 
     /**
+     * Every person with a role of their own in an organisation, by id: the
+     * people who may join one of its teams (§8.2.3, `Teams::addMember()`).
+     *
+     * Here for the reason {@see self::installationOwnerIds()} gives: an
+     * expired assignment is not a role, and this class is where that clause
+     * lives. A group's members are not listed; they hold the group's role,
+     * not one of their own.
+     *
+     * @param  string  $organisationId  raw 16 bytes
+     * @return list<string> raw 16 bytes
+     */
+    public function peopleIn(string $organisationId): array
+    {
+        /** @var list<object{subject_id: string}> $rows */
+        $rows = DB::select(
+            'SELECT DISTINCT `subject_id`
+               FROM `role_assignments`
+              WHERE `subject_type` = ?
+                AND `organisation_id` = ?
+                AND (`expires_at` IS NULL OR `expires_at` > ?)',
+            ['user', $organisationId, now()],
+        );
+
+        return array_map(static fn (object $row): string => (string) $row->subject_id, $rows);
+    }
+
+    /**
      * 🛑 Every installation owner, by id.
      *
      * Read by §8.12.20's break-glass alert, which has to reach the people

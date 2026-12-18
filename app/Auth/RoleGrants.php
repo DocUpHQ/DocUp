@@ -14,6 +14,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\RoleAssignment;
 use App\Models\User;
+use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -119,7 +120,8 @@ final readonly class RoleGrants
      * Revoke a role held directly.
      *
      * @throws RoleGrantRefused when the actor may not, the role is not held,
-     *                          or it is the installation's last owner
+     *                          or it is the installation's last owner or the
+     *                          organisation's last administrator
      */
     public function revoke(
         User $actor,
@@ -142,6 +144,10 @@ final readonly class RoleGrants
 
         if ($role === Role::InstallationOwner && (new InstallationOwners($this->assignments))->count() <= 1) {
             throw RoleGrantRefused::lastOwner();
+        }
+
+        if ($role === Role::OrgAdmin && $organisationId !== null && $this->administratorsOf($organisationId) <= 1) {
+            throw RoleGrantRefused::lastOrganisationAdministrator();
         }
 
         $this->assignments->revoke($existing, $actor->id);
@@ -265,6 +271,63 @@ final readonly class RoleGrants
                 : throw RoleGrantRefused::needsScope($role),
             Scope::Collection => throw RoleGrantRefused::needsScope($role),
         };
+    }
+
+    /**
+     * Every role held by a person in an organisation, at its own scope and on
+     * its projects: who is in it, and with what (§8.2.3, §12.1).
+     *
+     * 🛑 Expired assignments are left out: an expired assignment is not a
+     * role, which is the clause {@see RoleResolver::peopleIn()} keeps too.
+     * Group and token subjects are left out: they are not people.
+     *
+     * @param  string  $organisationId  raw 16 bytes
+     * @return list<RoleAssignment>
+     */
+    public function inOrganisation(string $organisationId): array
+    {
+        return array_values(RoleAssignment::query()
+            ->where('organisation_id', $organisationId)
+            ->where('subject_type', 'user')
+            ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get()
+            ->all());
+    }
+
+    /**
+     * One person's role in an organisation, by the assignment's identifier.
+     *
+     * 🛑 §8.2.2: an assignment in another organisation, or a group's, or an
+     * expired one, answers null exactly as an unknown identifier does.
+     *
+     * @param  string  $organisationId  raw 16 bytes
+     * @param  string  $reference  the assignment's identifier, as text
+     */
+    public function inOrganisationById(string $organisationId, string $reference): ?RoleAssignment
+    {
+        $id = Uuid::tryToBytes($reference);
+
+        return $id === null ? null : RoleAssignment::query()
+            ->whereKey($id)
+            ->where('organisation_id', $organisationId)
+            ->where('subject_type', 'user')
+            ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->first();
+    }
+
+    /** How many live administrators an organisation has, held directly. */
+    private function administratorsOf(string $organisationId): int
+    {
+        return RoleAssignment::query()
+            ->where('organisation_id', $organisationId)
+            ->where('subject_type', 'user')
+            ->where('scope_type', Scope::Organisation->value)
+            ->where('scope_id', $organisationId)
+            ->where('role', Role::OrgAdmin->value)
+            ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->count();
     }
 
     private function held(User $subject, Role $role, ?string $scopeId): ?RoleAssignment

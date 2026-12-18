@@ -40,6 +40,12 @@ function useForm(fields) {
     delete: vi.fn(),
     reset: vi.fn(() => Object.assign(form, initial)),
     clearErrors: vi.fn(() => (form.errors = {})),
+    // Inertia's own: what is sent is the callback's answer. Kept so a test can read it.
+    transformer: null,
+    transform: vi.fn((callback) => {
+      form.transformer = callback
+      return form
+    }),
   })
 
   forms.push(form)

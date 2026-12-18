@@ -8,8 +8,8 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Projects;
 
 use App\Access\PolicyRefused;
-use App\Api\Presenter;
 use App\Auth\Capability;
+use App\Domains\DnsRecordRows;
 use App\Domains\DomainRefused;
 use App\Domains\Domains;
 use App\Domains\Hostname;
@@ -81,7 +81,7 @@ final class DomainsController
                  * subdomain is proved by the installation's apex.
                  */
                 'dns' => $mayManage && ! $address['serving'] && $domain instanceof Domain && $domain->state === 'pending'
-                    ? self::records($domain)
+                    ? DnsRecordRows::of($domain)
                     : null,
             ];
         }
@@ -154,43 +154,5 @@ final class DomainsController
         $this->domains->unmount($resolved, $actor->id);
 
         return back()->with('status', (string) __('dashboard.domains.removed', ['host' => $host]));
-    }
-
-    /**
-     * The records to publish, without the API's English notes: the page
-     * words its own guidance from the message file (§9.5.2).
-     *
-     * `apex` says which of §8.10.8's two cases this is. At an apex the
-     * required record only proves control and the others carry the traffic;
-     * anywhere else the required record does both and the other is a
-     * substitute for it. The page words the two differently.
-     *
-     * @return array{apex: bool, required: list<array{type: string, name: string, value: string}>, alternatives: list<array{type: string, name: string, value: string}>}
-     */
-    private static function records(Domain $domain): array
-    {
-        $dns = Presenter::dns($domain);
-
-        $plain = static function (mixed $records): array {
-            $rows = [];
-
-            foreach (is_array($records) ? $records : [] as $record) {
-                if (is_array($record)) {
-                    $rows[] = [
-                        'type' => (string) ($record['type'] ?? ''),
-                        'name' => (string) ($record['name'] ?? ''),
-                        'value' => (string) ($record['value'] ?? ''),
-                    ];
-                }
-            }
-
-            return $rows;
-        };
-
-        return [
-            'apex' => ($dns['is_apex'] ?? false) === true,
-            'required' => $plain($dns['records'] ?? []),
-            'alternatives' => $plain($dns['alternatives'] ?? []),
-        ];
     }
 }

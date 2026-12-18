@@ -113,6 +113,10 @@ final class FloorCoverageTest extends TestCase
         'tokens/*/rotate' => '§8.13.6 overlap rotation',
         'builds/*/cancel' => '§8.5.6 cancellation',
         'teams/*/members' => 'the membership sub-resource of the teams family',
+        // RM-320: the dashboard's Members page grants roles and invites, so
+        // §8.19.1's parity clause needs both here.
+        'role-assignments' => "§12.1's role grants, which the Members page makes and §8.19.1's parity clause requires",
+        'invitations' => "§8.2.4's invitations, which the Members page sends and withdraws",
         'collections/*/projects' => 'the membership sub-resource of collections',
         'projects/*/bindings/*/secrets' => '§8.12.2 write-only binding secrets',
         'projects/*/bindings/*/probe' => '§8.12.19 the binding probe',

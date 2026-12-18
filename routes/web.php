@@ -21,9 +21,22 @@ use App\Http\Controllers\Installation\IndexController as InstallationIndexContro
 use App\Http\Controllers\Installation\SecurityTxtController;
 use App\Http\Controllers\InvitationAcceptanceController;
 use App\Http\Controllers\MfaEnrolmentController;
+use App\Http\Controllers\Organisations\ApiTokenRotationController;
+use App\Http\Controllers\Organisations\ApiTokensController;
+use App\Http\Controllers\Organisations\AuditLogController;
+use App\Http\Controllers\Organisations\InvitationsController;
+use App\Http\Controllers\Organisations\MemberRolesController;
+use App\Http\Controllers\Organisations\MembersController;
+use App\Http\Controllers\Organisations\OrganisationDomainsController;
+use App\Http\Controllers\Organisations\OrganisationDomainVerificationController;
 use App\Http\Controllers\Organisations\RepositoriesController;
 use App\Http\Controllers\Organisations\RepositoryWebhookController;
 use App\Http\Controllers\Organisations\SourceAccountController;
+use App\Http\Controllers\Organisations\TeamMembersController;
+use App\Http\Controllers\Organisations\TeamsController;
+use App\Http\Controllers\Organisations\WebhookReplayController;
+use App\Http\Controllers\Organisations\WebhooksController;
+use App\Http\Controllers\Organisations\WebhookSecretController;
 use App\Http\Controllers\PolicySimulatorController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\Projects\AccessBindingController;
@@ -367,6 +380,79 @@ Route::middleware(['auth', 'tenant'])
         Route::get('search', OrganisationSearchController::class)->name('search');
 
         Route::get('projects', [ProjectController::class, 'index'])->name('projects.index');
+
+        /*
+         * 🛑 §8.13.6's tokens, the person's own (§17 P48 D3; RM-320). Creating
+         * and rotating hand out a secret, so they take §8.13.5's sensitive
+         * window; revoking only narrows access and takes none.
+         */
+        Route::get('tokens', [ApiTokensController::class, 'index'])->name('tokens.index');
+        Route::middleware('stepup:'.Capability::TokenMint->value)->group(function (): void {
+            Route::post('tokens', [ApiTokensController::class, 'store'])->name('tokens.store');
+            Route::post('tokens/{token}/rotate', ApiTokenRotationController::class)->name('tokens.rotate');
+        });
+        Route::delete('tokens/{token}', [ApiTokensController::class, 'destroy'])->name('tokens.destroy');
+
+        // §8.22.5's chain, read-only, for `audit.read` (§17 P48 D3; RM-320).
+        Route::get('audit', AuditLogController::class)->name('audit');
+
+        /*
+         * §8.2.3's teams (RM-320): read with `organisation.view`, changed
+         * with `organisation.team.manage` in §8.13.5's routine window, as
+         * the API splits them.
+         */
+        /*
+         * §8.10: every domain the organisation holds (RM-320). Changed with
+         * `organisation.domain.manage` in §8.13.5's five-minute window, as
+         * the project's domains page is, for the reason given there.
+         */
+        Route::get('domains', [OrganisationDomainsController::class, 'index'])->name('domains.index');
+        Route::middleware('stepup:'.Capability::OrganisationDomainManage->value)->group(function (): void {
+            Route::post('domains', [OrganisationDomainsController::class, 'store'])->name('domains.store');
+            Route::post('domains/{domain}/verify', OrganisationDomainVerificationController::class)->name('domains.verify');
+            Route::delete('domains/{domain}', [OrganisationDomainsController::class, 'destroy'])->name('domains.destroy');
+        });
+
+        /*
+         * §8.2.3, §8.2.4, §12.1: the organisation's people, their roles and
+         * its invitations (RM-320), split as /api/v3/role-assignments and
+         * /api/v3/invitations split them.
+         */
+        Route::get('members', [MembersController::class, 'index'])->name('members.index');
+        Route::middleware('stepup:'.Capability::OrganisationRoleAssign->value)->group(function (): void {
+            Route::post('members/roles', [MemberRolesController::class, 'store'])->name('members.roles.store');
+            Route::delete('members/roles/{role}', [MemberRolesController::class, 'destroy'])->name('members.roles.destroy');
+        });
+        Route::middleware('stepup:'.Capability::OrganisationMemberInvite->value)->group(function (): void {
+            Route::post('members/invitations', [InvitationsController::class, 'store'])->name('members.invitations.store');
+            Route::delete('members/invitations/{invitation}', [InvitationsController::class, 'destroy'])->name('members.invitations.destroy');
+        });
+
+        Route::get('teams', [TeamsController::class, 'index'])->name('teams.index');
+        Route::get('teams/{team}', [TeamsController::class, 'show'])->name('teams.show');
+        Route::middleware('stepup:'.Capability::OrganisationTeamManage->value)->group(function (): void {
+            Route::post('teams', [TeamsController::class, 'store'])->name('teams.store');
+            Route::patch('teams/{team}', [TeamsController::class, 'update'])->name('teams.update');
+            Route::delete('teams/{team}', [TeamsController::class, 'destroy'])->name('teams.destroy');
+            Route::post('teams/{team}/members', [TeamMembersController::class, 'store'])->name('teams.members.store');
+            Route::delete('teams/{team}/members/{member}', [TeamMembersController::class, 'destroy'])->name('teams.members.destroy');
+        });
+
+        /*
+         * §8.19.4's outgoing webhooks (§17 P48 D3; RM-320). Read with
+         * `organisation.view`; every change, the replay included, in the
+         * routine step-up window of `organisation.webhook.manage`: a replay
+         * sends a body to a third party, as registering the address does.
+         */
+        Route::get('webhooks', [WebhooksController::class, 'index'])->name('webhooks.index');
+        Route::get('webhooks/{endpoint}', [WebhooksController::class, 'show'])->name('webhooks.show');
+        Route::middleware('stepup:'.Capability::OrganisationWebhookManage->value)->group(function (): void {
+            Route::post('webhooks', [WebhooksController::class, 'store'])->name('webhooks.store');
+            Route::patch('webhooks/{endpoint}', [WebhooksController::class, 'update'])->name('webhooks.update');
+            Route::delete('webhooks/{endpoint}', [WebhooksController::class, 'destroy'])->name('webhooks.destroy');
+            Route::post('webhooks/{endpoint}/secret', WebhookSecretController::class)->name('webhooks.secret');
+            Route::post('webhooks/{endpoint}/deliveries/{delivery}/replay', WebhookReplayController::class)->name('webhooks.replay');
+        });
 
         /*
          * §8.3's repositories, and the accounts they are read with (RM-39).

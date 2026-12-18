@@ -454,6 +454,15 @@ final class OpenApiTest extends TestCase
             $token,
         );
 
+        // RM-320: a role for somebody already here, and an invitation for somebody new.
+        $this->created('api.v3.role-assignments.store', '/api/v3/role-assignments', [
+            'user' => $this->memberOf($organisation),
+            'role' => Role::OrgAuditor->value,
+        ], $token);
+        $this->created('api.v3.invitations.store', '/api/v3/invitations', [
+            'email' => 'invited-'.$slug.'@example.test',
+            'role' => Role::OrgMember->value,
+        ], $token);
         $docs = $this->created('api.v3.components.store', '/api/v3/components', [
             'key' => 'docs',
             'name' => 'Docs',
@@ -1074,6 +1083,9 @@ final class OpenApiTest extends TestCase
                 Capability::OrganisationView,
                 Capability::OrganisationUpdate,
                 Capability::OrganisationTeamManage,
+                // RM-320: who holds which role, and invitations.
+                Capability::OrganisationRoleAssign,
+                Capability::OrganisationMemberInvite,
                 Capability::OrganisationRepositoryManage,
                 Capability::OrganisationComponentManage,
                 Capability::OrganisationCollectionManage,
