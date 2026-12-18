@@ -45,5 +45,5 @@ public, with an ADR, not quietly in this file.
 
 ## Questions
 
-Open a discussion. If you are asking in good faith whether a name is too close,
+Open an issue on [GitHub](https://github.com/DocUpHQ/DocUp/issues). If you are asking in good faith whether a name is too close,
 the answer is usually "that is fine, and thank you for asking".

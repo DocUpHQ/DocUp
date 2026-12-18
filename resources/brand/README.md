@@ -30,6 +30,8 @@ white, and the dark-background blue is 7.3:1 against ink (WCAG 2.2).
 
 ## Rules
 
+The short version is below. [BRAND.md](../../BRAND.md) has the full brand guidelines: clear space, minimum sizes, colour, type and where each file is used.
+
 - Use the files as they are. Don't recolour, stretch, rotate, outline or add effects to them.
 - Leave clear space around the logo at least as wide as the "o" in the wordmark.
 - Don't retype "DocUp" in a font in place of the wordmark.
