@@ -150,7 +150,7 @@ test('a person signs in through the rendered login page and lands on a page that
         assert.ok(redirects.length <= 3, `too many redirects:\n${redirects.join('\n')}`)
 
         // Every organisation listed opens. The link is found by the
-        // organisation's name inside the page's own content: since Phase 48
+        // organisation's name inside the page's own content: since RM-318
         // the dashboard frame comes first, and its first link ("Organisations")
         // leads back to this page, so "the first link" waited here for 30s.
         await Promise.all([
