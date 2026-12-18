@@ -952,3 +952,17 @@ what the new surface must not do.
 `account-004` is a role refusal, not an access decision, so it sits with the
 other administration cases rather than in `authz`, whose identifiers are the
 access enums'. The floor moves from 469 to 472.
+
+### `api-036`: a webhook's address and body, read by somebody who may not manage webhooks (RM-326)
+
+API v3's webhook reads take `organisation.view`, which every member holds.
+They published each endpoint's whole address, and a Slack or Teams
+incoming-hook address is the credential that posts to its channel. They also
+published every delivery's body, which the presenter already said was for a
+manager.
+
+| Case | What it holds |
+|---|---|
+| `api-036` | A token without `organisation.webhook.manage`, or whose holder no longer holds it, is given the host alone as `url` and `null` as `body`, on all four reads. A manager's token is given both, as before. |
+
+The floor moves from 472 to 473.

@@ -4089,6 +4089,14 @@
       "note": "RM-320. Revoking the last administrator would leave the organisation with nobody inside it who may grant a role, invite or change a domain, recoverable only by the installation's owner. RoleGrants refuses it for every surface, as it refuses the installation's last owner."
     },
     {
+      "id": "api-036",
+      "category": "api",
+      "defends": "8.19.4",
+      "input": "GET /api/v3/webhook-endpoints, /webhook-endpoints/{id} and its deliveries with a token carrying organisation.view and not organisation.webhook.manage, for a slack endpoint",
+      "expect": "200",
+      "note": "RM-326. The reads published the endpoint's whole address, and a Slack or Teams incoming-hook address is the credential that posts to the channel, to every member's token; and every delivery's body, which Presenter::webhookDelivery() said only a manager may read. The answer is still a 200, because seeing that notifications fail is useful to every member; what changes is its content: such a token is given the host and nothing after it as `url`, and null as `body`. A token that carries the capability but whose holder no longer holds it is treated the same (§8.13.6)."
+    },
+    {
       "id": "sandbox-011",
       "category": "sandbox",
       "defends": "8.5.9",

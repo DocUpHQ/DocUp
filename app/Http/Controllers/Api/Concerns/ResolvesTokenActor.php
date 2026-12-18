@@ -7,8 +7,12 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\Concerns;
 
+use App\Auth\Capability;
+use App\Auth\RoleResolver;
 use App\Http\Middleware\AuthenticateApiToken;
+use App\Http\Middleware\RequireTokenCapability;
 use App\Models\ApiToken;
+use App\Models\User;
 use Illuminate\Http\Request;
 
 /**
@@ -32,6 +36,41 @@ trait ResolvesTokenActor
         $token = $request->attributes->get(AuthenticateApiToken::ATTRIBUTE);
 
         return $token instanceof ApiToken ? $token->user_id : null;
+    }
+
+    /**
+     * 🛑 Whether this request's token may `$capability` across its
+     * organisation: the question {@see RequireTokenCapability}
+     * asks of a route, asked of a field.
+     *
+     * All three halves, as there: the token carries the capability, it
+     * reaches the organisation, and its holder's live roles still grant it
+     * (§8.13.6). A token is a copy of what its holder could do on the day it
+     * was minted, so the token alone would let a person since demoted keep
+     * reading what their role no longer shows them.
+     *
+     * @param  Request  $request  the authenticated API request
+     * @param  Capability  $capability  an organisation-level capability
+     * @return bool false without a token, never an exception: a field is
+     *              withheld, not the response
+     */
+    protected function tokenMay(Request $request, Capability $capability): bool
+    {
+        $token = $request->attributes->get(AuthenticateApiToken::ATTRIBUTE);
+
+        if (! $token instanceof ApiToken
+            || ! $token->grants($capability)
+            || ! $token->reaches($capability->appliesAtScope(), null)) {
+            return false;
+        }
+
+        $holder = $token->user;
+
+        return $holder instanceof User && in_array(
+            $capability,
+            app(RoleResolver::class)->capabilitiesFor($holder, null, $token->organisation_id),
+            true,
+        );
     }
 
     /**

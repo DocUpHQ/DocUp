@@ -82,6 +82,7 @@ final class ApiCorpusTest extends TestCase
         'api-033' => [CliInventoryTest::class, 'test_an_absent_entry_has_not_quietly_landed'],
         'api-034' => [InstallationOwnerTest::class, 'test_the_installer_grants_the_role_to_the_account_it_creates'],
         'api-035' => [InstallationOwnerTest::class, 'test_the_installer_grants_the_role_to_the_account_it_creates'],
+        'api-036' => [WebhookReaderViewTest::class, 'test_a_members_token_is_given_the_host_and_no_body'],
     ];
 
     /**
@@ -149,6 +150,14 @@ final class ApiCorpusTest extends TestCase
          * it directly.
          */
         'api-034', 'api-035',
+
+        /*
+         * Round eight (RM-326): the webhook reads took `organisation.view`
+         * and answered every member's token with each endpoint's whole
+         * address, which for a chat hook is the credential that posts to its
+         * channel, and with every delivery's body.
+         */
+        'api-036',
     ];
 
     /**

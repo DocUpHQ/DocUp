@@ -171,6 +171,20 @@ Two behaviours worth anticipating:
 The delivery log is kept for **30 days** by default (minimum 7, maximum 90),
 swept by `docup:webhooks:prune`, and the window covers replay payloads too.
 
+### Who sees the address and the body
+
+Anybody in the organisation can list the destinations and read the delivery
+log, so they can see whether notifications are getting through. Only somebody
+who may manage webhooks (`organisation.webhook.manage`) sees each
+destination's whole address and what each delivery sent. Everybody else, in
+the API and the dashboard, is given the address's host — `hooks.slack.com`,
+not the rest — and `"body": null`.
+
+The reason is that a Slack or Microsoft Teams incoming-webhook address *is*
+the password for that channel: whoever has it can post there. A token is
+judged by what its holder may do today, so a token made by somebody who has
+since lost the permission is given the host too.
+
 ## Incoming: the one thing to know about replay protection
 
 Incoming deliveries are verified against the provider's own signature scheme

@@ -681,13 +681,23 @@ final class Presenter
      * `secret_rotated_at` and `secret_overlap_until` publish what an operator
      * needs to reason about a rotation without publishing the thing itself.
      *
+     * 🛑 **The address is a secret too, for a chat hook (RM-326).** A Slack or
+     * Teams incoming-hook URL is the credential that posts to the channel, and
+     * the reads take `organisation.view`, which every member holds. Somebody
+     * who may not manage webhooks is given the host and nothing after it. The
+     * parameter has no default, so a new call site decides rather than
+     * inherits.
+     *
+     * @param  bool  $fullAddress  whether the reader may manage webhooks here
      * @return array<string, mixed>
      */
-    public static function webhookEndpoint(WebhookEndpoint $endpoint): array
+    public static function webhookEndpoint(WebhookEndpoint $endpoint, bool $fullAddress): array
     {
+        $host = parse_url((string) $endpoint->url, PHP_URL_HOST);
+
         return [
             'id' => $endpoint->uuid,
-            'url' => $endpoint->url,
+            'url' => $fullAddress ? $endpoint->url : (is_string($host) ? $host : ''),
             'label' => $endpoint->label,
             'events' => $endpoint->events,
             'shape' => $endpoint->shape->value,
@@ -704,19 +714,6 @@ final class Presenter
         ];
     }
 
-    /**
-     * One row of §8.19.4's delivery log.
-     *
-     * 🛑 The **body is published** and that is deliberate: an operator
-     * debugging a receiver needs to see what was sent, byte for byte, and
-     * §8.19.4's replay is only meaningful if they can tell what they are
-     * replaying. `App\Webhooks\Outgoing\NotificationPayload` is what makes it
-     * safe to publish — the body carries identifiers and never a credential —
-     * and the capability required to read this is the same
-     * `organisation.webhook.manage` that could read it off the receiver.
-     *
-     * @return array<string, mixed>
-     */
     /**
      * One §8.18.4 preference.
      *
@@ -749,8 +746,23 @@ final class Presenter
         ];
     }
 
-    /** @return array<string, mixed> */
-    public static function webhookDelivery(WebhookDelivery $delivery): array
+    /**
+     * One row of §8.19.4's delivery log.
+     *
+     * 🛑 The **body is published to a manager**, and that is deliberate: an
+     * operator debugging a receiver needs to see what was sent, byte for
+     * byte, and §8.19.4's replay is only meaningful if they can tell what
+     * they are replaying. `App\Webhooks\Outgoing\NotificationPayload` is what
+     * makes it safe to publish — the body carries identifiers and never a
+     * credential — and the reader it is published to holds the same
+     * `organisation.webhook.manage` that could read it off the receiver.
+     * The log's reads take `organisation.view`, so everybody else is given
+     * null in its place (RM-326). No default, as for {@see self::webhookEndpoint()}.
+     *
+     * @param  bool  $withBody  whether the reader may manage webhooks here
+     * @return array<string, mixed>
+     */
+    public static function webhookDelivery(WebhookDelivery $delivery, bool $withBody): array
     {
         return [
             'id' => $delivery->uuid,
@@ -767,7 +779,7 @@ final class Presenter
             'replay_of' => $delivery->replay_of_id === null
                 ? null
                 : Uuid::toText($delivery->replay_of_id),
-            'body' => $delivery->body,
+            'body' => $withBody ? $delivery->body : null,
             'created_at' => $delivery->created_at?->toJSON(),
         ];
     }
