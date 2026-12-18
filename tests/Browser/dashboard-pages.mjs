@@ -58,6 +58,7 @@ export function pagesFor(person) {
             '/installation/audit-export',
             `${org}/projects`,
             `${org}/new-project`,
+            `${org}/search?q=handbook`,
             `${org}/repositories`,
             project,
             `${project}/versions`,

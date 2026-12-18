@@ -865,4 +865,26 @@ return [
         ],
     ],
 
+    // RM-325 (§17 P48 D2b) : la recherche de la barre supérieure.
+    'find' => [
+        'title' => 'Rechercher',
+        'intro' => 'Les projets, versions et builds de :organisation que vous pouvez ouvrir.',
+        'label' => 'Rechercher',
+        'help' => 'Le nom ou le nom court d’un projet, le nom d’une version, ou une partie de l’identifiant d’un build, comme les huit caractères affichés dans la liste des builds.',
+        'submit' => 'Rechercher',
+        'projects' => 'Projets',
+        'versions' => 'Versions',
+        'builds' => 'Builds',
+        'results_for' => 'Résultats pour « :query »',
+        'none' => 'Rien de ce que vous pouvez ouvrir ne correspond à « :query ».',
+        'more' => 'Seuls les :count premiers de chaque type sont affichés. Saisissez davantage du nom pour affiner la recherche.',
+        'col_project' => 'Projet',
+        'col_version' => 'Version',
+        'col_language' => 'Langue',
+        'col_build' => 'Build',
+        'col_state' => 'État',
+        'col_finished' => 'Terminé',
+        'build_named' => 'Build :id',
+        'not_yet' => 'Pas encore',
+    ],
 ];

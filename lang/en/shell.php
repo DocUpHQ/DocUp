@@ -36,6 +36,9 @@ return [
     'sign_out' => 'Sign out',
     // The appearance menu. `system` is the absence of a choice.
     'theme' => 'Appearance',
+    // RM-325: the top bar's search.
+    'search' => 'Search',
+    'search_label' => 'Search projects, versions and builds',
     'theme_system' => 'Match the system',
     'theme_light' => 'Light',
     'theme_dark' => 'Dark',

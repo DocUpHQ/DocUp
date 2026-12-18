@@ -32,6 +32,9 @@ return [
     'account' => 'Votre compte',
     'sign_out' => 'Se déconnecter',
     'theme' => 'Apparence',
+    // RM-325 : la recherche de la barre supérieure.
+    'search' => 'Rechercher',
+    'search_label' => 'Rechercher des projets, des versions et des builds',
     'theme_system' => 'Comme le système',
     'theme_light' => 'Clair',
     'theme_dark' => 'Sombre',

@@ -3,7 +3,13 @@
   SPDX-License-Identifier: Apache-2.0
 
   The shell's top bar (RM-323): the sidebar's button, the organisation
-  switcher, the appearance menu and the account menu.
+  switcher, the search box (RM-325), the appearance menu and the account
+  menu.
+
+  - The search box searches the organisation the person is in, and opens a
+    page of results there. With no organisation chosen there is nothing to
+    search, so no box is drawn: a control with nothing behind it is not
+    shipped (§17 P48's amendment).
 
   The three menus are the kit's dropdown menu, which is where their keyboard
   behaviour comes from: arrow keys move, Escape closes and gives focus back
@@ -17,7 +23,7 @@
     crawler or a prefetch could follow.
 -->
 <script setup>
-import { Link } from '@inertiajs/vue3'
+import { Link, router } from '@inertiajs/vue3'
 import {
   ChevronDown,
   ChevronsUpDown,
@@ -25,12 +31,14 @@ import {
   Monitor,
   Moon,
   PanelLeft,
+  Search,
   Sun,
   UserRound,
 } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { Avatar, AvatarFallback } from '@/Components/ui/avatar'
 import { Button } from '@/Components/ui/button'
+import { Input } from '@/Components/ui/input'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -59,6 +67,13 @@ const sidebarLabel = computed(() => {
 
   return open.value ? t.value.collapse : t.value.expand
 })
+
+const query = ref('')
+
+function search() {
+  if (!current.value) return
+  router.get(`/o/${current.value.slug}/search`, { q: query.value.trim() })
+}
 
 const theme = ref(storedTheme())
 const THEME_ICONS = { system: Monitor, light: Sun, dark: Moon }
@@ -135,6 +150,38 @@ function setTheme(value) {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+
+    <!--
+      A form, so Enter searches and the browser's own search semantics apply.
+      The action is the results page, so it works before the page's script
+      has run.
+    -->
+    <form
+      v-if="current"
+      role="search"
+      :aria-label="t.search"
+      :action="`/o/${current.slug}/search`"
+      method="get"
+      class="order-last flex w-full items-center gap-1 sm:order-none sm:w-auto sm:max-w-xs sm:flex-1"
+      data-shell-search
+      @submit.prevent="search"
+    >
+      <label for="shell-search" class="sr-only">{{ t.search_label }}</label>
+      <Input
+        id="shell-search"
+        v-model="query"
+        name="q"
+        type="search"
+        :placeholder="t.search_label"
+        autocomplete="off"
+        spellcheck="false"
+        maxlength="100"
+        class="min-w-0 flex-1"
+      />
+      <Button type="submit" variant="ghost" size="icon" :aria-label="t.search">
+        <Search class="size-5" aria-hidden="true" />
+      </Button>
+    </form>
 
     <div class="ml-auto flex items-center gap-1 sm:gap-2">
       <DropdownMenu>

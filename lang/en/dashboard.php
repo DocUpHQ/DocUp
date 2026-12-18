@@ -877,4 +877,26 @@ return [
         ],
     ],
 
+    // RM-325 (§17 P48 D2b): the top bar's search.
+    'find' => [
+        'title' => 'Search',
+        'intro' => 'Projects, versions and builds in :organisation that you can open.',
+        'label' => 'Search for',
+        'help' => 'A project’s name or short name, a version’s name, or part of a build’s identifier, such as the eight characters the builds list shows.',
+        'submit' => 'Search',
+        'projects' => 'Projects',
+        'versions' => 'Versions',
+        'builds' => 'Builds',
+        'results_for' => 'Results for “:query”',
+        'none' => 'Nothing you can open matches “:query”.',
+        'more' => 'Only the first :count of each are shown. Type more of the name to narrow the search.',
+        'col_project' => 'Project',
+        'col_version' => 'Version',
+        'col_language' => 'Language',
+        'col_build' => 'Build',
+        'col_state' => 'State',
+        'col_finished' => 'Finished',
+        'build_named' => 'Build :id',
+        'not_yet' => 'Not yet',
+    ],
 ];
