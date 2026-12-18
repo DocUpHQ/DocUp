@@ -106,6 +106,7 @@ final class FloorCoverageTest extends TestCase
         'components/*/min-access' => '§8.7.7 the mount access ceiling',
         'projects/*/visibility' => '§8.12.4 project visibility',
         'projects/*/versions/*/visibility' => '§8.12.4 per-version visibility',
+        'projects/*/versions/*/default' => "§8.6.14's default-version pointer, which an operator MUST be able to set (RM-317)",
         'domains/*/verify' => '§8.10.4 proof of control',
         'domain-claims/*/verify' => '§8.10.5 claim verification',
         'webhook-endpoints/*/rotate' => '§8.19.4 signing secret rotation',

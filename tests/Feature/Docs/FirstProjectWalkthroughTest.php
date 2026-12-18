@@ -105,7 +105,7 @@ final class FirstProjectWalkthroughTest extends TestCase
 
         // A parser that silently skipped a step would pass everything below
         // on a page that no longer works, so the count is asserted exactly.
-        $this->assertSame(['artisan' => 2, 'curl' => 4, 'shell' => 1], $ran);
+        $this->assertSame(['artisan' => 2, 'curl' => 5, 'shell' => 1], $ran);
         $this->assertSame(['TOKEN', 'PROJECT', 'VERSION'], array_keys($this->variables));
 
         preg_match('#Open <(http://[^>]+)>#', $page, $open);
@@ -118,6 +118,13 @@ final class FirstProjectWalkthroughTest extends TestCase
         $accel = (string) $served->headers->get('X-Accel-Redirect');
         $this->assertStringStartsWith(ArtifactHandoff::INTERNAL_PREFIX.'/builds/', $accel);
         $this->assertStringEndsWith('/html/index.html', $accel);
+
+        // RM-317: the project's own address leads to the version, because the
+        // page made it the default. Before, an upload-only project's `/` was a 404.
+        $root = substr($url, 0, -strlen('en/latest/'));
+        $landing = TestResponse::fromBaseResponse($this->app->handle(Request::create($root, 'GET')));
+        $this->assertContains($landing->getStatusCode(), [301, 302, 307, 308], 'the project address does not redirect');
+        $this->assertStringEndsWith('/en/latest/', (string) $landing->headers->get('Location'));
     }
 
     /**
