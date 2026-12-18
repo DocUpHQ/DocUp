@@ -62,6 +62,18 @@ final class RefusalWording
         return self::worded('dashboard.teams.refused', $identifier);
     }
 
+    /**
+     * Why a role or invitation change was refused (`role.*`, `invitation.*`,
+     * §12.1, §8.2.4).
+     *
+     * @param  string  $identifier  the refusal's stable identifier
+     * @return string the message-file sentence and the identifier
+     */
+    public static function member(string $identifier): string
+    {
+        return self::worded('dashboard.members.refused', $identifier);
+    }
+
     private static function worded(string $group, string $identifier): string
     {
         $key = $group.'.'.str_replace('.', '_', $identifier);

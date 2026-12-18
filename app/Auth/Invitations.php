@@ -67,7 +67,18 @@ final class Invitations
         Scope $scope = Scope::Organisation,
         ?string $scopeId = null,
     ): array {
-        $scopeId = $scope === Scope::Installation ? null : ($scopeId ?? $organisation->id);
+        /*
+         * Only an organisation-scope invitation may leave its subject out,
+         * which is the organisation itself. A project invitation with no
+         * project used to fall back to the organisation's id here, and was
+         * then refused as a grant the inviter may not make: the wrong reason
+         * (RM-320). It is now refused as what it is, a scope with no subject.
+         */
+        $scopeId = match ($scope) {
+            Scope::Installation => null,
+            Scope::Organisation => $scopeId ?? $organisation->id,
+            default => $scopeId,
+        };
 
         if ($scope->requiresSubjectId() && $scopeId === null) {
             throw InvitationRejected::scopeNeedsSubject($scope);

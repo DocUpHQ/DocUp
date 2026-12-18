@@ -204,4 +204,28 @@ enum Role: string
     {
         return in_array($capability, $this->capabilities(), true);
     }
+
+    /**
+     * The roles granted inside an organisation, at its own scope or on one
+     * of its projects: what an organisation's token, page or invitation may
+     * hand out (RM-320).
+     *
+     * 🛑 Never an installation role (§8.13.6). Granting one goes through the
+     * operator's shell (§8.19.7), because a token or a page that could grant
+     * one hands the installation to whoever holds it.
+     *
+     * @return list<string>
+     */
+    public static function grantableInAnOrganisation(): array
+    {
+        $values = [];
+
+        foreach (self::cases() as $role) {
+            if ($role->scope() === Scope::Organisation || $role->scope() === Scope::Project) {
+                $values[] = $role->value;
+            }
+        }
+
+        return $values;
+    }
 }

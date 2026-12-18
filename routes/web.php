@@ -24,6 +24,9 @@ use App\Http\Controllers\MfaEnrolmentController;
 use App\Http\Controllers\Organisations\ApiTokenRotationController;
 use App\Http\Controllers\Organisations\ApiTokensController;
 use App\Http\Controllers\Organisations\AuditLogController;
+use App\Http\Controllers\Organisations\InvitationsController;
+use App\Http\Controllers\Organisations\MemberRolesController;
+use App\Http\Controllers\Organisations\MembersController;
 use App\Http\Controllers\Organisations\OrganisationDomainsController;
 use App\Http\Controllers\Organisations\OrganisationDomainVerificationController;
 use App\Http\Controllers\Organisations\RepositoriesController;
@@ -405,6 +408,21 @@ Route::middleware(['auth', 'tenant'])
             Route::post('domains', [OrganisationDomainsController::class, 'store'])->name('domains.store');
             Route::post('domains/{domain}/verify', OrganisationDomainVerificationController::class)->name('domains.verify');
             Route::delete('domains/{domain}', [OrganisationDomainsController::class, 'destroy'])->name('domains.destroy');
+        });
+
+        /*
+         * §8.2.3, §8.2.4, §12.1: the organisation's people, their roles and
+         * its invitations (RM-320), split as /api/v3/role-assignments and
+         * /api/v3/invitations split them.
+         */
+        Route::get('members', [MembersController::class, 'index'])->name('members.index');
+        Route::middleware('stepup:'.Capability::OrganisationRoleAssign->value)->group(function (): void {
+            Route::post('members/roles', [MemberRolesController::class, 'store'])->name('members.roles.store');
+            Route::delete('members/roles/{role}', [MemberRolesController::class, 'destroy'])->name('members.roles.destroy');
+        });
+        Route::middleware('stepup:'.Capability::OrganisationMemberInvite->value)->group(function (): void {
+            Route::post('members/invitations', [InvitationsController::class, 'store'])->name('members.invitations.store');
+            Route::delete('members/invitations/{invitation}', [InvitationsController::class, 'destroy'])->name('members.invitations.destroy');
         });
 
         Route::get('teams', [TeamsController::class, 'index'])->name('teams.index');

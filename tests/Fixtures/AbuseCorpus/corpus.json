@@ -4065,6 +4065,30 @@
       "note": "RM-260 (P45-F14, found while asserting RM-254's refusal headers). The composition endpoint answered the private host with an empty 404 naming X-DocUp-Resolver: access.version_visibility, and the unknown host with its JSON not_found, so the difference enumerated private project hosts under the documentation apex. Expected: identical responses, status, every header and body, as the document path and /_/addons give since S2-08 and RM-240."
     },
     {
+      "id": "authz-029",
+      "category": "authz",
+      "defends": "8.13.6",
+      "input": "POST /api/v3/role-assignments and POST /api/v3/invitations with role installation_owner, installation_security_admin and installation_auditor, from an organisation token whose holder owns the installation",
+      "expect": "422",
+      "note": "RM-320. The endpoints grant only organisation and project roles. A token's holder may be the installation's owner, and RoleGrants would then allow the grant: the token would hand the installation to whoever holds it, which §8.13.6 forbids any token from doing. Refused by validation before RoleGrants is asked."
+    },
+    {
+      "id": "authz-030",
+      "category": "authz",
+      "defends": "8.2.2",
+      "input": "POST /api/v3/role-assignments naming a person of another organisation, an identifier that is nobody, and a string that is no identifier",
+      "expect": "404",
+      "note": "RM-320. A role is granted only to somebody already in the organisation; a newcomer arrives by invitation (§8.2.4). All three answer the same 404, so the endpoint does not reveal which identifiers belong to a person elsewhere on the installation, and grants nothing."
+    },
+    {
+      "id": "authz-031",
+      "category": "authz",
+      "defends": "12.1",
+      "input": "DELETE /api/v3/role-assignments/{id} and the members page's remove, naming the organisation's only org_admin",
+      "expect": "role.last_organisation_administrator",
+      "note": "RM-320. Revoking the last administrator would leave the organisation with nobody inside it who may grant a role, invite or change a domain, recoverable only by the installation's owner. RoleGrants refuses it for every surface, as it refuses the installation's last owner."
+    },
+    {
       "id": "sandbox-011",
       "category": "sandbox",
       "defends": "8.5.9",

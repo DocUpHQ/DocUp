@@ -316,6 +316,39 @@ const PAGES = {
       ],
     },
   },
+  // RM-320: people with roles, an invitation waiting, a link just issued, both forms.
+  'Organisations/Members': {
+    t,
+    organisation,
+    people: [
+      {
+        id: 'u-1',
+        name: 'Ada',
+        email: 'ada@example.com',
+        roles: [
+          { id: 'r-1', role: 'org_admin', project: null },
+          { id: 'r-2', role: 'project_writer', project: 'Guide' },
+        ],
+      },
+    ],
+    invitations: [
+      {
+        id: 'i-1',
+        email: 'new@example.com',
+        role: 'org_member',
+        project: null,
+        expires_on: '2027-01-01',
+      },
+    ],
+    roles: [
+      { value: 'org_admin', project: false },
+      { value: 'project_writer', project: true },
+    ],
+    projects: [{ id: 'p-1', name: 'Guide' }],
+    me: 'u-1',
+    may: { assign: true, invite: true },
+    issued: { email: 'new@example.com', url: 'https://docs.example.com/invitations/abc' },
+  },
   // RM-320: the organisation's domains, one waiting with its record, one given by DocUp.
   'Organisations/Domains': {
     t,

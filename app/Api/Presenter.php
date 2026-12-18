@@ -28,6 +28,7 @@ use App\Models\Domain;
 use App\Models\DomainClaim;
 use App\Models\DomainMount;
 use App\Models\HttpHeaderPolicy;
+use App\Models\Invitation;
 use App\Models\NotificationSubscription;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -36,6 +37,7 @@ use App\Models\ProjectVersionManifest;
 use App\Models\RedirectRule;
 use App\Models\Repository;
 use App\Models\RepositoryCredential;
+use App\Models\RoleAssignment;
 use App\Models\Team;
 use App\Models\TeamMember;
 use App\Models\ThemeAsset;
@@ -347,6 +349,54 @@ final class Presenter
             'name' => $user?->name,
             'email' => $user?->email,
             'created_at' => $member->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * A person's role in the organisation or on one of its projects (§8.2.3,
+     * §12.1).
+     *
+     * The person's name and email are published, as {@see self::teamMember()}
+     * publishes them, and for the same reason: a role list nobody can put a
+     * name to cannot be reviewed.
+     *
+     * @return array<string, mixed>
+     */
+    public static function roleAssignment(RoleAssignment $assignment, ?User $user = null): array
+    {
+        return [
+            'id' => $assignment->uuid,
+            'user_id' => Uuid::toText($assignment->subject_id),
+            'name' => $user?->name,
+            'email' => $user?->email,
+            'role' => $assignment->role->value,
+            'scope_type' => $assignment->scope_type->value,
+            'scope_id' => $assignment->scope_id === null ? null : Uuid::toText($assignment->scope_id),
+            'source' => $assignment->source,
+            'expires_at' => $assignment->expires_at?->toJSON(),
+            'created_at' => $assignment->created_at?->toJSON(),
+        ];
+    }
+
+    /**
+     * An open invitation (§8.2.4).
+     *
+     * 🛑 **No code, ever.** Only its hash is stored, so it could not be
+     * returned if anybody wanted it to be; the acceptance link is returned
+     * once, by the call that issued it, beside this.
+     *
+     * @return array<string, mixed>
+     */
+    public static function invitation(Invitation $invitation): array
+    {
+        return [
+            'id' => $invitation->uuid,
+            'email' => $invitation->email,
+            'role' => $invitation->role->value,
+            'scope_type' => $invitation->scope_type->value,
+            'scope_id' => $invitation->scope_id === null ? null : Uuid::toText($invitation->scope_id),
+            'expires_at' => $invitation->expires_at?->toJSON(),
+            'created_at' => $invitation->created_at?->toJSON(),
         ];
     }
 
