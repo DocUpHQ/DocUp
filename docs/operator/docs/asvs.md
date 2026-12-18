@@ -46,7 +46,7 @@ one-line claim in DocUp's words instead, which is what makes it reviewable.
 | V3 Web Frontend Security | 19 | 17 | 1 | 0 | 1 |
 | V4 API and Web Service | 10 | 7 | 1 | 0 | 2 |
 | V5 File Handling | 13 | 12 | 1 | 0 | 0 |
-| V6 Authentication | 35 | 30 | 3 | 0 | 2 |
+| V6 Authentication | 35 | 28 | 3 | 2 | 2 |
 | V7 Session Management | 18 | 16 | 0 | 2 | 0 |
 | V8 Authorization | 13 | 10 | 1 | 0 | 2 |
 | V9 Self-contained Tokens | 7 | 6 | 0 | 0 | 1 |
@@ -58,7 +58,7 @@ one-line claim in DocUp's words instead, which is what makes it reviewable.
 | V15 Secure Coding and Architecture | 17 | 17 | 0 | 0 | 0 |
 | V16 Security Logging and Error Handling | 17 | 15 | 2 | 0 | 0 |
 | V17 WebRTC | 7 | 0 | 0 | 0 | 7 |
-| **Total** | **269** | **215** | **13** | **2** | **39** |
+| **Total** | **269** | **213** | **13** | **4** | **39** |
 
 ## V1 Encoding and Sanitization
 
@@ -1164,17 +1164,13 @@ DocUp ships no antivirus scanner.
 
 ### V6.1.2
 
-**Tested** · Level 2
+**Not met** · Level 2
 
-🛑 The list is a constant that the operator page publishes and a test compares, so the documented list is necessarily the enforced one: the product's own names, every label of the installation's hostname, every organisation name and slug and each word of a multi-word name, plus the user's own name and email local part.
+There is no context-word list, so there is no list to document. DocUp does not refuse a password for containing the product's name, the installation's hostname, an organisation's name or the user's own.
 
-<details><summary>Evidence (3)</summary>
+**What limits the effect.** 🛑 Removed on 2026-12-18 by the maintainer's decision, after the check was found in use to refuse ordinary passwords: any password containing `docup` was refused on an installation called DocUp. The words were the product's, the hostname's labels and every organisation's name. What stands in its place is the common-password rule, which refuses the shapes a guesser tries first whatever words they contain: a common word with digits on the end (`password123`, `iloveyou12`), a row or column keyboard walk, one short string repeated, and a short list of famous passphrases. Multi-factor sign-in can be required per organisation, and the sign-in rate limits bound online guessing. `docs/operator/docs/authentication.md` says plainly that no such list is applied, so an operator reads the gap rather than assuming the control.
 
-- `tests/Feature/Docs/AuthenticationPageTest.php::test_the_published_context_words_are_the_enforced_ones`
-- `tests/Feature/Auth/PasswordPolicyTest.php::test_the_context_word_list_is_the_documented_one`
-- `tests/Feature/Auth/PasswordPolicyTest.php::test_a_short_word_is_not_used_as_a_needle`
-
-</details>
+*Accepted 2026-12-18 in d02006a.*
 
 ### V6.1.3
 
@@ -1193,7 +1189,7 @@ DocUp ships no antivirus scanner.
 
 **Tested** · Level 1
 
-Fifteen, not eight. The standard permits eight and recommends fifteen, and 🛑 the reason to take the recommendation is V6.2.4: it asks for a check against the top 3000 passwords THAT MATCH THE POLICY, and at fifteen characters almost none of them do - the length floor does most of that requirement's work before any list is consulted.
+Ten characters, above the standard's floor of eight and below its recommended fifteen. 🛑 Fifteen was the policy until 2026-12-18, when the maintainer lowered it to ten as too long in daily use. At ten more of a published common-password list is reachable on length alone, which is why the common-password rule (V6.2.4) now refuses a common word with digits on the end.
 
 <details><summary>Evidence (2)</summary>
 
@@ -1206,7 +1202,7 @@ Fifteen, not eight. The standard permits eight and recommends fifteen, and 🛑 
 
 **Tested** · Level 1
 
-Fortify's password-update action, behind the dashboard's own authentication. The change applies the shared policy with the account known, so the user's own name and email are denied words - and password confirmation stays reachable while the MFA gate is blocking, because a user who must change their password cannot be required to enrol first.
+Fortify's password-update action, behind the dashboard's own authentication. The change applies the shared policy with the account known - and password confirmation stays reachable while the MFA gate is blocking, because a user who must change their password cannot be required to enrol first.
 
 <details><summary>Evidence (2)</summary>
 
@@ -1232,14 +1228,15 @@ Fortify's password-update action, behind the dashboard's own authentication. The
 
 **Compensating control** · Level 1
 
-🛑 NOT a top-3000 breach list, and the reason is this requirement's own qualifier. "The top 3000 passwords WHICH MATCH THE APPLICATION'S PASSWORD POLICY": at fifteen characters almost every entry in every published list is already unreachable, so shipping one would be three thousand lines of dead configuration - an impressive-looking control that catches nothing.
+🛑 NOT a top-3000 breach list. Most entries of any published top-3000 list are shorter than the ten-character minimum and are refused on length; the ones that are not are overwhelmingly a few shapes, and the shipped rule checks the shapes rather than carrying three thousand lines whose every other line is unreachable.
 
-**The control instead.** What fifteen characters actually admits is PADDING, so padding is what is checked: a short string repeated (`passwordpassword`, `abcabcabcabcabc`), one character held down, a keyboard walk in either direction, and the long passphrases that are themselves famous (`correcthorsebatterystaple`). Plus a context-word denylist built from this installation's own names, which is the list an attacker targeting it would actually try. The operator page states in those words that this is "not a breach corpus", and `DOCUP_PASSWORD_BREACH_CHECK=true` adds the real Pwned Passwords check for an installation that wants it - off by default because it is an outbound request that FAILS OPEN on a network error, so an installation that believed it had the control would silently not have it.
+**The control instead.** Refused, whatever the punctuation or case: a common word with only digits after it (`password123`, `Password123!`, `iloveyou12`, `football1234`), checked against a published list of stems; a row or column keyboard walk (`qwertyuiop`, `1q2w3e4r5t`); one short string repeated or one character held; and the long passphrases that are themselves famous (`correcthorsebatterystaple`). What it does NOT catch is a rarer list entry outside those shapes, which a breach corpus would. The operator page states in those words that this is "not a breach corpus", and `DOCUP_PASSWORD_BREACH_CHECK=true` adds the real Pwned Passwords check for an installation that wants it - off by default because it is an outbound request that FAILS OPEN on a network error, so an installation that believed it had the control would silently not have it.
 
-*Accepted 2026-12-09 in a23d7d2.*
+*Accepted 2026-12-18 in d02006a.*
 
-<details><summary>Evidence (4)</summary>
+<details><summary>Evidence (5)</summary>
 
+- `tests/Feature/Auth/PasswordPolicyTest.php::test_a_common_word_with_digits_on_the_end_is_refused`
 - `tests/Feature/Auth/PasswordPolicyTest.php::test_a_password_that_reaches_its_length_by_padding_is_refused`
 - `tests/Feature/Auth/PasswordPolicyTest.php::test_a_genuine_passphrase_is_not_mistaken_for_padding`
 - `tests/Feature/Docs/AuthenticationPageTest.php::test_the_page_does_not_overstate_the_breach_check`
@@ -1324,18 +1321,13 @@ The ceiling is 256 characters, asserted to be at least the 64 this requirement r
 
 ### V6.2.11
 
-**Tested** · Level 2
+**Not met** · Level 2
 
-🛑 And dressing the word up does not get past it: `@cme_d0cs` is the same guess as `acmedocs`, so the comparison folds the substitutions an attacker actually uses and strips punctuation before looking. This produces false positives - a legitimate passphrase containing `acme` is refused - and that is the right direction for a control whose failure costs an administrator account.
+A password containing a word specific to this installation or account is accepted. The check existed and was removed on 2026-12-18 by the maintainer's decision, because in use it refused ordinary passwords.
 
-<details><summary>Evidence (4)</summary>
+**What limits the effect.** 🛑 The attack this requirement names is real: someone targeting one installation tries its own names first. What reduces it now is not a word list. What stands in its place is the common-password rule, which refuses the shapes a guesser tries first whatever words they contain: a common word with digits on the end (`password123`, `iloveyou12`), a row or column keyboard walk, one short string repeated, and a short list of famous passphrases. Multi-factor sign-in can be required per organisation, and the sign-in rate limits bound online guessing. An operator who wants the stronger control can require multi-factor sign-in for every organisation, which makes a guessed password alone insufficient.
 
-- `tests/Feature/Auth/PasswordPolicyTest.php::test_a_word_specific_to_this_installation_is_refused`
-- `tests/Feature/Auth/PasswordPolicyTest.php::test_a_substituted_context_word_is_still_refused`
-- `tests/Feature/Auth/PasswordPolicyTest.php::test_the_accounts_own_words_join_the_denylist`
-- `tests/Feature/Auth/PasswordPolicyTest.php::test_neither_message_names_what_it_matched`
-
-</details>
+*Accepted 2026-12-18 in d02006a.*
 
 ### V6.2.12
 
@@ -1403,7 +1395,7 @@ MFA is enforceable per installation and per organisation and REQUIRED above `pro
 
 **Tested** · Level 2
 
-🛑 THIS REQUIREMENT FOUND A REAL DEFECT. `docup:install` enforced its own hardcoded 12-character minimum, so the most privileged account on the installation was created under a weaker policy than every later password change - no context words, no padding check, three characters shorter. An installer is a pathway. It now applies `PasswordPolicy::rules()`, the same object Fortify's reset and change actions use, and the operator page lists all eleven pathways so an undocumented one is visible.
+🛑 THIS REQUIREMENT FOUND A REAL DEFECT. `docup:install` enforced its own hardcoded 12-character minimum, so the most privileged account on the installation was created under a weaker policy than every later password change - no padding check and no common-password rule. An installer is a pathway. It now applies `PasswordPolicy::rules()`, the same object Fortify's reset and change actions use, and the operator page lists all eleven pathways so an undocumented one is visible.
 
 <details><summary>Evidence (3)</summary>
 
@@ -1445,14 +1437,13 @@ No password hints and no knowledge-based authentication, anywhere - asserted as 
 
 **Tested** · Level 2
 
-🛑 The reset flow does not bypass MFA, and the test that proves it is the one asserting which endpoints ARE reachable while the MFA gate blocks: logout, the enrolment page, password confirmation and the two-factor endpoints, and nothing else. A reset therefore lands a user back at the gate rather than past it. The reset also applies the full password policy, including the account's own name and email as denied words.
+🛑 The reset flow does not bypass MFA, and the test that proves it is the one asserting which endpoints ARE reachable while the MFA gate blocks: logout, the enrolment page, password confirmation and the two-factor endpoints, and nothing else. A reset therefore lands a user back at the gate rather than past it. The reset also applies the full password policy.
 
-<details><summary>Evidence (4)</summary>
+<details><summary>Evidence (3)</summary>
 
 - `tests/Feature/Auth/MfaEnforcementTest.php::test_the_two_factor_endpoints_are_reachable_while_blocked`
 - `tests/Feature/Auth/MfaEnforcementTest.php::test_the_enrolment_page_is_reachable_while_blocked`
 - `tests/Feature/Auth/MfaEnforcementTest.php::test_a_json_client_is_refused_rather_than_redirected`
-- `tests/Feature/Auth/PasswordPolicyTest.php::test_the_accounts_own_words_join_the_denylist`
 
 </details>
 

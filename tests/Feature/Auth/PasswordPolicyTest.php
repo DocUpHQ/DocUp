@@ -299,26 +299,6 @@ final class PasswordPolicyTest extends TestCase
         $this->assertStringContainsString('$this->passwordRules($user)', $reset);
     }
 
-    /**
-     * A `$fail` closure of the shape `ValidationRule` declares, which records
-     * that it was called.
-     *
-     * 🛑 It has to return a `PotentiallyTranslatedString` rather than `void`,
-     * because that is the contract's own signature - a rule may chain
-     * `->translate()` onto the call, and a test closure that returned nothing
-     * would make the rule untestable for the wrong reason.
-     *
-     * @param  bool  $flag  set to true when the rule refuses
-     */
-    private function catcher(bool &$flag): \Closure
-    {
-        return function (string $message, ?string $replacement = null) use (&$flag): PotentiallyTranslatedString {
-            $flag = true;
-
-            return new PotentiallyTranslatedString($message, app('translator'));
-        };
-    }
-
     private function assertPasses(string $password, string $message = ''): void
     {
         $validator = Validator::make(
