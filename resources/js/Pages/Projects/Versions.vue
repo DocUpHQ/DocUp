@@ -1,0 +1,625 @@
+<!--
+  SPDX-FileCopyrightText: 2026 The DocUp contributors
+  SPDX-License-Identifier: Apache-2.0
+
+  A project's versions (§8.6, §17 P48 D2; RM-319): the list, and everything a
+  person may do to a version, uploading a built site included.
+
+  The page collects and asks; `App\Versions\VersionOperations` and
+  `App\Artifacts\Publisher` decide. A refusal comes back in words on the
+  field it is about.
+
+  - 🛑 **One menu a row, and what it offers is what this person may do**
+    (`may`). A button that would answer 404 is not drawn. The route checks
+    again whatever the page showed.
+  - A published version's name is the link to where it is read, for anyone
+    who can see the list.
+  - 🛑 **Deleting asks first, by name** (WCAG 3.3.4). It discards every build
+    published under the version and cannot be undone.
+  - 🛑 **Focus goes back to where the person was** when a panel closes
+    (WCAG 2.4.3). The panels open from a menu that has already closed, so the
+    kit has no trigger to return to and the page names one.
+-->
+<script setup>
+import { Head, router, useForm } from '@inertiajs/vue3'
+import {
+  Ban,
+  CircleCheck,
+  CircleDashed,
+  Ellipsis,
+  EyeOff,
+  Globe,
+  Lock,
+  Plus,
+  Star,
+  Upload,
+  UserRound,
+  Users,
+} from '@lucide/vue'
+import { computed, nextTick, ref } from 'vue'
+import CodedText from '@/Components/CodedText.vue'
+import FormField from '@/Components/FormField.vue'
+import LabelledField from '@/Components/LabelledField.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PageHeader from '@/Components/PageHeader.vue'
+import PageNotice from '@/Components/PageNotice.vue'
+import PagePanel from '@/Components/PagePanel.vue'
+import ProjectFrame from '@/Components/ProjectFrame.vue'
+import StatusBadge from '@/Components/StatusBadge.vue'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/Components/ui/alert-dialog'
+import { Button, buttonVariants } from '@/Components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/Components/ui/dropdown-menu'
+import { Input } from '@/Components/ui/input'
+import { NativeSelect } from '@/Components/ui/native-select'
+import { RadioGroup, RadioGroupItem } from '@/Components/ui/radio-group'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/Components/ui/sheet'
+import { Table } from '@/Components/ui/table'
+import { fill } from '@/messages.js'
+
+const props = defineProps({
+  nav: { type: Object, required: true },
+  organisation: { type: Object, required: true },
+  project: { type: Object, required: true },
+  versions: { type: Array, required: true },
+  may: { type: Object, required: true },
+  levels: { type: Array, required: true },
+  upload_limit_megabytes: { type: Number, required: true },
+  status: { type: String, default: null },
+  // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
+  t: { type: Object, required: true },
+})
+
+/* An icon for each visibility level, beside its name and never instead of it. */
+const LEVEL_ICONS = { public: Globe, authenticated: UserRound, members: Users, restricted: Lock }
+
+/* The kinds a person may create. `preview` is made by a pull request (§8.20.1). */
+const CREATABLE_KINDS = ['channel', 'release']
+
+const base = computed(() => `/o/${props.organisation.slug}/projects/${props.project.slug}/versions`)
+const mayAnything = computed(() => props.may.update || props.may.publish || props.may.visibility)
+// The menu holds what changes a version. Somebody who may only upload has the
+// upload button and no menu, so no menu ever opens empty.
+const hasMenu = computed(() => props.may.update || props.may.visibility)
+
+/* Published, switched on with nothing in it, or switched off: one word each. */
+function stateOf(version) {
+  if (!version.active) return { key: 'off', tone: 'neutral', icon: Ban }
+  if (version.published) return { key: 'published', tone: 'success', icon: CircleCheck }
+
+  return { key: 'empty', tone: 'warning', icon: CircleDashed }
+}
+
+// ── The panel: one at a time, for the one version it was opened on ──────────
+const panel = ref(null) // { kind: 'add' | 'upload' | 'rename' | 'reading', version }
+// The version the question is about, and whether the question is showing.
+// 🛑 Two things, not one. Pressing the dialog's own button closes it, and a
+// page that forgot the version on closing would have nothing left to delete
+// by the time its own handler ran.
+const deleting = ref(null)
+const asking = ref(false)
+// A selector for the control that opened the panel, to give focus back to.
+const opener = ref(null)
+
+const addForm = useForm({ slug: '', kind: 'channel', language: 'en' })
+const uploadForm = useForm({ archive: null })
+const renameForm = useForm({ slug: '' })
+const readingForm = useForm({ visibility: '' })
+
+function open(kind, version = null) {
+  opener.value = !version
+    ? '[data-add-version]'
+    : kind === 'upload'
+      ? `[data-version-upload="${version.uuid}"]`
+      : `[data-version-actions="${version.uuid}"]`
+
+  if (kind === 'upload') {
+    uploadForm.reset()
+    uploadForm.clearErrors()
+  }
+  if (kind === 'rename') {
+    renameForm.slug = version.slug
+    renameForm.clearErrors()
+  }
+  if (kind === 'reading') {
+    readingForm.visibility = version.visibility
+    readingForm.clearErrors()
+  }
+
+  panel.value = { kind, version }
+}
+
+function close() {
+  panel.value = null
+}
+
+function askToDelete(version) {
+  opener.value = `[data-version-actions="${version.uuid}"]`
+  deleting.value = version
+  asking.value = true
+}
+
+/* The control that opened it, or the page's first action when that row has gone. */
+function focusOpener() {
+  const target =
+    (opener.value ? document.querySelector(opener.value) : null) ??
+    document.querySelector('[data-add-version]')
+
+  if (target instanceof HTMLElement) target.focus()
+
+  return target instanceof HTMLElement
+}
+
+function returnFocus(event) {
+  if (focusOpener()) event.preventDefault()
+}
+
+const panelTitle = computed(() => {
+  if (!panel.value) return ''
+  const version = panel.value.version?.slug
+
+  return {
+    add: props.t.add,
+    upload: fill(props.t.upload_title, { version }),
+    rename: fill(props.t.rename_title, { version }),
+    reading: fill(props.t.reading_title, { version }),
+  }[panel.value.kind]
+})
+
+const submitted = { preserveScroll: true, onSuccess: close }
+
+function add() {
+  addForm.post(base.value, { ...submitted, onSuccess: () => (close(), addForm.reset()) })
+}
+
+function chooseArchive(event) {
+  uploadForm.archive = event.target.files?.[0] ?? null
+}
+
+function upload() {
+  uploadForm.post(`${base.value}/${panel.value.version.uuid}/uploads`, {
+    ...submitted,
+    forceFormData: true,
+  })
+}
+
+function rename() {
+  renameForm.patch(`${base.value}/${panel.value.version.uuid}`, submitted)
+}
+
+function saveReading() {
+  readingForm.put(`${base.value}/${panel.value.version.uuid}/visibility`, submitted)
+}
+
+// ── What needs no form: one press, and the server's answer above the list ───
+const refusal = ref(null)
+
+function act(method, url, data = {}) {
+  refusal.value = null
+
+  const options = {
+    preserveScroll: true,
+    onError: (errors) => (refusal.value = Object.values(errors)[0] ?? null),
+    // A deleted version's row has gone, and focus must not be left on nothing.
+    onSuccess: () => nextTick(focusOpener),
+  }
+
+  if (method === 'delete') {
+    router.delete(url, options)
+  } else {
+    router[method](url, data, options)
+  }
+}
+
+function makeDefault(version) {
+  act('put', `${base.value}/${version.uuid}/default`)
+}
+
+function setActive(version, active) {
+  act('patch', `${base.value}/${version.uuid}`, { active })
+}
+
+function setListed(version, listed) {
+  act('patch', `${base.value}/${version.uuid}`, { listed })
+}
+
+function destroy() {
+  asking.value = false
+
+  if (deleting.value) act('delete', `${base.value}/${deleting.value.uuid}`)
+}
+</script>
+
+<template>
+  <Head :title="`${t.title} — ${project.name}`" />
+
+  <ProjectFrame :nav="nav" />
+
+  <PageBody>
+    <PageHeader :title="t.title" :intro="t.intro">
+      <Button v-if="may.update" type="button" data-add-version @click="open('add')">
+        <Plus aria-hidden="true" />
+        {{ t.add }}
+      </Button>
+    </PageHeader>
+
+    <PageNotice v-if="status" tone="success" data-testid="versions-status">{{ status }}</PageNotice>
+    <PageNotice v-if="refusal" tone="danger" role="alert" data-testid="versions-refusal">
+      {{ refusal }}
+    </PageNotice>
+    <PageNotice v-if="!mayAnything" role="note">{{ t.no_changes }}</PageNotice>
+
+    <PagePanel :title="t.list" flush>
+      <p v-if="versions.length === 0" class="text-muted-foreground p-5">{{ t.empty }}</p>
+      <Table v-else :label="t.list" class="min-w-[48rem]">
+        <thead>
+          <tr>
+            <th scope="col" class="w-[32%]">{{ t.col_version }}</th>
+            <th scope="col" class="w-[12%]">{{ t.col_language }}</th>
+            <th scope="col" class="w-[20%]">{{ t.col_state }}</th>
+            <th scope="col" class="w-[18%]">{{ t.col_reading }}</th>
+            <th v-if="mayAnything" scope="col" class="w-[18%] text-right">
+              {{ t.col_actions }}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="version in versions" :key="version.uuid" :data-version-row="version.slug">
+            <th scope="row">
+              <span class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <a
+                  v-if="version.url"
+                  :href="version.url"
+                  :aria-label="fill(t.read_named, { version: version.slug })"
+                  class="text-primary font-mono font-semibold break-all underline-offset-4 hover:underline"
+                  data-version-read
+                  >{{ version.slug }}</a
+                >
+                <code v-else class="font-mono font-semibold break-all">{{ version.slug }}</code>
+                <StatusBadge
+                  v-if="version.is_default"
+                  tone="info"
+                  :icon="Star"
+                  data-version-default
+                >
+                  {{ t.default }}
+                </StatusBadge>
+              </span>
+              <span class="text-muted-foreground mt-1 block text-[0.8125rem] font-normal">
+                {{ t.kind_names?.[version.kind] ?? version.kind }}
+                <template v-if="version.follows">
+                  ·
+                  <CodedText :text="fill(t.follows, { ref: '`' + version.follows + '`' })" />
+                </template>
+              </span>
+            </th>
+            <td>
+              <code class="font-mono">{{ version.language }}</code>
+            </td>
+            <td>
+              <span class="flex flex-wrap gap-1.5">
+                <StatusBadge
+                  :tone="stateOf(version).tone"
+                  :icon="stateOf(version).icon"
+                  :data-version-state="stateOf(version).key"
+                >
+                  {{ t.states?.[stateOf(version).key] }}
+                </StatusBadge>
+                <StatusBadge v-if="!version.listed" tone="neutral" :icon="EyeOff">
+                  {{ t.hidden }}
+                </StatusBadge>
+              </span>
+            </td>
+            <td>
+              <StatusBadge tone="neutral" :icon="LEVEL_ICONS[version.visibility] ?? Lock">
+                {{ t.level_names?.[version.visibility] ?? version.visibility }}
+              </StatusBadge>
+            </td>
+            <td v-if="mayAnything" class="text-right">
+              <span class="inline-flex items-center justify-end gap-2">
+                <Button
+                  v-if="may.publish"
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  :aria-label="fill(t.upload_title, { version: version.slug })"
+                  :data-version-upload="version.uuid"
+                  @click="open('upload', version)"
+                >
+                  <Upload aria-hidden="true" />
+                  {{ t.upload }}
+                </Button>
+                <DropdownMenu v-if="hasMenu">
+                  <DropdownMenuTrigger as-child>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      :aria-label="fill(t.actions_for, { version: version.slug })"
+                      :data-version-actions="version.uuid"
+                    >
+                      <Ellipsis aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    class="w-64 max-w-[calc(100vw-1.5rem)]"
+                    data-version-menu
+                  >
+                    <template v-if="may.update">
+                      <DropdownMenuItem
+                        v-if="!version.is_default && version.active"
+                        data-action="default"
+                        @select="makeDefault(version)"
+                      >
+                        {{ t.make_default }}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem data-action="rename" @select="open('rename', version)">
+                        {{ t.rename }}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        :data-action="version.active ? 'switch-off' : 'switch-on'"
+                        @select="setActive(version, !version.active)"
+                      >
+                        {{ version.active ? t.switch_off : t.switch_on }}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        :data-action="version.listed ? 'hide' : 'show'"
+                        @select="setListed(version, !version.listed)"
+                      >
+                        {{ version.listed ? t.hide : t.show }}
+                      </DropdownMenuItem>
+                    </template>
+                    <DropdownMenuItem
+                      v-if="may.visibility"
+                      data-action="reading"
+                      @select="open('reading', version)"
+                    >
+                      {{ t.change_reading }}
+                    </DropdownMenuItem>
+                    <template v-if="may.update">
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant="destructive"
+                        data-action="delete"
+                        @select="askToDelete(version)"
+                      >
+                        {{ t.delete }}
+                      </DropdownMenuItem>
+                    </template>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </span>
+            </td>
+          </tr>
+        </tbody>
+      </Table>
+    </PagePanel>
+
+    <!-- ─────────────────────────────── Add, upload, rename, who can read ── -->
+    <Sheet :open="panel !== null" @update:open="(value) => value || close()">
+      <SheetContent
+        :close-label="t.close"
+        class="w-full gap-0 overflow-y-auto sm:max-w-md"
+        data-version-panel
+        @close-auto-focus="returnFocus"
+      >
+        <SheetHeader class="border-b p-5 pr-12">
+          <SheetTitle>{{ panelTitle }}</SheetTitle>
+          <SheetDescription v-if="panel?.kind === 'upload'" class="[&_code]:font-mono">
+            <CodedText :text="fill(t.upload_intro, { megabytes: upload_limit_megabytes })" />
+          </SheetDescription>
+          <SheetDescription v-else-if="panel?.kind === 'rename'">
+            {{ t.rename_help }}
+          </SheetDescription>
+          <SheetDescription v-else-if="panel?.kind === 'add'">{{ t.add_help }}</SheetDescription>
+          <SheetDescription v-else>{{ t.reading_help }}</SheetDescription>
+        </SheetHeader>
+
+        <form
+          v-if="panel?.kind === 'add'"
+          class="flex flex-col gap-5 p-5"
+          data-testid="add-version"
+          @submit.prevent="add"
+        >
+          <FormField
+            v-model="addForm.slug"
+            name="version-slug"
+            :label="t.slug"
+            :error="addForm.errors.slug"
+            required
+            maxlength="80"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+            class="[&_input]:font-mono"
+          />
+          <p class="text-muted-foreground -mt-3 text-sm [&_code]:font-mono">
+            <CodedText :text="t.slug_help" />
+          </p>
+          <LabelledField
+            id="version-kind"
+            v-slot="{ field }"
+            :label="t.kind"
+            :error="addForm.errors.kind"
+          >
+            <NativeSelect v-bind="field" v-model="addForm.kind" name="kind">
+              <option v-for="kind in CREATABLE_KINDS" :key="kind" :value="kind">
+                {{ t.kind_names?.[kind] ?? kind }}
+              </option>
+            </NativeSelect>
+          </LabelledField>
+          <p class="text-muted-foreground -mt-3 text-sm [&_code]:font-mono">
+            <CodedText :text="t.kind_help" />
+          </p>
+          <FormField
+            v-model="addForm.language"
+            name="version-language"
+            :label="t.language"
+            :error="addForm.errors.language"
+            required
+            maxlength="16"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+            class="[&_input]:font-mono"
+          />
+          <p class="text-muted-foreground -mt-3 text-sm [&_code]:font-mono">
+            <CodedText :text="t.language_help" />
+          </p>
+          <div class="flex flex-wrap gap-3">
+            <Button type="submit" :disabled="addForm.processing">{{ t.create }}</Button>
+            <Button type="button" variant="outline" @click="close">{{ t.cancel }}</Button>
+          </div>
+        </form>
+
+        <form
+          v-else-if="panel?.kind === 'upload'"
+          class="flex flex-col gap-5 p-5"
+          data-testid="upload-build"
+          @submit.prevent="upload"
+        >
+          <LabelledField
+            id="archive"
+            v-slot="{ field }"
+            :label="t.archive"
+            :error="uploadForm.errors.archive"
+          >
+            <Input
+              v-bind="field"
+              type="file"
+              name="archive"
+              required
+              accept=".zip,.tar,.tar.gz,.tgz"
+              class="h-auto min-h-11 py-2"
+              @change="chooseArchive"
+            />
+          </LabelledField>
+          <div
+            v-if="uploadForm.progress"
+            class="flex flex-col gap-1.5"
+            data-testid="upload-progress"
+          >
+            <label for="upload-progress" class="text-sm font-medium">{{ t.uploading }}</label>
+            <progress
+              id="upload-progress"
+              class="accent-primary h-2 w-full"
+              max="100"
+              :value="uploadForm.progress.percentage"
+            />
+          </div>
+          <div class="flex flex-wrap gap-3">
+            <Button type="submit" :disabled="uploadForm.processing || !uploadForm.archive">
+              <Upload aria-hidden="true" />
+              {{ t.upload_submit }}
+            </Button>
+            <Button type="button" variant="outline" @click="close">{{ t.cancel }}</Button>
+          </div>
+        </form>
+
+        <form
+          v-else-if="panel?.kind === 'rename'"
+          class="flex flex-col gap-5 p-5"
+          data-testid="rename-version"
+          @submit.prevent="rename"
+        >
+          <FormField
+            v-model="renameForm.slug"
+            name="rename-slug"
+            :label="t.slug"
+            :error="renameForm.errors.slug"
+            required
+            maxlength="80"
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+            class="[&_input]:font-mono"
+          />
+          <div class="flex flex-wrap gap-3">
+            <Button type="submit" :disabled="renameForm.processing">{{ t.rename_submit }}</Button>
+            <Button type="button" variant="outline" @click="close">{{ t.cancel }}</Button>
+          </div>
+        </form>
+
+        <form
+          v-else-if="panel?.kind === 'reading'"
+          class="flex flex-col gap-5 p-5"
+          data-testid="version-reading"
+          @submit.prevent="saveReading"
+        >
+          <RadioGroup v-model="readingForm.visibility" :aria-label="panelTitle" class="gap-4">
+            <div v-for="level in levels" :key="level" class="flex items-start gap-3">
+              <RadioGroupItem
+                :id="`reading-${level}`"
+                :value="level"
+                :aria-describedby="`reading-${level}-help`"
+              />
+              <div class="min-w-0 pt-px text-sm">
+                <label :for="`reading-${level}`" class="flex items-center gap-2 font-semibold">
+                  <component
+                    :is="LEVEL_ICONS[level] ?? Lock"
+                    class="text-muted-foreground size-4"
+                    aria-hidden="true"
+                  />
+                  {{ t.level_names?.[level] ?? level }}
+                </label>
+                <p :id="`reading-${level}-help`" class="text-muted-foreground">
+                  {{ t.level_help?.[level] }}
+                </p>
+              </div>
+            </div>
+          </RadioGroup>
+          <p v-if="readingForm.errors.visibility" role="alert" class="text-destructive text-sm">
+            {{ readingForm.errors.visibility }}
+          </p>
+          <div class="flex flex-wrap gap-3">
+            <Button type="submit" :disabled="readingForm.processing">{{ t.reading_submit }}</Button>
+            <Button type="button" variant="outline" @click="close">{{ t.cancel }}</Button>
+          </div>
+        </form>
+      </SheetContent>
+    </Sheet>
+
+    <!-- ─────────────────────────────────────────── WCAG 3.3.4: ask first ── -->
+    <AlertDialog :open="asking" @update:open="(value) => (asking = value)">
+      <AlertDialogContent data-version-delete @close-auto-focus="returnFocus">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{{
+            fill(t.delete_title, { version: deleting?.slug ?? '' })
+          }}</AlertDialogTitle>
+          <AlertDialogDescription>{{ t.delete_body }}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{{ t.cancel }}</AlertDialogCancel>
+          <AlertDialogAction
+            :class="buttonVariants({ variant: 'destructive' })"
+            data-testid="confirm"
+            @click="destroy"
+          >
+            {{ t.delete_confirm }}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  </PageBody>
+</template>

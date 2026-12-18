@@ -17,7 +17,7 @@
 -->
 <script setup>
 import { Head, Link, router } from '@inertiajs/vue3'
-import { ChevronRight, GitBranch, Globe, Lock, UserRound, Users } from '@lucide/vue'
+import { ChevronRight, GitBranch, Globe, Lock, Plus, UserRound, Users } from '@lucide/vue'
 import NameMonogram from '@/Components/NameMonogram.vue'
 import PageBody from '@/Components/PageBody.vue'
 import PageHeader from '@/Components/PageHeader.vue'
@@ -31,6 +31,8 @@ const props = defineProps({
   organisation: { type: Object, required: true },
   projects: { type: Array, required: true },
   can_manage_repositories: { type: Boolean, default: false },
+  // §17 P48, D2: whether this person may create a project here.
+  can_create: { type: Boolean, default: false },
   t: { type: Object, required: true },
 })
 
@@ -62,6 +64,12 @@ function openRow(event, project) {
         <Link :href="`/o/${organisation.slug}/repositories`">
           <GitBranch aria-hidden="true" />
           {{ t.repositories }}
+        </Link>
+      </Button>
+      <Button v-if="can_create" as-child data-new-project>
+        <Link :href="`/o/${organisation.slug}/new-project`">
+          <Plus aria-hidden="true" />
+          {{ t.new }}
         </Link>
       </Button>
     </PageHeader>

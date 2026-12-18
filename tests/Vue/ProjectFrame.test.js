@@ -62,6 +62,40 @@ describe('ProjectFrame', () => {
     expect(current.map((a) => a.getAttribute('href'))).toEqual(['/o/acme/projects/guide/access'])
   })
 
+  // RM-319: every tab the server can send has a picture beside its name, and
+  // the picture is decoration: the name is what a screen reader is given.
+  it('draws an icon beside every tab, hidden from a screen reader', async () => {
+    const keys = [
+      'project',
+      'versions',
+      'builds',
+      'domains',
+      'access',
+      'search',
+      'policy-simulator',
+      'analytics',
+      'theme',
+      'reader-chrome',
+    ]
+
+    view = await mount(ProjectFrame, {
+      nav: {
+        label: 'Project pages',
+        items: keys.map((key) => ({ key, label: key, href: `/o/acme/projects/guide/${key}` })),
+      },
+    })
+
+    const tabs = [...view.el.querySelectorAll('nav[data-project-tabs] a')]
+
+    expect(tabs).toHaveLength(keys.length)
+    for (const tab of tabs) {
+      const icons = tab.querySelectorAll('svg')
+
+      expect(icons, tab.textContent.trim()).toHaveLength(1)
+      expect(icons[0].getAttribute('aria-hidden')).toBe('true')
+    }
+  })
+
   it('leads back to the list of projects, and to the project from a page under it', async () => {
     view = await mount(ProjectFrame, { nav: nav('access', guide) })
 

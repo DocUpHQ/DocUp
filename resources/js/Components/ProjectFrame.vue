@@ -27,7 +27,10 @@ import {
   ChartNoAxesColumn,
   FlaskConical,
   Globe,
+  Hammer,
+  Layers,
   LayoutGrid,
+  Link as LinkIcon,
   Lock,
   Palette,
   PanelTop,
@@ -52,6 +55,9 @@ const props = defineProps({ nav: { type: Object, required: true } })
 
 const TAB_ICONS = {
   project: LayoutGrid,
+  versions: Layers,
+  builds: Hammer,
+  domains: LinkIcon,
   access: Users,
   search: Search,
   'policy-simulator': FlaskConical,

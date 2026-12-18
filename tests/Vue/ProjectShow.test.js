@@ -72,6 +72,8 @@ describe('Project page: break-glass', () => {
       locked_open: 'Open :name to :level',
       locked_opened: ':name is open.',
       locked_taken_down: 'Taken down: :versions.',
+      states: { failed: 'Failed' },
+      build_named: ':state: open the build of :version',
     },
     {
       get: (messages, key) =>
@@ -180,6 +182,38 @@ describe('Project page: break-glass', () => {
     expect(cell('b-2')).toBe('position 2, 1 running; starts in about a minute')
     expect(cell('b-3')).toBe('position 2, 1 running; starts in [wait_under_minute]')
     expect(cell('b-4')).toBe('position 2, 1 running; starts in [wait_unknown]')
+  })
+
+  // RM-319: each recent build leads to its own page, and the panel to all of
+  // them, for somebody whose tabs include the builds page.
+  it('leads from a recent build to its page, and to every build', async () => {
+    const builds = [{ id: 'b-9', version: 'latest', state: 'failed', started_at: null }]
+    const withBuilds = {
+      ...projectNav,
+      items: [
+        ...projectNav.items,
+        { key: 'builds', label: 'Builds', href: '/o/acme/projects/guide/builds', current: false },
+      ],
+    }
+
+    page = await mount(Show, { ...base, builds })
+    expect(page.el.querySelector('[data-build-link]')).toBeNull()
+    page.unmount()
+
+    page = await mount(Show, { ...base, nav: withBuilds, builds })
+    const link = page.el.querySelector('[data-build-link="b-9"]')
+
+    expect(link.getAttribute('href')).toBe('/o/acme/projects/guide/builds/b-9')
+    // The name starts with the word the link shows (WCAG 2.5.3).
+    expect(link.textContent.trim()).toBe('Failed')
+    expect(link.getAttribute('aria-label')).toBe('Failed: open the build of latest')
+    expect(
+      [...page.el.querySelectorAll('a')].some(
+        (a) =>
+          a.getAttribute('href') === '/o/acme/projects/guide/builds' &&
+          a.textContent.trim() === '[all_builds]',
+      ),
+    ).toBe(true)
   })
 
   /*
