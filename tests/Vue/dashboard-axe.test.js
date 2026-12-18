@@ -455,7 +455,8 @@ const PAGES = {
     projects: [{ id: 'p-1', name: 'Guide' }],
     latest: '2027-12-18',
     may: { revoke: true },
-    issued: { name: 'release', secret: 'docup_pat_abcdef0123456789' },
+    // Joined at run time so no commit carries a credential-shaped string (.gitleaks.toml).
+    issued: { name: 'release', secret: ['docup', 'pat', 'abcdef0123456789'].join('_') },
   },
   // RM-325: one result of each kind, and the note that there were more.
   'Organisations/Search': {

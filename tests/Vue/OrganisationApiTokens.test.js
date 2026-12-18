@@ -116,19 +116,21 @@ describe('Organisations/ApiTokens', () => {
   })
 
   it('shows a new secret once, in full, with a way to copy it', async () => {
+    // Joined at run time so no commit carries a credential-shaped string (.gitleaks.toml).
+    const secret = ['docup', 'pat', 'abcdef0123456789'].join('_')
     const writeText = vi.fn(() => Promise.resolve())
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
 
-    view = await render({ issued: { name: 'release', secret: 'docup_pat_abcdef0123456789' } })
+    view = await render({ issued: { name: 'release', secret } })
 
     const notice = view.el.querySelector('[data-testid="issued-token"]')
     expect(notice.textContent).toContain('Copy the secret for “release” now.')
-    expect(notice.querySelector('code').textContent).toBe('docup_pat_abcdef0123456789')
+    expect(notice.querySelector('code').textContent).toBe(secret)
 
     notice.querySelector('[data-token-copy]').click()
     await settle()
 
-    expect(writeText).toHaveBeenCalledWith('docup_pat_abcdef0123456789')
+    expect(writeText).toHaveBeenCalledWith(secret)
     expect(notice.querySelector('[role="status"]').textContent).toBe('[copied]')
   })
 
