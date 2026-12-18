@@ -21,6 +21,11 @@
     text spacing (1.4.12) a long organisation name wraps instead: a name cut
     off with an ellipsis is text the reader cannot get back. The browser
     layout test caught the switcher widening the page to 351px.
+  - 🛑 The page column is ordinary block layout, not a flex column. A flex
+    item cannot shrink below its widest unbreakable content, so a page with a
+    long URL or a wide table widened the whole page to 490px at 320px. In
+    block layout each page overflows, or scrolls its own table, exactly as it
+    did before the shell.
   - 🛑 The page background is `slate-50`, not anything darker. The older pages
     set secondary text in `gray-500` and `slate-500`, which reach 4.5:1 on
     `slate-50` (4.6 and 4.56) and fall short on `slate-100` (4.41 and 4.34).
@@ -283,7 +288,7 @@ onBeforeUnmount(() => {
 
     <div
       :class="[
-        'flex min-h-screen flex-col transition-all duration-200',
+        'min-h-screen min-w-0 transition-all duration-200',
         collapsed ? 'lg:pl-20' : 'lg:pl-64',
       ]"
     >
@@ -449,7 +454,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <div id="content" tabindex="-1" class="flex-1 outline-none">
+      <div id="content" tabindex="-1" class="min-w-0 outline-none">
         <slot />
       </div>
     </div>
