@@ -24,6 +24,35 @@ return [
     ],
 
     /*
+    | RM-318 (§17 P48): an organisation's front page.
+    */
+    'overview' => [
+        'title' => 'Overview',
+        'intro' => 'What is in :organisation, and what has been built lately.',
+        'projects' => 'Projects',
+        'public_projects' => ':count public',
+        'versions' => 'Active versions',
+        'builds' => 'Builds, last :days days',
+        'published' => 'Published, last :days days',
+        'failed' => 'Failed, last :days days',
+        'recent' => 'Recent builds',
+        'recent_empty' => 'Nothing has been built or uploaded yet.',
+        'project' => 'Project',
+        'version' => 'Version',
+        'state' => 'State',
+        'when' => 'When',
+        'all_projects' => 'All projects',
+        'states' => [
+            'queued' => 'Queued',
+            'running' => 'Running',
+            'published' => 'Published',
+            'success_unpublished' => 'Built, not published',
+            'failed' => 'Failed',
+            'cancelled' => 'Cancelled',
+        ],
+    ],
+
+    /*
     | RM-24 (O-03): the landing page after sign-in. 🛑 §9.5.2: every
     | user-visible string comes from a message file.
     */
@@ -377,6 +406,7 @@ return [
     | An organisation's project list (RM-71, §9.5.2).
     */
     'projects' => [
+        'title' => 'Projects',
         'repositories' => 'Repositories',
         'empty' => 'No projects yet.',
     ],

@@ -8,9 +8,8 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Auth\Capability;
-use App\Auth\RoleResolver;
+use App\Dashboard\OrganisationDirectory;
 use App\Http\Middleware\ResolveOrganisation;
-use App\Models\Organisation;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -35,8 +34,8 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 final class DashboardHomeController
 {
-    /** @param  RoleResolver  $roles  the roles a person holds, as one union over the scope chain */
-    public function __construct(private readonly RoleResolver $roles) {}
+    /** @param  OrganisationDirectory  $directory  the organisations a person can open, shared with the shell's switcher */
+    public function __construct(private readonly OrganisationDirectory $directory) {}
 
     /**
      * Render the landing page for the signed-in person.
@@ -49,22 +48,8 @@ final class DashboardHomeController
 
         abort_unless($user instanceof User, 404);
 
-        $organisations = Organisation::query()->orderBy('name')->orderBy('slug');
-
-        // `rolesFor()` with no target is "what does this person hold
-        // installation-wide". Holding nothing there, they see only the
-        // organisations a role of theirs names.
-        if ($this->roles->rolesFor($user) === []) {
-            $organisations->whereIn('id', $this->roles->organisationIdsFor($user));
-        }
-
         return Inertia::render('Dashboard/Home', [
-            'organisations' => $organisations->get()
-                ->map(static fn (Organisation $organisation): array => [
-                    'slug' => $organisation->slug,
-                    'name' => $organisation->name,
-                ])
-                ->all(),
+            'organisations' => $this->directory->visibleTo($user),
             // §8.13.2: shown only to whoever the page would open for.
             'can_export_audit' => $user->can(Capability::InstallationAuditExport->value),
             // RM-316: with no organisation, the one person who may create the
