@@ -27,6 +27,8 @@ on:
     paths:
       - composer.lock
       - package-lock.json
+      - .npmrc
+      - .github/scripts/lock-age.php
       - .github/workflows/audit.yml
 
 permissions:
@@ -72,6 +74,35 @@ jobs:
       # L-06's `ws` advisory was in exactly that tree.
       - name: Audit the lock file
         run: npm audit --audit-level=high
+
+  # 🛑 §9.3.6 (RM-324): `.npmrc`'s seven-day cooldown binds only when npm
+  # writes the lock, and an npm older than 11.10 ignores it with a warning.
+  # `npm ci` installs the lock as written and dates nothing, so a lock
+  # holding a package published that morning passed CI once. This dates
+  # every entry the pull request adds or changes against the registry, fails
+  # by name on one younger than the cooldown, and fails a lock that lost an
+  # entry something still asks for. Pull requests only: on a schedule there
+  # is no base to compare with, and an entry ages into the window, never out.
+  lock-age:
+    name: no JavaScript dependency younger than the cooldown
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The base's lock and .npmrc are read with `git show`.
+          fetch-depth: 0
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          coverage: none
+      - name: Date every lock entry the pull request adds or changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: php .github/scripts/lock-age.php "$BASE" HEAD
 
   notify:
     name: open or update the audit issue

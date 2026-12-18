@@ -20,11 +20,13 @@ parameters:
         - routes
         - tests
 
-    # The CI scripts tests/Feature/Assurance/GateScopeTest.php loads.
+    # The CI scripts tests/Feature/Assurance/GateScopeTest.php and
+    # LockAgeTest load.
     # They are scanned for their classes and not analysed: they
     # are CI tooling, not product code.
     scanFiles:
         - .github/scripts/gate-scope.php
+        - .github/scripts/lock-age.php
         - .github/scripts/mutation-score.php
         - .github/scripts/mutation-scope.php
         - .github/scripts/mutation-uncovered.php
