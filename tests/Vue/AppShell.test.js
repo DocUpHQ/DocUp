@@ -107,6 +107,21 @@ describe('AppShell', () => {
     expect(current).toEqual(['/o/acme/projects'])
   })
 
+  // RM-319: creating a project is part of Projects, though its address is not
+  // under `/projects/`, where it would shadow a project named `new`.
+  it('marks Projects while a project is being created', async () => {
+    view = await render({
+      component: 'Projects/Create',
+      url: '/o/acme/new-project',
+      props: { shell: shell() },
+    })
+
+    const current = [...view.el.querySelectorAll('[aria-current="page"]')].map((a) =>
+      a.getAttribute('href'),
+    )
+    expect(current).toEqual(['/o/acme/projects'])
+  })
+
   it('offers only the doors the server says this person can open', async () => {
     view = await render({
       component: 'Projects/Index',

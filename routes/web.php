@@ -33,12 +33,20 @@ use App\Http\Controllers\Projects\AccessPolicyController;
 use App\Http\Controllers\Projects\AccessPolicyRuleController;
 use App\Http\Controllers\Projects\AccessShareLinkController;
 use App\Http\Controllers\Projects\AnalyticsController;
+use App\Http\Controllers\Projects\BuildsController;
 use App\Http\Controllers\Projects\ComponentCeilingController;
+use App\Http\Controllers\Projects\DomainsController;
+use App\Http\Controllers\Projects\DomainVerificationController;
+use App\Http\Controllers\Projects\ProjectCreationController;
 use App\Http\Controllers\Projects\ReaderChromeController;
 use App\Http\Controllers\Projects\SearchSettingsController;
 use App\Http\Controllers\Projects\ThemeAssetUploadController;
 use App\Http\Controllers\Projects\ThemeController;
 use App\Http\Controllers\Projects\ThemePublicationController;
+use App\Http\Controllers\Projects\VersionDefaultController;
+use App\Http\Controllers\Projects\VersionsController;
+use App\Http\Controllers\Projects\VersionUploadController;
+use App\Http\Controllers\Projects\VersionVisibilityController;
 use App\Http\Controllers\ProjectVisibilityController;
 use App\Http\Controllers\Readers\HandoffController;
 use App\Http\Controllers\Readers\LdapSignInController;
@@ -368,7 +376,61 @@ Route::middleware(['auth', 'tenant'])
             Route::post('source-accounts', [SourceAccountController::class, 'store'])->name('source-accounts.store');
             Route::delete('source-accounts/{account}', [SourceAccountController::class, 'destroy'])->name('source-accounts.destroy');
         });
+        /*
+         * 🛑 §17 P48, D2 (RM-319): creating a project. `new-project` and not
+         * `projects/new`: a project's slug is the next segment after
+         * `projects/`, so a page there would be shadowed by, or would shadow,
+         * a project called `new`.
+         *
+         * §8.13.5's routine window on the write, as on every write below
+         * that is not about who can read or where a project is served.
+         */
+        Route::get('new-project', [ProjectCreationController::class, 'create'])->name('projects.create');
+        Route::post('projects', [ProjectCreationController::class, 'store'])
+            ->middleware('stepup:'.Capability::ProjectCreate->value)
+            ->name('projects.store');
+
         Route::get('projects/{project}', [ProjectController::class, 'show'])->name('projects.show');
+
+        /*
+         * §8.6's versions (D2, RM-319). Each write is the API's route of the
+         * same name through the same service, and asks the capability that
+         * route asks: `project.update`, but for who can read, which is
+         * `project.visibility.update` in §8.13.5's five-minute window.
+         */
+        Route::get('projects/{project}/versions', [VersionsController::class, 'index'])->name('projects.versions.index');
+        Route::middleware('stepup:'.Capability::ProjectUpdate->value)->group(function (): void {
+            Route::post('projects/{project}/versions', [VersionsController::class, 'store'])->name('projects.versions.store');
+            Route::patch('projects/{project}/versions/{version}', [VersionsController::class, 'update'])->name('projects.versions.update');
+            Route::put('projects/{project}/versions/{version}/default', VersionDefaultController::class)->name('projects.versions.default');
+            Route::delete('projects/{project}/versions/{version}', [VersionsController::class, 'destroy'])->name('projects.versions.destroy');
+        });
+        Route::put('projects/{project}/versions/{version}/visibility', VersionVisibilityController::class)
+            ->middleware('stepup:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('projects.versions.visibility');
+
+        // §8.19.6's direct upload, by a person. The archive goes where the
+        // API's upload goes: one path, so one set of rules.
+        Route::post('projects/{project}/versions/{version}/uploads', VersionUploadController::class)
+            ->middleware('stepup:'.Capability::ProjectVersionPublish->value)
+            ->name('projects.versions.uploads.store');
+
+        // §8.5.21, §8.5.23: every build, and each build's log. Reading only.
+        Route::get('projects/{project}/builds', [BuildsController::class, 'index'])->name('projects.builds.index');
+        Route::get('projects/{project}/builds/{build}', [BuildsController::class, 'show'])->name('projects.builds.show');
+
+        /*
+         * §8.10: the addresses a project is served at. 🛑 §8.13.5 names
+         * domains among the changes that need a password typed in the last
+         * five minutes: a hostname pointed at a project decides where its
+         * pages, and a reader's session for them, are served.
+         */
+        Route::get('projects/{project}/domains', [DomainsController::class, 'index'])->name('projects.domains.index');
+        Route::middleware('stepup:'.Capability::OrganisationDomainManage->value)->group(function (): void {
+            Route::post('projects/{project}/domains', [DomainsController::class, 'store'])->name('projects.domains.store');
+            Route::post('projects/{project}/domains/{domain}/verify', DomainVerificationController::class)->name('projects.domains.verify');
+            Route::delete('projects/{project}/domains/mounts/{mount}', [DomainsController::class, 'destroy'])->name('projects.domains.mounts.destroy');
+        });
 
         // 🛑 §8.13.5 puts visibility in the 5-minute step-up window: §8.2.10
         // makes this the operator's kill switch, so a session stolen an hour

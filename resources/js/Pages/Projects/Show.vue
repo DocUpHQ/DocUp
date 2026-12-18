@@ -169,6 +169,14 @@ function wait(seconds) {
 
     <div class="flex flex-wrap items-start gap-6">
       <PagePanel :title="t.builds" flush class="min-w-0 flex-[2_1_32rem]" data-testid="builds">
+        <template v-if="tabs.builds" #action>
+          <Link
+            :href="tabs.builds.href"
+            class="text-primary text-sm font-semibold underline-offset-4 hover:underline"
+          >
+            {{ t.all_builds }}
+          </Link>
+        </template>
         <p v-if="!builds.length" class="text-muted-foreground p-5 text-sm">{{ t.no_builds }}</p>
         <Table v-else :label="t.builds" class="min-w-[32rem]">
           <thead>
@@ -184,7 +192,27 @@ function wait(seconds) {
               <th scope="row">
                 <code class="font-mono">{{ build.version }}</code>
               </th>
-              <td><BuildState :state="build.state" :labels="t.states" /></td>
+              <td>
+                <!--
+                  The link's name begins with the word it shows (WCAG 2.5.3):
+                  somebody who speaks to their computer says what they see.
+                -->
+                <Link
+                  v-if="tabs.builds"
+                  :href="`${tabs.builds.href}/${build.id}`"
+                  :aria-label="
+                    fill(t.build_named, {
+                      state: t.states?.[build.state] ?? build.state,
+                      version: build.version,
+                    })
+                  "
+                  class="inline-flex min-h-11 items-center"
+                  :data-build-link="build.id"
+                >
+                  <BuildState :state="build.state" :labels="t.states" />
+                </Link>
+                <BuildState v-else :state="build.state" :labels="t.states" />
+              </td>
               <td :data-testid="`queue-${build.id}`">
                 <template v-if="build.queue_position !== null">
                   {{

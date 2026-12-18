@@ -38,7 +38,7 @@ const current = computed(() => props.shell.current ?? null)
 /*
  * One list, so the sidebar and its tests read the same thing. `exact` decides
  * which entry is the current page: the overview only on its own address, the
- * others on theirs and anything under them. A group with nothing in it for
+ * others on theirs, anything under them, and any address listed in `also`. A group with nothing in it for
  * this person is not drawn, so no heading stands over an empty space.
  */
 const sections = computed(() => {
@@ -56,7 +56,16 @@ const sections = computed(() => {
     out.push({
       key: 'content',
       label: t.value.content,
-      items: [{ key: 'projects', href: `${base}/projects`, icon: BookOpen }],
+      items: [
+        {
+          key: 'projects',
+          href: `${base}/projects`,
+          icon: BookOpen,
+          // Creating a project is part of Projects. Its address is not under
+          // `/projects/`, where it would shadow a project named `new`.
+          also: [`${base}/new-project`],
+        },
+      ],
     })
 
     if (can.repositories) {
@@ -84,7 +93,9 @@ const sections = computed(() => {
 function isCurrent(item) {
   const path = props.url.split('?')[0]
 
-  return item.exact ? path === item.href : path === item.href || path.startsWith(`${item.href}/`)
+  if (item.exact) return path === item.href
+
+  return path === item.href || path.startsWith(`${item.href}/`) || (item.also ?? []).includes(path)
 }
 </script>
 

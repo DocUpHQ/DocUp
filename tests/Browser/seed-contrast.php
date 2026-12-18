@@ -35,6 +35,8 @@ use App\Audit\AuditExports;
 use App\Auth\Invitations;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Domains\Domains;
+use App\Models\Build;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -171,11 +173,21 @@ foreach ([$version, $older] as $published) {
 unlink($archive);
 app(Indexer::class)->indexProject($project->refresh());
 
+// A domain of the organisation's own, still waiting for its DNS record, so the
+// project's Domains page is swept with the record to publish on it (§8.10.8).
+// `.example` never resolves, and nothing here looks it up.
+$custom = app(Domains::class)->add($organisation->id, 'docs.contrast-'.$suffix.'.example', 'custom', $person->id);
+app(Domains::class)->mount(domain: $custom, project: $project, actorId: $person->id);
+
+// One of the two builds the uploads above made, for the build's own page.
+$build = Build::query()->where('project_version_id', $version->id)->latest('created_at')->firstOrFail();
+
 echo json_encode([
     'reader' => $readerHost,
     'email' => $person->email,
     'password' => $password,
     'organisation' => ['slug' => $organisation->slug],
     'project' => ['slug' => $project->slug],
+    'build' => bin2hex($build->id),
     'invitation' => $invitation,
 ], JSON_THROW_ON_ERROR), "\n";

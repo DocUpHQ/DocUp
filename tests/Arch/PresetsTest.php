@@ -27,7 +27,7 @@ use Pest\Arch\Repositories\ObjectsRepository;
 | Measured once: 590 MB is in use when this file's tests end,
 | and dropping the singleton takes it back to 71 MB, so the trees are about
 | 520 MB. Before this release existed, the full suite died at phpunit.xml's
-| 768M in the file after this one. phpunit.xml records why that limit is not raised,
+| 768M in the file after this one. phpunit.xml records the limit, when it was raised and why,
 | and why the Arch suite runs first.
 |
 | The property is the plugin's own, so an upgrade can rename it. If one does,

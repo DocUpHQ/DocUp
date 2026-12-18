@@ -162,4 +162,18 @@ describe('Projects/Index', () => {
     view = await render({ can_manage_repositories: true })
     expect(view.el.querySelector('a[href="/o/acme/repositories"]')).not.toBeNull()
   })
+
+  // RM-319: the way to a new project is on the list of projects, and only for
+  // somebody the server says may create one.
+  it('offers a new project only to somebody who may create one', async () => {
+    view = await render()
+    expect(view.el.querySelector('[data-new-project]')).toBeNull()
+    view.unmount()
+
+    view = await render({ can_create: true })
+    const link = view.el.querySelector('[data-new-project]')
+
+    expect(link.getAttribute('href')).toBe('/o/acme/new-project')
+    expect(link.textContent.trim()).toBe('[new]')
+  })
 })

@@ -16,7 +16,7 @@ use App\Models\User;
  * The links between a project's dashboard pages (§9.5.1, WCAG 2.4.5; RM-281).
  *
  * The project page was the only way to each of the others, and nothing but the
- * browser's Back button led out of them. One list, sent to all seven, so the
+ * browser's Back button led out of them. One list, sent to every one, so the
  * links are the same and in the same order on each (WCAG 3.2.3), and a page
  * added here is reachable from all of them.
  *
@@ -32,6 +32,11 @@ final class ProjectNavigation
      * @var array<string, array{string, string, Capability}>
      */
     private const array PAGES = [
+        // §17 P48, D2 (RM-319): what a project holds and where it is served,
+        // before how it is configured.
+        'versions' => ['versions.index', 'nav_versions', Capability::ProjectView],
+        'builds' => ['builds.index', 'nav_builds', Capability::ProjectView],
+        'domains' => ['domains.index', 'nav_domains', Capability::ProjectView],
         'access' => ['access', 'nav_access', Capability::ProjectVisibilityUpdate],
         'search' => ['search', 'nav_search', Capability::ProjectPolicySimulate],
         'policy-simulator' => ['policy.simulate', 'nav_policy_simulator', Capability::ProjectPolicySimulate],
