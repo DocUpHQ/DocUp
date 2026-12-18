@@ -183,7 +183,7 @@ final class RoleAssignmentsAndInvitationsApiTest extends TestCase
 
     /**
      * A role is revoked; the organisation's last administrator is not (abuse
-     * corpus `authz-031`), and an assignment of another organisation's is 404.
+     * corpus `account-004`), and an assignment of another organisation's is 404.
      */
     public function test_a_role_is_revoked_but_never_the_last_administrator(): void
     {
@@ -195,7 +195,7 @@ final class RoleAssignmentsAndInvitationsApiTest extends TestCase
 
         $this->withToken($token)->deleteJson('/api/v3/role-assignments/'.Uuid::toText($this->operatorAdmin))
             ->assertStatus(422)
-            ->assertJsonPath('error', AbuseCorpus::expect('authz-031'));
+            ->assertJsonPath('error', AbuseCorpus::expect('account-004'));
 
         $this->context->spanAllOrganisations();
         $elsewhere = Organisation::query()->create(['name' => 'Else', 'slug' => 'else-'.bin2hex(random_bytes(4))]);
