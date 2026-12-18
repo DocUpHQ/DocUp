@@ -215,7 +215,7 @@ final class AccessCommandsTest extends TestCase
 
         $this->get($path)->assertOk()->assertSee('Auth\/AcceptInvitation', false);
 
-        $this->post($path, ['name' => 'Invitee', 'password' => 'a long and unusual passphrase 42', 'password_confirmation' => 'a long and unusual passphrase 42'])
+        $this->post($path, ['name' => 'Invitee', 'password' => 'A long and unusual passphrase 42', 'password_confirmation' => 'A long and unusual passphrase 42'])
             ->assertRedirect(route('dashboard'));
 
         $user = User::query()->where('email', $email)->first();

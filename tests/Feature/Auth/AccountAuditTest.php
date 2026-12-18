@@ -52,8 +52,8 @@ final class AccountAuditTest extends TestCase
 
         $this->actingAs($person)->put('/user/password', [
             'current_password' => 'password',
-            'password' => 'a-new-and-long-password-1',
-            'password_confirmation' => 'a-new-and-long-password-1',
+            'password' => 'A-new-and-long-password-1',
+            'password_confirmation' => 'A-new-and-long-password-1',
         ])->assertSessionHasNoErrors();
 
         $this->assertSame([['user', $person->id]], $this->events('user.password.changed', $person));
@@ -70,8 +70,8 @@ final class AccountAuditTest extends TestCase
         try {
             $this->actingAs($person)->put('/user/password', [
                 'current_password' => 'password',
-                'password' => 'a-new-and-long-password-1',
-                'password_confirmation' => 'a-new-and-long-password-1',
+                'password' => 'A-new-and-long-password-1',
+                'password_confirmation' => 'A-new-and-long-password-1',
             ]);
             $this->fail('the password changed with no audit key configured');
         } catch (AuditKeyMissing) {
@@ -89,8 +89,8 @@ final class AccountAuditTest extends TestCase
         $this->post('/reset-password', [
             'token' => $token,
             'email' => $person->email,
-            'password' => 'a-new-and-long-password-2',
-            'password_confirmation' => 'a-new-and-long-password-2',
+            'password' => 'A-new-and-long-password-2',
+            'password_confirmation' => 'A-new-and-long-password-2',
         ])->assertSessionHasNoErrors();
 
         $this->assertSame([['user', $person->id]], $this->events('user.password.reset', $person));
