@@ -17,6 +17,10 @@
     so the menu never shows a door that answers 403.
   - **Landmarks.** The page keeps its own `<main>`. The shell adds a banner, a
     navigation and a skip link, so there is still one `main` (WCAG 1.3.1).
+  - 🛑 The page background is `slate-50`, not anything darker. The older pages
+    set secondary text in `gray-500` and `slate-500`, which reach 4.5:1 on
+    `slate-50` (4.6 and 4.56) and fall short on `slate-100` (4.41 and 4.34).
+    The real-browser contrast sweep caught it (RM-74).
   - 🛑 No `dark:` classes, for the reason the pages give: the default layout
     has no dark surface, and a dark shell around light pages would be both.
 -->
@@ -142,7 +146,7 @@ onBeforeUnmount(() => {
 <template>
   <slot v-if="!framed" />
 
-  <div v-else class="min-h-screen bg-slate-100 text-slate-900" data-shell>
+  <div v-else class="min-h-screen bg-slate-50 text-slate-900" data-shell>
     <a
       href="#content"
       class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-white focus:px-4 focus:py-2 focus:shadow"
