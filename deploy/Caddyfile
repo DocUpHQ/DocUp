@@ -118,6 +118,30 @@
 	request_header -X-DocUp-Version
 }
 
+# 🛑 SPEC 8.9.6 at the edge, for the escapes FrankenPHP now refuses itself
+# (RM-290). FrankenPHP 1.14.2 brought Caddy 2.11.9's guard (caddy#8357): a
+# path whose escaped and decoded forms could pick different scripts is
+# answered 400 before PHP runs, and with no reason. DocUp's own gate refuses
+# every one of these anyway (App\Serving\CanonicalPath): an escaped `.` and
+# any lower-case escape are `path.non_canonical_escape`, an escaped `/` is
+# `path.illegal_byte`. A 400 that names no rule cannot be told apart from one
+# that happened later for another cause, so the edge refuses them first and
+# names the same rule. It refuses nothing DocUp would serve. Only the path is
+# read: `[^?]*` stops at the query, where an escaped `/` is ordinary.
+# deploy/verify-edge.sh probes all three spellings through each driver.
+(refuse_encoded_separators) {
+	@encoded_dot expression `{http.request.orig_uri}.matches("^[^?]*%(2e|2E|2f)")`
+	handle @encoded_dot {
+		header X-DocUp-Resolver path.non_canonical_escape
+		respond 400
+	}
+	@encoded_slash expression `{http.request.orig_uri}.matches("^[^?]*%2F")`
+	handle @encoded_slash {
+		header X-DocUp-Resolver path.illegal_byte
+		respond 400
+	}
+}
+
 # -------------------------------------------------------------------------------
 # SPEC 8.10.16: "Adding, verifying, activating, suspending or removing a domain
 # MUST take effect with **no proxy restart, config render or reload** in the
@@ -207,6 +231,8 @@
 	# so what reaches here is DocUp's own (SPEC 8.10.14's internal directory),
 	# and routes/edge.php is required before routes/docs.php for the same
 	# reason this block is written before php_server.
+	import refuse_encoded_separators
+
 	encode zstd gzip
 
 	php_server
@@ -404,6 +430,8 @@
 	# longer matches anything Caddy would otherwise take, but the ordering it
 	# documents is the requirement, and deleting it loses the one place the
 	# reason is written down.
+
+	import refuse_encoded_separators
 
 	encode zstd gzip
 

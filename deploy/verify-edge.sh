@@ -473,13 +473,16 @@ fi
 # exists: the requests that arrive non-canonical come from clients that do not,
 # so this script has to behave like one of those.
 #
-# Four forms, because they fail different branches of the gate and an edge that
-# normalised before PHP would pass the first and fail the rest.
+# Five forms, because they fail different branches of the gate and an edge that
+# normalised before PHP would pass the first and fail the rest. The last four
+# are refused by the Caddyfile's refuse_encoded_separators under caddy-intercept
+# and by the application under nginx-accel, with the same rule names (RM-290).
 for probe in \
     '/en/latest/../../etc/passwd' \
     '/en/latest/%2e%2e/%2e%2e/etc/passwd' \
     '/en/latest/..%2f..%2fetc/passwd' \
-    '/en/latest/%2E%2E/etc/passwd'
+    '/en/latest/%2E%2E/etc/passwd' \
+    '/en/latest/..%2F..%2Fetc/passwd'
 do
     curl -sS --path-as-is -D /tmp/edge-traversal.h -o /dev/null \
         -H "Host: ${HOST}" "${BASE}${probe}"

@@ -33,10 +33,12 @@ FROM composer:2@sha256:faffbcaa22e8687143d4d26d474105f78a9ab13cd2835e3292b52d276
 # from. Until then an 8.5 security release arrived without a commit, and so
 # would anything else pushed under the tag. Now a moved tag is a Dependabot
 # pull request, which the gate and the image scan see before anything ships it.
-# Resolved on 2026-12-10 with `docker buildx imagetools inspect`. That prints
-# the digest of the multi-platform index the tag names, not of one platform's
-# image.
-FROM dunglas/frankenphp:1-php8.5@sha256:5d79780df5aabf790f6812481b2515a209a5a9a16d6a9515b7e727f3a1dc30f7 AS base
+# Resolved with `docker buildx imagetools inspect`, which prints the digest of
+# the multi-platform index the tag names, not of one platform's image. Last
+# moved on 2026-12-18 to FrankenPHP 1.14.2 (PHP 8.5.14, Caddy 2.11.9), the
+# first build with Go 1.27.5 and golang.org/x/net 0.65.0, which fix the six Go
+# advisories accepted in .trivyignore.yaml until then (RM-290).
+FROM dunglas/frankenphp:1-php8.5@sha256:5dfb1f8d72fb9bc7eda424708b2cd75ea5fe8bece3db4da855c1250afd16c08c AS base
 
 # PHP 8.4.1 is the floor (SPEC 11.1, ADR 0007): Dom\HTMLDocument is a
 # language-level requirement of the SPEC 8.16.3 section extractor and is absent
