@@ -87,3 +87,17 @@ condition = "AND"
 targetRules = ["github-pat", "gitlab-pat", "generic-api-key"]
 paths = ['''^tests/Feature/Credentials/NoTokenInLogsTest\.php$''']
 commits = ["5e9ed90f3f25dd226de2de91599c593668948d56"]
+
+[[allowlists]]
+description = "The made-up API token the dashboard's token page tests show once"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^tests/Vue/OrganisationApiTokens\.test\.js$''']
+commits = ["93ad43c390f1ecaee63b3c6b7288d3c7ff7c005e"]
+
+[[allowlists]]
+description = "The same made-up token, in the dashboard's accessibility audit"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^tests/Vue/dashboard-axe\.test\.js$''']
+commits = ["93ad43c390f1ecaee63b3c6b7288d3c7ff7c005e"]
