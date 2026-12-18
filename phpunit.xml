@@ -35,7 +35,7 @@
     </source>
     <php>
         <!--
-            🛑 768M, because the architecture suite parses the whole source
+            🛑 896M, because the architecture suite parses the whole source
             tree.
 
             Pest's arch presets build an AST for every file in app/ through
@@ -58,7 +58,7 @@
             on the line below, so raising it reads as a fix and does nothing.
             If the limit ever needs raising, raise it here.
 
-            🛑 AND THERE IS A CEILING ON IT. 768M, not 1G, because
+            🛑 AND THERE IS A CEILING ON IT. 896M, not 1G, because
             HandoffHeaderParityTest::test_the_memory_limit_is_far_below_the_archive_cap
             asserts this value is strictly under `artifacts.caps.archive_bytes`
             - 1 GiB by default - on the ground that "a memory limit at or above
@@ -85,8 +85,20 @@
             the PEAK since the current test was prepared (PHPUnit resets the
             peak at every test), not current usage. Read it as an upper
             bound, and use memory_get_usage() for a level.
+
+            🛑 RAISED 768M -> 896M (Phase 48 D2, RM-319, 2026-12-18). The
+            source tree grew past it. The Arch suite on its own peaked at
+            689 MiB on main and 701 MiB with D2's controllers and pages
+            (PHPUnit's event log, the Arch suite alone), and both passed in
+            CI's "Architecture invariants" step. CI's "Tests" step runs every
+            suite in one process, so it first loads every test file, and on
+            that base the presets died at 768M on PHP 8.4 and 8.5 alike,
+            inside PresetsTest. 896M is 128 MiB under the 1 GiB archive cap,
+            so the invariant above still holds with a gap; the next rise is
+            the one this comment says not to make.
+
         -->
-        <ini name="memory_limit" value="768M"/>
+        <ini name="memory_limit" value="896M"/>
 
         <!--
             🛑 APP_ENV, DB_CONNECTION and DB_DATABASE are pinned in
