@@ -35,8 +35,10 @@ const t = new Proxy(
 function shell(
   can = {
     repositories: false,
+    members: false,
     domains: false,
     teams: false,
+    webhooks: false,
     tokens: false,
     audit: false,
     audit_export: false,

@@ -24,6 +24,7 @@ import {
   Globe,
   UserRound,
   Users,
+  Webhook,
 } from '@lucide/vue'
 import { computed } from 'vue'
 import BrandMark from '@/Components/BrandMark.vue'
@@ -91,6 +92,9 @@ const sections = computed(() => {
     }
     if (can.teams) {
       organisation.push({ key: 'teams', href: `${base}/teams`, icon: Users })
+    }
+    if (can.webhooks) {
+      organisation.push({ key: 'webhooks', href: `${base}/webhooks`, icon: Webhook })
     }
     if (can.tokens) {
       organisation.push({ key: 'tokens', href: `${base}/tokens`, icon: KeyRound })

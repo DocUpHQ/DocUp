@@ -2324,7 +2324,7 @@ final class ArchitectureTest extends TestCase
          * which is what the shared declaration is for.
          */
         $this->assertSame(
-            WebhookSurface::management(),
+            WebhookSurface::declared(),
             $managed,
             'SPEC 8.19.4: a webhook route outside the `_/` ingress namespace must be '
                 .'one of the management routes declared in Tests\Support\WebhookSurface',

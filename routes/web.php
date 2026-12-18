@@ -34,6 +34,9 @@ use App\Http\Controllers\Organisations\RepositoryWebhookController;
 use App\Http\Controllers\Organisations\SourceAccountController;
 use App\Http\Controllers\Organisations\TeamMembersController;
 use App\Http\Controllers\Organisations\TeamsController;
+use App\Http\Controllers\Organisations\WebhookReplayController;
+use App\Http\Controllers\Organisations\WebhooksController;
+use App\Http\Controllers\Organisations\WebhookSecretController;
 use App\Http\Controllers\PolicySimulatorController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\Projects\AccessBindingController;
@@ -433,6 +436,22 @@ Route::middleware(['auth', 'tenant'])
             Route::delete('teams/{team}', [TeamsController::class, 'destroy'])->name('teams.destroy');
             Route::post('teams/{team}/members', [TeamMembersController::class, 'store'])->name('teams.members.store');
             Route::delete('teams/{team}/members/{member}', [TeamMembersController::class, 'destroy'])->name('teams.members.destroy');
+        });
+
+        /*
+         * §8.19.4's outgoing webhooks (§17 P48 D3; RM-320). Read with
+         * `organisation.view`; every change, the replay included, in the
+         * routine step-up window of `organisation.webhook.manage`: a replay
+         * sends a body to a third party, as registering the address does.
+         */
+        Route::get('webhooks', [WebhooksController::class, 'index'])->name('webhooks.index');
+        Route::get('webhooks/{endpoint}', [WebhooksController::class, 'show'])->name('webhooks.show');
+        Route::middleware('stepup:'.Capability::OrganisationWebhookManage->value)->group(function (): void {
+            Route::post('webhooks', [WebhooksController::class, 'store'])->name('webhooks.store');
+            Route::patch('webhooks/{endpoint}', [WebhooksController::class, 'update'])->name('webhooks.update');
+            Route::delete('webhooks/{endpoint}', [WebhooksController::class, 'destroy'])->name('webhooks.destroy');
+            Route::post('webhooks/{endpoint}/secret', WebhookSecretController::class)->name('webhooks.secret');
+            Route::post('webhooks/{endpoint}/deliveries/{delivery}/replay', WebhookReplayController::class)->name('webhooks.replay');
         });
 
         /*

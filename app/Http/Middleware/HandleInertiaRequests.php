@@ -58,7 +58,7 @@ final class HandleInertiaRequests extends Middleware
      * 🛑 The links offered follow the same capabilities the routes check, so
      * the menu never shows a door that answers 403; the routes still decide.
      *
-     * @return array{user: array{name: string, email: string}, organisations: list<array{slug: string, name: string}>, current: array{slug: string, name: string}|null, can: array{repositories: bool, members: bool, domains: bool, teams: bool, tokens: bool, audit: bool, audit_export: bool}, t: mixed}|null
+     * @return array{user: array{name: string, email: string}, organisations: list<array{slug: string, name: string}>, current: array{slug: string, name: string}|null, can: array{repositories: bool, members: bool, domains: bool, teams: bool, webhooks: bool, tokens: bool, audit: bool, audit_export: bool}, t: mixed}|null
      */
     private function shell(Request $request): ?array
     {
@@ -102,6 +102,8 @@ final class HandleInertiaRequests extends Middleware
                 'domains' => $organisation instanceof Organisation
                     && $user->can(Capability::OrganisationView->value, $organisation->id),
                 'teams' => $organisation instanceof Organisation
+                    && $user->can(Capability::OrganisationView->value, $organisation->id),
+                'webhooks' => $organisation instanceof Organisation
                     && $user->can(Capability::OrganisationView->value, $organisation->id),
                 // §8.13.6: held anywhere in the organisation, as minting asks
                 // it, so a project administrator finds their tokens too.

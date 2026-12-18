@@ -26,6 +26,7 @@ return [
     'projects' => 'Projets',
     'repositories' => 'Dépôts',
     'members' => 'Membres',
+    'webhooks' => 'Webhooks',
     'domains' => 'Domaines',
     'teams' => 'Équipes',
     'tokens' => 'Jetons d’API',

@@ -64,13 +64,25 @@ final class WebhookSurface
     ];
 
     /**
-     * The dashboard's own, which sit behind a session and a capability.
+     * The dashboard's own, which sit behind a session, a capability and,
+     * for every change, a step-up window. None receives a delivery: they
+     * manage §8.19.4's outgoing endpoints (RM-320) and §8.3.6's repository
+     * set-up, which shares its path with the API's.
+     *
+     * Relative to `o/{organisation}/`, as routes/web.php spells them.
      *
      * @var list<string>
      */
     public const array DASHBOARD = [
-        'o/{organisation}/repositories/{repository}/webhook',
+        'repositories/{repository}/webhook',
+        'webhooks',
+        'webhooks/{endpoint}',
+        'webhooks/{endpoint}/deliveries/{delivery}/replay',
+        'webhooks/{endpoint}/secret',
     ];
+
+    /** The dashboard routes' prefix in the live route table. */
+    private const string DASHBOARD_PREFIX = 'o/{organisation}';
 
     /**
      * The management paths as the live route table spells them, sorted.
@@ -86,6 +98,33 @@ final class WebhookSurface
         );
 
         // `sort()` reindexes in place, so the result is already a list.
+        sort($paths);
+
+        return $paths;
+    }
+
+    /**
+     * Every management path as the route files spell them, sorted: the
+     * API's and the dashboard's, which may share a path.
+     *
+     * @return list<string>
+     */
+    public static function declared(): array
+    {
+        $paths = array_values(array_unique([...self::MANAGEMENT, ...self::DASHBOARD]));
+        sort($paths);
+
+        return $paths;
+    }
+
+    /**
+     * The dashboard's paths as the live route table spells them, sorted.
+     *
+     * @return list<string>
+     */
+    public static function dashboard(): array
+    {
+        $paths = array_map(static fn (string $path): string => self::DASHBOARD_PREFIX.'/'.$path, self::DASHBOARD);
         sort($paths);
 
         return $paths;

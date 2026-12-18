@@ -29,6 +29,7 @@ return [
     'projects' => 'Projects',
     'repositories' => 'Repositories',
     'members' => 'Members',
+    'webhooks' => 'Webhooks',
     'domains' => 'Domains',
     'teams' => 'Teams',
     'tokens' => 'API tokens',

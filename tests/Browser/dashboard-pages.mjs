@@ -61,6 +61,7 @@ export function pagesFor(person) {
             `${org}/search?q=handbook`,
             `${org}/repositories`,
             `${org}/members`,
+            `${org}/webhooks`,
             `${org}/domains`,
             `${org}/teams`,
             `${org}/tokens`,
