@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Auth\OrganisationContext;
 use App\Credentials\EnvelopeCipher;
 use App\Egress\HardenedEgressClient;
 use App\Models\AcmeAccount;
@@ -64,13 +65,45 @@ final class TlsCertificateCommand extends Command
         EnvelopeCipher $cipher,
     ): int {
         $host = $this->hostArgument();
-        $domain = Domain::query()->where('host', $host)->first();
+        $context = app(OrganisationContext::class);
+
+        /*
+         * 🛑 RM-312: a command has no organisation, and the host may be
+         * anyone's. The lookup spans every organisation; everything after it
+         * runs as the domain's own organisation, so the attempt, the
+         * certificate and the notification are written where the domain
+         * lives. Without this the command failed on every host outside a
+         * test that had declared a context for it.
+         */
+        $domain = $context->acrossAllOrganisations(
+            static fn (): ?Domain => Domain::query()->where('host', $host)->first(),
+        );
 
         if ($domain === null) {
             $this->components->error('No domain row for '.$host.'. Add it first: a certificate for a hostname nobody has claimed is one §8.10.4 forbids.');
 
             return self::FAILURE;
         }
+
+        return $context->withinOrganisation(
+            $domain->organisation_id,
+            fn (): int => $this->issueFor($domain, $host, $store, $budgets, $breaker, $cipher),
+        );
+    }
+
+    /**
+     * The issuance itself, as the domain's organisation.
+     *
+     * @return int the command's exit status
+     */
+    private function issueFor(
+        Domain $domain,
+        string $host,
+        CertificateStore $store,
+        IssuanceBudgets $budgets,
+        IssuanceBreaker $breaker,
+        EnvelopeCipher $cipher,
+    ): int {
 
         if (! $breaker->closed($domain)) {
             $this->components->error(
