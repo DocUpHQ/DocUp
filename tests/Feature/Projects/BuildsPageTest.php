@@ -22,6 +22,7 @@ use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
 
@@ -52,6 +53,12 @@ final class BuildsPageTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // A finished build's log is read from the artifact store once it has
+        // left the spool. Faked, as every build test does: CI has no
+        // /var/lib/docup to write the real one to, and a test must not
+        // depend on the machine having one.
+        Storage::fake('artifacts');
 
         $context = app(OrganisationContext::class);
         $context->spanAllOrganisations();
