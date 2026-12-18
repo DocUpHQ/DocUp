@@ -100,7 +100,7 @@ fixed all three.
 | `portability` | §8.21.1 the import that must not invent a recipient for an invitation, §8.21.2 the subproject alias Read the Docs allows and §8.2.6 refuses, §8.21.3 the bundle's collision policy and its traversal and digest refusals, §8.21.4 the exit path that enforces no access control at all, §8.10.4 the domain claim that travels without its proof and cannot choose a kind that skips it, §12.3 the one access decision an exporter must not restate | 34 |
 | `api` | §8.2.3 team membership as an input to a mount decision, §8.5.12 a component variable that would reconfigure the sandbox, §8.5.25 a secret declassified by a flag, §8.7.8 the owning team a deletion would erase, §8.10.22 a per-domain header that would split a response or override a serving decision, §8.11.2 a redirect target the organisation has not proven, §8.13.6 the token scope compared on every request, §8.18.1 the catalogue event nobody produces and the one fact under two names, §8.18.2 the subject-addressed event that must not widen to owners, §8.18.3 the channels an event may not leave over and the chat integration that would have been a second egress path, §8.18.4 the four senders that each chose their own recipients and the digest that outran an unsubscribe, §8.18.5 the SMTP refusal that could fail a build or vanish, §8.19.1 the resource floor's 404 and 422 contracts, the undeclared response field a subset check would publish and the second presenter that drifts in silence and the capability reachable only by clicking, the first-run wizard that granted no role so nobody could create the first organisation and hashed with the wrong driver so it could not create an account at all, §8.19.2 scoped bearer authentication with its documented limits and the mint and rotation clamps against the acting credential rather than its holder, §8.19.4 the signed outgoing webhook with its rotating secret and its queue payload, §8.19.7 the five read commands with no machine-readable output and the inventory that goes stale in the direction nobody tests, §8.20.2 a preview version named in a domain mount's version scope | 33 |
 | `data_protection` | §8.22.1 the daily anchor that is worthless unless the second store is somewhere the database cannot reach, §8.22.6 the recovery window the operator may not disable, §8.22.7 the column classification an export is verified against rather than asserted from, §8.22.8 the one retention table and the permanent suppression a sweep must not resurrect, §8.22.9 the erasure that must survive being run twice, §8.22.10 the security flag that may not default open, §8.22.11 the three different .env grammars one registry replaced, §8.22.12 the telemetry payload whose key set is closed, §8.5.14 the image-pinning promise that had no reader | 35 |
-| `account` | §8.13.4 an invitation grants no more than its inviter may, §8.13.5 an e-mail change that waits for the new address and a fresh step-up, §8.13.3 a password-reset answer that is the same whether or not the address has an account | 42 |
+| `account` | §8.13.4 an invitation grants no more than its inviter may, §8.13.5 an e-mail change that waits for the new address and a fresh step-up, §8.13.3 a password-reset answer that is the same whether or not the address has an account, §12.1 the organisation's last administrator kept on every surface | 42, 48 |
 
 ### Phase 05 restated the `git_url` expectations
 
@@ -936,3 +936,19 @@ apex. RM-260 (P45-F14) found it while asserting the refusal's headers.
 
 The endpoint now asks the document path's question, `PublicExistence::of()`,
 before it answers a 404 as a refusal. The floor moves from 468 to 469.
+
+### `authz-029`, `authz-030` and `account-004`: the role and invitation API (RM-320)
+
+API v3 gained `/role-assignments` and `/invitations` so the
+dashboard's members page has an API behind it (§8.19.1). Three cases hold
+what the new surface must not do.
+
+| Case | What it holds |
+|---|---|
+| `authz-029` | No installation role through a token, even for a holder who owns the installation: `RoleGrants` would allow it, and §8.13.6 forbids any token from handing out the installation. Refused by validation, 422. |
+| `authz-030` | A role only for somebody already in the organisation. Another organisation's person, an identifier that is nobody and a string that is no identifier all answer the same 404, so the endpoint confirms nothing about who exists elsewhere. |
+| `account-004` | The organisation's last administrator is kept: revoking the role is refused as `role.last_organisation_administrator` on every surface, as the installation's last owner already was. |
+
+`account-004` is a role refusal, not an access decision, so it sits with the
+other administration cases rather than in `authz`, whose identifiers are the
+access enums'. The floor moves from 469 to 472.

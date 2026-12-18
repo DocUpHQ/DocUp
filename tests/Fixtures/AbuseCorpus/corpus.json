@@ -4081,8 +4081,8 @@
       "note": "RM-320. A role is granted only to somebody already in the organisation; a newcomer arrives by invitation (§8.2.4). All three answer the same 404, so the endpoint does not reveal which identifiers belong to a person elsewhere on the installation, and grants nothing."
     },
     {
-      "id": "authz-031",
-      "category": "authz",
+      "id": "account-004",
+      "category": "account",
       "defends": "12.1",
       "input": "DELETE /api/v3/role-assignments/{id} and the members page's remove, naming the organisation's only org_admin",
       "expect": "role.last_organisation_administrator",
