@@ -45,7 +45,10 @@ test('an operator signs in, sets up reader access and revokes a link with the ke
         await page.keyboard.press('Enter')
         await page.waitForURL((target) => target.pathname === '/dashboard', { timeout: 30_000 })
 
+        // RM-323: an organisation's row opens its overview, and the sidebar
+        // there leads to its projects.
         const projects = `/o/${person.organisation.slug}/projects`
+        await follow(`/o/${person.organisation.slug}`)
         await follow(projects)
         await follow(`${projects}/${person.project.slug}`)
         await follow(`${projects}/${person.project.slug}/access`)
@@ -60,7 +63,8 @@ test('an operator signs in, sets up reader access and revokes a link with the ke
 
         await press(`${binding} [name=type]`, 'ArrowDown')
         await write(`${binding} [name=name]`, 'Links')
-        await press(`${binding} [name=shareable]`, 'Space')
+        // The kit's checkbox is a button with the checkbox role (RM-323).
+        await press(`${binding} #binding-shareable`, 'Space')
         await press(`${binding} [type=submit]`)
         await page.locator('[data-testid=share-form]').waitFor({ timeout: 30_000 })
 
@@ -87,10 +91,16 @@ test('an operator signs in, sets up reader access and revokes a link with the ke
         // The question holds the focus, and its first answer is Cancel.
         const revoke = '[data-testid="revoke-For a reviewer"]'
         await press(revoke)
-        await press('dialog[open] button')
-        assert.equal(await page.locator(revoke).evaluate((button) => button === document.activeElement), true, 'Cancel gives the focus back')
+        // The open one: the session warning is an alert dialog too, and is
+        // in every page, closed.
+        await press('[role=alertdialog][data-state=open] button')
+        // The kit's dialog hands the focus back once it has left the page,
+        // a moment after the key press, so the test waits for it and does
+        // not look at once. Without the focus the Enter below opens nothing.
+        await page.waitForFunction((selector) => document.querySelector(selector) === document.activeElement, revoke, { timeout: 5_000 })
+            .catch(() => assert.fail('Cancel gives the focus back'))
         await page.keyboard.press('Enter')
-        await press('dialog[open] [data-testid=confirm]')
+        await press('[role=alertdialog][data-state=open] [data-testid=confirm]')
         await page.locator('[data-share="For a reviewer"]').getByText('Revoked', { exact: false }).waitFor({ timeout: 30_000 })
     } finally {
         await browser.close()

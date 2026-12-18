@@ -4,6 +4,11 @@
 import { createApp, h } from 'vue'
 import { createInertiaApp } from '@inertiajs/vue3'
 import UnsafeBanners from './Layouts/UnsafeBanners.vue'
+import { applyStoredTheme } from './theme.js'
+
+// Before anything is drawn, so the first frame is already in the scheme the
+// person chose (RM-323). `theme.js` says why the browser keeps it.
+applyStoredTheme()
 
 // SPEC 11.1: Inertia 3, Vue 3.5, Tailwind 4, Vite 8.
 //
@@ -36,7 +41,8 @@ createInertiaApp({
       .mount(el)
   },
 
-  progress: { color: '#2563eb' },
+  // BRAND.md's blue, the colour of every other sign of activity.
+  progress: { color: '#0b5cd5' },
 
   // 🛑 §8.14.16 (D1-02): the dashboard CSP admits no inline style
   // without the response's nonce, and Inertia injects a <style> for its

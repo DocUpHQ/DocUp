@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick } from 'vue'
-import { mount } from './mount.js'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
+import { kitEnvironment, mount, openMenu, settle } from './mount.js'
 
 const state = vi.hoisted(() => ({ page: null }))
 
@@ -65,7 +65,12 @@ async function render(page) {
 describe('AppShell', () => {
   let view
 
-  afterEach(() => view?.unmount())
+  beforeAll(kitEnvironment)
+  afterEach(() => {
+    view?.unmount()
+    window.localStorage.clear()
+    delete document.documentElement.dataset.theme
+  })
 
   it('frames a signed-in page with navigation and a way to the account', async () => {
     view = await render({
@@ -82,10 +87,11 @@ describe('AppShell', () => {
     )
     expect(links).toEqual(['/o/acme', '/o/acme/projects', '/dashboard'])
 
-    view.el.querySelector('[data-shell-account]').click()
-    await nextTick()
-    expect(view.el.querySelector('a[href="/account"]')).not.toBeNull()
-    expect(view.el.querySelector('[data-shell-sign-out]')).not.toBeNull()
+    // The kit draws an open menu at the end of `<body>`, outside the page.
+    await openMenu(view.el.querySelector('[data-shell-account]'))
+    const menu = document.body.querySelector('[data-shell-account-menu]')
+    expect(menu.querySelector('a[href="/account"]')).not.toBeNull()
+    expect(menu.querySelector('[data-shell-sign-out]')).not.toBeNull()
   })
 
   it('marks the current page, and only it', async () => {
@@ -122,10 +128,9 @@ describe('AppShell', () => {
       props: { shell: shell(undefined, null) },
     })
 
-    view.el.querySelector('[data-shell-switcher]').click()
-    await nextTick()
+    await openMenu(view.el.querySelector('[data-shell-switcher]'))
 
-    const targets = [...view.el.querySelectorAll('#shell-switcher a')].map((a) =>
+    const targets = [...document.body.querySelectorAll('[data-shell-switcher-menu] a')].map((a) =>
       a.getAttribute('href'),
     )
     expect(targets).toEqual(['/o/acme', '/o/beta', '/dashboard'])
@@ -142,6 +147,147 @@ describe('AppShell', () => {
 
     expect(view.el.querySelector('[data-shell]')).toBeNull()
     expect(view.el.querySelector('[data-page]')).not.toBeNull()
+  })
+
+  /*
+   * RM-323: confirming a password and setting up two-step sign-in are pages a
+   * signed-in person reaches from the dashboard, so they keep its frame. The
+   * maintainer landed on the second from the account page and found a bare
+   * page with no way back.
+   */
+  it.each(['Auth/ConfirmPassword', 'Auth/TwoFactorEnrol'])(
+    'frames %s, which somebody signed in reaches from the dashboard',
+    async (component) => {
+      view = await render({ component, url: '/account/two-factor', props: { shell: shell() } })
+
+      expect(view.el.querySelector('[data-shell]')).not.toBeNull()
+      expect(view.el.querySelector('[data-shell-account]')).not.toBeNull()
+    },
+  )
+
+  // 🛑 Every other sign-in page stays bare: the challenge must offer no way round itself.
+  it.each(['Auth/Login', 'Auth/ForgotPassword', 'Auth/ResetPassword', 'Auth/AcceptInvitation'])(
+    'leaves %s bare',
+    async (component) => {
+      view = await render({ component, url: '/login', props: { shell: shell() } })
+
+      expect(view.el.querySelector('[data-shell]')).toBeNull()
+    },
+  )
+
+  it('lets the person choose light or dark, and remembers it', async () => {
+    view = await render({
+      component: 'Projects/Index',
+      url: '/o/acme/projects',
+      props: { shell: shell() },
+    })
+
+    await openMenu(view.el.querySelector('[data-shell-theme]'))
+    const choices = [
+      ...document.body.querySelectorAll('[data-shell-theme-menu] [role="menuitemradio"]'),
+    ]
+    expect(choices.map((item) => item.textContent.trim())).toEqual([
+      '[theme_system]',
+      '[theme_light]',
+      '[theme_dark]',
+    ])
+    expect(choices[0].getAttribute('aria-checked')).toBe('true')
+
+    choices[2].dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }))
+    await settle()
+
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(window.localStorage.getItem('docup.theme')).toBe('dark')
+  })
+
+  it('folds the sidebar to icons and remembers that it was folded', async () => {
+    view = await render({
+      component: 'Projects/Index',
+      url: '/o/acme/projects',
+      props: { shell: shell() },
+    })
+    const sidebar = () => view.el.querySelector('[data-shell-sidebar]').closest('[data-state]')
+    expect(sidebar().getAttribute('data-state')).toBe('expanded')
+
+    const toggle = view.el.querySelector('[data-shell-collapse]')
+    expect(toggle.getAttribute('aria-label')).toBe('[collapse]')
+    toggle.click()
+    await settle()
+
+    expect(sidebar().getAttribute('data-state')).toBe('collapsed')
+    expect(view.el.querySelector('[data-shell-collapse]').getAttribute('aria-label')).toBe(
+      '[expand]',
+    )
+    expect(window.localStorage.getItem('docup.sidebar.collapsed')).toBe('1')
+  })
+
+  // Folded, a link is an icon; its name must still be there for a screen reader.
+  it('keeps every link named when the sidebar is folded to icons', async () => {
+    window.localStorage.setItem('docup.sidebar.collapsed', '1')
+    view = await render({
+      component: 'Projects/Index',
+      url: '/o/acme/projects',
+      props: { shell: shell() },
+    })
+
+    for (const link of view.el.querySelectorAll('[data-shell-link]')) {
+      expect(link.textContent.trim(), link.getAttribute('href')).not.toBe('')
+    }
+  })
+
+  /*
+   * 🛑 RM-58: an unsafe mode is said on every dashboard page. The sidebar is
+   * fixed to the edge of the window, so the banner goes in the page column,
+   * where none of it is under the sidebar.
+   */
+  it('puts the unsafe-mode banners in the page column, above the top bar', async () => {
+    state.page = { component: 'Projects/Index', url: '/', props: { shell: shell() } }
+    view = await mount(
+      defineComponent({
+        render: () =>
+          h(AppShell, null, {
+            banners: () => h('div', { 'data-unsafe': '' }, 'unsafe'),
+            default: () => h('main', 'the page'),
+          }),
+      }),
+    )
+
+    const banner = view.el.querySelector('[data-unsafe]')
+    const column = banner.parentElement
+    expect(column.querySelector('header')).not.toBeNull()
+    expect(column.querySelector('[data-shell-sidebar]')).toBeNull()
+    expect(
+      banner.compareDocumentPosition(column.querySelector('header')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('still shows the banners on a page with no frame', async () => {
+    state.page = { component: 'Auth/Login', url: '/login', props: { shell: null } }
+    view = await mount(
+      defineComponent({
+        render: () =>
+          h(AppShell, null, {
+            banners: () => h('div', { 'data-unsafe': '' }, 'unsafe'),
+            default: () => h('main', 'the page'),
+          }),
+      }),
+    )
+
+    expect(view.el.querySelector('[data-unsafe]')).not.toBeNull()
+  })
+
+  // WCAG 2.4.1: the first stop on the page skips the navigation.
+  it('offers a way past the navigation as the first link', async () => {
+    view = await render({
+      component: 'Projects/Index',
+      url: '/o/acme/projects',
+      props: { shell: shell() },
+    })
+
+    const first = view.el.querySelector('a')
+    expect(first.getAttribute('href')).toBe('#content')
+    expect(view.el.querySelector('#content [data-page]')).not.toBeNull()
   })
 
   it('leaves a page bare when nobody is signed in', async () => {

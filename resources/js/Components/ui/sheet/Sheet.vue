@@ -1,0 +1,26 @@
+<!--
+  SPDX-FileCopyrightText: 2023 unovue
+  SPDX-FileCopyrightText: 2026 The DocUp contributors
+  SPDX-License-Identifier: MIT AND Apache-2.0
+
+  From shadcn-vue, changed for DocUp. The licence is in ../LICENSE.
+-->
+<script setup>
+import { DialogRoot, useForwardPropsEmits } from 'reka-ui'
+
+const props = defineProps({
+  open: { type: Boolean, required: false },
+  defaultOpen: { type: Boolean, required: false },
+  modal: { type: Boolean, required: false },
+  unmountOnHide: { type: Boolean, required: false },
+})
+const emits = defineEmits(['update:open'])
+
+const forwarded = useForwardPropsEmits(props, emits)
+</script>
+
+<template>
+  <DialogRoot v-slot="slotProps" data-slot="sheet" v-bind="forwarded">
+    <slot v-bind="slotProps" />
+  </DialogRoot>
+</template>

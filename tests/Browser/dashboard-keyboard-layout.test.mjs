@@ -225,7 +225,14 @@ async function keyboardProblems(page) {
         }
     }
 
+    // The component kit's radio group (RM-323) is the ARIA form of the same
+    // control: the group takes the focus from Tab and hands it at once to
+    // the chosen radio, so the group is a stop that never holds the focus.
+    // It is reached when one of its own radios was. A group whose radios
+    // Tab never reached still fails here.
     found.push(...await page.evaluate(() => window.docupStops
+        .filter((element) => !(element.getAttribute('role') === 'radiogroup'
+            && [...element.querySelectorAll('[role=radio]')].some((radio) => window.docupReached.has(radio))))
         .filter((element) => !window.docupReached.has(element.type === 'radio' ? `radio:${element.name}` : element))
         .map((element) => `2.1.1: Tab never reached ${element.tagName.toLowerCase()} "${(element.textContent.trim() || element.id || element.name || '').slice(0, 40)}"`)))
 

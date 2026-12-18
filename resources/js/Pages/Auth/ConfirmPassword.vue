@@ -3,10 +3,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Head, useForm } from '@inertiajs/vue3'
-import FormField from '../../Components/FormField.vue'
+import FormField from '@/Components/FormField.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PageHeader from '@/Components/PageHeader.vue'
+import PagePanel from '@/Components/PagePanel.vue'
+import { Button } from '@/Components/ui/button'
 
-// Plain by intention: §8.14 makes branding a closed registry of design tokens,
-// and anything invented here would sit outside it. The form posts to Fortify's
+// Inside the dashboard's frame (RM-323): the person is signed in, and is
+// asked for their password again before something sensitive. The form posts to Fortify's
 // own handler, which owns the password check; §8.13.5's
 // step-up lands here and goes back to where the person was.
 defineProps({
@@ -21,34 +25,31 @@ const submit = () => form.post('/user/confirm-password', { onFinish: () => form.
 <template>
   <Head :title="t.title" />
 
-  <main class="mx-auto max-w-sm p-8">
-    <h1 class="text-xl font-semibold">{{ t.title }}</h1>
-    <p class="mt-2 text-sm text-gray-600">{{ t.intro }}</p>
+  <PageBody width="narrow">
+    <PageHeader :title="t.title" :intro="t.intro" />
 
-    <form
-      class="mt-6 space-y-4"
-      method="post"
-      action="/user/confirm-password"
-      novalidate
-      @submit.prevent="submit"
-    >
-      <FormField
-        v-model="form.password"
-        :label="t.password"
-        name="password"
-        type="password"
-        autocomplete="current-password"
-        required
-        :error="form.errors.password"
-      />
-
-      <button
-        type="submit"
-        :disabled="form.processing"
-        class="w-full rounded bg-gray-900 px-3 py-2 text-white disabled:opacity-60"
+    <PagePanel :title="t.password">
+      <form
+        class="flex max-w-md flex-col gap-4"
+        method="post"
+        action="/user/confirm-password"
+        novalidate
+        @submit.prevent="submit"
       >
-        {{ t.submit }}
-      </button>
-    </form>
-  </main>
+        <FormField
+          v-model="form.password"
+          :label="t.password"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          required
+          :error="form.errors.password"
+        />
+
+        <div>
+          <Button type="submit" :disabled="form.processing">{{ t.submit }}</Button>
+        </div>
+      </form>
+    </PagePanel>
+  </PageBody>
 </template>

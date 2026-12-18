@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { reactive } from 'vue'
+import { h, reactive } from 'vue'
 import { mount, projectNav, settle } from './mount.js'
 
 const post = vi.fn()
@@ -11,6 +11,13 @@ const destroy = vi.fn()
 let form
 
 vi.mock('@inertiajs/vue3', () => ({
+  Link: {
+    props: { href: { type: String, default: '#' } },
+    setup:
+      (props, { slots }) =>
+      () =>
+        h('a', { href: props.href }, slots.default?.()),
+  },
   Head: { render: () => null },
   router: { delete: (...args) => destroy(...args) },
   useForm: (fields) => {

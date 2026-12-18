@@ -3,6 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ref } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
+import LabelledField from '@/Components/LabelledField.vue'
+import PageNotice from '@/Components/PageNotice.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PageHeader from '@/Components/PageHeader.vue'
+import { Button } from '@/Components/ui/button'
+import { Card } from '@/Components/ui/card'
+import { Input } from '@/Components/ui/input'
 
 defineProps({
   // Whether SPEC 8.13.4 obliges this person, as opposed to their enrolling by
@@ -113,112 +120,71 @@ function done() {
 <template>
   <Head :title="t.title" />
 
-  <main class="mx-auto max-w-xl p-8">
-    <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
+  <PageBody width="narrow">
+    <PageHeader :title="t.title" :intro="required ? undefined : t.optional" />
 
-    <p v-if="required" class="mt-3 rounded bg-amber-50 p-4 text-sm text-amber-900">
+    <PageNotice v-if="required" tone="warning" role="note">
       <!-- SPEC 8.13.4: "required above `project_writer`" — so the reason is
            knowable, and printing it saves one support conversation per person. -->
       {{ t.required_because }}
       <strong>{{ because.join(', ') || t.an_administrative_role }}</strong>.
       {{ installationWide ? t.required_installation : t.required_organisation }}
       {{ t.blocked_until_done }}
-    </p>
+    </PageNotice>
 
-    <p v-else class="mt-3 text-sm text-gray-600">
-      {{ t.optional }}
-    </p>
-
-    <p
-      v-if="enrolled"
-      class="mt-6 rounded bg-green-50 p-4 text-sm text-green-900"
-      data-testid="already-enrolled"
-    >
+    <PageNotice v-if="enrolled" tone="success" role="note" data-testid="already-enrolled">
       {{ t.already_enrolled }}
-    </p>
+    </PageNotice>
 
-    <section v-if="!enrolled" class="mt-8">
-      <button
-        v-if="!qr"
-        type="button"
-        class="rounded bg-gray-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-        :disabled="working"
-        data-testid="begin"
-        @click="begin"
-      >
+    <Card v-if="!enrolled" class="gap-4 p-5">
+      <Button v-if="!qr" type="button" :disabled="working" data-testid="begin" @click="begin">
         {{ t.start }}
-      </button>
+      </Button>
 
-      <div v-else-if="!recovery.length">
-        <p class="text-sm text-gray-600">
-          {{ t.scan }}
-        </p>
-
-        <!-- Fortify renders the SVG server-side; it carries no script. -->
-        <div class="mt-4 inline-block rounded border border-gray-200 p-4" v-html="qr" />
-
-        <p class="mt-3 text-xs text-gray-500">
+      <div v-else-if="!recovery.length" class="flex flex-col items-start gap-4">
+        <p class="text-sm">{{ t.scan }}</p>
+        <!--
+          Fortify renders the SVG server-side; it carries no script. On white
+          in both schemes: an authenticator reads dark squares on a light
+          ground, and a code drawn on the dark card does not scan.
+        -->
+        <!-- eslint-disable-next-line vue/no-v-html -->
+        <div class="rounded-md border bg-white p-4" v-html="qr" />
+        <p class="text-muted-foreground text-sm">
           {{ t.manual_key }}
-          <code class="font-mono">{{ secret }}</code>
+          <code class="text-foreground font-mono break-all">{{ secret }}</code>
         </p>
 
-        <form class="mt-6 flex items-end gap-3" @submit.prevent="confirm">
-          <label class="block text-sm">
-            <span class="text-gray-500">{{ t.code }}</span>
-            <input
+        <form class="flex flex-wrap items-end gap-3" @submit.prevent="confirm">
+          <LabelledField v-slot="{ field }" :label="t.code" class="w-40">
+            <Input
+              v-bind="field"
               v-model="code"
-              class="mt-1 w-32 rounded border border-gray-500 font-mono text-sm"
+              class="font-mono"
               inputmode="numeric"
               autocomplete="one-time-code"
               name="code"
             />
-          </label>
-
-          <button
-            type="submit"
-            class="rounded bg-gray-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-            :disabled="working || !code"
-            data-testid="confirm"
-          >
+          </LabelledField>
+          <Button type="submit" :disabled="working || !code" data-testid="confirm">
             {{ t.confirm }}
-          </button>
+          </Button>
         </form>
       </div>
 
-      <div v-else data-testid="recovery-codes">
-        <p role="status" class="rounded bg-green-50 p-4 text-sm text-green-900">
-          {{ t.enabled }}
-        </p>
-
+      <div v-else class="flex flex-col items-start gap-4" data-testid="recovery-codes">
+        <PageNotice tone="success">{{ t.enabled }}</PageNotice>
         <!-- 🛑 Shown once, and said to be shown once. A person who closes this
              without saving them has one route back in: an operator clearing
              the columns. -->
-        <p class="mt-6 text-sm text-gray-600">
-          {{ t.save_codes }}
-        </p>
-
-        <ul class="mt-3 grid grid-cols-2 gap-1 rounded bg-gray-50 p-4 font-mono text-xs">
-          <li v-for="entry in recovery" :key="entry">{{ entry }}</li>
+        <p class="text-sm">{{ t.save_codes }}</p>
+        <ul class="bg-muted grid w-full grid-cols-2 gap-1.5 rounded-md p-4 font-mono text-sm">
+          <li v-for="entry in recovery" :key="entry" class="break-all">{{ entry }}</li>
         </ul>
-
-        <button
-          type="button"
-          class="mt-6 rounded bg-gray-900 px-4 py-2 text-sm font-medium text-white"
-          data-testid="done"
-          @click="done"
-        >
-          {{ t.continue }}
-        </button>
+        <Button type="button" data-testid="done" @click="done">{{ t.continue }}</Button>
       </div>
-    </section>
+    </Card>
 
-    <p
-      v-if="error"
-      role="alert"
-      class="mt-6 rounded bg-red-50 p-4 text-sm text-red-900"
-      data-testid="error"
-    >
-      {{ error }}
-    </p>
-  </main>
+    <PageNotice v-if="error" tone="danger" role="alert" data-testid="error">{{ error }}</PageNotice>
+  </PageBody>
 </template>

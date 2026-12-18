@@ -15,11 +15,21 @@
 <script setup>
 import { Head, router, useForm, usePage } from '@inertiajs/vue3'
 import { computed } from 'vue'
-import CodedText from '../../Components/CodedText.vue'
-import ConfirmButton from '../../Components/ConfirmButton.vue'
-import FormField from '../../Components/FormField.vue'
-import ScrollTable from '../../Components/ScrollTable.vue'
-import { fill } from '../../messages.js'
+import CodedText from '@/Components/CodedText.vue'
+import ConfirmButton from '@/Components/ConfirmButton.vue'
+import FormField from '@/Components/FormField.vue'
+import LabelledField from '@/Components/LabelledField.vue'
+import PageNotice from '@/Components/PageNotice.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PageHeader from '@/Components/PageHeader.vue'
+import PagePanel from '@/Components/PagePanel.vue'
+import StatusBadge from '@/Components/StatusBadge.vue'
+import StatusLine from '@/Components/StatusLine.vue'
+import { Button } from '@/Components/ui/button'
+import { Input } from '@/Components/ui/input'
+import { NativeSelect } from '@/Components/ui/native-select'
+import { Table } from '@/Components/ui/table'
+import { fill } from '@/messages.js'
 
 const props = defineProps({
   organisation: { type: Object, required: true },
@@ -44,6 +54,9 @@ const errors = computed(() => usePage().props.errors ?? {})
 // A message chosen by a code. A code with no message shows as itself, so it is
 // seen rather than left blank.
 const message = (group, code) => props.t[group]?.[code] ?? code
+
+/* How a webhook's state looks. Its name, from the message file, says it in words. */
+const WEBHOOK_TONES = { provisioned: 'success', manual_required: 'warning', failed: 'danger' }
 
 const accountForm = useForm({
   provider: props.providers[0]?.id ?? '',
@@ -106,337 +119,324 @@ function setUpWebhook(repository, newSecret) {
 <template>
   <Head :title="fill(t.title, { organisation: organisation.name })" />
 
-  <main class="mx-auto max-w-4xl p-8">
-    <p>
-      <a :href="`${base}/projects`" class="text-sm underline">{{ t.projects }}</a>
-    </p>
-    <h1 class="mt-2 text-xl font-semibold">{{ t.heading }}</h1>
-    <p class="mt-1 text-sm text-gray-600">{{ t.intro }}</p>
+  <PageBody>
+    <PageHeader :title="t.heading" :intro="t.intro" />
 
-    <p
-      v-if="!builds_enabled"
-      class="mt-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
-      role="note"
-      data-testid="builds-off"
-    >
+    <PageNotice v-if="!builds_enabled" tone="warning" role="note" data-testid="builds-off">
       {{ t.builds_off }}
-    </p>
+    </PageNotice>
 
-    <p
-      v-if="status"
-      class="mt-4 rounded border border-green-300 bg-green-50 p-3 text-sm text-green-800"
-      role="status"
-      data-testid="status"
-    >
+    <PageNotice v-if="status" tone="success" data-testid="status">
       {{ message('statuses', status) }}
-    </p>
-    <p
+    </PageNotice>
+    <PageNotice
       v-if="errors.webhook || errors.account"
-      class="mt-4 text-sm text-red-700"
+      tone="danger"
       role="alert"
       data-testid="refusal"
     >
       {{ errors.webhook || errors.account }}
-    </p>
+    </PageNotice>
 
-    <section
+    <PagePanel
       v-if="webhook"
-      class="mt-6 rounded border border-amber-400 p-4 text-sm"
-      aria-labelledby="webhook-heading"
+      :title="fill(t.manual_heading, { name: webhook.repository })"
+      class="border-warning/60"
       data-testid="webhook-steps"
     >
-      <h2 id="webhook-heading" class="text-lg font-semibold">
-        {{ fill(t.manual_heading, { name: webhook.repository }) }}
-      </h2>
-      <p class="mt-1">{{ webhook.reason }}</p>
+      <p>{{ webhook.reason }}</p>
       <p class="mt-2">{{ t.manual_intro }}</p>
-      <dl class="mt-2 space-y-2">
-        <div>
-          <dt class="font-medium">{{ t.manual_url }}</dt>
-          <dd>
-            <code class="break-all">{{ webhook.url }}</code>
-          </dd>
-        </div>
-        <div>
-          <dt class="font-medium">{{ t.manual_type }}</dt>
-          <dd>
-            <code>{{ webhook.content_type }}</code>
-          </dd>
-        </div>
-        <div>
-          <dt class="font-medium">{{ t.manual_events }}</dt>
-          <dd v-if="webhook.events.length">
-            <code>{{ webhook.events.join(', ') }}</code>
-          </dd>
-          <dd v-else>{{ t.manual_events_generic }}</dd>
-        </div>
-        <div>
-          <dt class="font-medium">{{ t.manual_secret }}</dt>
-          <dd v-if="webhook.secret">
-            <code class="break-all" data-testid="webhook-secret">{{ webhook.secret }}</code>
-            <p class="text-gray-600">{{ t.manual_secret_once }}</p>
-          </dd>
-          <dd v-else>{{ t.manual_secret_kept }}</dd>
-        </div>
+      <dl
+        class="mt-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[minmax(9rem,auto)_1fr] [&_dd]:min-w-0 [&_dt]:font-semibold"
+      >
+        <dt>{{ t.manual_url }}</dt>
+        <dd>
+          <code class="font-mono break-all">{{ webhook.url }}</code>
+        </dd>
+        <dt>{{ t.manual_type }}</dt>
+        <dd>
+          <code class="font-mono">{{ webhook.content_type }}</code>
+        </dd>
+        <dt>{{ t.manual_events }}</dt>
+        <dd v-if="webhook.events.length">
+          <code class="font-mono">{{ webhook.events.join(', ') }}</code>
+        </dd>
+        <dd v-else>{{ t.manual_events_generic }}</dd>
+        <dt>{{ t.manual_secret }}</dt>
+        <dd v-if="webhook.secret">
+          <code class="font-mono break-all" data-testid="webhook-secret">{{ webhook.secret }}</code>
+          <p class="text-muted-foreground mt-1">{{ t.manual_secret_once }}</p>
+        </dd>
+        <dd v-else>{{ t.manual_secret_kept }}</dd>
       </dl>
-    </section>
+    </PagePanel>
 
-    <section class="mt-8" aria-labelledby="connected-heading">
-      <h2 id="connected-heading" class="text-lg font-semibold">{{ t.connected_heading }}</h2>
-      <ScrollTable v-if="repositories.length" :label="t.connected_heading">
-        <table class="mt-3 w-full text-left text-sm">
-          <thead>
-            <tr>
-              <th scope="col">{{ t.repository }}</th>
-              <th scope="col">{{ t.webhook }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="repository in repositories" :key="repository.id" class="align-top">
-              <th scope="row" class="py-2 pr-4 font-normal break-all">{{ repository.name }}</th>
-              <td class="space-x-2 py-2">
-                <span>{{ message('webhook_states', repository.webhook_state) }}</span>
-                <button
+    <PagePanel :title="t.connected_heading" flush>
+      <Table v-if="repositories.length" :label="t.connected_heading" class="min-w-[36rem]">
+        <thead>
+          <tr>
+            <th scope="col">{{ t.repository }}</th>
+            <th scope="col">{{ t.webhook }}</th>
+            <th scope="col">
+              <span class="sr-only">{{ t.actions }}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="repository in repositories" :key="repository.id">
+            <th scope="row" class="break-all">{{ repository.name }}</th>
+            <td>
+              <StatusLine :tone="WEBHOOK_TONES[repository.webhook_state] ?? 'neutral'">
+                {{ message('webhook_states', repository.webhook_state) }}
+              </StatusLine>
+            </td>
+            <td>
+              <span class="flex flex-wrap justify-end gap-2">
+                <Button
                   v-if="repository.webhook_state !== 'provisioned'"
                   type="button"
-                  class="underline"
+                  variant="outline"
+                  size="sm"
                   :aria-label="fill(t.set_up_named, { name: repository.name })"
                   @click="setUpWebhook(repository, false)"
                 >
                   {{ t.set_up }}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  class="underline"
+                  variant="outline"
+                  size="sm"
                   :aria-label="fill(t.new_secret_named, { name: repository.name })"
                   @click="setUpWebhook(repository, true)"
                 >
                   {{ t.new_secret }}
-                </button>
+                </Button>
+              </span>
+            </td>
+          </tr>
+        </tbody>
+      </Table>
+      <p v-else class="text-muted-foreground p-5 text-sm">{{ t.none_connected }}</p>
+    </PagePanel>
+
+    <PagePanel
+      v-if="browse"
+      :title="fill(t.browse_heading, { name: browsed?.name ?? '' })"
+      flush
+      data-testid="browse"
+    >
+      <!-- A plain GET form: the choice is in the address, so it can be reloaded. -->
+      <form :action="page" method="get" class="flex flex-wrap items-end gap-3 border-b p-5">
+        <input type="hidden" name="account" :value="browse.account" />
+        <LabelledField id="owner" v-slot="{ id }" :label="t.owner" class="min-w-0 flex-[0_1_20rem]">
+          <NativeSelect
+            v-if="browse.owners"
+            :id="id"
+            name="owner"
+            :model-value="browse.owner ?? ''"
+            :required="browse.needs_owner"
+          >
+            <option value="">{{ browse.needs_owner ? t.choose_owner : t.all_owners }}</option>
+            <option v-for="owner in browse.owners" :key="owner" :value="owner">
+              {{ owner }}
+            </option>
+          </NativeSelect>
+          <Input
+            v-else
+            :id="id"
+            name="owner"
+            :default-value="browse.owner ?? ''"
+            :required="browse.needs_owner"
+          />
+        </LabelledField>
+        <Button type="submit" variant="outline">{{ t.show }}</Button>
+      </form>
+
+      <div v-if="browse.refusal" class="p-5">
+        <PageNotice tone="danger" role="alert" data-testid="browse-refusal">{{
+          browse.refusal
+        }}</PageNotice>
+      </div>
+      <template v-else>
+        <Table
+          v-if="browse.repositories.length"
+          :label="fill(t.browse_heading, { name: browsed?.name ?? '' })"
+          class="min-w-[36rem]"
+        >
+          <tbody>
+            <tr v-for="repository in browse.repositories" :key="repository.id">
+              <th scope="row">
+                <span class="font-semibold break-all">{{ repository.name }}</span>
+                <span
+                  v-if="repository.description"
+                  class="text-muted-foreground block font-normal"
+                  >{{ repository.description }}</span
+                >
+              </th>
+              <td>
+                {{ repository.private ? t.private : t.public
+                }}<template v-if="repository.archived">, {{ t.archived }}</template>
+              </td>
+              <td class="text-right">
+                <StatusBadge v-if="repository.connected" tone="success">
+                  {{ t.connected_already }}
+                </StatusBadge>
+                <Button
+                  v-else
+                  type="button"
+                  size="sm"
+                  :aria-label="fill(t.connect_named, { name: repository.name })"
+                  @click="connectListed(repository)"
+                >
+                  {{ t.connect }}
+                </Button>
               </td>
             </tr>
           </tbody>
-        </table>
-      </ScrollTable>
-      <p v-else class="mt-2 text-sm text-gray-600">{{ t.none_connected }}</p>
-    </section>
-
-    <section v-if="browse" class="mt-8" aria-labelledby="browse-heading" data-testid="browse">
-      <h2 id="browse-heading" class="text-lg font-semibold">
-        {{ fill(t.browse_heading, { name: browsed?.name ?? '' }) }}
-      </h2>
-
-      <!-- A plain GET form: the choice is in the address, so it can be reloaded. -->
-      <form :action="page" method="get" class="mt-3 flex items-end gap-3 text-sm">
-        <input type="hidden" name="account" :value="browse.account" />
-        <label v-if="browse.owners" for="owner"
-          >{{ t.owner }}
-          <select
-            id="owner"
-            name="owner"
-            :required="browse.needs_owner"
-            class="mt-1 block rounded border border-gray-500 px-2 py-1"
-          >
-            <option value="">{{ browse.needs_owner ? t.choose_owner : t.all_owners }}</option>
-            <option
-              v-for="owner in browse.owners"
-              :key="owner"
-              :value="owner"
-              :selected="owner === browse.owner"
-            >
-              {{ owner }}
-            </option>
-          </select>
-        </label>
-        <label v-else for="owner"
-          >{{ t.owner }}
-          <input
-            id="owner"
-            name="owner"
-            :value="browse.owner"
-            :required="browse.needs_owner"
-            class="mt-1 block rounded border border-gray-500 px-2 py-1"
-          />
-        </label>
-        <button type="submit" class="rounded bg-gray-900 px-3 py-1 text-white">{{ t.show }}</button>
-      </form>
-
-      <p v-if="browse.refusal" class="mt-3 text-sm" role="alert" data-testid="browse-refusal">
-        {{ browse.refusal }}
-      </p>
-      <template v-else>
-        <ScrollTable
-          v-if="browse.repositories.length"
-          :label="fill(t.browse_heading, { name: browsed?.name ?? '' })"
+        </Table>
+        <p v-else class="text-muted-foreground p-5 text-sm">{{ t.none_listed }}</p>
+        <p
+          v-if="browse.left_out"
+          class="text-muted-foreground border-t px-5 py-3 text-sm"
+          data-testid="left-out"
         >
-          <table class="mt-3 w-full text-left text-sm">
-            <tbody>
-              <tr v-for="repository in browse.repositories" :key="repository.id" class="align-top">
-                <th scope="row" class="py-2 pr-4 font-medium">
-                  {{ repository.name }}
-                  <span v-if="repository.description" class="block font-normal text-gray-600">{{
-                    repository.description
-                  }}</span>
-                </th>
-                <td class="py-2 pr-4">
-                  {{ repository.private ? t.private : t.public
-                  }}<template v-if="repository.archived">, {{ t.archived }}</template>
-                </td>
-                <td class="py-2">
-                  <span v-if="repository.connected">{{ t.connected_already }}</span>
-                  <button
-                    v-else
-                    type="button"
-                    class="underline"
-                    :aria-label="fill(t.connect_named, { name: repository.name })"
-                    @click="connectListed(repository)"
-                  >
-                    {{ t.connect }}
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </ScrollTable>
-        <p v-else class="mt-3 text-sm text-gray-600">{{ t.none_listed }}</p>
-        <p v-if="browse.left_out" class="mt-2 text-sm text-gray-600" data-testid="left-out">
           {{ fill(t.left_out, { count: browse.left_out }) }}
         </p>
-        <p v-if="browse.next" class="mt-2 text-sm">
-          <a :href="nextPage" class="underline" data-testid="next-page">{{ t.next_page }}</a>
+        <p v-if="browse.next" class="border-t px-5 py-3">
+          <Button as-child variant="outline" size="sm">
+            <a :href="nextPage" data-testid="next-page">{{ t.next_page }}</a>
+          </Button>
         </p>
       </template>
-    </section>
+    </PagePanel>
 
-    <section class="mt-8" aria-labelledby="address-heading">
-      <h2 id="address-heading" class="text-lg font-semibold">{{ t.by_address }}</h2>
-      <form
-        class="mt-3 space-y-3 rounded border p-4"
-        data-testid="address-form"
-        @submit.prevent="connectByAddress"
+    <div class="flex flex-wrap items-start gap-6">
+      <PagePanel
+        :title="t.connections"
+        :intro="t.connections_intro"
+        flush
+        class="min-w-0 flex-[3_1_26rem]"
       >
-        <FormField
-          v-model="addressForm.url"
-          :label="t.address"
-          name="url"
-          required
-          :error="addressForm.errors.url || errors.url"
-        />
-        <p class="text-sm text-gray-600"><CodedText :text="t.address_help" /></p>
-        <div>
-          <label for="account" class="block text-sm font-medium">{{ t.account }}</label>
-          <select
-            id="account"
-            v-model="addressForm.account"
-            name="account"
-            class="mt-1 block w-full rounded border border-gray-500 px-3 py-2"
+        <ul v-if="accounts.length" class="divide-y text-sm">
+          <li
+            v-for="account in accounts"
+            :key="account.id"
+            class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3"
           >
-            <option value="">{{ t.no_account }}</option>
-            <option v-for="account in accounts" :key="account.id" :value="account.id">
-              {{ account.name }} ({{ account.host }})
-            </option>
-          </select>
-        </div>
-        <button
-          type="submit"
-          class="rounded bg-gray-900 px-3 py-1 text-white"
-          :disabled="addressForm.processing"
+            <span class="flex min-w-0 flex-col">
+              <span class="font-semibold break-words">{{ account.name }}</span>
+              <span class="text-muted-foreground break-all">{{ account.host }}</span>
+            </span>
+            <span class="flex flex-wrap gap-2">
+              <Button v-if="account.can_browse" as-child variant="outline" size="sm">
+                <a
+                  :href="`${page}?account=${account.id}`"
+                  :aria-label="fill(t.browse_named, { name: account.name })"
+                  >{{ t.browse }}</a
+                >
+              </Button>
+              <ConfirmButton
+                :label="t.remove"
+                :question="fill(t.remove_question, { name: account.name })"
+                :cancel="t.cancel"
+                :aria-label="fill(t.remove_named, { name: account.name })"
+                @confirm="removeAccount(account)"
+              />
+            </span>
+          </li>
+        </ul>
+        <p v-else class="text-muted-foreground p-5 text-sm">{{ t.no_connections }}</p>
+
+        <form
+          class="flex flex-col gap-4 border-t p-5"
+          data-testid="account-form"
+          @submit.prevent="addAccount"
         >
-          {{ t.connect }}
-        </button>
-      </form>
-    </section>
-
-    <section class="mt-8" aria-labelledby="accounts-heading">
-      <h2 id="accounts-heading" class="text-lg font-semibold">{{ t.connections }}</h2>
-      <p class="mt-1 text-sm text-gray-600">{{ t.connections_intro }}</p>
-
-      <ul v-if="accounts.length" class="mt-3 divide-y text-sm">
-        <li v-for="account in accounts" :key="account.id" class="space-x-3 py-2">
-          <span class="font-medium">{{ account.name }}</span>
-          <span class="text-gray-600">{{ account.host }}</span>
-          <a
-            v-if="account.can_browse"
-            :href="`${page}?account=${account.id}`"
-            :aria-label="fill(t.browse_named, { name: account.name })"
-            class="underline"
-            >{{ t.browse }}</a
-          >
-          <ConfirmButton
-            class="text-red-700 underline"
-            :label="t.remove"
-            :question="fill(t.remove_question, { name: account.name })"
-            :cancel="t.cancel"
-            :aria-label="fill(t.remove_named, { name: account.name })"
-            @confirm="removeAccount(account)"
-          />
-        </li>
-      </ul>
-      <p v-else class="mt-2 text-sm text-gray-600">{{ t.no_connections }}</p>
-
-      <form
-        class="mt-4 space-y-3 rounded border p-4"
-        data-testid="account-form"
-        @submit.prevent="addAccount"
-      >
-        <div>
-          <label for="provider" class="block text-sm font-medium">{{ t.provider }}</label>
-          <select
-            id="provider"
-            v-model="accountForm.provider"
-            name="provider"
-            aria-describedby="token-help"
-            class="mt-1 block w-full rounded border border-gray-500 px-3 py-2"
-          >
-            <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name }}</option>
-          </select>
-        </div>
-        <p id="token-help" class="text-sm text-gray-600">
-          <CodedText :text="String(message('token_help', accountForm.provider))" />
-        </p>
-        <template v-if="asksForHost">
+          <LabelledField id="provider" v-slot="{ id }" :label="t.provider">
+            <NativeSelect
+              :id="id"
+              v-model="accountForm.provider"
+              name="provider"
+              aria-describedby="token-help"
+            >
+              <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name }}</option>
+            </NativeSelect>
+          </LabelledField>
+          <p id="token-help" class="text-muted-foreground text-sm [&_code]:font-mono">
+            <CodedText :text="String(message('token_help', accountForm.provider))" />
+          </p>
+          <template v-if="asksForHost">
+            <FormField
+              v-model="accountForm.host"
+              :label="t.host"
+              name="host"
+              :placeholder="provider.usual_host ?? undefined"
+              :required="!provider.usual_host"
+              :error="accountForm.errors.host"
+            />
+            <p class="text-muted-foreground text-sm [&_code]:font-mono">
+              <CodedText :text="t.host_help" />
+            </p>
+          </template>
           <FormField
-            v-model="accountForm.host"
-            :label="t.host"
-            name="host"
-            :placeholder="provider.usual_host ?? undefined"
-            :required="!provider.usual_host"
-            :error="accountForm.errors.host"
+            v-model="accountForm.name"
+            :label="t.name"
+            name="name"
+            required
+            maxlength="120"
+            :error="accountForm.errors.name"
           />
-          <p class="text-sm text-gray-600"><CodedText :text="t.host_help" /></p>
-        </template>
-        <FormField
-          v-model="accountForm.name"
-          :label="t.name"
-          name="name"
-          required
-          maxlength="120"
-          :error="accountForm.errors.name"
-        />
-        <FormField
-          v-model="accountForm.token"
-          :label="t.token"
-          name="token"
-          type="password"
-          autocomplete="off"
-          required
-          :error="accountForm.errors.token"
-        />
-        <FormField
-          v-model="accountForm.username"
-          :label="t.username"
-          name="username"
-          autocomplete="off"
-          :error="accountForm.errors.username"
-        />
-        <button
-          type="submit"
-          class="rounded bg-gray-900 px-3 py-1 text-white"
-          :disabled="accountForm.processing"
+          <FormField
+            v-model="accountForm.token"
+            :label="t.token"
+            name="token"
+            type="password"
+            autocomplete="off"
+            required
+            :error="accountForm.errors.token"
+          />
+          <FormField
+            v-model="accountForm.username"
+            :label="t.username"
+            name="username"
+            autocomplete="off"
+            :error="accountForm.errors.username"
+          />
+          <div>
+            <Button type="submit" :disabled="accountForm.processing">{{ t.add_connection }}</Button>
+          </div>
+        </form>
+      </PagePanel>
+
+      <PagePanel :title="t.by_address" class="min-w-0 flex-[2_1_22rem]">
+        <form
+          class="flex flex-col gap-4"
+          data-testid="address-form"
+          @submit.prevent="connectByAddress"
         >
-          {{ t.add_connection }}
-        </button>
-      </form>
-    </section>
-  </main>
+          <FormField
+            v-model="addressForm.url"
+            :label="t.address"
+            name="url"
+            required
+            :error="addressForm.errors.url || errors.url"
+          />
+          <p class="text-muted-foreground text-sm [&_code]:font-mono">
+            <CodedText :text="t.address_help" />
+          </p>
+          <LabelledField id="account" v-slot="{ id }" :label="t.account">
+            <NativeSelect :id="id" v-model="addressForm.account" name="account">
+              <option value="">{{ t.no_account }}</option>
+              <option v-for="account in accounts" :key="account.id" :value="account.id">
+                {{ account.name }} ({{ account.host }})
+              </option>
+            </NativeSelect>
+          </LabelledField>
+          <div>
+            <Button type="submit" :disabled="addressForm.processing">{{ t.connect }}</Button>
+          </div>
+        </form>
+      </PagePanel>
+    </div>
+  </PageBody>
 </template>

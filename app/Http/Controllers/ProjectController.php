@@ -16,6 +16,7 @@ use App\Http\Middleware\ResolveOrganisation;
 use App\Models\BreakGlassGrant;
 use App\Models\Organisation;
 use App\Models\Project;
+use App\Models\ProjectVersion;
 use App\Models\User;
 use App\Projects\ProjectNavigation;
 use Illuminate\Http\Request;
@@ -51,6 +52,22 @@ final class ProjectController
         // scope being global rather than a trait method people remember.
         $projects = Project::query()->orderBy('slug')->get();
 
+        // §12.1: the gate is the only call site. Decided once per project,
+        // here, so the list and each row's link cannot disagree.
+        $user = $request->user();
+        $viewable = $projects
+            ->filter(fn (Project $project): bool => $user?->can(Capability::ProjectView->value, $project) === true)
+            ->map(fn (Project $project): string => $project->id)
+            ->values()
+            ->all();
+
+        // One query for every default version's name, not one per row.
+        /** @var array<string, string> $defaults */
+        $defaults = ProjectVersion::query()
+            ->whereIn('id', $projects->pluck('default_version_id')->filter()->all())
+            ->pluck('slug', 'id')
+            ->all();
+
         return Inertia::render('Projects/Index', [
             'organisation' => ['slug' => $organisation->slug, 'name' => $organisation->name],
             'projects' => $projects->map(fn (Project $project): array => [
@@ -58,13 +75,21 @@ final class ProjectController
                 'slug' => $project->slug,
                 'name' => $project->name,
                 'visibility' => $project->visibility->value,
+                // RM-323: whether the row is a way in. The list names every
+                // project in the organisation, as it always has, and the
+                // project page answers 404 to somebody who may not view it,
+                // so a row that linked there was a door that did not open.
+                'can_open' => in_array($project->id, $viewable, true),
+                'default_version' => in_array($project->id, $viewable, true)
+                    ? ($defaults[$project->default_version_id ?? ''] ?? null)
+                    : null,
             ])->all(),
             'can_manage_repositories' => $request->user()?->can(
                 Capability::OrganisationRepositoryManage->value,
                 $organisation->id,
             ) === true,
             // §9.5.2: the page's copy comes from the message file (RM-71).
-            't' => __('dashboard.projects'),
+            't' => [...(array) __('dashboard.projects'), 'level_names' => __('dashboard.project.level_names')],
         ]);
     }
 
@@ -138,7 +163,9 @@ final class ProjectController
             // §8.12.20's break-glass control (RM-239), for installation owners only.
             'breakGlass' => $this->breakGlassFor($request->user(), $project),
             // §9.5.2: the page's copy comes from the message file (RM-71).
-            't' => __('dashboard.project'),
+            // The build states are the overview's: one set of names for a state,
+            // wherever it is shown (RM-323).
+            't' => [...(array) __('dashboard.project'), 'states' => __('dashboard.overview.states')],
         ]);
     }
 

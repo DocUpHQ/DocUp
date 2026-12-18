@@ -3,10 +3,22 @@
 // SPDX-License-Identifier: Apache-2.0
 import { computed, reactive, ref } from 'vue'
 import { Head, router, usePage } from '@inertiajs/vue3'
-import CodedText from '../../Components/CodedText.vue'
-import { fill, refusalLang } from '../../messages.js'
-import ProjectNav from '../../Components/ProjectNav.vue'
-import ScrollTable from '../../Components/ScrollTable.vue'
+import { Eye, Upload } from '@lucide/vue'
+import CheckField from '@/Components/CheckField.vue'
+import CodedText from '@/Components/CodedText.vue'
+import LabelledField from '@/Components/LabelledField.vue'
+import PageNotice from '@/Components/PageNotice.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PageHeader from '@/Components/PageHeader.vue'
+import PagePanel from '@/Components/PagePanel.vue'
+import ProjectFrame from '@/Components/ProjectFrame.vue'
+import StatusBadge from '@/Components/StatusBadge.vue'
+import { Button } from '@/Components/ui/button'
+import { Input } from '@/Components/ui/input'
+import { NativeSelect } from '@/Components/ui/native-select'
+import { Table } from '@/Components/ui/table'
+import { Textarea } from '@/Components/ui/textarea'
+import { fill, refusalLang } from '@/messages.js'
 
 // 🛑 SPEC 8.14.6's draft, preview and publish, and SPEC 8.14.11's upload (RM-19,
 // D1-01). Every rule is the server's: a draft is validated when it is
@@ -40,7 +52,20 @@ const draft = reactive({
 const publishing = reactive({ override_contrast: false, reason: '' })
 
 const upload = reactive({ kind: props.asset_kinds[0] ?? 'logo', label: '' })
+// The file chosen, kept when it is chosen: the field is the kit's, so the page
+// holds no reference to the element behind it.
 const file = ref(null)
+
+function chooseFile(event) {
+  file.value = event.target.files?.[0] ?? null
+}
+
+/*
+ * How a revision's state and its contrast verdict look. The words are the
+ * server's own identifiers, shown as they are stored.
+ */
+const STATE_TONES = { published: 'success', draft: 'info' }
+const VERDICT_TONES = { pass: 'success', warn: 'warning', refuse: 'danger' }
 
 // The page's own path, as the analytics screen explains: the organisation and
 // project segments are already in the address bar, and rebuilding them here is
@@ -72,7 +97,7 @@ function publish(revisionId) {
 function sendUpload() {
   router.post(
     `${base()}/assets`,
-    { ...upload, file: file.value?.files?.[0] ?? null },
+    { ...upload, file: file.value },
     { forceFormData: true, preserveScroll: true },
   )
 }
@@ -93,195 +118,89 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
 <template>
   <Head :title="`${t.title} — ${project.name}`" />
 
-  <ProjectNav :nav="nav" />
+  <ProjectFrame :nav="nav" />
 
-  <main class="mx-auto max-w-5xl p-8">
-    <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
-    <p class="mt-2 text-sm text-gray-600">
-      {{ t.intro_before }} <strong>{{ project.name }}</strong>. {{ t.intro_after }}
-    </p>
+  <PageBody>
+    <PageHeader :title="t.title" :intro="`${t.intro_before} ${project.name}. ${t.intro_after}`" />
 
-    <p
-      v-if="status"
-      class="mt-4 rounded border border-green-300 bg-green-50 p-3 text-sm text-green-900"
-      role="status"
-      data-testid="theme-status"
-    >
-      {{ status }}
-    </p>
+    <PageNotice v-if="status" tone="success" data-testid="theme-status">{{ status }}</PageNotice>
 
-    <!-- ───────────────────────────────────────────── SPEC 8.14.6's draft -->
-    <section class="mt-8" data-testid="theme-draft">
-      <h2 class="text-lg font-medium">{{ t.draft }}</h2>
-      <form class="mt-4 space-y-3" @submit.prevent="saveDraft">
-        <label class="block text-sm" for="theme-tokens">
-          <strong>{{ t.tokens }}</strong>
-          <span class="block text-gray-600">
-            <CodedText :text="t.tokens_help" />
-          </span>
-        </label>
-        <textarea
-          id="theme-tokens"
-          v-model="draft.tokens"
-          rows="12"
-          class="w-full rounded border border-gray-500 p-2 font-mono text-sm"
-          :aria-invalid="errors.tokens ? 'true' : 'false'"
-          :aria-describedby="errors.tokens ? 'theme-tokens-error' : undefined"
-          spellcheck="false"
-        ></textarea>
-        <p
-          v-if="errors.tokens"
-          :lang="refusalLang(errors.tokens)"
-          id="theme-tokens-error"
-          role="alert"
-          class="text-sm text-red-700"
-          data-testid="theme-tokens-error"
-        >
-          {{ errors.tokens }}
-        </p>
+    <div class="flex flex-wrap items-start gap-6">
+      <!-- ───────────────────────────────────────────── SPEC 8.14.6's draft -->
+      <PagePanel :title="t.draft" class="min-w-0 flex-[3_1_30rem]" data-testid="theme-draft">
+        <form class="flex flex-col gap-4" @submit.prevent="saveDraft">
+          <LabelledField id="theme-tokens" v-slot="{ id }" :label="t.tokens">
+            <p id="theme-tokens-help" class="text-muted-foreground text-sm [&_code]:font-mono">
+              <CodedText :text="t.tokens_help" />
+            </p>
+            <Textarea
+              :id="id"
+              v-model="draft.tokens"
+              rows="12"
+              class="font-mono"
+              :aria-invalid="errors.tokens ? 'true' : 'false'"
+              :aria-describedby="
+                errors.tokens ? 'theme-tokens-help theme-tokens-error' : 'theme-tokens-help'
+              "
+              spellcheck="false"
+            />
+            <p
+              v-if="errors.tokens"
+              id="theme-tokens-error"
+              :lang="refusalLang(errors.tokens)"
+              role="alert"
+              class="text-destructive text-sm"
+              data-testid="theme-tokens-error"
+            >
+              {{ errors.tokens }}
+            </p>
+          </LabelledField>
 
-        <label class="block text-sm" for="theme-version">
-          <strong>{{ t.preview_version }}</strong>
-        </label>
-        <select
-          id="theme-version"
-          v-model="draft.version"
-          class="rounded border border-gray-500 p-1 text-sm"
-        >
-          <option
-            v-for="version in versions"
-            :key="`${version.language}/${version.slug}`"
-            :value="version.slug"
+          <LabelledField
+            id="theme-version"
+            v-slot="{ id }"
+            :label="t.preview_version"
+            class="max-w-xs"
           >
-            {{ version.slug }} ({{ version.language }})
-          </option>
-        </select>
+            <NativeSelect :id="id" v-model="draft.version">
+              <option
+                v-for="version in versions"
+                :key="`${version.language}/${version.slug}`"
+                :value="version.slug"
+              >
+                {{ version.slug }} ({{ version.language }})
+              </option>
+            </NativeSelect>
+          </LabelledField>
 
-        <details class="text-sm text-gray-600">
-          <summary>{{ t.token_names }}</summary>
-          <p class="mt-2 font-mono text-xs">{{ token_names.join(', ') }}</p>
-        </details>
+          <details class="text-sm">
+            <summary
+              class="text-primary focus-visible:outline-ring inline-flex min-h-11 cursor-pointer items-center font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              {{ t.token_names }}
+            </summary>
+            <p class="bg-muted mt-1 rounded-md p-3 font-mono text-xs break-words">
+              {{ token_names.join(', ') }}
+            </p>
+          </details>
 
-        <button
-          type="submit"
-          class="rounded bg-gray-900 px-3 py-1.5 text-sm font-medium text-white"
-          data-testid="save-draft"
-        >
-          {{ t.save_draft }}
-        </button>
-      </form>
-    </section>
+          <div>
+            <Button type="submit" data-testid="save-draft">{{ t.save_draft }}</Button>
+          </div>
+        </form>
+      </PagePanel>
 
-    <!-- ─────────────────────────────────────────── SPEC 8.14.6's preview -->
-    <section v-if="preview" class="mt-10" data-testid="theme-preview">
-      <h2 class="text-lg font-medium">
-        {{ t.preview_title
-        }}<span v-if="preview.version">
-          {{ fill(t.preview_on, { version: preview.version }) }}</span
-        >
-      </h2>
-      <p class="mt-1 text-sm text-gray-600">
-        {{ t.stylesheet }}
-        <a :href="preview.branding.theme.stylesheet" class="underline">{{
-          preview.branding.theme.stylesheet
-        }}</a>
-      </p>
-
-      <div
-        class="mt-4 flex items-center gap-3 rounded p-3 text-sm"
-        :style="{
-          background: previewColour('color.surface.page') ?? 'transparent',
-          color: previewColour('color.text.primary') ?? 'inherit',
-        }"
-        data-testid="theme-swatch"
+      <!-- ────────────────────────────────────────────────────── revisions -->
+      <PagePanel
+        :title="t.revisions"
+        flush
+        class="min-w-0 flex-[2_1_24rem]"
+        data-testid="theme-revisions"
       >
-        <span class="font-semibold">{{ previewColour('brand.name') ?? project.name }}</span>
-        <span
-          class="rounded px-2 py-1"
-          :style="{
-            background: previewColour('color.brand.primary') ?? 'transparent',
-            color: previewColour('color.brand.on-primary') ?? 'inherit',
-          }"
-        >
-          {{ t.primary }}
-        </span>
-      </div>
-
-      <ScrollTable :label="t.resolved_tokens">
-        <table class="mt-4 w-full text-left text-sm">
-          <caption class="sr-only">
-            {{
-              t.resolved_tokens
-            }}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col" class="py-1">{{ t.col_token }}</th>
-              <th scope="col" class="py-1">{{ t.col_light }}</th>
-              <th scope="col" class="py-1">{{ t.col_dark }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in previewRows" :key="row.name" class="border-t border-gray-200">
-              <td class="py-1 font-mono">{{ row.name }}</td>
-              <td class="py-1 font-mono">{{ row.light }}</td>
-              <td class="py-1 font-mono">{{ row.dark }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </ScrollTable>
-
-      <form
-        v-if="preview.state === 'draft'"
-        class="mt-4 space-y-3"
-        @submit.prevent="publish(preview.revision)"
-      >
-        <label class="flex items-start gap-3 text-sm">
-          <input v-model="publishing.override_contrast" type="checkbox" class="mt-1" />
-          <span>
-            <strong>{{ t.override_contrast }}</strong>
-            <span class="block text-gray-600">
-              {{ t.override_help }}
-            </span>
-          </span>
-        </label>
-        <label v-if="publishing.override_contrast" class="block text-sm" for="theme-reason">
-          <strong>{{ t.reason }}</strong>
-        </label>
-        <input
-          v-if="publishing.override_contrast"
-          id="theme-reason"
-          v-model="publishing.reason"
-          type="text"
-          class="w-full rounded border border-gray-500 p-1 text-sm"
-        />
-        <p
-          v-if="errors.publish"
-          :lang="refusalLang(errors.publish)"
-          role="alert"
-          class="text-sm text-red-700"
-          data-testid="theme-publish-error"
-        >
-          {{ errors.publish }}
+        <p v-if="revisions.length === 0" class="text-muted-foreground p-5 text-sm">
+          {{ t.no_revisions }}
         </p>
-        <button
-          type="submit"
-          class="rounded bg-gray-900 px-3 py-1.5 text-sm font-medium text-white"
-          data-testid="publish-revision"
-        >
-          {{ t.publish }}
-        </button>
-      </form>
-    </section>
-
-    <!-- ────────────────────────────────────────────────────── revisions -->
-    <section class="mt-10" data-testid="theme-revisions">
-      <h2 class="text-lg font-medium">{{ t.revisions }}</h2>
-      <p v-if="revisions.length === 0" class="mt-2 text-sm text-gray-600">
-        {{ t.no_revisions }}
-      </p>
-      <ScrollTable v-else :label="t.revisions">
-        <table class="mt-4 w-full text-left text-sm">
+        <Table v-else :label="t.revisions" class="min-w-[24rem]">
           <caption class="sr-only">
             {{
               t.revisions_caption
@@ -289,91 +208,201 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
           </caption>
           <thead>
             <tr>
-              <th scope="col" class="py-1">{{ t.col_revision }}</th>
-              <th scope="col" class="py-1">{{ t.col_state }}</th>
-              <th scope="col" class="py-1">{{ t.col_contrast }}</th>
-              <th scope="col" class="py-1">
+              <th scope="col">{{ t.col_revision }}</th>
+              <th scope="col">{{ t.col_state }}</th>
+              <th scope="col">{{ t.col_contrast }}</th>
+              <th scope="col">
                 <span class="sr-only">{{ t.col_actions }}</span>
               </th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="revision in revisions" :key="revision.id" class="border-t border-gray-200">
-              <td class="py-1">{{ revision.revision_number }}</td>
-              <td class="py-1">{{ revision.state }}</td>
-              <td class="py-1">
-                {{ revision.contrast_verdict
-                }}<span v-if="revision.contrast_override"> {{ t.overridden }}</span>
+            <tr v-for="revision in revisions" :key="revision.id">
+              <td class="tabular-nums">{{ revision.revision_number }}</td>
+              <td>
+                <StatusBadge :tone="STATE_TONES[revision.state] ?? 'neutral'" :icon="false">
+                  {{ revision.state }}
+                </StatusBadge>
               </td>
-              <td class="py-1">
-                <button
+              <td>
+                <StatusBadge
+                  v-if="revision.contrast_verdict"
+                  :tone="VERDICT_TONES[revision.contrast_verdict] ?? 'neutral'"
+                >
+                  {{ revision.contrast_verdict
+                  }}<template v-if="revision.contrast_override"> {{ t.overridden }}</template>
+                </StatusBadge>
+              </td>
+              <td class="text-right">
+                <Button
                   type="button"
-                  class="underline"
+                  variant="outline"
+                  size="sm"
                   @click="previewOn(revision.id, draft.version)"
                 >
+                  <Eye aria-hidden="true" />
                   {{ t.preview }}
-                </button>
+                  <span class="sr-only">{{ revision.revision_number }}</span>
+                </Button>
               </td>
             </tr>
           </tbody>
-        </table>
-      </ScrollTable>
-    </section>
+        </Table>
+      </PagePanel>
+    </div>
+
+    <!-- ─────────────────────────────────────────── SPEC 8.14.6's preview -->
+    <PagePanel
+      v-if="preview"
+      :title="
+        preview.version
+          ? `${t.preview_title} ${fill(t.preview_on, { version: preview.version })}`
+          : t.preview_title
+      "
+      flush
+      data-testid="theme-preview"
+    >
+      <template #intro>
+        {{ t.stylesheet }}
+        <a
+          :href="preview.branding.theme.stylesheet"
+          class="text-primary break-all underline underline-offset-4"
+          >{{ preview.branding.theme.stylesheet }}</a
+        >
+      </template>
+
+      <div class="p-5">
+        <div
+          class="flex flex-wrap items-center gap-3 rounded-md border p-4 text-sm"
+          :style="{
+            background: previewColour('color.surface.page') ?? 'transparent',
+            color: previewColour('color.text.primary') ?? 'inherit',
+          }"
+          data-testid="theme-swatch"
+        >
+          <span class="font-semibold">{{ previewColour('brand.name') ?? project.name }}</span>
+          <span
+            class="rounded-md px-3 py-1.5 font-semibold"
+            :style="{
+              background: previewColour('color.brand.primary') ?? 'transparent',
+              color: previewColour('color.brand.on-primary') ?? 'inherit',
+            }"
+          >
+            {{ t.primary }}
+          </span>
+        </div>
+      </div>
+
+      <div class="border-t">
+        <Table :label="t.resolved_tokens" class="min-w-[32rem]">
+          <caption class="sr-only">
+            {{
+              t.resolved_tokens
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{{ t.col_token }}</th>
+              <th scope="col">{{ t.col_light }}</th>
+              <th scope="col">{{ t.col_dark }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in previewRows" :key="row.name">
+              <td class="font-mono">{{ row.name }}</td>
+              <td class="font-mono break-all">{{ row.light }}</td>
+              <td class="font-mono break-all">{{ row.dark }}</td>
+            </tr>
+          </tbody>
+        </Table>
+      </div>
+
+      <form
+        v-if="preview.state === 'draft'"
+        class="flex flex-col gap-4 border-t p-5"
+        @submit.prevent="publish(preview.revision)"
+      >
+        <CheckField v-model="publishing.override_contrast" :help="t.override_help">
+          {{ t.override_contrast }}
+        </CheckField>
+        <LabelledField
+          v-if="publishing.override_contrast"
+          id="theme-reason"
+          v-slot="{ id }"
+          :label="t.reason"
+          class="max-w-xl"
+        >
+          <Input :id="id" v-model="publishing.reason" type="text" />
+        </LabelledField>
+        <p
+          v-if="errors.publish"
+          :lang="refusalLang(errors.publish)"
+          role="alert"
+          class="text-destructive text-sm"
+          data-testid="theme-publish-error"
+        >
+          {{ errors.publish }}
+        </p>
+        <div>
+          <Button type="submit" data-testid="publish-revision">{{ t.publish }}</Button>
+        </div>
+      </form>
+    </PagePanel>
 
     <!-- ───────────────────────────────────────────── SPEC 8.14.11's upload -->
-    <section class="mt-10" data-testid="theme-assets">
-      <h2 class="text-lg font-medium">{{ t.assets }}</h2>
-      <p class="mt-2 text-sm text-gray-600">
-        {{ t.assets_intro }}
-      </p>
-      <form class="mt-4 flex flex-wrap items-end gap-3" @submit.prevent="sendUpload">
-        <label class="text-sm" for="asset-kind">
-          <strong class="block">{{ t.kind }}</strong>
-          <select id="asset-kind" v-model="upload.kind" class="rounded border border-gray-500 p-1">
-            <option v-for="kind in asset_kinds" :key="kind" :value="kind">{{ kind }}</option>
-          </select>
-        </label>
-        <label class="text-sm" for="asset-label">
-          <strong class="block">{{ t.label }}</strong>
-          <input
-            id="asset-label"
-            v-model="upload.label"
-            type="text"
-            class="rounded border border-gray-500 p-1"
-          />
-        </label>
-        <label class="max-w-full text-sm" for="asset-file">
-          <strong class="block">{{ t.file }}</strong>
-          <input
-            id="asset-file"
-            ref="file"
-            type="file"
-            class="max-w-full rounded border border-gray-500 p-1"
-          />
-        </label>
-        <button
-          type="submit"
-          class="rounded bg-gray-900 px-3 py-1.5 text-sm font-medium text-white"
-          data-testid="upload-asset"
+    <PagePanel :title="t.assets" :intro="t.assets_intro" data-testid="theme-assets">
+      <form class="flex flex-wrap items-end gap-4" @submit.prevent="sendUpload">
+        <LabelledField
+          id="asset-kind"
+          v-slot="{ id }"
+          :label="t.kind"
+          class="min-w-0 flex-[1_1_9rem]"
         >
+          <NativeSelect :id="id" v-model="upload.kind">
+            <option v-for="kind in asset_kinds" :key="kind" :value="kind">{{ kind }}</option>
+          </NativeSelect>
+        </LabelledField>
+        <LabelledField
+          id="asset-label"
+          v-slot="{ id }"
+          :label="t.label"
+          class="min-w-0 flex-[2_1_12rem]"
+        >
+          <Input :id="id" v-model="upload.label" type="text" />
+        </LabelledField>
+        <LabelledField
+          id="asset-file"
+          v-slot="{ id }"
+          :label="t.file"
+          class="min-w-0 flex-[2_1_14rem]"
+        >
+          <Input :id="id" type="file" class="py-2" @change="chooseFile" />
+        </LabelledField>
+        <Button type="submit" data-testid="upload-asset">
+          <Upload aria-hidden="true" />
           {{ t.upload }}
-        </button>
+        </Button>
       </form>
       <p
         v-if="errors.file"
         :lang="refusalLang(errors.file)"
         role="alert"
-        class="mt-2 text-sm text-red-700"
+        class="text-destructive mt-3 text-sm"
         data-testid="theme-file-error"
       >
         {{ errors.file }}
       </p>
-      <ul class="mt-4 space-y-1 text-sm">
-        <li v-for="asset in assets" :key="asset.id">
-          <strong>{{ asset.label }}</strong> — {{ asset.kind }}, {{ asset.media_type }},
-          <code>{{ asset.content_hash }}</code>
+      <ul v-if="assets.length" class="mt-5 divide-y rounded-md border text-sm">
+        <li
+          v-for="asset in assets"
+          :key="asset.id"
+          class="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5"
+        >
+          <strong class="font-semibold">{{ asset.label }}</strong>
+          <span class="text-muted-foreground">{{ asset.kind }}, {{ asset.media_type }}</span>
+          <code class="font-mono text-xs break-all">{{ asset.content_hash }}</code>
         </li>
       </ul>
-    </section>
-  </main>
+    </PagePanel>
+  </PageBody>
 </template>

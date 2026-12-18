@@ -1,76 +1,144 @@
-<script setup>
-// SPDX-FileCopyrightText: 2026 The DocUp contributors
-// SPDX-License-Identifier: Apache-2.0
+<!--
+  SPDX-FileCopyrightText: 2026 The DocUp contributors
+  SPDX-License-Identifier: Apache-2.0
 
-import { Head, Link } from '@inertiajs/vue3'
-//
-// An organisation's projects, inside the application shell (RM-318). Branding
-// is a closed token registry (SPEC 8.14), so the page uses the shell's own
-// neutral palette and nothing invented beside it.
-defineProps({
+  An organisation's projects (RM-318, rebuilt on the kit by RM-323; §17 P48).
+
+  🛑 Why the whole row opens the project. The first list drew each project as
+  a card that lit up under the pointer, and only the name inside it was a
+  link: the maintainer clicked a card and nothing happened. Here the name and
+  "Open" are real links, for a keyboard and a screen reader, and a click
+  anywhere else on the row follows the same link.
+
+  🛑 A project this person may not view is listed, as it always was, and is
+  not a link: its page answers 404 to them, and a door that does not open is
+  worse than no door. The controller decides `can_open` with the same
+  capability the project page checks.
+-->
+<script setup>
+import { Head, Link, router } from '@inertiajs/vue3'
+import { ChevronRight, GitBranch, Globe, Lock, UserRound, Users } from '@lucide/vue'
+import NameMonogram from '@/Components/NameMonogram.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PageHeader from '@/Components/PageHeader.vue'
+import PagePanel from '@/Components/PagePanel.vue'
+import StatusBadge from '@/Components/StatusBadge.vue'
+import { Button } from '@/Components/ui/button'
+import { Table } from '@/Components/ui/table'
+import { fill } from '@/messages.js'
+
+const props = defineProps({
   organisation: { type: Object, required: true },
   projects: { type: Array, required: true },
   can_manage_repositories: { type: Boolean, default: false },
   t: { type: Object, required: true },
 })
 
-const TONES = {
-  public: 'bg-emerald-100 text-emerald-900',
-  members: 'bg-blue-100 text-blue-900',
-  restricted: 'bg-amber-100 text-amber-900',
+/* An icon for each visibility level, beside its name and never instead of it. */
+const LEVEL_ICONS = { public: Globe, authenticated: UserRound, members: Users, restricted: Lock }
+
+function href(project) {
+  return `/o/${props.organisation.slug}/projects/${project.slug}`
+}
+
+/*
+ * A click on the row, unless it was on something that acts for itself or the
+ * person was selecting text to copy a slug.
+ */
+function openRow(event, project) {
+  if (!project.can_open) return
+  if (event.target instanceof Element && event.target.closest('a, button')) return
+  if (String(window.getSelection?.() ?? '') !== '') return
+
+  router.visit(href(project))
 }
 </script>
 
 <template>
-  <Head :title="organisation.name" />
+  <Head :title="t.title" />
+  <PageBody>
+    <PageHeader :title="t.title" :intro="fill(t.intro, { organisation: organisation.name })">
+      <Button v-if="can_manage_repositories" as-child variant="outline">
+        <Link :href="`/o/${organisation.slug}/repositories`">
+          <GitBranch aria-hidden="true" />
+          {{ t.repositories }}
+        </Link>
+      </Button>
+    </PageHeader>
 
-  <main class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-    <div class="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <p class="text-xs font-semibold uppercase tracking-wider text-blue-800">
-          {{ organisation.name }}
-        </p>
-        <h1 class="mt-1 text-3xl font-semibold tracking-tight">{{ t.title }}</h1>
-      </div>
-      <Link
-        v-if="can_manage_repositories"
-        :href="`/o/${organisation.slug}/repositories`"
-        class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold hover:bg-slate-50"
-      >
-        {{ t.repositories }}
-      </Link>
-    </div>
+    <PagePanel :title="t.list" flush>
+      <template #action>
+        <span class="text-muted-foreground text-sm" data-project-count>{{
+          fill(t.count, { count: projects.length })
+        }}</span>
+      </template>
 
-    <ul v-if="projects.length" class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-      <li
-        v-for="project in projects"
-        :key="project.uuid"
-        class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm hover:border-blue-300"
-      >
-        <div class="flex items-start justify-between gap-3">
-          <Link
-            :href="`/o/${organisation.slug}/projects/${project.slug}`"
-            class="text-lg font-semibold text-slate-900 underline decoration-slate-300 underline-offset-4 hover:decoration-blue-700"
+      <p v-if="projects.length === 0" class="text-muted-foreground p-5">{{ t.empty }}</p>
+      <Table v-else :label="t.list" class="min-w-[40rem]">
+        <thead>
+          <tr>
+            <th scope="col" class="w-[46%]">{{ t.col_project }}</th>
+            <th scope="col" class="w-[22%]">{{ t.col_visibility }}</th>
+            <th scope="col" class="w-[20%]">{{ t.col_default_version }}</th>
+            <th scope="col" class="w-[12%]">
+              <span class="sr-only">{{ t.col_open }}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="project in projects"
+            :key="project.uuid"
+            :class="project.can_open ? 'cursor-pointer' : ''"
+            :data-project-row="project.slug"
+            @click="openRow($event, project)"
           >
-            {{ project.name }}
-          </Link>
-          <span
-            :class="[
-              'shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold',
-              TONES[project.visibility] ?? 'bg-slate-100 text-slate-800',
-            ]"
-          >
-            {{ project.visibility }}
-          </span>
-        </div>
-        <p class="mt-2 text-sm text-slate-600">
-          <code>{{ project.slug }}</code>
-        </p>
-      </li>
-    </ul>
-
-    <p v-else class="mt-6 rounded-2xl border border-slate-200 bg-white p-8 text-slate-600">
-      {{ t.empty }}
-    </p>
-  </main>
+            <th scope="row">
+              <span class="flex items-center gap-3">
+                <NameMonogram :name="project.name" />
+                <span class="flex min-w-0 flex-col">
+                  <Link
+                    v-if="project.can_open"
+                    :href="href(project)"
+                    class="text-foreground font-semibold break-words underline-offset-4 hover:underline"
+                  >
+                    {{ project.name }}
+                  </Link>
+                  <span v-else class="font-semibold break-words">{{ project.name }}</span>
+                  <code class="text-muted-foreground font-mono text-[0.8125rem] font-normal">{{
+                    project.slug
+                  }}</code>
+                </span>
+              </span>
+            </th>
+            <td>
+              <StatusBadge tone="neutral" :icon="LEVEL_ICONS[project.visibility] ?? Lock">
+                {{ t.level_names?.[project.visibility] ?? project.visibility }}
+              </StatusBadge>
+            </td>
+            <td>
+              <code v-if="project.default_version" class="font-mono">{{
+                project.default_version
+              }}</code>
+              <span v-else-if="project.can_open" class="text-muted-foreground">{{
+                t.no_default_version
+              }}</span>
+            </td>
+            <td class="text-right">
+              <Link
+                v-if="project.can_open"
+                :href="href(project)"
+                :aria-label="fill(t.open_named, { name: project.name })"
+                class="text-primary inline-flex min-h-11 items-center gap-1 font-semibold underline-offset-4 hover:underline"
+              >
+                {{ t.open }}
+                <ChevronRight class="size-4" aria-hidden="true" />
+              </Link>
+              <span v-else class="text-muted-foreground text-xs">{{ t.hidden }}</span>
+            </td>
+          </tr>
+        </tbody>
+      </Table>
+    </PagePanel>
+  </PageBody>
 </template>

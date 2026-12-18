@@ -39,6 +39,7 @@ return [
         'state' => 'État',
         'when' => 'Quand',
         'all_projects' => 'Tous les projets',
+        'no_note' => 'Tous projets confondus',
         'states' => [
             'queued' => 'En file d\'attente',
             'running' => 'En cours',
@@ -51,12 +52,11 @@ return [
 
     'home' => [
         'title' => 'Vos organisations',
-        'intro' => 'Choisissez une organisation pour ouvrir ses projets.',
+        'intro' => 'Choisissez une organisation pour l’ouvrir.',
         'empty' => 'Vous n\'avez encore aucun rôle dans une organisation. Un administrateur de l\'une d\'elles peut vous inviter.',
         'empty_owner' => 'Il n\'existe encore aucune organisation. En tant que propriétaire de cette installation, vous créez la première avec une commande sur le serveur, et vous en devenez l\'administrateur :',
         'empty_owner_command' => 'docker compose exec app php artisan docup:organisations:create <slug> "<Nom>" --as=<votre adresse e-mail>',
         'empty_owner_next' => 'Rechargez ensuite cette page. La page « Your first project » du guide d\'exploitation continue à partir de là.',
-        'open' => 'Ouvrir les projets',
         'sign_out' => 'Se déconnecter',
         'audit_export' => 'Export du journal d’audit',
     ],
@@ -72,7 +72,13 @@ return [
         'to' => 'Jusqu’au, non inclus',
         'range_help' => 'Les jours sont en UTC. Laissez les deux champs vides pour tout le journal.',
         'submit' => 'Demander l’export',
+        'request' => 'Demander un export',
         'held' => 'Exports',
+        'states' => [
+            'pending' => 'En cours d’écriture',
+            'ready' => 'Prêt',
+            'failed' => 'Échec',
+        ],
         'none' => 'Aucun export n’est conservé. Un export terminé est supprimé après quelques jours.',
         'state_pending' => 'En cours d’écriture depuis le :at',
         'state_ready' => 'Prêt depuis le :at',
@@ -87,6 +93,7 @@ return [
     */
     'access' => [
         'title' => 'Accès — :project',
+        'heading' => 'Accès',
         'intro' => 'Qui peut lire ce projet, et comment il le prouve.',
         'bindings_heading' => 'Liaisons d’authentification',
         'col_name' => 'Nom',
@@ -142,6 +149,7 @@ return [
         'expires' => 'Expire',
         'uses' => 'Utilisations',
         'col_status' => 'Statut',
+        'col_actions' => 'Actions',
         'revoked' => 'révoqué',
         'live' => 'actif',
         'revoke' => 'Révoquer',
@@ -299,6 +307,10 @@ return [
         'choose' => 'Choisir…',
         'address' => 'Depuis l’adresse (facultatif)',
         'surface' => 'Surface',
+        'surface_help' => 'Là où le lecteur fait sa demande : les pages, un téléchargement, la recherche ou les modules du lecteur.',
+        'request' => 'Demande',
+        'result' => 'Résultat',
+        'result_empty' => 'Choisissez un hôte, un chemin et une identité, puis simulez. La réponse s’affiche ici.',
         'simulate' => 'Simuler',
         'refused_deprovisioned' => 'Cette identité a été déprovisionnée, il n’y a donc aucun lecteur à simuler.',
         'refused_unknown' => 'Aucune identité de ce type dans cette organisation.',
@@ -338,7 +350,17 @@ return [
     | La page d'un projet (RM-71, §9.5.2).
     */
     'project' => [
-        'nav_label' => 'Réglages du projet',
+        'nav_label' => 'Pages du projet',
+        'nav_overview' => 'Vue d’ensemble',
+        'trail_label' => 'Vous êtes ici',
+        'trail_projects' => 'Projets',
+        'default_version' => 'Version par défaut',
+        'level_names' => [
+            'public' => 'Public',
+            'authenticated' => 'Connecté',
+            'members' => 'Membres',
+            'restricted' => 'Restreint',
+        ],
         'nav_access' => 'Accès',
         'nav_search' => 'Recherche',
         'nav_policy_simulator' => 'Simulateur de politique',
@@ -346,6 +368,9 @@ return [
         'nav_theme' => 'Thème',
         'nav_reader_chrome' => 'Habillage lecteur',
         'visibility' => 'Visibilité',
+        'who_can_read' => 'Qui peut le lire',
+        'change_access' => 'Modifier',
+        'open_simulator' => 'Ouvrir le simulateur de politique',
         'levels' => [
             'public' => 'tout le monde',
             'authenticated' => 'toute personne connectée',
@@ -399,6 +424,17 @@ return [
     */
     'projects' => [
         'title' => 'Projets',
+        'intro' => 'Tous les sites de documentation de :organisation. Ouvrez-en un pour gérer qui peut le lire et son apparence.',
+        'list' => 'Tous les projets',
+        'count' => 'Projets : :count',
+        'col_project' => 'Projet',
+        'col_visibility' => 'Visibilité',
+        'col_default_version' => 'Version par défaut',
+        'col_open' => 'Ouvrir',
+        'open' => 'Ouvrir',
+        'open_named' => 'Ouvrir :name',
+        'no_default_version' => 'Non définie',
+        'hidden' => 'Vous ne pouvez pas ouvrir ce projet',
         'repositories' => 'Dépôts',
         'empty' => 'Aucun projet pour le moment.',
     ],
@@ -540,6 +576,7 @@ return [
             'manual_required' => 'À ajouter à la main. D’ici là, DocUp cherche les changements à intervalles réguliers.',
             'failed' => 'N’a pas pu être configuré. DocUp cherche les changements à intervalles réguliers.',
         ],
+        'actions' => 'Actions',
         'set_up' => 'Configurer le webhook',
         'set_up_named' => 'Configurer le webhook de :name',
         'new_secret' => 'Créer un nouveau secret',

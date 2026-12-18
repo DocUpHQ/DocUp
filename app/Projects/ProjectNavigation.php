@@ -9,6 +9,7 @@ namespace App\Projects;
 
 use App\Auth\Capability;
 use App\Models\Project;
+use App\Models\ProjectVersion;
 use App\Models\User;
 
 /**
@@ -43,7 +44,7 @@ final class ProjectNavigation
      * The links for one person, the project's own page first.
      *
      * @param  string  $current  the page being shown: `project`, or a key of {@see self::PAGES}
-     * @return array{label: string, items: list<array{key: string, label: string, href: string, current: bool}>}
+     * @return array{label: string, trail: array{label: string, projects: string, projects_href: string}, project: array{name: string, visibility: array{level: string, label: string}|null, default_version: array{label: string, slug: string}|null}, items: list<array{key: string, label: string, href: string, current: bool}>}
      */
     public static function for(?User $person, string $organisationSlug, Project $project, string $current): array
     {
@@ -54,7 +55,9 @@ final class ProjectNavigation
             'current' => $key === $current,
         ];
 
-        $items = [$link('project', 'show', $project->name)];
+        // The project's own page is its overview. The project's name is in
+        // the header above the tabs, so a tab called by it said it twice.
+        $items = [$link('project', 'show', (string) __('dashboard.project.nav_overview'))];
 
         foreach (self::PAGES as $key => [$route, $label, $capability]) {
             if ($person?->can($capability->value, $project) === true) {
@@ -62,6 +65,49 @@ final class ProjectNavigation
             }
         }
 
-        return ['label' => (string) __('dashboard.project.nav_label'), 'items' => $items];
+        return [
+            'label' => (string) __('dashboard.project.nav_label'),
+            'trail' => [
+                'label' => (string) __('dashboard.project.trail_label'),
+                'projects' => (string) __('dashboard.project.trail_projects'),
+                'projects_href' => route('organisations.projects.index', ['organisation' => $organisationSlug], false),
+            ],
+            'project' => self::summary($person, $project),
+            'items' => $items,
+        ];
+    }
+
+    /**
+     * What the header above the tabs says about the project (RM-323).
+     *
+     * 🛑 The name is on every page that has these tabs, as it always was. The
+     * visibility level and the default version are the project page's own
+     * facts, so they are sent only to somebody who may open that page
+     * ({@see Capability::ProjectView}). A settings page is opened by its own
+     * capability, and holding one must not show what the project page would
+     * have refused.
+     *
+     * @return array{name: string, visibility: array{level: string, label: string}|null, default_version: array{label: string, slug: string}|null}
+     */
+    private static function summary(?User $person, Project $project): array
+    {
+        $summary = ['name' => (string) $project->name, 'visibility' => null, 'default_version' => null];
+
+        if ($person?->can(Capability::ProjectView->value, $project) !== true) {
+            return $summary;
+        }
+
+        $level = $project->visibility->value;
+        $summary['visibility'] = ['level' => $level, 'label' => (string) __('dashboard.project.level_names.'.$level)];
+
+        if ($project->default_version_id !== null) {
+            $slug = ProjectVersion::query()->whereKey($project->default_version_id)->value('slug');
+
+            if (is_string($slug)) {
+                $summary['default_version'] = ['label' => (string) __('dashboard.project.default_version'), 'slug' => $slug];
+            }
+        }
+
+        return $summary;
     }
 }

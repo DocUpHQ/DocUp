@@ -12,11 +12,18 @@
   - **Absolute (RM-281).** Nothing here moves it: it is what ends a stolen
     session that is kept busy. So it is announced while there is still time to
     save, once, and the button only closes the message.
+
+  🛑 The browser's own `<dialog>`, not the kit's alert dialog (RM-323). It is
+  opened by a clock and not by a button, over any page and any open menu,
+  and the browser's modal is the one thing certain to be on top of them all
+  and to hold the keyboard. It wears the kit's colours and its button, so it
+  looks like every other dialog in the dashboard.
 -->
 <script setup>
 import { router, usePage } from '@inertiajs/vue3'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { fill } from '../messages.js'
+import { Button } from '@/Components/ui/button'
+import { fill } from '@/messages.js'
 
 /** How long before the idle limit the warning comes. WCAG asks for 20 seconds. */
 const NOTICE_SECONDS = 120
@@ -164,20 +171,18 @@ onBeforeUnmount(() => {
     aria-labelledby="session-title"
     aria-describedby="session-text"
     @close="closed"
-    class="m-auto max-w-sm rounded-lg bg-white p-6 text-slate-900 shadow-xl backdrop:bg-slate-900/60"
+    class="bg-popover text-popover-foreground m-auto w-[calc(100%-2rem)] max-w-md rounded-lg border p-6 shadow-lg backdrop:bg-black/60"
   >
     <h2 id="session-title" class="text-lg font-semibold">
       {{ title }}
     </h2>
-    <p id="session-text" class="mt-2 text-sm text-slate-700">
+    <p id="session-text" class="text-muted-foreground mt-2 text-sm">
       {{ text }}
     </p>
-    <button
-      type="button"
-      class="mt-4 rounded bg-gray-900 px-4 py-2 text-sm font-medium text-white"
-      @click="state === 'warned' ? stay() : dialog.close()"
-    >
-      {{ state === 'warned' ? t.stay : t.close }}
-    </button>
+    <div class="mt-5 flex justify-end">
+      <Button type="button" @click="state === 'warned' ? stay() : dialog.close()">
+        {{ state === 'warned' ? t.stay : t.close }}
+      </Button>
+    </div>
   </dialog>
 </template>

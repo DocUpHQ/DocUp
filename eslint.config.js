@@ -32,6 +32,16 @@ export default [
     rules: { 'vue/multi-word-component-names': 'off' },
   },
   {
+    /*
+     * The component kit (RM-323). Its files are named for what they are in
+     * the kit, `Button.vue` and `Input.vue`, and pages import them by that
+     * name. Renaming them would break every example in the kit's own manual,
+     * which is where a contributor looks a component up.
+     */
+    files: ['resources/js/Components/ui/**/*.vue'],
+    rules: { 'vue/multi-word-component-names': 'off' },
+  },
+  {
     // Node-side scripts and tests: they drive jsdom or a browser, so both sets.
     files: ['tests/**/*.{js,mjs}', '*.config.js'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },

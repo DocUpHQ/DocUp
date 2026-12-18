@@ -34,17 +34,3 @@ export function fill(message, values = {}) {
 export function refusalLang(text) {
   return /^[a-z0-9._]+: /.test(String(text ?? '')) ? 'en' : undefined
 }
-
-/**
- * What ties a field to the message about it (WCAG 3.3.1), for `v-bind`.
- *
- * Empty while there is no message, so a field is not called invalid before
- * the server has said so, and never points at an element that is not there.
- *
- * @param {string} id the message's id, which `FieldError` is given too
- * @param {string|undefined} message the message, if there is one
- * @returns {Record<string, string>}
- */
-export function fieldError(id, message) {
-  return message ? { 'aria-invalid': 'true', 'aria-describedby': id } : {}
-}

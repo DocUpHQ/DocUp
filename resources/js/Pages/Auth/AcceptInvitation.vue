@@ -16,7 +16,11 @@
 -->
 <script setup>
 import { Head, useForm } from '@inertiajs/vue3'
-import { computed } from 'vue'
+import FormField from '@/Components/FormField.vue'
+import PageNotice from '@/Components/PageNotice.vue'
+import { Button } from '@/Components/ui/button'
+import CredentialFrame from '@/Layouts/CredentialFrame.vue'
+import { fill } from '@/messages.js'
 
 const props = defineProps({
   installationName: { type: String, default: 'DocUp' },
@@ -31,15 +35,6 @@ const props = defineProps({
 })
 
 const form = useForm({ name: '', password: '', password_confirmation: '' })
-
-const themeVariables = computed(() =>
-  Object.fromEntries(
-    Object.entries(props.branding.tokens ?? {}).map(([name, value]) => [
-      `--docup-${name.replaceAll('.', '-')}`,
-      String(value),
-    ]),
-  ),
-)
 
 function accept() {
   form.post(`/invitations/${encodeURIComponent(props.code)}`, {
@@ -58,140 +53,60 @@ function accept() {
     />
   </Head>
 
-  <div
-    class="flex min-h-screen items-center justify-center bg-[var(--docup-color-surface-page,#f8fafc)] px-4 dark:bg-slate-950"
-    :style="themeVariables"
-    data-installation-branding
-  >
-    <main class="w-full max-w-sm">
-      <h1
-        class="mb-2 text-center text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-50"
-      >
-        {{ t.title }}
-      </h1>
-      <p
-        class="mb-6 text-center text-sm text-slate-600 dark:text-slate-400"
-        data-invitation-summary
-      >
-        {{
-          t.summary
-            .replace(':organisation', organisation)
-            .replace(':role', role)
-            .replace(':email', email)
-        }}
+  <CredentialFrame :title="t.title" :branding="branding" :installation-name="installationName">
+    <template #below>
+      <p class="text-muted-foreground mt-1.5 text-[0.9375rem]" data-invitation-summary>
+        {{ fill(t.summary, { organisation, role, email }) }}
       </p>
+    </template>
 
-      <div
-        class="rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
-      >
-        <p
-          v-if="form.errors.invitation"
-          lang="en"
-          class="mb-4 text-sm text-red-700 dark:text-red-400"
-          role="alert"
-        >
-          {{ form.errors.invitation }}
-        </p>
+    <PageNotice v-if="form.errors.invitation" lang="en" tone="danger" role="alert">
+      {{ form.errors.invitation }}
+    </PageNotice>
 
-        <form v-if="signedInAs" novalidate @submit.prevent="accept">
-          <p class="mb-4 text-sm text-slate-700 dark:text-slate-300">
-            {{ t.signed_in_as.replace(':email', signedInAs) }}
-          </p>
-          <button
-            type="submit"
-            :disabled="form.processing"
-            class="w-full rounded-md bg-slate-900 px-3 py-2 font-medium text-white disabled:opacity-60 dark:bg-slate-100 dark:text-slate-900"
-          >
-            {{ t.accept }}
-          </button>
-        </form>
+    <form v-if="signedInAs" class="flex flex-col gap-4" novalidate @submit.prevent="accept">
+      <p class="text-sm">{{ fill(t.signed_in_as, { email: signedInAs }) }}</p>
+      <Button type="submit" class="w-full" :disabled="form.processing">{{ t.accept }}</Button>
+    </form>
 
-        <div v-else-if="hasAccount">
-          <p class="mb-4 text-sm text-slate-700 dark:text-slate-300">{{ t.sign_in_first }}</p>
-          <form novalidate @submit.prevent="accept">
-            <button
-              type="submit"
-              class="w-full rounded-md bg-slate-900 px-3 py-2 font-medium text-white dark:bg-slate-100 dark:text-slate-900"
-            >
-              {{ t.sign_in }}
-            </button>
-          </form>
-        </div>
+    <div v-else-if="hasAccount" class="flex flex-col gap-4">
+      <p class="text-sm">{{ t.sign_in_first }}</p>
+      <form novalidate @submit.prevent="accept">
+        <Button type="submit" class="w-full">{{ t.sign_in }}</Button>
+      </form>
+    </div>
 
-        <form v-else class="space-y-4" novalidate @submit.prevent="accept">
-          <div>
-            <label
-              for="name"
-              class="block text-sm font-medium text-slate-700 dark:text-slate-300"
-              >{{ t.name }}</label
-            >
-            <input
-              id="name"
-              v-model="form.name"
-              name="name"
-              type="text"
-              autocomplete="name"
-              required
-              :aria-invalid="form.errors.name ? 'true' : undefined"
-              class="mt-1 block w-full rounded-md border border-slate-500 px-3 py-2 text-slate-900 shadow-sm dark:border-slate-500 dark:bg-slate-950 dark:text-slate-100"
-            />
-            <p
-              v-if="form.errors.name"
-              class="mt-1 text-sm text-red-700 dark:text-red-400"
-              role="alert"
-            >
-              {{ form.errors.name }}
-            </p>
-          </div>
-          <div>
-            <label
-              for="password"
-              class="block text-sm font-medium text-slate-700 dark:text-slate-300"
-              >{{ t.password }}</label
-            >
-            <input
-              id="password"
-              v-model="form.password"
-              name="password"
-              type="password"
-              autocomplete="new-password"
-              required
-              :aria-invalid="form.errors.password ? 'true' : undefined"
-              class="mt-1 block w-full rounded-md border border-slate-500 px-3 py-2 text-slate-900 shadow-sm dark:border-slate-500 dark:bg-slate-950 dark:text-slate-100"
-            />
-            <p
-              v-if="form.errors.password"
-              class="mt-1 text-sm text-red-700 dark:text-red-400"
-              role="alert"
-            >
-              {{ form.errors.password }}
-            </p>
-          </div>
-          <div>
-            <label
-              for="password_confirmation"
-              class="block text-sm font-medium text-slate-700 dark:text-slate-300"
-              >{{ t.password_confirmation }}</label
-            >
-            <input
-              id="password_confirmation"
-              v-model="form.password_confirmation"
-              name="password_confirmation"
-              type="password"
-              autocomplete="new-password"
-              required
-              class="mt-1 block w-full rounded-md border border-slate-500 px-3 py-2 text-slate-900 shadow-sm dark:border-slate-500 dark:bg-slate-950 dark:text-slate-100"
-            />
-          </div>
-          <button
-            type="submit"
-            :disabled="form.processing"
-            class="w-full rounded-md bg-slate-900 px-3 py-2 font-medium text-white disabled:opacity-60 dark:bg-slate-100 dark:text-slate-900"
-          >
-            {{ t.create_and_accept }}
-          </button>
-        </form>
-      </div>
-    </main>
-  </div>
+    <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="accept">
+      <FormField
+        v-model="form.name"
+        :label="t.name"
+        name="name"
+        type="text"
+        autocomplete="name"
+        required
+        :error="form.errors.name"
+      />
+      <FormField
+        v-model="form.password"
+        :label="t.password"
+        name="password"
+        type="password"
+        autocomplete="new-password"
+        required
+        :error="form.errors.password"
+      />
+      <FormField
+        v-model="form.password_confirmation"
+        :label="t.password_confirmation"
+        name="password_confirmation"
+        type="password"
+        autocomplete="new-password"
+        required
+        :error="form.errors.password_confirmation"
+      />
+      <Button type="submit" class="w-full" :disabled="form.processing">
+        {{ t.create_and_accept }}
+      </Button>
+    </form>
+  </CredentialFrame>
 </template>

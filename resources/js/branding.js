@@ -28,7 +28,17 @@
  * @returns {Record<string, string>} property → value, for a `:style` binding
  */
 export function themeVariables(tokens) {
-  const variables = { 'color-scheme': 'light dark' }
+  /*
+   * `light dark` follows the system. A person who chose a scheme in the
+   * dashboard (`theme.js`) has it on the root element, and the page's `dark:`
+   * classes follow that choice, so the tokens must too: light tokens under
+   * dark classes is the mismatch the paragraph above describes.
+   */
+  const chosen =
+    typeof document === 'undefined' ? undefined : document.documentElement.dataset.theme
+  const variables = {
+    'color-scheme': chosen === 'light' || chosen === 'dark' ? chosen : 'light dark',
+  }
 
   for (const [name, value] of Object.entries(tokens ?? {})) {
     const property = `--docup-${name.replaceAll('.', '-')}`

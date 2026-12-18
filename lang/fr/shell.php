@@ -15,6 +15,9 @@ return [
     'collapse' => 'Réduire la barre latérale',
     'expand' => 'Déployer la barre latérale',
     'main_navigation' => 'Principale',
+    'navigation' => 'Menu',
+    'navigation_description' => 'Les pages du tableau de bord que vous pouvez ouvrir.',
+    'content' => 'Contenu',
     'organisation' => 'Organisation',
     'switch' => 'Changer d\'organisation',
     'no_organisation' => 'Aucune organisation choisie',
@@ -28,4 +31,8 @@ return [
     'account_menu' => 'Menu du compte',
     'account' => 'Votre compte',
     'sign_out' => 'Se déconnecter',
+    'theme' => 'Apparence',
+    'theme_system' => 'Comme le système',
+    'theme_light' => 'Clair',
+    'theme_dark' => 'Sombre',
 ];

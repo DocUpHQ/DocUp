@@ -2,9 +2,19 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 import { Head, router, useForm } from '@inertiajs/vue3'
-import { fill } from '../../messages.js'
-import ProjectNav from '../../Components/ProjectNav.vue'
-import ScrollTable from '../../Components/ScrollTable.vue'
+import { Link } from '@inertiajs/vue3'
+import { FlaskConical, TriangleAlert } from '@lucide/vue'
+import { computed } from 'vue'
+import BuildState from '@/Components/BuildState.vue'
+import PageNotice from '@/Components/PageNotice.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PagePanel from '@/Components/PagePanel.vue'
+import ProjectFrame from '@/Components/ProjectFrame.vue'
+import { Button } from '@/Components/ui/button'
+import { Card } from '@/Components/ui/card'
+import { Table } from '@/Components/ui/table'
+import { Textarea } from '@/Components/ui/textarea'
+import { fill } from '@/messages.js'
 
 const props = defineProps({
   organisation: { type: Object, required: true },
@@ -36,6 +46,13 @@ const props = defineProps({
   // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
   t: { type: Object, required: true },
 })
+
+/*
+ * The ways on from this page, by the tab's key. `nav.items` holds only the
+ * pages this person may open, so a button drawn from it is never a door that
+ * answers 403.
+ */
+const tabs = computed(() => Object.fromEntries(props.nav.items.map((item) => [item.key, item])))
 
 const openForm = useForm({ min_access: '' })
 const breakGlassForm = useForm({ reason: '' })
@@ -80,45 +97,38 @@ function wait(seconds) {
 
 <template>
   <Head :title="project.name" />
+  <ProjectFrame :nav="nav" />
+  <PageBody>
+    <!--
+      The project's name is in the header above, where the eye reads it. It is
+      this page's heading too, so a screen reader's list of headings starts
+      with it, and it is not drawn twice.
+    -->
+    <h1 class="sr-only">{{ project.name }}</h1>
 
-  <ProjectNav :nav="nav" />
-
-  <main class="mx-auto max-w-3xl p-8">
-    <h1 class="text-2xl font-semibold">{{ project.name }}</h1>
-    <p v-if="project.description" class="mt-2 text-gray-600">{{ project.description }}</p>
-
-    <dl class="mt-6 grid grid-cols-2 gap-2 text-sm">
-      <dt class="text-gray-500">{{ t.visibility }}</dt>
-      <dd>{{ project.visibility }}</dd>
-      <dt class="text-gray-500">{{ t.inherits_roles }}</dt>
-      <dd>{{ project.inherits_organisation_roles ? t.yes : t.no }}</dd>
-    </dl>
-
-    <p
-      v-if="opened"
-      class="mt-6 rounded border border-green-300 bg-green-50 p-3 text-sm text-green-900"
-      role="status"
-      data-testid="component-opened"
-    >
+    <PageNotice v-if="opened" tone="success" data-testid="component-opened">
       {{ fill(t.locked_opened, { name: opened.name }) }}
       <template v-if="opened.versions.length">
         {{ fill(t.locked_taken_down, { versions: opened.versions.join(', ') }) }}
       </template>
-    </p>
+    </PageNotice>
 
-    <section
+    <Card
       v-if="locked.length"
-      class="mt-6 rounded border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"
+      role="region"
+      class="border-warning/50 bg-warning-subtle gap-3 p-5 text-sm"
       aria-labelledby="locked-title"
       data-testid="locked-components"
     >
-      <h2 id="locked-title" class="text-lg font-semibold">{{ t.locked }}</h2>
-      <p class="mt-1">{{ t.locked_intro }}</p>
-      <p v-if="openForm.errors.min_access" class="mt-2 text-red-800" role="alert">
+      <h2 id="locked-title" class="text-warning flex items-center gap-2 text-base font-semibold">
+        <TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
+        {{ t.locked }}
+      </h2>
+      <p>{{ t.locked_intro }}</p>
+      <p v-if="openForm.errors.min_access" class="text-destructive font-medium" role="alert">
         {{ openForm.errors.min_access }}
       </p>
-
-      <ul class="mt-3 space-y-3">
+      <ul class="flex flex-col gap-4">
         <li v-for="component in locked" :key="component.component">
           <p>
             {{
@@ -136,9 +146,10 @@ function wait(seconds) {
                 {{ fill(t.locked_elsewhere, { count: component.other_projects }) }}
               </template>
             </p>
-            <button
+            <Button
               type="button"
-              class="mt-2 rounded border border-amber-700 px-2 py-1"
+              variant="outline"
+              class="mt-2 h-auto min-h-11 py-2 text-left whitespace-normal"
               :disabled="openForm.processing"
               :data-testid="`open-${component.key}`"
               @click="openComponent(component)"
@@ -149,30 +160,31 @@ function wait(seconds) {
                   level: t.levels[component.opens_to],
                 })
               }}
-            </button>
+            </Button>
           </template>
           <p v-else class="mt-1">{{ t.locked_ask }}</p>
         </li>
       </ul>
-    </section>
+    </Card>
 
-    <section class="mt-10" data-testid="builds">
-      <h2 class="text-lg font-semibold">{{ t.builds }}</h2>
-      <p v-if="!builds.length" class="mt-2 text-sm text-gray-600">{{ t.no_builds }}</p>
-      <ScrollTable v-else :label="t.builds">
-        <table class="mt-4 w-full text-left text-sm">
-          <thead class="text-gray-500">
+    <div class="flex flex-wrap items-start gap-6">
+      <PagePanel :title="t.builds" flush class="min-w-0 flex-[2_1_32rem]" data-testid="builds">
+        <p v-if="!builds.length" class="text-muted-foreground p-5 text-sm">{{ t.no_builds }}</p>
+        <Table v-else :label="t.builds" class="min-w-[32rem]">
+          <thead>
             <tr>
-              <th scope="col" class="py-1">{{ t.col_version }}</th>
+              <th scope="col">{{ t.col_version }}</th>
               <th scope="col">{{ t.col_state }}</th>
               <th scope="col">{{ t.col_queue }}</th>
               <th scope="col">{{ t.col_started }}</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="build in builds" :key="build.id" class="border-t border-gray-200">
-              <td class="py-1">{{ build.version }}</td>
-              <td>{{ build.state }}</td>
+            <tr v-for="build in builds" :key="build.id">
+              <th scope="row">
+                <code class="font-mono">{{ build.version }}</code>
+              </th>
+              <td><BuildState :state="build.state" :labels="t.states" /></td>
               <td :data-testid="`queue-${build.id}`">
                 <template v-if="build.queue_position !== null">
                   {{
@@ -185,45 +197,72 @@ function wait(seconds) {
                 </template>
                 <template v-else>-</template>
               </td>
-              <td>{{ build.started_at ?? '-' }}</td>
+              <td class="text-muted-foreground">
+                <time v-if="build.started_at" :datetime="build.started_at">{{
+                  when(build.started_at)
+                }}</time>
+                <template v-else>-</template>
+              </td>
             </tr>
           </tbody>
-        </table>
-      </ScrollTable>
-    </section>
+        </Table>
+      </PagePanel>
 
-    <section v-if="composition.length" class="mt-10">
-      <h2 class="text-lg font-semibold">{{ t.composition }}</h2>
+      <PagePanel :title="t.who_can_read" class="min-w-0 flex-[1_1_20rem]">
+        <template v-if="tabs.access" #action>
+          <Link
+            :href="tabs.access.href"
+            class="text-primary text-sm font-semibold underline-offset-4 hover:underline"
+          >
+            {{ t.change_access }}
+          </Link>
+        </template>
+        <p v-if="project.description" class="text-muted-foreground mb-4 text-sm">
+          {{ project.description }}
+        </p>
+        <dl
+          class="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-2.5 text-sm [&_dt]:text-muted-foreground"
+        >
+          <dt>{{ t.visibility }}</dt>
+          <dd>{{ t.level_names?.[project.visibility] ?? project.visibility }}</dd>
+          <dt>{{ t.inherits_roles }}</dt>
+          <dd>{{ project.inherits_organisation_roles ? t.yes : t.no }}</dd>
+        </dl>
+        <Button v-if="tabs['policy-simulator']" as-child variant="outline" class="mt-5 w-full">
+          <Link :href="tabs['policy-simulator'].href">
+            <FlaskConical aria-hidden="true" />
+            {{ t.open_simulator }}
+          </Link>
+        </Button>
+      </PagePanel>
+    </div>
 
-      <ul class="mt-4 space-y-4">
+    <PagePanel v-if="composition.length" :title="t.composition">
+      <ul class="grid gap-4 lg:grid-cols-2">
         <li
           v-for="mount in composition"
           :key="`${mount.version}-${mount.component}`"
-          class="rounded border border-gray-200 p-4 text-sm"
+          class="rounded-md border p-4 text-sm"
         >
-          <div class="flex items-baseline justify-between gap-4">
-            <span class="font-medium">{{ mount.component_name }}</span>
-            <code class="text-xs text-gray-500">{{ mount.component }}</code>
+          <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <span class="font-semibold break-words">{{ mount.component_name }}</span>
+            <code class="text-muted-foreground font-mono text-xs">{{ mount.component }}</code>
           </div>
-
-          <dl class="mt-3 grid grid-cols-2 gap-1 text-xs">
-            <dt class="text-gray-500">{{ t.mount_version }}</dt>
+          <dl
+            class="mt-3 grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-1.5 [&_dd]:min-w-0 [&_dd]:break-words [&_dt]:text-muted-foreground"
+          >
+            <dt>{{ t.mount_version }}</dt>
             <dd>{{ mount.language }}/{{ mount.version }}</dd>
-
-            <dt class="text-gray-500">{{ t.mounted_at }}</dt>
+            <dt>{{ t.mounted_at }}</dt>
             <dd>{{ mount.mount_path === '' ? t.primary : `/${mount.mount_path}` }}</dd>
-
-            <dt class="text-gray-500">{{ t.source }}</dt>
-            <dd>{{ mount.source_path === '' ? t.repository_root : mount.source_path }}</dd>
-
+            <dt>{{ t.source }}</dt>
+            <dd>{{ mount.source_path === '' ? t.repository_root : (mount.source_path ?? '—') }}</dd>
             <!-- SPEC 8.7.7's ceiling, visible beside the mount it governs. -->
-            <dt class="text-gray-500">{{ t.min_access }}</dt>
+            <dt>{{ t.min_access }}</dt>
             <dd>{{ mount.min_access }}</dd>
-
-            <dt class="text-gray-500">{{ t.base_url_mode }}</dt>
+            <dt>{{ t.base_url_mode }}</dt>
             <dd>{{ mount.base_url_mode }}</dd>
           </dl>
-
           <!--
             🛑 SPEC 8.7.11's required warning. Rendered from the server's
             own `reuse_warning`, so the condition and the wording live in
@@ -232,34 +271,35 @@ function wait(seconds) {
           <p
             v-if="mount.reuse_warning"
             lang="en"
-            class="mt-3 rounded bg-amber-50 p-3 text-xs text-amber-900"
+            class="bg-warning-subtle text-warning mt-3 rounded-md p-3"
             data-testid="reuse-warning"
           >
             {{ mount.reuse_warning }}
           </p>
         </li>
       </ul>
-    </section>
+    </PagePanel>
 
-    <section v-if="breakGlass" class="mt-10" data-testid="break-glass">
-      <h2 class="text-lg font-semibold">{{ t.break_glass }}</h2>
-      <p class="mt-1 text-sm text-gray-600">
-        {{ fill(t.break_glass_intro, { minutes: breakGlass.window_minutes }) }}
-        {{
-          fill(t.break_glass_used, {
-            used: breakGlass.opened_this_hour,
-            max: breakGlass.max_per_hour,
-          })
-        }}
-      </p>
-
-      <ul v-if="breakGlass.open.length" class="mt-4 space-y-2" data-testid="break-glass-open">
+    <PagePanel
+      v-if="breakGlass"
+      :title="t.break_glass"
+      :intro="`${fill(t.break_glass_intro, { minutes: breakGlass.window_minutes })} ${fill(
+        t.break_glass_used,
+        { used: breakGlass.opened_this_hour, max: breakGlass.max_per_hour },
+      )}`"
+      data-testid="break-glass"
+    >
+      <ul
+        v-if="breakGlass.open.length"
+        class="mb-5 flex flex-col gap-2"
+        data-testid="break-glass-open"
+      >
         <li
           v-for="window in breakGlass.open"
           :key="window.uuid"
-          class="flex items-start justify-between gap-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm"
+          class="border-warning/50 bg-warning-subtle flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-sm"
         >
-          <span>
+          <span class="min-w-0 break-words">
             {{
               fill(t.break_glass_open_by, {
                 who: window.mine ? t.you : window.opened_by,
@@ -268,23 +308,27 @@ function wait(seconds) {
               })
             }}
           </span>
-          <button
+          <Button
             type="button"
-            class="shrink-0 rounded border px-2 py-1"
+            variant="outline"
+            size="sm"
             :data-testid="`break-glass-close-${window.uuid}`"
             @click="closeBreakGlass(window.uuid)"
           >
             {{ t.close }}
-          </button>
+          </Button>
         </li>
       </ul>
 
-      <form class="mt-4" data-testid="break-glass-form" @submit.prevent="openBreakGlass">
-        <label for="break-glass-reason" class="block text-sm font-medium">{{ t.reason }}</label>
-        <textarea
+      <form
+        class="flex max-w-2xl flex-col gap-1.5"
+        data-testid="break-glass-form"
+        @submit.prevent="openBreakGlass"
+      >
+        <label for="break-glass-reason" class="text-sm font-medium">{{ t.reason }}</label>
+        <Textarea
           id="break-glass-reason"
           v-model="breakGlassForm.reason"
-          class="mt-1 w-full rounded border p-2 text-sm"
           rows="3"
           :minlength="breakGlass.min_reason"
           :maxlength="breakGlass.max_reason"
@@ -292,29 +336,27 @@ function wait(seconds) {
           aria-describedby="break-glass-reason-help"
           required
         />
-        <p id="break-glass-reason-help" class="mt-1 text-xs text-gray-500">
+        <p id="break-glass-reason-help" class="text-muted-foreground text-sm">
           {{ fill(t.reason_help, { min: breakGlass.min_reason }) }}
         </p>
         <p
           v-if="breakGlassForm.errors.reason"
           :lang="breakGlassForm.errors.refusal ? 'en' : undefined"
-          class="mt-2 text-sm text-red-700"
+          class="text-destructive text-sm"
           role="alert"
           data-testid="break-glass-refusal"
         >
           {{ breakGlassForm.errors.reason }}
-          <code v-if="breakGlassForm.errors.refusal" class="text-xs">{{
+          <code v-if="breakGlassForm.errors.refusal" class="font-mono text-xs">{{
             breakGlassForm.errors.refusal
           }}</code>
         </p>
-        <button
-          type="submit"
-          class="mt-3 rounded bg-red-700 px-3 py-2 text-sm text-white disabled:opacity-50"
-          :disabled="breakGlassForm.processing"
-        >
-          {{ t.open_window }}
-        </button>
+        <div class="mt-2">
+          <Button type="submit" variant="destructive" :disabled="breakGlassForm.processing">
+            {{ t.open_window }}
+          </Button>
+        </div>
       </form>
-    </section>
-  </main>
+    </PagePanel>
+  </PageBody>
 </template>

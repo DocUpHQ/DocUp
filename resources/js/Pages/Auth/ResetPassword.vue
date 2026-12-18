@@ -3,10 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Head, useForm } from '@inertiajs/vue3'
-import FormField from '../../Components/FormField.vue'
+import FormField from '@/Components/FormField.vue'
+import PageNotice from '@/Components/PageNotice.vue'
+import { Button } from '@/Components/ui/button'
+import CredentialFrame from '@/Layouts/CredentialFrame.vue'
 
-// Plain by intention: §8.14 makes branding a closed registry of design tokens,
-// and anything invented here would sit outside it. The form posts to Fortify's
+// DocUp's own dashboard theme, from the kit (RM-323). §8.14's tokens are the
+// tenant's, a closed registry, and nothing here is one of them. The form posts to Fortify's
 // own handler, which owns the token check and the password rules.
 const props = defineProps({
   installationName: { type: String, required: true },
@@ -31,21 +34,17 @@ const submit = () =>
 <template>
   <Head :title="t.title" />
 
-  <main class="mx-auto max-w-sm p-8">
-    <h1 class="text-xl font-semibold">{{ t.title }}</h1>
-
+  <CredentialFrame :title="t.title" :installation-name="installationName">
     <!-- A link that is used or out of date is refused against the address. -->
-    <p
-      v-if="form.errors.email"
-      role="alert"
-      class="mt-4 rounded bg-red-50 p-3 text-sm text-red-900"
-    >
+    <PageNotice v-if="form.errors.email" tone="danger" role="alert">
       {{ form.errors.email }}
-      <a href="/forgot-password" class="underline">{{ t.ask_again }}</a>
-    </p>
+      <a href="/forgot-password" class="font-semibold underline underline-offset-4">{{
+        t.ask_again
+      }}</a>
+    </PageNotice>
 
     <form
-      class="mt-6 space-y-4"
+      class="flex flex-col gap-4"
       method="post"
       action="/reset-password"
       novalidate
@@ -70,13 +69,7 @@ const submit = () =>
         :error="form.errors.password_confirmation"
       />
 
-      <button
-        type="submit"
-        :disabled="form.processing"
-        class="w-full rounded bg-gray-900 px-3 py-2 text-white disabled:opacity-60"
-      >
-        {{ t.submit }}
-      </button>
+      <Button type="submit" class="w-full" :disabled="form.processing">{{ t.submit }}</Button>
     </form>
-  </main>
+  </CredentialFrame>
 </template>

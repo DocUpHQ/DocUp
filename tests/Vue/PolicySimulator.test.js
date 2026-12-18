@@ -1,11 +1,19 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { h } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, projectNav, settle } from './mount.js'
 
 const get = vi.fn()
 vi.mock('@inertiajs/vue3', () => ({
+  Link: {
+    props: { href: { type: String, default: '#' } },
+    setup:
+      (props, { slots }) =>
+      () =>
+        h('a', { href: props.href }, slots.default?.()),
+  },
   Head: { render: () => null },
   router: { get: (...args) => get(...args) },
 }))

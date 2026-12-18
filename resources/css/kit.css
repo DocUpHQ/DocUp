@@ -1,0 +1,208 @@
+/* SPDX-FileCopyrightText: 2026 The DocUp contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/*
+ * The dashboard's component kit, in DocUp's colours (RM-323, §17 P48).
+ *
+ * The dashboard is built from shadcn-vue components, copied into
+ * `resources/js/Components/ui` and owned there. Those components are styled
+ * by a fixed set of custom properties (`--background`, `--primary`, …). This
+ * file gives each one a value from BRAND.md, so every button, field, table
+ * and menu takes DocUp's palette from one place.
+ *
+ * 🛑 This is DocUp's own brand, and it is not the tenant theme. `tokens.css`
+ * maps the `--docup-*` properties a tenant's theme sets (§8.14.4), which
+ * style the credential pages and the reader chrome. No `--docup-*` property
+ * is read or written here: an organisation's theme does not repaint the
+ * dashboard its administrators work in.
+ *
+ * ## Light and dark
+ *
+ * Each colour is a `light-dark()` pair, resolved against `color-scheme`.
+ * The root follows the system preference until the person chooses, and
+ * `resources/js/theme.js` records a choice as `data-theme` on the root
+ * element. One declaration per colour, so a pair cannot drift apart across
+ * two blocks.
+ *
+ * 🛑 Every pair below was measured (WCAG 1.4.3, 1.4.11). Text on its
+ * surface is at least 4.5:1 in both schemes, the lowest being the brand blue
+ * on the active tint at 5.21:1. `--input`, the border of a field, is at
+ * least 3:1 against every surface a field sits on (3.48:1 on the page
+ * background in light). `--border` only separates and identifies nothing, so
+ * it is not held to 3:1. Change a value and measure it again:
+ * `tests/Browser/dashboard-contrast.test.mjs` sweeps every page in a real
+ * browser, in both schemes.
+ */
+
+@import 'tw-animate-css';
+
+/*
+ * `dark:` follows the scheme in use, not only the system's. Tailwind's
+ * default reads the media query alone, so a person who chose light on a dark
+ * system would get dark-only utilities over light colours.
+ */
+@custom-variant dark {
+    @media (prefers-color-scheme: dark) {
+        &:where(:root:not([data-theme='light']), :root:not([data-theme='light']) *) {
+            @slot;
+        }
+    }
+
+    &:where(:root[data-theme='dark'], :root[data-theme='dark'] *) {
+        @slot;
+    }
+}
+
+:root {
+    color-scheme: light dark;
+
+    /* Surfaces: Cloud for the page, white for what sits on it. */
+    --background: light-dark(#f6f7f9, #16191f);
+    --foreground: light-dark(#16191f, #e6e9ee);
+    --card: light-dark(#ffffff, #1d2129);
+    --card-foreground: light-dark(#16191f, #e6e9ee);
+    --popover: light-dark(#ffffff, #1d2129);
+    --popover-foreground: light-dark(#16191f, #e6e9ee);
+
+    /* The brand blue: the primary button, links, and the current item. */
+    --primary: light-dark(#0b5cd5, #6ea8ff);
+    --primary-foreground: light-dark(#ffffff, #16191f);
+    --primary-subtle: light-dark(#e7f0fc, #1f2a3d);
+
+    /* Quiet surfaces: hover, a secondary button, a neutral label. */
+    --secondary: light-dark(#eef1f4, #272c36);
+    --secondary-foreground: light-dark(#16191f, #e6e9ee);
+    --muted: light-dark(#eef1f4, #272c36);
+    --muted-foreground: light-dark(#4b5563, #aab2be);
+    --accent: light-dark(#eef1f4, #272c36);
+    --accent-foreground: light-dark(#16191f, #e6e9ee);
+
+    /* State. Each is used with an icon and a word, never alone (WCAG 1.4.1). */
+    --success: light-dark(#0f6b35, #6fd39a);
+    --success-subtle: light-dark(#e6f4ec, #16301f);
+    --warning: light-dark(#8a4b00, #f0b45f);
+    --warning-subtle: light-dark(#fbf1e1, #35270f);
+    --destructive: light-dark(#b3261e, #ff938b);
+    --destructive-foreground: light-dark(#ffffff, #16191f);
+    --destructive-subtle: light-dark(#fbeae8, #3b1e1b);
+
+    /* Lines. `--border` separates; `--input` identifies a field (3:1). */
+    --border: light-dark(#dfe3e8, #2f3540);
+    --input: light-dark(#7b8594, #7b8594);
+    --ring: light-dark(#0b5cd5, #6ea8ff);
+
+    --sidebar: light-dark(#ffffff, #1d2129);
+    --sidebar-foreground: light-dark(#16191f, #e6e9ee);
+    --sidebar-primary: light-dark(#0b5cd5, #6ea8ff);
+    --sidebar-primary-foreground: light-dark(#ffffff, #16191f);
+    --sidebar-accent: light-dark(#eef1f4, #272c36);
+    --sidebar-accent-foreground: light-dark(#16191f, #e6e9ee);
+    --sidebar-border: light-dark(#dfe3e8, #2f3540);
+    --sidebar-ring: light-dark(#0b5cd5, #6ea8ff);
+
+    /* The logo's two greys, from resources/brand/. */
+    --logo-fill: light-dark(#e7f0fc, #1f2a3d);
+    --logo-line: light-dark(#8a93a0, #7d8794);
+}
+
+:root[data-theme='light'] {
+    color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+    color-scheme: dark;
+}
+
+@theme inline {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary-subtle: var(--primary-subtle);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-success: var(--success);
+    --color-success-subtle: var(--success-subtle);
+    --color-warning: var(--warning);
+    --color-warning-subtle: var(--warning-subtle);
+    --color-destructive: var(--destructive);
+    --color-destructive-foreground: var(--destructive-foreground);
+    --color-destructive-subtle: var(--destructive-subtle);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-ring: var(--sidebar-ring);
+
+    /* BRAND.md: 8px for a control, 12px for a card. */
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 8px;
+    --radius-xl: 12px;
+}
+
+@layer base {
+    /*
+     * A border with no colour named takes the separator's, as the kit's
+     * components assume. Tailwind 4's own default is `currentColor`.
+     */
+    *,
+    ::after,
+    ::before,
+    ::backdrop,
+    ::file-selector-button {
+        border-color: var(--border);
+    }
+
+    /*
+     * 🛑 WCAG 2.4.7: one focus ring, on everything that takes the focus, in a
+     * colour that is 3:1 on every surface (2.4.13's own measure). The kit's
+     * components set the same ring themselves; this is for whatever does not:
+     * a plain link in a sentence, a `<summary>`, a scrolling table.
+     */
+    :focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+    }
+
+    /*
+     * 🛑 WCAG 2.4.11: the top bar stays put while the page scrolls under it,
+     * so the browser is told how much of the top is taken. Without this, a
+     * control scrolled to by the keyboard or by a link stops under the bar.
+     */
+    html {
+        scroll-padding-top: 5rem;
+    }
+
+    /*
+     * 🛑 WCAG 2.3.3: nothing moves for somebody who asked for less. The kit
+     * animates its menus, its dialogs and the sidebar's width, and a rule per
+     * component is a rule the next component forgets. The browser layout test
+     * resizes from 1280px to 320px and measures at once, so a sidebar still
+     * sliding fails it.
+     */
+    @media (prefers-reduced-motion: reduce) {
+        *,
+        ::after,
+        ::before {
+            animation-duration: 0s !important;
+            animation-iteration-count: 1 !important;
+            scroll-behavior: auto !important;
+            transition-duration: 0s !important;
+        }
+    }
+}

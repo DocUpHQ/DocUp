@@ -3,10 +3,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import { computed, reactive } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
-import CodedText from '../../Components/CodedText.vue'
-import { fill } from '../../messages.js'
-import ProjectNav from '../../Components/ProjectNav.vue'
-import ScrollTable from '../../Components/ScrollTable.vue'
+import CheckField from '@/Components/CheckField.vue'
+import CodedText from '@/Components/CodedText.vue'
+import PageNotice from '@/Components/PageNotice.vue'
+import PageBody from '@/Components/PageBody.vue'
+import PageHeader from '@/Components/PageHeader.vue'
+import PagePanel from '@/Components/PagePanel.vue'
+import ProjectFrame from '@/Components/ProjectFrame.vue'
+import { Button } from '@/Components/ui/button'
+import { Card } from '@/Components/ui/card'
+import { Table } from '@/Components/ui/table'
+import { fill } from '@/messages.js'
 
 const props = defineProps({
   project: { type: Object, required: true },
@@ -77,83 +84,50 @@ function save() {
 <template>
   <Head :title="`${t.title} — ${project.name}`" />
 
-  <ProjectNav :nav="nav" />
+  <ProjectFrame :nav="nav" />
 
-  <main class="mx-auto max-w-4xl p-8">
-    <h1 class="text-2xl font-semibold">{{ t.title }}</h1>
-    <p class="mt-2 text-sm text-gray-600">
-      {{ t.intro_before }} <strong>{{ project.name }}</strong>{{ t.intro_after }}
-    </p>
+  <PageBody>
+    <PageHeader :title="t.title" :intro="`${t.intro_before} ${project.name}${t.intro_after}`" />
 
     <!-- ──────────────────────────────────────── SPEC 8.17.1's two switches -->
-    <section class="mt-8" data-testid="analytics-settings">
-      <h2 class="text-lg font-medium">{{ t.measurement }}</h2>
-
-      <p
+    <PagePanel :title="t.measurement" data-testid="analytics-settings">
+      <PageNotice
         v-if="!settings.installation_enabled"
-        class="mt-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+        tone="warning"
+        role="note"
+        class="mb-5 [&_code]:font-mono"
         data-testid="installation-disabled"
       >
         <CodedText :text="t.installation_off" />
-      </p>
+      </PageNotice>
 
-      <form class="mt-4 space-y-3" @submit.prevent="save">
-        <label class="flex items-start gap-3 text-sm">
-          <input v-model="form.analytics_enabled" type="checkbox" class="mt-1" />
-          <span>
-            <strong>{{ t.record_views }}</strong>
-            <span class="block text-gray-600">
-              <CodedText
-                :text="
-                  settings.consent_mode === 'required'
-                    ? t.record_views_required
-                    : t.record_views_assumed
-                "
-              />
-            </span>
-          </span>
-        </label>
-
-        <label class="flex items-start gap-3 text-sm">
-          <input v-model="form.broken_link_reports_enabled" type="checkbox" class="mt-1" />
-          <span>
-            <strong>{{ t.record_broken }}</strong>
-            <span class="block text-gray-600">
-              {{ t.record_broken_help }}
-            </span>
-          </span>
-        </label>
-
-        <button
-          type="submit"
-          class="rounded bg-gray-900 px-3 py-1.5 text-sm font-medium text-white"
-          data-testid="save-analytics"
+      <form class="flex flex-col gap-4" @submit.prevent="save">
+        <CheckField
+          v-model="form.analytics_enabled"
+          :help="
+            (settings.consent_mode === 'required'
+              ? t.record_views_required
+              : t.record_views_assumed
+            ).replaceAll('`', '')
+          "
         >
-          {{ t.save }}
-        </button>
+          {{ t.record_views }}
+        </CheckField>
+
+        <CheckField v-model="form.broken_link_reports_enabled" :help="t.record_broken_help">
+          {{ t.record_broken }}
+        </CheckField>
+
+        <div>
+          <Button type="submit" data-testid="save-analytics">{{ t.save }}</Button>
+        </div>
       </form>
-    </section>
+    </PagePanel>
 
     <template v-if="measuring">
       <!-- ─────────────────────────────────────────────────────── the window -->
-      <section class="mt-10" data-testid="analytics-window">
-        <div class="flex items-baseline justify-between">
-          <h2 class="text-lg font-medium">{{ t.traffic }}</h2>
-
-          <nav class="flex gap-2 text-sm" :aria-label="t.window_label">
-            <a
-              v-for="option in window.options"
-              :key="option"
-              :href="`?days=${option}`"
-              :aria-current="option === window.days ? 'true' : undefined"
-              class="rounded px-2 py-1"
-              :class="option === window.days ? 'bg-gray-900 text-white' : 'text-gray-600'"
-              >{{ fill(t.days, { days: option }) }}</a
-            >
-          </nav>
-        </div>
-
-        <p class="mt-1 text-xs text-gray-500">
+      <PagePanel :title="t.traffic" data-testid="analytics-window">
+        <template #intro>
           {{
             fill(t.window, {
               from: window.from,
@@ -161,22 +135,41 @@ function save() {
               retention: window.retention_days,
             })
           }}
-        </p>
+        </template>
+        <template #action>
+          <nav class="flex flex-wrap gap-2" :aria-label="t.window_label">
+            <Button
+              v-for="option in window.options"
+              :key="option"
+              as-child
+              size="sm"
+              :variant="option === window.days ? 'default' : 'outline'"
+            >
+              <a
+                :href="`?days=${option}`"
+                :aria-current="option === window.days ? 'true' : undefined"
+                >{{ fill(t.days, { days: option }) }}</a
+              >
+            </Button>
+          </nav>
+        </template>
 
-        <dl class="mt-4 grid grid-cols-2 gap-4 text-sm">
-          <div class="rounded border p-3">
-            <dt class="text-gray-600">{{ t.views }}</dt>
-            <dd class="text-2xl font-semibold" data-testid="total-views">{{ totals.views }}</dd>
-          </div>
-          <div class="rounded border p-3">
-            <dt class="text-gray-600">{{ t.busiest_day }}</dt>
-            <dd class="text-2xl font-semibold" data-testid="busiest-day">
+        <dl class="grid gap-4 sm:grid-cols-2">
+          <Card class="gap-1 p-4 shadow-none">
+            <dt class="text-muted-foreground text-sm font-semibold">{{ t.views }}</dt>
+            <dd class="text-3xl leading-tight font-bold tabular-nums" data-testid="total-views">
+              {{ totals.views }}
+            </dd>
+          </Card>
+          <Card class="gap-1 p-4 shadow-none">
+            <dt class="text-muted-foreground text-sm font-semibold">{{ t.busiest_day }}</dt>
+            <dd class="text-3xl leading-tight font-bold tabular-nums" data-testid="busiest-day">
               {{ totals.busiestDay ? totals.busiestDay.visitors : 0 }}
-              <span v-if="totals.busiestDay" class="text-sm font-normal text-gray-500">
+              <span v-if="totals.busiestDay" class="text-muted-foreground text-sm font-normal">
                 {{ fill(t.on_day, { day: totals.busiestDay.day }) }}
               </span>
             </dd>
-          </div>
+          </Card>
         </dl>
 
         <!--
@@ -186,142 +179,140 @@ function save() {
         <template v-if="traffic.length">
           <!-- A picture of the table under it, so it is hidden from a screen
                reader and nothing is only in it. -->
-          <div aria-hidden="true" class="mt-4 flex h-24 items-end gap-1" data-testid="traffic-bars">
+          <div
+            aria-hidden="true"
+            class="mt-5 flex h-28 items-end gap-0.5 border-b"
+            data-testid="traffic-bars"
+          >
             <div
               v-for="row in traffic"
               :key="row.day"
-              class="flex-1 bg-gray-500"
+              class="bg-primary flex-1 rounded-t-sm"
               :style="{ height: `${Math.max(2, (row.views / peak) * 100)}%` }"
             />
           </div>
 
           <details class="mt-3 text-sm" data-testid="traffic-days">
-            <summary class="cursor-pointer text-gray-600">{{ t.daily }}</summary>
-            <ScrollTable :label="t.daily">
-              <table class="mt-3 w-full text-sm">
-                <thead class="text-left text-gray-600">
+            <summary
+              class="text-primary focus-visible:outline-ring inline-flex min-h-11 cursor-pointer items-center font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              {{ t.daily }}
+            </summary>
+            <div class="mt-1 rounded-md border">
+              <Table :label="t.daily">
+                <thead>
                   <tr>
-                    <th scope="col" class="py-1">{{ t.col_day }}</th>
-                    <th scope="col" class="py-1 text-right">{{ t.col_views }}</th>
-                    <th scope="col" class="py-1 text-right">{{ t.col_visitors }}</th>
+                    <th scope="col">{{ t.col_day }}</th>
+                    <th scope="col" class="text-right">{{ t.col_views }}</th>
+                    <th scope="col" class="text-right">{{ t.col_visitors }}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="row in traffic" :key="row.day" class="border-t">
-                    <td class="py-1">{{ row.day }}</td>
-                    <td class="py-1 text-right">{{ row.views }}</td>
-                    <td class="py-1 text-right">{{ row.visitors }}</td>
+                  <tr v-for="row in traffic" :key="row.day">
+                    <td>{{ row.day }}</td>
+                    <td class="text-right tabular-nums">{{ row.views }}</td>
+                    <td class="text-right tabular-nums">{{ row.visitors }}</td>
                   </tr>
                 </tbody>
-              </table>
-            </ScrollTable>
+              </Table>
+            </div>
           </details>
         </template>
 
-        <p v-else class="mt-4 text-sm text-gray-500">{{ t.nothing_yet }}</p>
-      </section>
+        <p v-else class="text-muted-foreground mt-5 text-sm">{{ t.nothing_yet }}</p>
+      </PagePanel>
 
-      <!-- ───────────────────────────────── SPEC 8.17.8's per-domain figures -->
-      <section v-if="domains.length" class="mt-10" data-testid="analytics-domains">
-        <h2 class="text-lg font-medium">{{ t.by_domain }}</h2>
-        <p class="mt-1 text-sm text-gray-600">
-          {{ t.by_domain_intro }}
-        </p>
-
-        <ScrollTable :label="t.by_domain">
-          <table class="mt-3 w-full text-sm">
-            <thead class="text-left text-gray-600">
+      <div class="grid items-start gap-6 xl:grid-cols-2">
+        <!-- ───────────────────────────────── SPEC 8.17.8's per-domain figures -->
+        <PagePanel
+          v-if="domains.length"
+          :title="t.by_domain"
+          :intro="t.by_domain_intro"
+          flush
+          data-testid="analytics-domains"
+        >
+          <Table :label="t.by_domain" class="min-w-[26rem]">
+            <thead>
               <tr>
-                <th scope="col" class="py-1">{{ t.col_host }}</th>
-                <th scope="col" class="py-1 text-right">{{ t.col_views }}</th>
-                <th scope="col" class="py-1 text-right">
-                  {{ t.col_visitor_days }}
-                </th>
+                <th scope="col">{{ t.col_host }}</th>
+                <th scope="col" class="text-right">{{ t.col_views }}</th>
+                <th scope="col" class="text-right">{{ t.col_visitor_days }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in domains" :key="row.host" class="border-t">
-                <td class="py-1">{{ row.host }}</td>
-                <td class="py-1 text-right">{{ row.views }}</td>
-                <td class="py-1 text-right">{{ row.visitor_days }}</td>
+              <tr v-for="row in domains" :key="row.host">
+                <td class="break-all">{{ row.host }}</td>
+                <td class="text-right tabular-nums">{{ row.views }}</td>
+                <td class="text-right tabular-nums">{{ row.visitor_days }}</td>
               </tr>
             </tbody>
-          </table>
-        </ScrollTable>
-        <p class="mt-2 text-xs text-gray-600">{{ t.visitor_days_note }}</p>
-      </section>
+          </Table>
+          <p class="text-muted-foreground border-t px-5 py-3 text-xs">{{ t.visitor_days_note }}</p>
+        </PagePanel>
 
-      <!-- ───────────────────────────────────────────────────── top pages -->
-      <section v-if="pages.length" class="mt-10" data-testid="analytics-pages">
-        <h2 class="text-lg font-medium">{{ t.pages }}</h2>
-
-        <ScrollTable :label="t.pages">
-          <table class="mt-3 w-full text-sm">
-            <thead class="text-left text-gray-600">
+        <!-- ───────────────────────────────────────────────────── top pages -->
+        <PagePanel v-if="pages.length" :title="t.pages" flush data-testid="analytics-pages">
+          <Table :label="t.pages" class="min-w-[26rem]">
+            <thead>
               <tr>
-                <th scope="col" class="py-1">{{ t.col_path }}</th>
-                <th scope="col" class="py-1 text-right">{{ t.col_views }}</th>
-                <th scope="col" class="py-1 text-right">
-                  {{ t.col_visitor_days }}
-                </th>
+                <th scope="col">{{ t.col_path }}</th>
+                <th scope="col" class="text-right">{{ t.col_views }}</th>
+                <th scope="col" class="text-right">{{ t.col_visitor_days }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in pages" :key="row.path" class="border-t">
-                <td class="py-1 font-mono text-xs">{{ row.path }}</td>
-                <td class="py-1 text-right">{{ row.views }}</td>
-                <td class="py-1 text-right">{{ row.visitor_days }}</td>
+              <tr v-for="row in pages" :key="row.path">
+                <td class="font-mono text-xs break-all">{{ row.path }}</td>
+                <td class="text-right tabular-nums">{{ row.views }}</td>
+                <td class="text-right tabular-nums">{{ row.visitor_days }}</td>
               </tr>
             </tbody>
-          </table>
-        </ScrollTable>
-        <p class="mt-2 text-xs text-gray-600">{{ t.visitor_days_note }}</p>
-      </section>
+          </Table>
+          <p class="text-muted-foreground border-t px-5 py-3 text-xs">{{ t.visitor_days_note }}</p>
+        </PagePanel>
+      </div>
 
       <!-- ─────────────────────────────── SPEC 8.17.5's k-anonymous queries -->
-      <section class="mt-10" data-testid="analytics-queries">
-        <h2 class="text-lg font-medium">{{ t.searches }}</h2>
-        <p class="mt-1 text-sm text-gray-600">
-          {{ t.searches_intro_before }} <strong>{{ k_anonymity }}</strong>
-          {{ t.searches_intro_after }}
-        </p>
-
-        <p v-if="queries.length" class="mt-2 text-xs text-gray-600">{{ t.peak_note }}</p>
-        <ScrollTable v-if="queries.length" :label="t.searches">
-          <table class="mt-3 w-full text-sm">
-            <thead class="text-left text-gray-600">
+      <PagePanel
+        :title="t.searches"
+        :intro="`${t.searches_intro_before} ${k_anonymity} ${t.searches_intro_after}`"
+        flush
+        data-testid="analytics-queries"
+      >
+        <template v-if="queries.length">
+          <p class="text-muted-foreground border-b px-5 py-3 text-xs">{{ t.peak_note }}</p>
+          <Table :label="t.searches" class="min-w-[32rem]">
+            <thead>
               <tr>
-                <th scope="col" class="py-1">{{ t.col_query }}</th>
-                <th scope="col" class="py-1 text-right">{{ t.col_searches }}</th>
-                <th scope="col" class="py-1 text-right">
-                  {{ t.col_peak }}
-                </th>
-                <th scope="col" class="py-1 text-right">{{ t.col_no_results }}</th>
+                <th scope="col">{{ t.col_query }}</th>
+                <th scope="col" class="text-right">{{ t.col_searches }}</th>
+                <th scope="col" class="text-right">{{ t.col_peak }}</th>
+                <th scope="col" class="text-right">{{ t.col_no_results }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in queries" :key="row.query" class="border-t">
-                <td class="py-1">{{ row.query }}</td>
-                <td class="py-1 text-right">{{ row.searches }}</td>
-                <td class="py-1 text-right">{{ row.peak_daily_visitors }}</td>
+              <tr v-for="row in queries" :key="row.query">
+                <td class="break-words">{{ row.query }}</td>
+                <td class="text-right tabular-nums">{{ row.searches }}</td>
+                <td class="text-right tabular-nums">{{ row.peak_daily_visitors }}</td>
                 <td
-                  class="py-1 text-right"
-                  :class="row.zero_result_searches ? 'font-semibold text-amber-700' : ''"
+                  class="text-right tabular-nums"
+                  :class="row.zero_result_searches ? 'text-warning font-semibold' : ''"
                 >
                   {{ row.zero_result_searches }}
                 </td>
               </tr>
             </tbody>
-          </table>
-        </ScrollTable>
+          </Table>
+        </template>
 
-        <p v-else class="mt-3 text-sm text-gray-500">
+        <p v-else class="text-muted-foreground p-5 text-sm">
           {{ fill(t.no_queries, { k: k_anonymity }) }}
         </p>
 
         <p
           v-if="suppressed_queries > 0"
-          class="mt-2 text-xs text-gray-500"
+          class="text-muted-foreground border-t px-5 py-3 text-xs"
           data-testid="suppressed-queries"
         >
           {{
@@ -331,65 +322,59 @@ function save() {
             })
           }}
         </p>
-      </section>
+      </PagePanel>
 
       <!-- ───────────────────────── SPEC 8.17.7's "was this page helpful" -->
-      <section v-if="feedback.length" class="mt-10" data-testid="analytics-feedback">
-        <h2 class="text-lg font-medium">{{ t.feedback }}</h2>
-        <p class="mt-1 text-sm text-gray-600">
-          {{ t.feedback_intro }}
-        </p>
-
-        <ScrollTable :label="t.feedback">
-          <table class="mt-3 w-full text-sm">
-            <thead class="text-left text-gray-600">
-              <tr>
-                <th scope="col" class="py-1">{{ t.col_path }}</th>
-                <th scope="col" class="py-1 text-right">{{ t.col_helpful }}</th>
-                <th scope="col" class="py-1 text-right">{{ t.col_unhelpful }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in feedback" :key="row.path" class="border-t">
-                <td class="py-1 font-mono text-xs">{{ row.path }}</td>
-                <td class="py-1 text-right">{{ row.helpful }}</td>
-                <td class="py-1 text-right font-semibold">{{ row.unhelpful }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </ScrollTable>
-      </section>
-    </template>
-
-    <!-- ──────────────── SPEC 8.17.7's broken links, on their own switch -->
-    <section
-      v-if="settings.broken_link_reports_enabled && broken_links.length"
-      class="mt-10"
-      data-testid="analytics-broken-links"
-    >
-      <h2 class="text-lg font-medium">{{ t.broken_links }}</h2>
-      <p class="mt-1 text-sm text-gray-600">
-        {{ t.broken_intro }}
-      </p>
-
-      <ScrollTable :label="t.broken_links">
-        <table class="mt-3 w-full text-sm">
-          <thead class="text-left text-gray-600">
+      <PagePanel
+        v-if="feedback.length"
+        :title="t.feedback"
+        :intro="t.feedback_intro"
+        flush
+        data-testid="analytics-feedback"
+      >
+        <Table :label="t.feedback" class="min-w-[26rem]">
+          <thead>
             <tr>
-              <th scope="col" class="py-1">{{ t.col_missing }}</th>
-              <th scope="col" class="py-1">{{ t.col_linked_from }}</th>
-              <th scope="col" class="py-1 text-right">{{ t.col_hits }}</th>
+              <th scope="col">{{ t.col_path }}</th>
+              <th scope="col" class="text-right">{{ t.col_helpful }}</th>
+              <th scope="col" class="text-right">{{ t.col_unhelpful }}</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row in broken_links" :key="`${row.path}:${row.referer}`" class="border-t">
-              <td class="py-1 font-mono text-xs">{{ row.path }}</td>
-              <td class="py-1 font-mono text-xs">{{ row.referer ?? '—' }}</td>
-              <td class="py-1 text-right">{{ row.hits }}</td>
+            <tr v-for="row in feedback" :key="row.path">
+              <td class="font-mono text-xs break-all">{{ row.path }}</td>
+              <td class="text-right tabular-nums">{{ row.helpful }}</td>
+              <td class="text-right font-semibold tabular-nums">{{ row.unhelpful }}</td>
             </tr>
           </tbody>
-        </table>
-      </ScrollTable>
-    </section>
-  </main>
+        </Table>
+      </PagePanel>
+    </template>
+
+    <!-- ──────────────── SPEC 8.17.7's broken links, on their own switch -->
+    <PagePanel
+      v-if="settings.broken_link_reports_enabled && broken_links.length"
+      :title="t.broken_links"
+      :intro="t.broken_intro"
+      flush
+      data-testid="analytics-broken-links"
+    >
+      <Table :label="t.broken_links" class="min-w-[32rem]">
+        <thead>
+          <tr>
+            <th scope="col">{{ t.col_missing }}</th>
+            <th scope="col">{{ t.col_linked_from }}</th>
+            <th scope="col" class="text-right">{{ t.col_hits }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in broken_links" :key="`${row.path}:${row.referer}`">
+            <td class="font-mono text-xs break-all">{{ row.path }}</td>
+            <td class="font-mono text-xs break-all">{{ row.referer ?? '—' }}</td>
+            <td class="text-right tabular-nums">{{ row.hits }}</td>
+          </tr>
+        </tbody>
+      </Table>
+    </PagePanel>
+  </PageBody>
 </template>
