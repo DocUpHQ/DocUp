@@ -23,6 +23,32 @@ return [
     /*
     | RM-24 (O-03) : la page d'accueil après la connexion.
     */
+    'overview' => [
+        'title' => 'Vue d\'ensemble',
+        'intro' => 'Ce que contient :organisation, et ce qui a été construit récemment.',
+        'projects' => 'Projets',
+        'public_projects' => ':count publics',
+        'versions' => 'Versions actives',
+        'builds' => 'Constructions, :days derniers jours',
+        'published' => 'Publiées, :days derniers jours',
+        'failed' => 'Échouées, :days derniers jours',
+        'recent' => 'Constructions récentes',
+        'recent_empty' => 'Rien n\'a encore été construit ni téléversé.',
+        'project' => 'Projet',
+        'version' => 'Version',
+        'state' => 'État',
+        'when' => 'Quand',
+        'all_projects' => 'Tous les projets',
+        'states' => [
+            'queued' => 'En file d\'attente',
+            'running' => 'En cours',
+            'published' => 'Publiée',
+            'success_unpublished' => 'Construite, non publiée',
+            'failed' => 'Échouée',
+            'cancelled' => 'Annulée',
+        ],
+    ],
+
     'home' => [
         'title' => 'Vos organisations',
         'intro' => 'Choisissez une organisation pour ouvrir ses projets.',
@@ -372,6 +398,7 @@ return [
     | La liste des projets d'une organisation (RM-71, §9.5.2).
     */
     'projects' => [
+        'title' => 'Projets',
         'repositories' => 'Dépôts',
         'empty' => 'Aucun projet pour le moment.',
     ],

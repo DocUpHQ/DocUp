@@ -7,8 +7,12 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Auth\Capability;
 use App\Auth\SessionStamps;
 use App\Builds\Sandbox\SandboxPolicy;
+use App\Dashboard\OrganisationDirectory;
+use App\Models\Organisation;
+use App\Models\User;
 use App\Unsafe\UnsafeMode;
 use App\Unsafe\UnsafeModes;
 use Illuminate\Http\Request;
@@ -17,6 +21,9 @@ use Inertia\Middleware;
 
 final class HandleInertiaRequests extends Middleware
 {
+    /** The session key for the organisation the shell last showed (RM-318). */
+    public const string LAST_ORGANISATION = 'docup.shell.organisation';
+
     protected $rootView = 'app';
 
     /**
@@ -34,6 +41,65 @@ final class HandleInertiaRequests extends Middleware
             'installationName' => config('app.name', 'DocUp'),
             'unsafeBanners' => $this->unsafeBanners(),
             'session' => $this->session($request),
+            // RM-318: closures, so they are read when the page renders, after
+            // `tenant` has put the organisation on the request.
+            'shell' => fn (): ?array => $this->shell($request),
+            // Fortify's one-word outcomes (`password-updated`, …), which the
+            // page turns into a sentence from its own message file.
+            'status' => fn (): ?string => is_string($status = $request->session()->get('status')) ? $status : null,
+        ];
+    }
+
+    /**
+     * The application shell's frame: who is signed in, where they can go, and
+     * which organisation they are in (RM-318, §17 P48).
+     *
+     * 🛑 The links offered follow the same capabilities the routes check, so
+     * the menu never shows a door that answers 403; the routes still decide.
+     *
+     * @return array{user: array{name: string, email: string}, organisations: list<array{slug: string, name: string}>, current: array{slug: string, name: string}|null, can: array{repositories: bool, audit_export: bool}, t: mixed}|null
+     */
+    private function shell(Request $request): ?array
+    {
+        $user = $request->user();
+
+        if (! $user instanceof User) {
+            return null;
+        }
+
+        $organisation = $request->attributes->get('organisation');
+        $organisations = app(OrganisationDirectory::class)->visibleTo($user);
+
+        if ($organisation instanceof Organisation) {
+            $current = ['slug' => (string) $organisation->slug, 'name' => (string) $organisation->name];
+            $request->session()->put(self::LAST_ORGANISATION, $current['slug']);
+        } else {
+            /*
+             * A page that belongs to no organisation (the account, the
+             * landing page) keeps the one the person was last in, so the
+             * sidebar does not empty under them. Only from the list they
+             * can open now: a role taken away since is not offered back.
+             */
+            $last = $request->session()->get(self::LAST_ORGANISATION);
+            $current = null;
+            foreach ($organisations as $candidate) {
+                if ($candidate['slug'] === $last) {
+                    $current = $candidate;
+                }
+            }
+        }
+
+        return [
+            'user' => ['name' => (string) $user->name, 'email' => (string) $user->email],
+            'organisations' => $organisations,
+            'current' => $current,
+            'can' => [
+                'repositories' => $organisation instanceof Organisation
+                    && $user->can(Capability::OrganisationRepositoryManage->value, $organisation->id),
+                'audit_export' => $user->can(Capability::InstallationAuditExport->value),
+            ],
+            // §9.5.2: every user-visible string comes from a message file.
+            't' => __('shell'),
         ];
     }
 

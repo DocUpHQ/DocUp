@@ -11,6 +11,8 @@ use App\Http\Controllers\Api\Dashboard\ProjectController as ApiProjectController
 use App\Http\Controllers\Api\Dashboard\ProjectVersionController as ApiProjectVersionController;
 use App\Http\Controllers\BreakGlassController;
 use App\Http\Controllers\ConfirmEmailChangeController;
+use App\Http\Controllers\Dashboard\AccountController;
+use App\Http\Controllers\Dashboard\OrganisationOverviewController;
 use App\Http\Controllers\DashboardHomeController;
 use App\Http\Controllers\Installation\AuditExportController;
 use App\Http\Controllers\Installation\DisallowCrawlingController;
@@ -225,6 +227,15 @@ Route::middleware(['auth'])
     ->name('mfa.enrol');
 
 /*
+| RM-318 (§17 P48): the person's own account. `auth` only, like enrolment:
+| an account belongs to no organisation. It renders; the changes go to
+| Fortify's endpoints, which carry the rules (see the controller).
+*/
+Route::middleware(['auth'])
+    ->get('account', AccountController::class)
+    ->name('account');
+
+/*
 | 🛑 §8.12.18's OIDC legs, on the dashboard origin and **unauthenticated**.
 |
 | The sibling route above is behind `auth` because it mints a handoff code for a
@@ -340,6 +351,9 @@ Route::middleware(['auth', 'tenant'])
     ->prefix('o/{organisation}')
     ->name('organisations.')
     ->group(function (): void {
+        // RM-318 (§17 P48): the organisation's front page.
+        Route::get('/', OrganisationOverviewController::class)->name('overview');
+
         Route::get('projects', [ProjectController::class, 'index'])->name('projects.index');
 
         /*

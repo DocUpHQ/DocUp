@@ -36,6 +36,37 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, reactive } from 'vue'
 import { mount, projectNav, settle } from './mount.js'
 
+/*
+ * The page object every component reads. `component` is set per test, so the
+ * shell frames exactly the pages it frames in the browser.
+ */
+const shellPage = vi.hoisted(() => ({
+  component: '',
+  url: '/o/acme',
+  props: {
+    errors: {},
+    installationName: 'DocUp',
+    unsafeBanners: ['DOCUP_ACKNOWLEDGE_UNSANDBOXED is on: builds run unsandboxed.'],
+    session: { idle_seconds: 900, t: { title: '[title]', text: '[text]', stay: '[stay]' } },
+    shell: {
+      user: { name: 'Ada Lovelace', email: 'ada@example.test' },
+      organisations: [{ slug: 'acme', name: 'Acme' }],
+      current: { slug: 'acme', name: 'Acme' },
+      can: { repositories: true, audit_export: true },
+      t: new Proxy(
+        {},
+        {
+          get: (_, key) =>
+            typeof key === 'string' && !key.startsWith('__v') && key !== 'then' && key !== 'toJSON'
+              ? `[${key}]`
+              : undefined,
+          has: () => true,
+        },
+      ),
+    },
+  },
+}))
+
 vi.mock('@inertiajs/vue3', () => ({
   Head: defineComponent({ render: () => null }),
   Link: defineComponent({
@@ -55,14 +86,9 @@ vi.mock('@inertiajs/vue3', () => ({
     on: () => () => {},
     reload: vi.fn(),
   },
-  // One banner showing, so the default layout's alert is audited too.
-  usePage: () => ({
-    props: {
-      errors: {},
-      unsafeBanners: ['DOCUP_ACKNOWLEDGE_UNSANDBOXED is on: builds run unsandboxed.'],
-      session: { idle_seconds: 900, t: { title: '[title]', text: '[text]', stay: '[stay]' } },
-    },
-  }),
+  // One banner showing, so the default layout's alert is audited too, and
+  // the application shell (RM-318) round every page but sign-in's own.
+  usePage: () => shellPage,
   useForm: (fields) =>
     reactive({
       ...(typeof fields === 'function' ? fields() : fields),
@@ -191,6 +217,35 @@ const PAGES = {
       secret: 'shown-once',
     },
     status: 'repository_connected',
+  },
+  'Account/Show': {
+    account: { name: 'Ada Lovelace', email: 'ada@example.test' },
+    two_factor: false,
+    t,
+  },
+  'Organisations/Overview': {
+    organisation,
+    stats: { projects: 3, public_projects: 2, versions: 5, builds: 9, published: 7, failed: 1 },
+    window_days: 7,
+    recent_builds: [
+      {
+        id: 'b-1',
+        project: 'Guide',
+        project_slug: 'guide',
+        version: 'latest',
+        state: 'published',
+        at: '2026-12-18T09:00:00Z',
+      },
+      {
+        id: 'b-2',
+        project: 'Guide',
+        project_slug: 'guide',
+        version: 'v2',
+        state: 'failed',
+        at: null,
+      },
+    ],
+    t,
   },
   'Projects/Index': { organisation, projects: [project], can_manage_repositories: true, t },
   'Projects/Show': {
@@ -497,6 +552,7 @@ describe('§9.5.1: every dashboard page has no WCAG 2.2 AA violations', () => {
       expect(load, `${name}.vue is not under resources/js/Pages`).toBeTypeOf('function')
 
       const { default: component } = await load()
+      shellPage.component = name
 
       // Inside the default layout, as resources/js/app.js renders every page.
       page = await mount(
