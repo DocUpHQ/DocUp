@@ -12,6 +12,7 @@ use App\Http\Middleware\DashboardMaintenance;
 use App\Http\Middleware\DashboardSecurityHeaders;
 use App\Http\Middleware\EnforceSessionLifetime;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RedirectForwardedPlaintext;
 use App\Http\Middleware\RefuseOversizedWebhook;
 use App\Http\Middleware\RegenerateSessionOnPrivilegeChange;
 use App\Http\Middleware\RequireDashboardHost;
@@ -159,6 +160,14 @@ return Application::configure(basePath: dirname(__DIR__))
              * request id, so its refusal is logged under one.
              */
             RefuseOversizedWebhook::class,
+
+            /*
+             * 🛑 §8.10.18's HTTPS redirect for plaintext the edge handed on
+             * because it carried X-Forwarded-Proto (RM-311). Global, because
+             * the asset host's routes carry no TrustEdgeProxies, and early, so
+             * nothing is served over plaintext before it decides.
+             */
+            RedirectForwardedPlaintext::class,
         ]);
 
         /*

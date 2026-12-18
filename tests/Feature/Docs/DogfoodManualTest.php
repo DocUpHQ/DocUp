@@ -39,6 +39,15 @@ final class DogfoodManualTest extends TestCase
         $composed = DogfoodPlan::sourcePages();
         $fallback = $this->navPagesOfTheRootConfig();
 
+        /*
+         * RM-315: the one page the fallback has and the composition does not,
+         * its home page. A plain build is published as one upload, and an
+         * upload needs `html/index.html`; the composition mounts three guides
+         * that each have their own.
+         */
+        $this->assertContains('docs/index.md', $fallback, 'the plain build lost its home page, so DocUp would refuse to publish it');
+        $fallback = array_values(array_diff($fallback, ['docs/index.md']));
+
         sort($composed);
         sort($fallback);
 

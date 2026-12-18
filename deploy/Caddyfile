@@ -365,10 +365,18 @@
 	# the handoff tests and the preview hosts generate. The wildcard form turns
 	# the edge-driver job red with the redirect doing exactly what it is told,
 	# and a `*.*.localhost` second line moves the cliff rather than removing it.
+	#
+	# 🛑 RM-311: a request that carries X-Forwarded-Proto goes to the
+	# application instead, which redirects it unless its peer is in
+	# DOCUP_TRUSTED_PROXIES and says the reader used HTTPS
+	# (App\Http\Middleware\RedirectForwardedPlaintext). That is how a TLS
+	# terminator in front can send plain HTTP here without a redirect loop.
+	# The list is the application's setting, and this matcher reads none.
 	@insecure {
 		not expression {http.request.host}.endsWith(".localhost")
 		not host localhost 127.0.0.1 ::1 [::1]
 		not path /.well-known/acme-challenge/* /_/edge/* /_/health
+		not header X-Forwarded-Proto *
 	}
 
 	redir @insecure https://{host}{uri} 308

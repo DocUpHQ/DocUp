@@ -31,6 +31,10 @@ return [
         'title' => 'Your organisations',
         'intro' => 'Choose an organisation to open its projects.',
         'empty' => 'You do not hold a role in any organisation yet. An administrator of one can invite you.',
+        // RM-316: the installation owner is the one person "an administrator can invite you" is wrong for.
+        'empty_owner' => 'There is no organisation yet. As the owner of this installation, you create the first one with a command on the server, and become its administrator:',
+        'empty_owner_command' => 'docker compose exec app php artisan docup:organisations:create <slug> "<Name>" --as=<your e-mail>',
+        'empty_owner_next' => 'Then reload this page. The operator guide\'s "Your first project" page goes on from there.',
         'open' => 'Open projects',
         'sign_out' => 'Sign out',
         'audit_export' => 'Audit export',

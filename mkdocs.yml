@@ -26,6 +26,9 @@ site_description: A self-hosted documentation portal
 docs_dir: docs
 
 nav:
+  # RM-315: the root page. Without it the plain build has no index.html at
+  # its root, and DocUp's own upload path refuses it (contract.missing_html_index).
+  - Home: index.md
   - Operating DocUp:
       - Overview: operator/docs/index.md
       - Installing: operator/docs/installing.md

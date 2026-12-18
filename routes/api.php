@@ -27,6 +27,7 @@ use App\Http\Controllers\Api\ComponentGrantController;
 use App\Http\Controllers\Api\ComponentMountController;
 use App\Http\Controllers\Api\ComponentSourceController;
 use App\Http\Controllers\Api\ComponentVariableController;
+use App\Http\Controllers\Api\DefaultVersionController;
 use App\Http\Controllers\Api\DiscoveryController;
 use App\Http\Controllers\Api\DomainClaimController;
 use App\Http\Controllers\Api\DomainClaimProofController;
@@ -428,6 +429,15 @@ Route::prefix('api/v3')
         Route::put('projects/{project}/versions/{version}/visibility', VersionVisibilityController::class)
             ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
             ->name('api.v3.versions.visibility');
+
+        /*
+         * 🛑 §8.6.14's operator half (RM-317). `project.update`, because which
+         * version a reader lands on is editing the project, not changing who
+         * may read it. See the controller.
+         */
+        Route::put('projects/{project}/versions/{version}/default', DefaultVersionController::class)
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.versions.default');
 
         /* §8.7's composition, per version. */
         Route::get('projects/{project}/versions/{version}/mounts', [ComponentMountController::class, 'index'])

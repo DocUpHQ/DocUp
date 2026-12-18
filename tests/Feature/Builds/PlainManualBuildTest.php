@@ -81,6 +81,17 @@ final class PlainManualBuildTest extends TestCase
 
         $this->assertSame(0, $status, "mkdocs build --strict failed:\n".$output);
 
+        /*
+         * RM-315: the root page. DocUp's upload path refuses an output with no
+         * `html/index.html`, so without it the plain build could not be
+         * published by the product it documents.
+         */
+        $this->assertMatchesRegularExpression(
+            '#^\./index\.html$#m',
+            $output,
+            'the plain build has no home page, so DocUp would refuse to publish it',
+        );
+
         foreach (DogfoodPlan::sourcePages() as $page) {
             // `docs/author/docs/builds.md` is served at
             // `author/docs/builds/index.html` by MkDocs' directory URLs.
@@ -112,6 +123,7 @@ final class PlainManualBuildTest extends TestCase
 
         mkdir($manual.'/docs', 0o755, true);
         copy(base_path('mkdocs.yml'), $manual.'/mkdocs.yml');
+        copy(base_path('docs/index.md'), $manual.'/docs/index.md');
 
         foreach (DogfoodPlan::guides() as $guide) {
             $target = $manual.'/'.$guide['directory'].'/docs';

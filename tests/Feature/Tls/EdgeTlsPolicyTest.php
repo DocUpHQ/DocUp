@@ -219,6 +219,24 @@ final class EdgeTlsPolicyTest extends TestCase
     }
 
     /**
+     * RM-311: plaintext carrying `X-Forwarded-Proto` goes to the application,
+     * which redirects it unless a trusted proxy sent it
+     * (`ForwardedPlaintextTest`). Without this line a TLS terminator in front
+     * loops forever; with it and without the application's half, a header
+     * would turn the redirect off. The two tests together hold both.
+     */
+    public function test_forwarded_plaintext_is_left_to_the_application(): void
+    {
+        $insecure = $this->matcherBody($this->contents('deploy/Caddyfile'), '@insecure');
+
+        $this->assertMatchesRegularExpression(
+            '/^\s*not header X-Forwarded-Proto \*\s*$/m',
+            $insecure,
+            'the edge redirects a terminator\'s plaintext again, so a tunnel or load balancer in front loops',
+        );
+    }
+
+    /**
      * 🛑 There is no flag that turns the redirect off.
      *
      * The condition is the request host, which needs no configuration and so

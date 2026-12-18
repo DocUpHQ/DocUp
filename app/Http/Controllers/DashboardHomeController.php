@@ -67,6 +67,9 @@ final class DashboardHomeController
                 ->all(),
             // §8.13.2: shown only to whoever the page would open for.
             'can_export_audit' => $user->can(Capability::InstallationAuditExport->value),
+            // RM-316: with no organisation, the one person who may create the
+            // first is told how, instead of being told to wait for an invitation.
+            'can_create_organisation' => $user->can(Capability::InstallationOrganisationCreate->value),
             // §9.5.2: every user-visible string comes from a message file.
             't' => __('dashboard.home'),
         ]);
