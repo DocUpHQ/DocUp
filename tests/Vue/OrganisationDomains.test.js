@@ -84,6 +84,17 @@ describe('Organisations/Domains', () => {
     expect(panel.querySelector('a')).toBeNull()
   })
 
+  it('links a waiting domain to its record, and only a waiting one (RM-343)', async () => {
+    view = await render()
+
+    const show = view.el.querySelector('[data-domain-show-dns="docs.example.com"]')
+    expect(show.tagName).toBe('A')
+    expect(show.getAttribute('aria-label')).toBe('[show_dns_named]')
+    const target = view.el.querySelector(show.getAttribute('href'))
+    expect(target.getAttribute('data-dns-for')).toBe('docs.example.com')
+    expect(view.el.querySelector('[data-domain-show-dns="guide.acme.docs.example.net"]')).toBeNull()
+  })
+
   it('never offers to give up the address DocUp gives a project', async () => {
     view = await render()
 

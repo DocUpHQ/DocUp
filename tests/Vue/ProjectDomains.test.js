@@ -102,6 +102,15 @@ describe('Projects/Domains', () => {
     expect(row(waiting.host).querySelector('th code').textContent).toBe(waiting.host)
   })
 
+  it('links a waiting address to its record, and only a waiting one (RM-343)', async () => {
+    view = await render()
+
+    const show = row(waiting.host).querySelector(`[data-address-show-dns="${waiting.host}"]`)
+    expect(show.tagName).toBe('A')
+    expect(view.el.querySelector(show.getAttribute('href')).dataset.dnsFor).toBe(waiting.host)
+    expect(row(given.host).querySelector('[data-address-show-dns]')).toBeNull()
+  })
+
   it('shows a waiting domain the record to add, and the one that can stand in for it', async () => {
     view = await render()
 

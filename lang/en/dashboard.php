@@ -75,7 +75,7 @@ return [
         'intro' => 'A copy of the audit log, for an auditor or an archive. It is written in the background, and appears below as soon as it is ready.',
         // RM-336: one or the other, by whether this installation's mail leaves it.
         'mailed' => 'You also get an email when it is ready.',
-        'not_mailed' => 'This installation does not send email, so no email will tell you.',
+        'not_mailed' => 'Email notifications are currently disabled.',
         'back' => 'Back to your organisations',
         'from' => 'From',
         'to' => 'Up to, not including',
@@ -740,7 +740,7 @@ return [
         // RM-346: in plain words. "Break-glass" is the security term; it is
         // not the reader's, and it stays only in the code and the operator guide.
         'break_glass' => 'Emergency read access',
-        'break_glass_intro' => 'In an emergency, such as a problem you need to investigate, you can read this project’s documentation for :minutes minutes even if its access rules would not normally let you. Every installation owner is told straight away, and the reason you give is kept in the audit log. You need two-factor authentication turned on, and to have confirmed your password in the last five minutes.',
+        'break_glass_intro' => 'In an emergency, you can read this project’s documentation for :minutes minutes even if its access rules would not normally let you. Installation owners are notified, and your reason is logged. You need 2FA enabled, and to have confirmed your password in the last five minutes.',
         'break_glass_used' => 'Emergency access has been opened :used of :max times allowed this hour.',
         'break_glass_open_by' => 'Opened by :who, until :until. Reason: :reason',
         'you' => 'you',
@@ -1161,7 +1161,7 @@ return [
                 'suspended' => 'The DNS record was missing for more than seven days, so DocUp stopped serving at this address.',
             ],
             'todo' => [
-                'pending' => 'Add the DNS record shown on this page at your DNS provider, then press “Check DNS now”. If you have added it already, wait a while and check again.',
+                'pending' => 'Press “Show DNS record” to see the record, add it at your DNS provider, then press “Check DNS now”. If you have added it already, wait a while and check again.',
                 'verified' => 'Nothing.',
                 'active' => 'Nothing.',
                 'failing' => 'Check the DNS record is still in place at your DNS provider and matches the one shown here, then press “Check DNS now”.',
@@ -1179,6 +1179,9 @@ return [
         'col_name' => 'Name',
         'col_value' => 'Value',
         'check' => 'Check DNS now',
+        // RM-343: jumps to the record a waiting domain needs, below the list.
+        'show_dns' => 'Show DNS record',
+        'show_dns_named' => 'Show the DNS record for :host',
         'remove' => 'Remove',
         'remove_named' => 'Remove :host',
         'remove_title' => 'Stop serving this project at :host?',
