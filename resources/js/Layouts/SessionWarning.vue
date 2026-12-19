@@ -12,6 +12,9 @@
   - **Absolute (RM-281).** Nothing here moves it: it is what ends a stolen
     session that is kept busy. So it is announced while there is still time to
     save, once, and the button only closes the message.
+  - **Ended (RM-344).** When either limit passes, the page goes to the
+    sign-in page, which says why. A message left over a page whose session
+    has gone only led to a click that failed.
 
   🛑 The browser's own `<dialog>`, not the kit's alert dialog (RM-323). It is
   opened by a clock and not by a button, over any page and any open menu,
@@ -114,6 +117,17 @@ async function tick() {
     return
   }
 
+  // RM-344: the server has ended the session by now. Asking it for the
+  // sign-in page makes it say so: it answers with a full page load of the
+  // sign-in page, which tells the person why. Had another tab kept the
+  // session alive, the same request simply lands them in the dashboard.
+  if (next === 'ended' || next === 'expired') {
+    state.value = next
+    router.visit('/login')
+
+    return
+  }
+
   state.value = next
   await nextTick()
 
@@ -132,24 +146,10 @@ function closed() {
   }
 }
 
-const title = computed(
-  () =>
-    ({
-      warned: t.value.title,
-      ending: t.value.ending_title,
-      ended: t.value.ended_title,
-      expired: t.value.ended_title,
-    })[state.value] ?? t.value.title,
-)
+const title = computed(() => (state.value === 'ending' ? t.value.ending_title : t.value.title))
 
-const text = computed(
-  () =>
-    ({
-      warned: t.value.text,
-      ending: fill(t.value.ending ?? '', { minutes: minutes.value }),
-      ended: fill(t.value.ended ?? '', { minutes: limit.value / 60 }),
-      expired: t.value.expired,
-    })[state.value] ?? t.value.text,
+const text = computed(() =>
+  state.value === 'ending' ? fill(t.value.ending ?? '', { minutes: minutes.value }) : t.value.text,
 )
 
 onMounted(() => {

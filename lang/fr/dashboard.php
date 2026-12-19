@@ -11,12 +11,9 @@ return [
         'title' => 'Êtes-vous toujours là ?',
         'text' => 'Vous serez déconnecté dans environ deux minutes, car il ne s’est rien passé depuis un moment.',
         'stay' => 'Rester connecté',
-        'ended_title' => 'Vous avez été déconnecté',
-        'ended' => 'Il ne s’est rien passé pendant :minutes minutes. Ce que vous avez saisi est toujours sur cette page : copiez-le avant de vous reconnecter.',
         // La seconde limite, :hours heures après la connexion. Rien sur la page ne la repousse.
         'ending_title' => 'Vous allez bientôt être déconnecté',
         'ending' => 'Une session se termine :hours heures après la connexion, et la vôtre se termine dans environ :minutes min. Enregistrez votre travail maintenant. Vous déconnecter puis vous reconnecter ouvre une nouvelle session.',
-        'expired' => 'Une session se termine :hours heures après la connexion. Ce que vous avez saisi est toujours sur cette page : copiez-le avant de vous reconnecter.',
         'close' => 'Fermer',
     ],
 
@@ -25,7 +22,6 @@ return [
     */
     'overview' => [
         'title' => 'Vue d\'ensemble',
-        'intro' => 'Ce que contient :organisation, et ce qui a été construit récemment.',
         'projects' => 'Projets',
         'public_projects' => ':count publics',
         'versions' => 'Versions actives',
@@ -68,7 +64,10 @@ return [
     */
     'audit_export' => [
         'title' => 'Export du journal d’audit',
-        'intro' => 'Une copie du journal d’audit, pour un auditeur ou une archive. Elle est écrite en arrière-plan, et vous recevez un e-mail quand elle est prête.',
+        'intro' => 'Une copie du journal d’audit, pour un auditeur ou une archive. Elle est écrite en arrière-plan, et apparaît ci-dessous dès qu’elle est prête.',
+        // RM-336 : l’un ou l’autre, selon que le courrier de cette installation sort ou non.
+        'mailed' => 'Vous recevez aussi un e-mail quand elle est prête.',
+        'not_mailed' => 'Cette installation n’envoie pas d’e-mail, donc aucun e-mail ne vous préviendra.',
         'back' => 'Retour à vos organisations',
         'from' => 'Du',
         'to' => 'Jusqu’au, non inclus',
@@ -95,9 +94,9 @@ return [
     */
     'installation_organisations' => [
         'title' => 'Organisations',
-        'intro' => 'Toutes les organisations de cette installation. Vous devenez l’administrateur de celle que vous créez, et vous invitez ses membres depuis sa page Membres.',
+        'intro' => 'Trouvez une organisation et ouvrez-la, ou créez-en une nouvelle.',
         'list' => 'Toutes les organisations',
-        'empty' => 'Il n’y a encore aucune organisation. Créez la première ci-dessous.',
+        'empty' => 'Il n’y a encore aucune organisation. Utilisez « Nouvelle organisation » pour créer la première.',
         'search' => 'Trouver une organisation',
         'search_submit' => 'Trouver',
         'search_clear' => 'Tout afficher',
@@ -112,7 +111,11 @@ return [
         'col_created' => 'Créée le',
         'open' => 'Ouvrir',
         'open_label' => 'Ouvrir :name',
+        // RM-331, RM-332 : le formulaire s’ouvre dans une boîte de dialogue.
+        'create_open' => 'Nouvelle organisation',
         'create_title' => 'Créer une organisation',
+        'create_intro' => 'Vous devenez l’administrateur d’une organisation que vous créez, et vous invitez votre équipe depuis sa page Membres.',
+        'close' => 'Fermer',
         'name' => 'Nom',
         'slug' => 'Adresse',
         'slug_help' => 'Elle apparaît dans les liens sous la forme /o/<adresse>. Lettres minuscules, chiffres, traits d’union et tirets bas, commençant et finissant par une lettre ou un chiffre ; 64 caractères au plus.',
@@ -133,7 +136,7 @@ return [
     */
     'health' => [
         'title' => 'État de santé',
-        'intro' => 'Les vérifications que docup:doctor effectue sur le serveur, lancées maintenant. Chacune cite la partie de la spécification qui l’exige.',
+        'intro' => 'Des vérifications de la configuration de ce serveur, lancées à chaque ouverture de cette page. Ce qui échoue est listé en premier, avec ce qu’il faut faire.',
         'checked_at' => 'Vérifié à :at.',
         'summary' => 'Résumé',
         'failing' => 'En échec',
@@ -143,16 +146,249 @@ return [
         'checks' => 'Vérifications',
         'col_status' => 'Résultat',
         'col_check' => 'Vérification',
-        'col_detail' => 'Ce qu’elle a trouvé',
-        'col_ref' => 'Exigence',
+        'col_detail' => 'Ce que cela signifie',
         'states' => [
             'fail' => 'En échec',
             'warn' => 'Avertissement',
             'pending' => 'Pas encore vérifiée',
             'pass' => 'Réussie',
         ],
-        'english' => 'Les vérifications s’expriment en anglais, avec les mots qu’affiche la commande, pour correspondre à ce que citent le guide de l’opérateur et une conversation avec le support.',
         'again' => 'Vérifier à nouveau',
+        // RM-335 : chaque vérification en mots simples, par la clé que lui donne HealthExplanations.
+        'fix' => 'À faire :',
+        'details' => 'Détails techniques',
+        'details_label' => 'Détails techniques pour :check',
+        'unexplained' => 'Une vérification de la configuration de ce serveur.',
+        'explain' => [
+            'analytics' => [
+                'about' => 'Si les statistiques de lecture sont activées et configurées de façon sûre.',
+                'fix' => 'Vérifiez les réglages des statistiques dans le guide de l’opérateur, ou désactivez-les en attendant.',
+            ],
+            'analytics_consent' => [
+                'about' => 'Si les lecteurs sont consultés avant que leur visite soit comptée, lorsque la loi l’exige.',
+                'fix' => 'Activez la demande de consentement, ou désactivez les statistiques.',
+            ],
+            'analytics_k_anonymity' => [
+                'about' => 'Si les petits groupes de lecteurs sont masqués dans les rapports, pour que personne ne soit identifiable.',
+                'fix' => 'Augmentez la taille minimale des groupes dans les réglages des statistiques.',
+            ],
+            'analytics_retention' => [
+                'about' => 'Si les visites enregistrées sont supprimées après la durée choisie.',
+                'fix' => 'Fixez une durée de conservation et vérifiez que les tâches planifiées s’exécutent.',
+            ],
+            'analytics_salt_rotation' => [
+                'about' => 'Si la valeur qui masque l’adresse des lecteurs change chaque jour, pour que les visites ne puissent pas être reliées.',
+                'fix' => 'Vérifiez que les tâches planifiées s’exécutent.',
+            ],
+            'application_key' => [
+                'about' => 'Si la clé secrète qui protège les sessions et les secrets enregistrés est définie.',
+                'fix' => 'Définissez APP_KEY comme l’indique le guide d’installation. Ne la changez jamais sans suivre la procédure de rotation.',
+            ],
+            'password_hashing' => [
+                'about' => 'Si les mots de passe sont enregistrés avec un hachage robuste.',
+                'fix' => 'Utilisez les réglages de hachage fournis avec DocUp, sans les affaiblir.',
+            ],
+            'branding_asset_host' => [
+                'about' => 'Si les logos et autres fichiers de marque sont servis depuis une adresse sûre, distincte du tableau de bord.',
+                'fix' => 'Configurez l’hôte des fichiers de marque comme l’indique le guide d’installation.',
+            ],
+            'audit_anchor_digest' => [
+                'about' => 'Si une empreinte du journal d’audit est conservée là où la base de données ne peut pas l’écrire, pour détecter une falsification.',
+                'fix' => 'Définissez DOCUP_AUDIT_ANCHOR_DIGEST vers un dossier que le serveur de base de données ne peut pas modifier.',
+            ],
+            'audit_log_is_append_only' => [
+                'about' => 'Si les entrées du journal d’audit peuvent seulement être ajoutées, jamais modifiées ni supprimées.',
+                'fix' => 'Relancez les migrations de la base de données ; si l’échec persiste, contactez le support.',
+            ],
+            'audit_key' => [
+                'about' => 'Si la clé qui signe le journal d’audit est définie.',
+                'fix' => 'Définissez la clé d’audit comme l’indique le guide d’installation.',
+            ],
+            'application_cannot_alter_the_audit_log' => [
+                'about' => 'Si le compte de base de données utilisé par DocUp est incapable de modifier les entrées d’audit passées.',
+                'fix' => 'Ne donnez au compte de base de données de l’application que les droits indiqués dans le guide d’installation.',
+            ],
+            'build_image_pinning' => [
+                'about' => 'Si la documentation est construite avec des versions exactes et figées des outils, pour qu’une construction ne change pas à votre insu.',
+                'fix' => 'Utilisez les réglages d’image de construction fournis avec DocUp.',
+            ],
+            'build_sandbox' => [
+                'about' => 'Si les constructions de documentation s’exécutent dans un bac à sable isolé du reste du serveur.',
+                'fix' => 'Suivez la section sur le bac à sable du guide d’installation, ou laissez la construction désactivée.',
+            ],
+            'build_isolation_declaration' => [
+                'about' => 'Si le serveur a déclaré comment les constructions sont isolées entre elles et du serveur.',
+                'fix' => 'Suivez la section sur le bac à sable du guide d’installation.',
+            ],
+            'build_egress' => [
+                'about' => 'Si les constructions sont empêchées d’accéder à Internet, sauf aux adresses que vous autorisez.',
+                'fix' => 'Suivez la section sur le réseau des constructions du guide d’installation.',
+            ],
+            'build_egress_allowlist' => [
+                'about' => 'Les adresses extérieures que les constructions peuvent joindre, comme un miroir de paquets.',
+                'fix' => 'Vérifiez la liste des adresses autorisées et retirez celles qui sont inutiles.',
+            ],
+            'build_network_isolation_self_test' => [
+                'about' => 'Un test réel qui vérifie qu’une construction ne peut pas joindre Internet ni le reste de votre réseau.',
+                'fix' => 'Exécutez deploy/build-network-self-test.sh et corrigez ce qu’il signale.',
+            ],
+            'clock' => [
+                'about' => 'Si l’horloge du serveur est juste. Les codes de connexion et les jetons de sécurité en dépendent.',
+                'fix' => 'Activez la synchronisation de l’heure (NTP) sur le serveur.',
+            ],
+            'compiled_dashboard_assets' => [
+                'about' => 'Si les scripts et styles du tableau de bord ont été construits et installés.',
+                'fix' => 'Reconstruisez ou réinstallez l’image DocUp.',
+            ],
+            'private_asset_containment' => [
+                'about' => 'Un test réel qui vérifie qu’une personne non connectée ne peut pas lire la documentation privée.',
+                'fix' => 'Exécutez deploy/containment-self-test.sh sur le serveur. S’il indique que l’adresse de la documentation n’a pas répondu, vérifiez que le serveur peut joindre sa propre adresse de documentation.',
+            ],
+            'dashboard_dns' => [
+                'about' => 'Si l’adresse du tableau de bord pointe vers ce serveur.',
+                'fix' => 'Vérifiez l’enregistrement DNS de l’adresse du tableau de bord.',
+            ],
+            'database' => [
+                'about' => 'Si DocUp peut joindre sa base de données.',
+                'fix' => 'Vérifiez que le serveur de base de données fonctionne et que les réglages de connexion sont justes.',
+            ],
+            'database_version' => [
+                'about' => 'Si le serveur de base de données est dans une version prise en charge.',
+                'fix' => 'Mettez à jour le serveur de base de données vers une version prise en charge.',
+            ],
+            'database_credentials' => [
+                'about' => 'Si les mots de passe de la base de données sont robustes et ne sont pas ceux des exemples.',
+                'fix' => 'Définissez des mots de passe de base de données robustes et uniques.',
+            ],
+            'database_transport' => [
+                'about' => 'Si la connexion à la base de données est chiffrée lorsqu’elle quitte ce serveur.',
+                'fix' => 'Activez TLS pour la connexion à la base de données, ou gardez-la sur le même réseau privé.',
+            ],
+            'debug_mode' => [
+                'about' => 'Si le mode débogage est désactivé. Ses pages peuvent montrer des secrets aux visiteurs.',
+                'fix' => 'Définissez APP_DEBUG=false.',
+            ],
+            'development_services' => [
+                'about' => 'Si les outils réservés au développement, comme un serveur de courrier de test, sont absents.',
+                'fix' => 'Retirez les services de développement de cette installation.',
+            ],
+            'dns_wildcard' => [
+                'about' => 'Si toutes les adresses de projet sous le domaine de documentation pointent vers ce serveur.',
+                'fix' => 'Ajoutez l’enregistrement DNS générique décrit dans le guide d’installation.',
+            ],
+            'enforcement_tier' => [
+                'about' => 'Où les droits de lecture sont vérifiés : par DocUp lui-même, ou au serveur web.',
+                'fix' => 'Définissez DOCUP_ENFORCEMENT_TIER sur a ou c, comme l’indique le guide de l’opérateur.',
+            ],
+            'tier_c_epoch_feed' => [
+                'about' => 'Si le serveur web apprend rapidement qu’un accès a été retiré, lorsqu’il vérifie lui-même les droits.',
+                'fix' => 'Définissez DOCUP_EDGE_EPOCH_FEED_SECONDS, comme l’indique le guide de l’opérateur.',
+            ],
+            'feature_flag_registry' => [
+                'about' => 'Si chaque interrupteur de fonctionnalité lu par DocUp est connu.',
+                'fix' => 'Retirez les réglages de fonctionnalité inconnus.',
+            ],
+            'client_addresses' => [
+                'about' => 'Si DocUp voit l’adresse réelle de chaque visiteur, pour que les limites de tentatives s’appliquent à chacun et non à tous à la fois.',
+                'fix' => 'Définissez DOCUP_TRUSTED_PROXIES avec l’adresse de votre proxy.',
+            ],
+            'hsts' => [
+                'about' => 'Si les navigateurs sont tenus de n’utiliser que des connexions sécurisées (HTTPS).',
+                'fix' => 'Activez HSTS, comme l’indique le guide d’installation.',
+            ],
+            'installation_owner' => [
+                'about' => 'Si quelqu’un est propriétaire de l’installation et peut la gérer.',
+                'fix' => 'Exécutez docup:install, ou donnez à quelqu’un le rôle de propriétaire de l’installation.',
+            ],
+            'mail_delivery' => [
+                'about' => 'Si DocUp peut envoyer des courriels, comme les invitations, les réinitialisations de mot de passe et les avis d’export.',
+                'fix' => 'Vérifiez les réglages de courrier.',
+            ],
+            'maintenance_window' => [
+                'about' => 'Quand la maintenance courante de la base de données s’exécute.',
+                'fix' => 'Définissez DOCUP_MAINTENANCE_WINDOW sur un moment calme, par exemple « sun 04:00 ».',
+            ],
+            'metrics_endpoint' => [
+                'about' => 'Si les chiffres de supervision sont protégés du public.',
+                'fix' => 'Protégez l’adresse des métriques comme l’indique le guide de l’opérateur.',
+            ],
+            'metrics_store' => [
+                'about' => 'Si les chiffres de supervision sont enregistrés.',
+                'fix' => 'Vérifiez que le service de cache (Valkey) fonctionne.',
+            ],
+            'origin_separation' => [
+                'about' => 'Si le tableau de bord et la documentation sont sur des domaines distincts. Cela empêche une page publiée d’agir sur la session d’une personne.',
+                'fix' => 'Donnez des domaines différents au tableau de bord et à la documentation, comme l’indique le guide d’installation.',
+            ],
+            'pull_request_previews' => [
+                'about' => 'Si les aperçus des modifications proposées sont sur leur propre domaine, à part de la documentation publiée.',
+                'fix' => 'Définissez un domaine d’aperçu distinct, ou laissez les aperçus désactivés.',
+            ],
+            'partitions' => [
+                'about' => 'Si les grandes tables de journaux sont découpées par mois, pour supprimer rapidement les anciens enregistrements.',
+                'fix' => 'Vérifiez que les tâches planifiées s’exécutent.',
+            ],
+            'search_engine' => [
+                'about' => 'Le service de recherche utilisé par DocUp pour la documentation.',
+                'fix' => 'Vérifiez les réglages de recherche.',
+            ],
+            'search_engine_reachable' => [
+                'about' => 'Si DocUp peut joindre son service de recherche.',
+                'fix' => 'Vérifiez que le service de recherche fonctionne.',
+            ],
+            'search_index_size' => [
+                'about' => 'L’espace occupé par l’index de recherche.',
+                'fix' => 'Supprimez les anciennes versions que vous ne publiez plus, ou donnez plus d’espace au service de recherche.',
+            ],
+            'search_generation_gate' => [
+                'about' => 'Si les résultats de recherche proviennent uniquement de la documentation actuellement publiée.',
+                'fix' => 'Lancez la commande de réindexation décrite dans le guide de l’opérateur.',
+            ],
+            'search_index_reclaimable_space' => [
+                'about' => 'L’espace que d’anciennes données de recherche pourraient libérer.',
+                'fix' => 'Lancez la commande de compactage de la recherche décrite dans le guide de l’opérateur.',
+            ],
+            'separation_of_duty' => [
+                'about' => 'Si une personne autre que le propriétaire de l’installation s’occupe des réglages de sécurité et de l’export d’audit.',
+                'fix' => 'Donnez le rôle d’administrateur de la sécurité à une autre personne.',
+            ],
+            'shared_origins' => [
+                'about' => 'Si une même adresse web sert à la fois de la documentation publique et privée, ce qui permettrait à l’une de lire l’autre.',
+                'fix' => 'Donnez à la documentation privée et publique leurs propres adresses.',
+            ],
+            'telemetry' => [
+                'about' => 'Si cette installation envoie quelque chose au projet DocUp. Elle n’envoie rien sauf si vous l’activez.',
+                'fix' => 'Vérifiez le réglage de télémétrie.',
+            ],
+            'security_advisory_check' => [
+                'about' => 'Si DocUp recherche les avis de sécurité concernant votre version.',
+                'fix' => 'Vérifiez le réglage des avis de sécurité.',
+            ],
+            'third_party_drivers' => [
+                'about' => 'Si des modules de connexion externes à DocUp sont installés, et lesquels sont autorisés.',
+                'fix' => 'Retirez les modules inutilisés et n’autorisez que ceux en qui vous avez confiance.',
+            ],
+            'acme_http_01_reachability' => [
+                'about' => 'Si des certificats peuvent être émis automatiquement pour de nouvelles adresses.',
+                'fix' => 'Publiez le port 80, ou utilisez un certificat que vous fournissez.',
+            ],
+            'acme_account' => [
+                'about' => 'Comment le serveur obtient ses certificats de sécurité.',
+                'fix' => 'Vérifiez les réglages de certificat dans le guide d’installation.',
+            ],
+            'unsafe_mode' => [
+                'about' => 'Un réglage qui affaiblit une protection, prévu uniquement pour les tests. Chacun est signalé séparément.',
+                'fix' => 'Désactivez ce réglage.',
+            ],
+            'unsafe_modes' => [
+                'about' => 'Si un réglage qui affaiblit une protection est activé. Ils sont prévus uniquement pour les tests.',
+                'fix' => 'Désactivez chaque réglage indiqué.',
+            ],
+            'installation_certificate' => [
+                'about' => 'Si le serveur dispose d’un certificat valide pour ses adresses de documentation.',
+                'fix' => 'Vérifiez les réglages de certificat dans le guide d’installation.',
+            ],
+        ],
     ],
 
     /*
@@ -472,6 +708,15 @@ return [
         'wait_under_minute' => 'moins d\'une minute',
         'wait_one_minute' => 'environ une minute',
         'wait_minutes' => 'environ :minutes minutes',
+        // RM-345 : une courte explication à côté de chaque champ de la composition.
+        'about_field' => 'À propos de :field',
+        'composition_help' => [
+            'version' => 'La langue et la version de l’autre projet affichées dans celui-ci.',
+            'mounted_at' => 'L’endroit où ses pages apparaissent dans le site de ce projet. « Principal » signifie que ce sont les pages du site lui-même.',
+            'source' => 'Le dossier de son dépôt à partir duquel les pages sont construites.',
+            'min_access' => 'L’accès minimal dont un lecteur a besoin pour voir ces pages. Lorsqu’il est plus strict que le réglage de ce projet, c’est le plus strict qui s’applique.',
+            'base_url_mode' => 'La façon dont ses liens sont écrits pour fonctionner là où il est monté : les liens « relative » fonctionnent partout ; « injected » signifie que la construction reçoit l’adresse où elle est publiée.',
+        ],
         'composition' => 'Composition',
         'mount_version' => 'Version',
         'mounted_at' => 'Monté sur',
@@ -481,14 +726,14 @@ return [
         'min_access' => 'Accès minimal',
         'base_url_mode' => 'Mode d\'URL de base',
         'break_glass' => 'Accès en lecture d\'urgence',
-        'break_glass_intro' => 'Permet de lire la documentation de ce projet pendant :minutes minutes, quelle que soit sa politique. Chaque propriétaire de l\'installation est alerté, et le motif est enregistré. Cela exige un second facteur et une connexion confirmée dans les cinq dernières minutes.',
-        'break_glass_used' => ':used ouverture(s) sur :max utilisée(s) cette heure-ci.',
-        'break_glass_open_by' => 'Ouvert par :who, jusqu’à :until : :reason',
+        'break_glass_intro' => 'En cas d’urgence, par exemple un problème à examiner, vous pouvez lire la documentation de ce projet pendant :minutes minutes même si ses règles d’accès ne vous le permettraient pas normalement. Chaque propriétaire de l’installation est prévenu immédiatement, et le motif que vous donnez est conservé dans le journal d’audit. Il faut avoir activé l’authentification à deux facteurs et confirmé votre mot de passe dans les cinq dernières minutes.',
+        'break_glass_used' => 'L’accès d’urgence a été ouvert :used fois sur les :max autorisées cette heure-ci.',
+        'break_glass_open_by' => 'Ouvert par :who, jusqu’à :until. Motif : :reason',
         'you' => 'vous',
         'close' => 'Fermer',
         'reason' => 'Motif',
-        'reason_help' => 'Au moins :min caractères, en toutes lettres : ce qui est cassé, et pourquoi lire ce projet est le moyen de le réparer.',
-        'open_window' => 'Ouvrir une fenêtre d\'accès d\'urgence',
+        'reason_help' => 'Au moins :min caractères. Dites ce qui ne va pas, et pourquoi vous devez lire ce projet pour le corriger.',
+        'open_window' => 'Ouvrir l’accès d’urgence',
     ],
 
     /*
@@ -496,7 +741,6 @@ return [
     */
     'projects' => [
         'title' => 'Projets',
-        'intro' => 'Tous les sites de documentation de :organisation. Ouvrez-en un pour gérer qui peut le lire et son apparence.',
         'list' => 'Tous les projets',
         'count' => 'Projets : :count',
         'col_project' => 'Projet',
@@ -890,6 +1134,27 @@ return [
             'failing' => 'Contrôle DNS en échec',
             'suspended' => 'Suspendu',
         ],
+        // RM-343 : ce que signifie chaque état et ce qu’il faut faire.
+        'state_help' => [
+            'open' => 'Qu’est-ce que cela signifie ?',
+            'open_named' => 'Que signifie « :state » pour :host ?',
+            'close' => 'Fermer',
+            'about' => [
+                'pending' => 'DocUp n’a pas encore trouvé l’enregistrement DNS de ce domaine, donc rien n’est servi à cette adresse. Une modification DNS peut prendre de quelques minutes à un jour ou deux pour être visible.',
+                'verified' => 'DocUp a trouvé l’enregistrement DNS : le domaine est prouvé être le vôtre.',
+                'active' => 'Le domaine est prouvé être le vôtre et le projet est servi à cette adresse.',
+                'failing' => 'DocUp vérifie régulièrement chaque domaine en service, et les dernières vérifications n’ont pas trouvé l’enregistrement DNS. L’adresse continue de fonctionner sept jours après le premier échec.',
+                'suspended' => 'L’enregistrement DNS a manqué pendant plus de sept jours, donc DocUp a cessé de servir à cette adresse.',
+            ],
+            'todo' => [
+                'pending' => 'Ajoutez l’enregistrement DNS indiqué sur cette page chez votre fournisseur DNS, puis appuyez sur « Vérifier le DNS maintenant ». Si c’est déjà fait, attendez un peu et vérifiez de nouveau.',
+                'verified' => 'Rien.',
+                'active' => 'Rien.',
+                'failing' => 'Vérifiez que l’enregistrement DNS est toujours en place chez votre fournisseur et qu’il correspond à celui indiqué ici, puis appuyez sur « Vérifier le DNS maintenant ».',
+                'suspended' => 'Remettez l’enregistrement DNS chez votre fournisseur, puis appuyez sur « Vérifier le DNS maintenant ». L’adresse fonctionne de nouveau dès qu’il est trouvé.',
+            ],
+            'todo_heading' => 'À faire',
+        ],
         'dns_title' => 'Enregistrement DNS pour :host',
         'dns_intro' => 'Ajoutez cet enregistrement chez votre fournisseur DNS. DocUp ne sert rien depuis ce domaine tant qu’il ne l’a pas trouvé.',
         'dns_instead' => 'Si vous ne pouvez pas ajouter cet enregistrement, celui-ci prouve à sa place que le domaine est à vous. Vous faites alors pointer vous-même le domaine vers cette installation.',
@@ -1112,7 +1377,6 @@ return [
     // RM-320 (§17 P48 D3) : les personnes, rôles et invitations de l’organisation.
     'members' => [
         'title' => 'Membres',
-        'intro' => 'Toutes les personnes ayant un rôle dans :organisation, et les invitations encore sans réponse.',
         'people' => 'Personnes',
         'empty' => 'Personne n’a encore de rôle ici.',
         'col_person' => 'Personne',
@@ -1127,7 +1391,27 @@ return [
             'project_writer' => 'Rédacteur',
             'project_reader' => 'Lecteur',
         ],
+        // RM-342 : ce que chaque rôle permet, derrière un bouton d’aide.
+        'role_help' => [
+            'open' => 'Que permet chaque rôle ?',
+            'title' => 'Ce que permet chaque rôle',
+            'intro' => 'Une personne peut avoir plusieurs rôles. Chaque rôle permet ce qui est indiqué, et rien de plus.',
+            'organisation' => 'Dans toute l’organisation',
+            'project' => 'Sur un seul projet',
+            'close' => 'Fermer',
+            'describe' => [
+                'org_admin' => 'Gère l’organisation : invite et retire des personnes, attribue les rôles, gère les projets, dépôts, domaines, équipes, webhooks et jetons d’API, et lit le journal d’audit.',
+                'org_member' => 'Voit l’organisation et ses projets, et peut créer de nouveaux projets.',
+                'org_auditor' => 'Peut consulter sans rien changer : voit tous les projets, lit le journal d’audit et peut tester qui peut lire quoi.',
+                'project_admin' => 'Gère un projet : modifie ses réglages et qui peut le lire, attribue des rôles sur ce projet, publie et annule des versions, et gère ses jetons d’API.',
+                'project_maintainer' => 'S’occupe d’un projet : modifie ses réglages, publie des versions et les annule.',
+                'project_writer' => 'Publie de nouvelles versions d’un projet.',
+                'project_reader' => 'Voit un projet dans le tableau de bord, et le lit lorsqu’il est privé.',
+            ],
+        ],
         'on_project' => ':role sur :project',
+        // RM-341: shown in place of the remove button.
+        'last_admin' => 'Seul administrateur. Nommez quelqu’un d’autre administrateur avant de retirer ce rôle.',
         'remove_role' => 'Retirer',
         'remove_role_named' => 'Retirer :role à :name',
         'remove_question' => 'Retirer « :role » à :name ? Cette personne perd aussitôt ce qu’il lui donnait.',

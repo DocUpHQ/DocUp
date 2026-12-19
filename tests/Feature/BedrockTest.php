@@ -52,7 +52,7 @@ final class BedrockTest extends TestCase
         // RM-24: never to `login`, whose guest guard sent them back here.
         $this->actingAs(User::factory()->create())
             ->get('/')
-            ->assertRedirectToRoute('dashboard');
+            ->assertRedirectToRoute('dashboard.start');
     }
 
     public function test_the_login_page_renders(): void

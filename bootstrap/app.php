@@ -23,7 +23,9 @@ use App\Http\Middleware\ResolveOrganisation;
 use App\Http\Middleware\SetLocale;
 use App\Http\Middleware\ThrottlePasswordResets;
 use App\Http\Middleware\TrustEdgeProxies;
+use App\Http\Responses\SignedOut;
 use App\Support\Refusal;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -33,6 +35,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Route;
+use Symfony\Component\HttpFoundation\Response;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -428,6 +431,21 @@ return Application::configure(basePath: dirname(__DIR__))
                 429,
                 $throttled->getHeaders(),
             );
+        });
+
+        /*
+         * RM-344: a dashboard page whose session has already ended (signed
+         * out in another tab, or ended by the idle limit before this click)
+         * goes to the sign-in page. Without this an Inertia request counts as
+         * one that expects JSON, gets a bare 401, and Inertia draws that over
+         * the whole page.
+         */
+        $exceptions->render(function (AuthenticationException $unauthenticated, Request $request): ?Response {
+            if (! $request->headers->has('X-Inertia') || ! $request->hasSession()) {
+                return null;
+            }
+
+            return SignedOut::toSignIn($request, SignedOut::ENDED);
         });
 
         $exceptions->render(function (Refusal $refused, Request $request): ?JsonResponse {

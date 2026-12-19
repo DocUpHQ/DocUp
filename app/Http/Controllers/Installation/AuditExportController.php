@@ -16,6 +16,7 @@ use App\Audit\Exceptions\ChainLockUnavailable;
 use App\Auth\Capability;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Notifications\Notifications;
 use App\Support\Uuid;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -55,6 +56,8 @@ final class AuditExportController extends Controller
 
         return Inertia::render('Installation/AuditExport', [
             'exports' => $this->exports->held(),
+            // RM-336: the page says an email is coming only when one can.
+            'mailed' => Notifications::mailLeaves(),
             't' => __('dashboard.audit_export'),
         ]);
     }

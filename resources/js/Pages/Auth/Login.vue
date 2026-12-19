@@ -21,18 +21,47 @@
 -->
 <script setup>
 import { Head, useForm } from '@inertiajs/vue3'
+import { computed, ref } from 'vue'
 import FormField from '@/Components/FormField.vue'
 import PageNotice from '@/Components/PageNotice.vue'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/Components/ui/alert-dialog'
 import { Button } from '@/Components/ui/button'
+import {
+  Toast,
+  ToastClose,
+  ToastDescription,
+  ToastProvider,
+  ToastViewport,
+} from '@/Components/ui/toast'
 import CredentialFrame from '@/Layouts/CredentialFrame.vue'
 
-defineProps({
+const props = defineProps({
   installationName: { type: String, default: 'DocUp' },
   branding: { type: Object, required: true },
   locale: { type: String, default: 'en' },
   t: { type: Object, required: true },
   status: { type: String, default: null },
+  // RM-330, RM-344: why the last session ended, when it just did.
+  signedOut: { type: String, default: null },
 })
+
+const said = computed(() => props.t.signed_out ?? {})
+
+/*
+ * RM-330: signing out on purpose is confirmed by a toast that goes away by
+ * itself; nothing needs doing about it. RM-344: being signed out by a limit
+ * is something the person did not choose, so it is a message they close.
+ */
+const toast = ref(props.signedOut === 'choice')
+const notice = ref(['idle', 'absolute', 'ended'].includes(props.signedOut))
 
 const form = useForm({ email: '', password: '' })
 
@@ -62,6 +91,26 @@ function submit() {
     :installation-name="installationName"
   >
     <PageNotice v-if="status" tone="success">{{ status }}</PageNotice>
+
+    <ToastProvider :duration="6000">
+      <Toast v-model:open="toast" data-signed-out-toast>
+        <ToastDescription>{{ said.choice }}</ToastDescription>
+        <ToastClose :label="said.dismiss" />
+      </Toast>
+      <ToastViewport :label="said.choice" />
+    </ToastProvider>
+
+    <AlertDialog v-model:open="notice">
+      <AlertDialogContent data-signed-out-notice>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{{ said.idle_title }}</AlertDialogTitle>
+          <AlertDialogDescription>{{ said[signedOut] }}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogAction>{{ said.close }}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
 
     <form
       class="flex flex-col gap-4"

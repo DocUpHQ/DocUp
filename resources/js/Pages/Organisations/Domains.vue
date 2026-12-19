@@ -25,6 +25,7 @@ import PageBody from '@/Components/PageBody.vue'
 import PageHeader from '@/Components/PageHeader.vue'
 import PageNotice from '@/Components/PageNotice.vue'
 import PagePanel from '@/Components/PagePanel.vue'
+import DomainStateHelp from '@/Components/DomainStateHelp.vue'
 import StatusBadge from '@/Components/StatusBadge.vue'
 import { Button } from '@/Components/ui/button'
 import { Table } from '@/Components/ui/table'
@@ -126,6 +127,7 @@ function release(domain) {
               >
                 {{ t.state_names?.[domain.state] ?? domain.state }}
               </StatusBadge>
+              <DomainStateHelp :state="domain.state" :host="domain.host" :t="t" />
             </td>
             <td>
               <ul v-if="domain.projects.length > 0" class="flex flex-col gap-1">

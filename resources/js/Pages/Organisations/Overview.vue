@@ -76,7 +76,7 @@ function when(iso) {
 <template>
   <Head :title="t.title" />
   <PageBody>
-    <PageHeader :title="t.title" :intro="fill(t.intro, { organisation: organisation.name })">
+    <PageHeader :title="t.title">
       <Button as-child>
         <Link :href="`/o/${organisation.slug}/projects`">{{ t.all_projects }}</Link>
       </Button>

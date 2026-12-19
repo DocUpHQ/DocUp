@@ -6,6 +6,7 @@ import { Head, router, usePage } from '@inertiajs/vue3'
 import { Eye, Upload } from '@lucide/vue'
 import CheckField from '@/Components/CheckField.vue'
 import CodedText from '@/Components/CodedText.vue'
+import ExternalLink from '@/Components/ExternalLink.vue'
 import LabelledField from '@/Components/LabelledField.vue'
 import PageNotice from '@/Components/PageNotice.vue'
 import PageBody from '@/Components/PageBody.vue'
@@ -264,11 +265,9 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
     >
       <template #intro>
         {{ t.stylesheet }}
-        <a
-          :href="preview.branding.theme.stylesheet"
-          class="text-primary break-all underline underline-offset-4"
-          >{{ preview.branding.theme.stylesheet }}</a
-        >
+        <ExternalLink :href="preview.branding.theme.stylesheet" class="break-all underline">{{
+          preview.branding.theme.stylesheet
+        }}</ExternalLink>
       </template>
 
       <div class="p-5">

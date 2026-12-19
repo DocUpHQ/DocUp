@@ -46,6 +46,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property-read string $id raw 16 bytes, per ADR 0006 — never the canonical form
  * @property string $name
  * @property string $email
+ * @property string|null $last_organisation_id raw 16 bytes; where signing in lands (RM-329)
  * @property string|null $two_factor_secret encrypted by Fortify, never read here
  * @property string|null $two_factor_recovery_codes encrypted by Fortify
  * @property Carbon|null $two_factor_confirmed_at 🛑 §8.13.4's

@@ -38,6 +38,16 @@ return [
         'submit' => 'Sign in',
         'forgot' => 'Forgot your password?',
         'locale_label' => 'Locale',
+        // RM-330, RM-344: why the last session ended, shown on arrival.
+        'signed_out' => [
+            'choice' => 'You have signed out.',
+            'idle_title' => 'You were signed out',
+            'idle' => 'Nothing happened for :minutes minutes, so you were signed out to keep your account safe. Sign in again to carry on.',
+            'absolute' => 'Sessions end :hours hours after signing in, so you were signed out. Sign in again to carry on.',
+            'ended' => 'Your session had already ended. Sign in again to carry on.',
+            'close' => 'OK',
+            'dismiss' => 'Dismiss',
+        ],
     ],
 
     /*

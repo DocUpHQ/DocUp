@@ -24,6 +24,16 @@ export const router = {
   reload: vi.fn(),
 }
 
+/** The one poll a page made with `usePoll` (RM-336), and whether it runs. */
+export const poll = { interval: null, options: null, start: vi.fn(), stop: vi.fn() }
+
+function usePoll(interval, options) {
+  poll.interval = interval
+  poll.options = options
+
+  return { start: poll.start, stop: poll.stop }
+}
+
 /** Every form the page under test made with `useForm`, oldest first. */
 export const forms = []
 
@@ -64,12 +74,17 @@ export const stub = {
   },
   router,
   useForm,
+  usePoll,
+  // RM-347: the shell's words a shared part reads.
+  usePage: () => ({ props: { shell: { t: { new_tab: 'opens in a new tab' } } } }),
 }
 
 /** Forget what the last test's page asked for. */
 export function resetInertia() {
   forms.length = 0
   Object.values(router).forEach((visit) => visit.mockClear())
+  poll.start.mockClear()
+  poll.stop.mockClear()
 }
 
 /**
