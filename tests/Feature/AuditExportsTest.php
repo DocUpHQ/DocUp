@@ -104,6 +104,26 @@ final class AuditExportsTest extends TestCase
     }
 
     /** 🛑 404 and not 403, on the page, the request and the file alike. */
+    /**
+     * RM-336: the page promised an email on an installation whose mail never
+     * left it. It now says which, from the mailer actually configured.
+     */
+    public function test_an_email_is_promised_only_where_mail_leaves(): void
+    {
+        foreach (['log' => false, 'array' => false, 'smtp' => true] as $mailer => $mailed) {
+            config(['mail.default' => $mailer]);
+
+            $this->signedIn()->get(self::PAGE)->assertOk()->assertInertia(
+                fn (AssertableInertia $page): AssertableInertia => $page->where('mailed', $mailed),
+            );
+        }
+
+        foreach (['en', 'fr'] as $locale) {
+            $this->assertStringNotContainsString('email', (string) __('dashboard.audit_export.intro', [], $locale));
+            $this->assertStringNotContainsString('e-mail', (string) __('dashboard.audit_export.intro', [], $locale));
+        }
+    }
+
     public function test_an_owner_without_the_security_role_reaches_none_of_it(): void
     {
         $this->signedIn()->post(self::PAGE)->assertRedirect(self::PAGE);

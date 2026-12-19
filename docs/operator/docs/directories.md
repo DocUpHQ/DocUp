@@ -303,7 +303,7 @@ it early. Anybody else is refused with `403` and
 step-up, because it only ever narrows access. A window nobody closes expires
 at the end of its 15 minutes.
 
-It is opened from the project's page, under **Break-glass read access**, which
+It is opened from the project's page, under **Emergency read access**, which
 only an installation owner sees. The same section lists the windows that are
 open and closes them.
 

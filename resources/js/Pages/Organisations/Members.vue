@@ -20,11 +20,13 @@ import { Copy } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import ConfirmButton from '@/Components/ConfirmButton.vue'
 import FormField from '@/Components/FormField.vue'
+import HelpDialog from '@/Components/HelpDialog.vue'
 import LabelledField from '@/Components/LabelledField.vue'
 import PageBody from '@/Components/PageBody.vue'
 import PageHeader from '@/Components/PageHeader.vue'
 import PageNotice from '@/Components/PageNotice.vue'
 import PagePanel from '@/Components/PagePanel.vue'
+import RoleDefinitions from '@/Components/RoleDefinitions.vue'
 import { Badge } from '@/Components/ui/badge'
 import { Button } from '@/Components/ui/button'
 import { NativeSelect } from '@/Components/ui/native-select'
@@ -96,7 +98,7 @@ async function copy() {
   <Head :title="t.title" />
 
   <PageBody>
-    <PageHeader :title="t.title" :intro="t.intro" />
+    <PageHeader :title="t.title" />
 
     <PageNotice v-if="status" tone="success" data-testid="members-status">
       {{ t.status?.[status] ?? status }}
@@ -158,8 +160,19 @@ async function copy() {
                   :data-role="role.id"
                 >
                   <span>{{ roleLabel(role) }}</span>
+                  <!--
+                    RM-341: the last administrator's role is never offered for
+                    removal; the server refuses it too, under a lock.
+                  -->
+                  <span
+                    v-if="may.assign && role.last_admin"
+                    class="text-muted-foreground text-sm"
+                    data-role-last-admin
+                  >
+                    {{ t.last_admin }}
+                  </span>
                   <ConfirmButton
-                    v-if="may.assign"
+                    v-else-if="may.assign"
                     :label="t.remove_role"
                     :question="
                       fill(t.remove_question, { role: roleLabel(role), name: person.name })
@@ -218,6 +231,16 @@ async function copy() {
 
     <div v-if="may.assign || may.invite" class="grid gap-6 lg:grid-cols-2">
       <PagePanel v-if="may.assign" :title="t.grant" :intro="t.grant_intro">
+        <template #action>
+          <HelpDialog
+            :label="t.role_help.open"
+            :title="t.role_help.title"
+            :intro="t.role_help.intro"
+            :close-label="t.role_help.close"
+          >
+            <RoleDefinitions :roles="roles" :t="t" />
+          </HelpDialog>
+        </template>
         <form class="flex flex-col gap-4" data-testid="grant-form" @submit.prevent="grant">
           <LabelledField
             id="grant-person"
@@ -269,6 +292,16 @@ async function copy() {
       </PagePanel>
 
       <PagePanel v-if="may.invite" :title="t.invite" :intro="t.invite_intro">
+        <template #action>
+          <HelpDialog
+            :label="t.role_help.open"
+            :title="t.role_help.title"
+            :intro="t.role_help.intro"
+            :close-label="t.role_help.close"
+          >
+            <RoleDefinitions :roles="roles" :t="t" />
+          </HelpDialog>
+        </template>
         <form class="flex flex-col gap-4" data-testid="invite-form" @submit.prevent="invite">
           <FormField
             v-model="inviting.email"

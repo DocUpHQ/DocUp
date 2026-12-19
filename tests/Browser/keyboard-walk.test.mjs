@@ -17,7 +17,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { contextOptions, launch, seedFixture, skip, tabTo, url } from './dashboard-pages.mjs'
+import { contextOptions, landed, launch, seedFixture, skip, tabTo, url } from './dashboard-pages.mjs'
 
 test('an operator signs in, sets up reader access and revokes a link with the keyboard alone', { skip, timeout: 180_000 }, async () => {
     const person = seedFixture()
@@ -43,7 +43,7 @@ test('an operator signs in, sets up reader access and revokes a link with the ke
         await write('#email', person.email)
         await write('#password', person.password)
         await page.keyboard.press('Enter')
-        await page.waitForURL((target) => target.pathname === '/dashboard', { timeout: 30_000 })
+        await page.waitForURL((target) => landed(target.pathname), { timeout: 30_000 })
 
         // RM-323: an organisation's row opens its overview, and the sidebar
         // there leads to its projects.

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Auth\SessionStamps;
+use App\Http\Responses\SignedOut;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
@@ -62,11 +63,11 @@ final class EnforceSessionLifetime
          * forgot to stamp it, which is the worst possible direction for the bug
          * to lean.
          */
-        $expired = ! is_int($authenticatedAt)
-            || $now->getTimestamp() - $authenticatedAt >= self::ABSOLUTE_HOURS * 3600
-            || (is_int($lastActivityAt) && $now->getTimestamp() - $lastActivityAt >= self::IDLE_MINUTES * 60);
+        $absolute = ! is_int($authenticatedAt)
+            || $now->getTimestamp() - $authenticatedAt >= self::ABSOLUTE_HOURS * 3600;
+        $idle = is_int($lastActivityAt) && $now->getTimestamp() - $lastActivityAt >= self::IDLE_MINUTES * 60;
 
-        if ($expired) {
+        if ($absolute || $idle) {
             Auth::logout();
 
             $session->invalidate();
@@ -75,9 +76,15 @@ final class EnforceSessionLifetime
             // presents as "your password is wrong".
             $session->regenerateToken();
 
-            return $request->expectsJson()
-                ? response()->json(['message' => 'Session expired.'], 401)
-                : redirect()->guest(route('login'));
+            // RM-344: a dashboard page is sent to the sign-in page, which
+            // says why. Checked before `expectsJson()`, which an Inertia
+            // request also satisfies: that 401 is what Inertia drew in a
+            // full-screen overlay.
+            if ($request->headers->has('X-Inertia') || ! $request->expectsJson()) {
+                return SignedOut::toSignIn($request, $absolute ? SignedOut::ABSOLUTE : SignedOut::IDLE);
+            }
+
+            return response()->json(['message' => 'Session expired.'], 401);
         }
 
         $session->put(SessionStamps::LAST_ACTIVITY_AT, $now->getTimestamp());

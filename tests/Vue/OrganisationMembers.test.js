@@ -18,6 +18,14 @@ const t = messages({
   withdraw_question: 'Withdraw the invitation to :email?',
   issued_title: 'Send this link to :email',
   status: { granted: 'Role given.' },
+  role_help: {
+    open: 'What can each role do?',
+    title: 'What each role can do',
+    close: 'Close',
+    organisation: 'Organisation',
+    project: 'One project',
+    describe: { org_admin: 'Runs it.', org_member: 'Sees it.', project_writer: 'Publishes.' },
+  },
 })
 
 /*
@@ -69,6 +77,52 @@ describe('Organisations/Members', () => {
       t,
       ...overrides,
     })
+
+  // RM-342: both forms offer the same help, listing only the roles offered here.
+  it('explains every role it offers, from both forms', async () => {
+    view = await render()
+
+    const buttons = [...view.el.querySelectorAll('[data-help-open]')]
+    expect(buttons).toHaveLength(2)
+    expect(buttons[0].textContent).toContain('What can each role do?')
+
+    buttons[1].click()
+    await settle()
+
+    const help = document.querySelector('[data-help-dialog]')
+    expect(help.textContent).toContain('What each role can do')
+    const listed = [...help.querySelectorAll('[data-role-definition]')]
+    expect(listed.map((d) => d.dataset.roleDefinition)).toEqual([
+      'org_admin',
+      'org_member',
+      'project_writer',
+    ])
+    expect(listed[0].textContent).toContain('Administrator')
+    expect(listed[0].textContent).toContain('Runs it.')
+    expect(help.textContent).toContain('One project')
+  })
+
+  // 🛑 RM-341: the only administrator's role is not offered for removal.
+  it('does not offer to remove the only administrator', async () => {
+    view = await render({
+      people: [
+        {
+          id: 'u-1',
+          name: 'Ada',
+          email: 'ada@example.com',
+          roles: [
+            { id: 'r-1', role: 'org_admin', project: null, last_admin: true },
+            { id: 'r-2', role: 'project_writer', project: 'Guide', last_admin: false },
+          ],
+        },
+      ],
+    })
+
+    const admin = view.el.querySelector('[data-role="r-1"]')
+    expect(admin.querySelector('[data-role-remove]')).toBeNull()
+    expect(admin.querySelector('[data-role-last-admin]').textContent).toContain('[last_admin]')
+    expect(view.el.querySelector('[data-role="r-2"] [data-role-remove]')).not.toBeNull()
+  })
 
   it('names each role in words, with its project, and marks you', async () => {
     view = await render()

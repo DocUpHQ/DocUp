@@ -386,12 +386,21 @@ function setUpWebhook(repository, newSecret) {
             maxlength="120"
             :error="accountForm.errors.name"
           />
+          <!--
+            RM-339: a credential for the forge, never the person's own. Chrome
+            ignores autocomplete="off" beside a password field and filled in the
+            dashboard sign-in; "new-password" is the value it honours. The
+            data-* attributes ask password managers to leave the fields alone.
+          -->
           <FormField
             v-model="accountForm.token"
             :label="t.token"
             name="token"
             type="password"
-            autocomplete="off"
+            autocomplete="new-password"
+            data-1p-ignore
+            data-lpignore="true"
+            data-bwignore
             required
             :error="accountForm.errors.token"
           />
@@ -400,6 +409,9 @@ function setUpWebhook(repository, newSecret) {
             :label="t.username"
             name="username"
             autocomplete="off"
+            data-1p-ignore
+            data-lpignore="true"
+            data-bwignore
             :error="accountForm.errors.username"
           />
           <div>

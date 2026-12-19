@@ -6,11 +6,15 @@
   and take those a worker has finished. `AuditExportController` decides who
   gets here; everyone else gets a 404.
 
+  RM-336: while an export is being written the page asks again every few
+  seconds for the list alone, so it turns Ready without a manual refresh,
+  and stops asking once nothing is pending.
+
   🛑 The download is a plain link, not an Inertia visit: it answers with a
   file, which Inertia would try to read as a page.
 -->
 <script setup>
-import { Head, useForm } from '@inertiajs/vue3'
+import { Head, useForm, usePoll } from '@inertiajs/vue3'
 import { Download } from '@lucide/vue'
 import FormField from '@/Components/FormField.vue'
 import PageBody from '@/Components/PageBody.vue'
@@ -18,12 +22,26 @@ import PageHeader from '@/Components/PageHeader.vue'
 import PagePanel from '@/Components/PagePanel.vue'
 import StatusBadge from '@/Components/StatusBadge.vue'
 import { Button } from '@/Components/ui/button'
+import { computed, watch } from 'vue'
 import { fill } from '@/messages.js'
 
-defineProps({
+const props = defineProps({
   exports: { type: Array, default: () => [] },
+  // Whether this installation's mail leaves it, so an email can be promised.
+  mailed: { type: Boolean, default: false },
   t: { type: Object, required: true },
 })
+
+const intro = computed(
+  () => `${props.t.intro} ${props.mailed ? props.t.mailed : props.t.not_mailed}`,
+)
+
+/* Five seconds: an export of a small log is written in about that. */
+const POLL_MS = 5000
+const poll = usePoll(POLL_MS, { only: ['exports'] }, { autoStart: false })
+const pending = computed(() => props.exports.some((item) => item.state === 'pending'))
+
+watch(pending, (now) => (now ? poll.start() : poll.stop()), { immediate: true })
 
 /* How each export's state looks. The sentence beside it says the same in words. */
 const TONES = { ready: 'success', failed: 'danger' }
@@ -36,7 +54,7 @@ const ask = () => form.post('/installation/audit-export', { onSuccess: () => for
   <Head :title="t.title" />
 
   <PageBody width="narrow">
-    <PageHeader :title="t.title" :intro="t.intro" />
+    <PageHeader :title="t.title" :intro="intro" />
 
     <PagePanel :title="t.request">
       <form class="flex flex-col gap-4" @submit.prevent="ask">

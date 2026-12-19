@@ -463,7 +463,7 @@ final class MfaEnforcementTest extends TestCase
 
     private function assertNotBlocked(User $user): void
     {
-        $this->actingAs($user)->get('/')->assertRedirect(route('dashboard'));
+        $this->actingAs($user)->get('/')->assertRedirect(route('dashboard.start'));
     }
 
     /** Turn enforcement on for this organisation only. */

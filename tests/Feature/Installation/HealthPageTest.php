@@ -9,6 +9,7 @@ namespace Tests\Feature\Installation;
 
 use App\Auth\InstallationOwners;
 use App\Console\Doctor\Doctor;
+use App\Dashboard\HealthExplanations;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
@@ -48,7 +49,8 @@ final class HealthPageTest extends TestCase
 
                     // The same checks with the same results; only the order differs.
                     $this->assertEqualsCanonicalizing($byName($command), $byName($rows));
-                    $this->assertSame(['status', 'check', 'detail', 'ref'], array_keys($rows[0]));
+                    // RM-335: no specification reference reaches the page.
+                    $this->assertSame(['status', 'check', 'key', 'detail'], array_keys($rows[0]));
 
                     return true;
                 })
@@ -83,6 +85,53 @@ final class HealthPageTest extends TestCase
     {
         $this->get('/installation/health')->assertRedirect(route('login'));
         $this->actingAs(User::factory()->create())->get('/installation/health')->assertNotFound();
+    }
+
+    /**
+     * RM-335: every check the command can report, under every name it uses,
+     * has plain words for what it is for and what to do, in both languages.
+     *
+     * The names are read from the checks' source, so a check added later
+     * without an explanation fails here rather than reaching the page as the
+     * generic sentence.
+     */
+    public function test_every_check_has_plain_words_in_both_languages(): void
+    {
+        $names = [];
+
+        foreach (glob(app_path('Console/Doctor/Checks/*.php')) ?: [] as $file) {
+            $source = (string) file_get_contents($file);
+            preg_match_all('/->(?:pass|warn|fail|pending)\(\s*\'([^\']+)\'/', $source, $literal);
+            preg_match_all('/\$(?:name|label) = \'([^\']+)\'/', $source, $assigned);
+            $names = [...$names, ...$literal[1], ...$assigned[1]];
+        }
+
+        // The names a check builds per thing it looks at.
+        $names = [...$names, 'Audit log partitions', 'Docs DNS wildcard', 'Unsafe mode: DOCUP_UNSAFE_SINGLE_ORIGIN'];
+
+        $this->assertGreaterThan(50, count(array_unique($names)));
+
+        foreach (['en', 'fr'] as $locale) {
+            foreach (array_unique($names) as $name) {
+                $key = HealthExplanations::keyFor($name);
+
+                foreach (['about', 'fix'] as $part) {
+                    $text = __("dashboard.health.explain.{$key}.{$part}", [], $locale);
+                    $this->assertIsString($text);
+                    $this->assertNotSame("dashboard.health.explain.{$key}.{$part}", $text, "{$locale}: {$name} has no {$part}");
+                    $this->assertDoesNotMatchRegularExpression('/SPEC|§/', $text);
+                }
+            }
+        }
+    }
+
+    public function test_a_check_named_per_thing_shares_one_explanation(): void
+    {
+        $this->assertSame('partitions', HealthExplanations::keyFor('Audit events partitions'));
+        $this->assertSame('dns_wildcard', HealthExplanations::keyFor('Preview DNS wildcard'));
+        $this->assertSame('unsafe_mode', HealthExplanations::keyFor('Unsafe mode: DOCUP_UNSAFE_SINGLE_ORIGIN'));
+        $this->assertSame('private_asset_containment', HealthExplanations::keyFor('Private-asset containment'));
+        $this->assertSame('hsts', HealthExplanations::keyFor('HSTS'));
     }
 
     /** Every word the page shows has a French twin. */

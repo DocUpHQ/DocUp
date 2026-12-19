@@ -10,6 +10,7 @@ namespace Tests\Feature\Organisations;
 use App\Auth\Capability;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Auth\RoleGrants;
 use App\Auth\SessionStamps;
 use App\Models\Invitation;
 use App\Models\Organisation;
@@ -127,6 +128,62 @@ final class MembersPageTest extends TestCase
     }
 
     /**
+     * 🛑 RM-341: the page never offers to remove the last administrator, and
+     * offers it again as soon as there is a second.
+     */
+    public function test_the_last_administrators_role_is_not_offered_for_removal(): void
+    {
+        $flag = function (): ?bool {
+            $people = $this->actingAs($this->admin)->get($this->url())->viewData('page')['props']['people'];
+
+            foreach ($people as $person) {
+                foreach ($person['roles'] as $role) {
+                    if ($role['id'] === Uuid::toText($this->adminRole)) {
+                        return $role['last_admin'];
+                    }
+                }
+            }
+
+            return null;
+        };
+
+        $this->assertTrue($flag());
+
+        $second = User::factory()->create();
+        $this->grant($second, Role::OrgAdmin);
+
+        $this->assertFalse($flag());
+    }
+
+    /**
+     * 🛑 RM-341: with two administrators one may go, and then the other may
+     * not. The count is taken under a lock on the organisation's row, so two
+     * removals at the same moment cannot each count two and both succeed.
+     */
+    public function test_the_count_and_the_removal_are_one_locked_step(): void
+    {
+        $second = User::factory()->create();
+        $secondRole = $this->grant($second, Role::OrgAdmin);
+
+        DB::enableQueryLog();
+        $this->actingAs($this->admin)->from($this->url())
+            ->delete($this->url('/roles/'.Uuid::toText($secondRole)))
+            ->assertSessionHas('status', 'revoked');
+        $locked = array_filter(
+            DB::getQueryLog(),
+            static fn (array $query): bool => preg_match('/from `organisations`.*for update/i', $query['query']) === 1,
+        );
+        DB::disableQueryLog();
+        $this->assertNotEmpty($locked, 'the organisation row was not locked while counting');
+
+        $this->actingAs($this->admin)->from($this->url())
+            ->delete($this->url('/roles/'.Uuid::toText($this->adminRole)))
+            ->assertSessionHasErrors(['member' => RefusalWording::member('role.last_organisation_administrator')]);
+
+        $this->assertSame(1, app(RoleGrants::class)->administratorCount($this->organisation->id));
+    }
+
+    /**
      * 🛑 Only somebody already here is given a role, and never an
      * installation role; a newcomer is invited.
      */
@@ -229,6 +286,18 @@ final class MembersPageTest extends TestCase
 
         $this->assertSame(0, DB::table('role_assignments')->where('subject_id', $member->id)->where('role', Role::OrgAdmin->value)->count());
         $this->assertFalse(Invitation::query()->withoutGlobalScopes()->where('email', 'late@example.test')->exists());
+    }
+
+    /** RM-342: every role the page can offer is explained, in both languages. */
+    public function test_every_role_offered_is_explained_in_both_languages(): void
+    {
+        foreach (['en', 'fr'] as $locale) {
+            foreach (Role::grantableInAnOrganisation() as $role) {
+                $key = "dashboard.members.role_help.describe.{$role}";
+                $this->assertNotSame($key, __($key, [], $locale), "{$locale}: {$role} is not explained");
+                $this->assertNotSame("dashboard.members.roles.{$role}", __("dashboard.members.roles.{$role}", [], $locale));
+            }
+        }
     }
 
     /** Every worded refusal is a real one, in both languages. */

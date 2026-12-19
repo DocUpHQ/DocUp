@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { forms, messages, resetInertia, router } from './inertia-stub.js'
+import { forms, messages, poll, resetInertia, router } from './inertia-stub.js'
+import { h, nextTick, reactive } from 'vue'
 import { kitEnvironment, mount, settle } from './mount.js'
 
 vi.mock('@inertiajs/vue3', async () => (await import('./inertia-stub.js')).stub)
@@ -10,6 +11,8 @@ vi.mock('@inertiajs/vue3', async () => (await import('./inertia-stub.js')).stub)
 const { default: Organisations } =
   await import('../../resources/js/Pages/Installation/Organisations.vue')
 const { default: Health } = await import('../../resources/js/Pages/Installation/Health.vue')
+const { default: AuditExport } =
+  await import('../../resources/js/Pages/Installation/AuditExport.vue')
 
 const t = messages({
   open_label: 'Open :name',
@@ -73,24 +76,46 @@ describe('Installation/Organisations', () => {
     expect(view.el.querySelector('table')).toBeNull()
   })
 
+  // RM-331: the list comes first; the form waits behind a button.
+  it('shows the list first, with the form behind a button', async () => {
+    view = await render()
+
+    expect(document.querySelector('[data-testid="organisation-create-form"]')).toBeNull()
+    expect(view.el.querySelector('[data-organisation="acme"]')).not.toBeNull()
+    expect(view.el.querySelector('[data-organisation-create-open]').textContent).toContain(
+      '[create_open]',
+    )
+  })
+
   it('creates one with a name, an address and a time zone, UTC by default', async () => {
     view = await render()
 
+    view.el.querySelector('[data-organisation-create-open]').click()
+    await settle()
+
+    const dialog = document.querySelector('[role="dialog"]')
+    expect(dialog.textContent).toContain('[create_title]')
+    expect(dialog.textContent).toContain('[create_intro]')
+
     const form = forms.at(-1)
     expect(form.default_timezone).toBe('UTC')
-    expect([...view.el.querySelectorAll('select option')].map((o) => o.value)).toEqual([
+    expect([...dialog.querySelectorAll('select option')].map((o) => o.value)).toEqual([
       'Europe/London',
       'UTC',
     ])
 
     form.name = 'Beta'
     form.slug = 'beta'
-    view.el
+    dialog
       .querySelector('[data-testid="organisation-create-form"]')
       .dispatchEvent(new Event('submit'))
     await settle()
 
-    expect(form.post).toHaveBeenCalledWith('/installation/organisations', { preserveScroll: true })
+    expect(form.post).toHaveBeenCalledWith('/installation/organisations', {
+      preserveScroll: true,
+      preserveState: true,
+      onSuccess: expect.any(Function),
+    })
   })
 
   it('finds by name or address without leaving the page', async () => {
@@ -151,7 +176,10 @@ describe('Installation/Organisations', () => {
     forms.at(-1).errors.slug = 'Another organisation already uses that address.'
     await settle()
 
-    expect(view.el.textContent).toContain('Another organisation already uses that address.')
+    // The dialog opens to show it, so the refusal is never hidden.
+    expect(document.querySelector('[role="dialog"]').textContent).toContain(
+      'Another organisation already uses that address.',
+    )
   })
 })
 
@@ -166,10 +194,24 @@ describe('Installation/Health', () => {
   })
 
   const checks = [
-    { status: 'fail', check: 'Installation owner', detail: 'Nobody owns it.', ref: 'SPEC 12.1' },
-    { status: 'warn', check: 'Mail delivery', detail: 'Mail goes to the log.', ref: 'SPEC 8.18.5' },
-    { status: 'pass', check: 'Application key', detail: 'APP_KEY is set.', ref: 'SPEC 15.2' },
+    {
+      status: 'fail',
+      check: 'Installation owner',
+      key: 'installation_owner',
+      detail: 'Nobody owns it.',
+    },
+    { status: 'warn', check: 'Mail delivery', key: 'mail_delivery', detail: 'Mail to the log.' },
+    { status: 'pass', check: 'Application key', key: 'application_key', detail: 'APP_KEY is set.' },
   ]
+  const explained = {
+    ...t,
+    unexplained: 'A check.',
+    explain: {
+      installation_owner: { about: 'Someone owns it.', fix: 'Run docup:install.' },
+      mail_delivery: { about: 'Mail can be sent.', fix: 'Check the mail settings.' },
+      application_key: { about: 'The key is set.', fix: 'Set APP_KEY.' },
+    },
+  }
 
   it('shows each result as a word, in the order the server gave', async () => {
     view = await mount(Health, {
@@ -183,9 +225,39 @@ describe('Installation/Health', () => {
     expect(rows.map((r) => r.dataset.checkStatus)).toEqual(['fail', 'warn', 'pass'])
     expect(rows[0].textContent).toContain('Failing')
     expect(rows[0].textContent).toContain('Installation owner')
-    expect(rows[0].textContent).toContain('SPEC 12.1')
     expect(view.el.textContent).toContain('Checked at 2026-12-18 21:00:00 UTC.')
     expect(view.el.textContent).not.toContain('[all_pass]')
+  })
+
+  // RM-335: plain words first, what to do when it is not passing, and the
+  // command's own text only as detail. No specification references.
+  it('says what each check is for, and what to do when it is not passing', async () => {
+    view = await mount(Health, {
+      checks,
+      counts: { fail: 1, warn: 1, pass: 1 },
+      checked_at: '2026-12-18 21:00:00 UTC',
+      t: explained,
+    })
+
+    const rows = [...view.el.querySelectorAll('[data-check-status]')]
+    expect(rows[0].querySelector('[data-check-about]').textContent).toBe('Someone owns it.')
+    expect(rows[0].querySelector('[data-check-fix]').textContent).toContain('Run docup:install.')
+    expect(rows[1].querySelector('[data-check-fix]').textContent).toContain('Check the mail')
+    expect(rows[2].querySelector('[data-check-fix]'), 'nothing to do when it passes').toBeNull()
+    expect(rows[0].querySelector('details').textContent).toContain('Nobody owns it.')
+    expect(rows[0].querySelector('details').open).toBe(false)
+    expect(view.el.textContent).not.toMatch(/SPEC|§/)
+    expect(view.el.querySelectorAll('thead th')).toHaveLength(3)
+  })
+
+  it('still says something true about a check it has no words for', async () => {
+    view = await mount(Health, {
+      checks: [{ status: 'pass', check: 'New check', key: 'new_check', detail: 'Fine.' }],
+      counts: { fail: 0, warn: 0, pass: 1 },
+      t: explained,
+    })
+
+    expect(view.el.querySelector('[data-check-about]').textContent).toBe('A check.')
   })
 
   it('says so when everything passes', async () => {
@@ -205,5 +277,52 @@ describe('Installation/Health', () => {
     view.el.querySelector('[data-health-again]').click()
 
     expect(router.reload).toHaveBeenCalledWith({ only: ['checks', 'counts', 'checked_at'] })
+  })
+})
+
+/*
+ * RM-336: the export list turns Ready without a manual refresh, by asking for
+ * the list alone while something is pending, and an email is promised only
+ * where this installation's mail leaves it.
+ */
+describe('Installation/AuditExport', () => {
+  let view
+
+  beforeEach(() => resetInertia())
+  afterEach(() => view?.unmount())
+
+  const t = messages({ intro: 'Intro.', mailed: 'Email too.', not_mailed: 'No email.' })
+  const pending = { id: 'a', state: 'pending', at: 'now' }
+  const ready = { id: 'b', state: 'ready', at: 'now', bytes: 10, expires: 'later' }
+
+  it('asks again for the list alone while an export is being written', async () => {
+    // A parent that passes reactive props down, as Inertia does, so the
+    // reload can be seen landing. createApp's own root props are not reactive.
+    const props = reactive({ exports: [pending], t })
+    view = await mount({ render: () => h(AuditExport, props) })
+
+    expect(poll.options).toEqual({ only: ['exports'] })
+    expect(poll.start).toHaveBeenCalledTimes(1)
+
+    props.exports = [ready]
+    await nextTick()
+    expect(poll.stop).toHaveBeenCalled()
+    expect(view.el.querySelector('[data-export-state]').dataset.exportState).toBe('ready')
+  })
+
+  it('does not ask again when nothing is pending', async () => {
+    view = await mount(AuditExport, { exports: [ready], t })
+
+    expect(poll.start).not.toHaveBeenCalled()
+  })
+
+  it('promises an email only where mail leaves', async () => {
+    view = await mount(AuditExport, { exports: [], mailed: false, t })
+    expect(view.el.textContent).toContain('No email.')
+    expect(view.el.textContent).not.toContain('Email too.')
+    view.unmount()
+
+    view = await mount(AuditExport, { exports: [], mailed: true, t })
+    expect(view.el.textContent).toContain('Email too.')
   })
 })

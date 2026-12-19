@@ -7,6 +7,7 @@ import { alertDialog, kitEnvironment, mount, settle } from './mount.js'
 import BuildState from '../../resources/js/Components/BuildState.vue'
 import CheckField from '../../resources/js/Components/CheckField.vue'
 import ConfirmButton from '../../resources/js/Components/ConfirmButton.vue'
+import ExternalLink from '../../resources/js/Components/ExternalLink.vue'
 import FormField from '../../resources/js/Components/FormField.vue'
 import LabelledField from '../../resources/js/Components/LabelledField.vue'
 import PageNotice from '../../resources/js/Components/PageNotice.vue'
@@ -52,6 +53,21 @@ describe('the dashboard kit parts', () => {
       view = await render(StatusBadge, { tone: 'neutral', icon: false }, () => 'Draft')
 
       expect(view.el.querySelector('svg')).toBeNull()
+    })
+  })
+
+  // RM-347: a link that leaves the dashboard opens a new tab, says so in
+  // words and with an icon, and cannot reach back through window.opener.
+  describe('ExternalLink', () => {
+    it('opens a new tab and says so', async () => {
+      view = await render(ExternalLink, { href: 'https://docs.example.com/' }, () => 'docs')
+
+      const link = view.el.querySelector('a')
+      expect(link.getAttribute('target')).toBe('_blank')
+      expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+      expect(link.querySelector('svg').getAttribute('aria-hidden')).toBe('true')
+      expect(link.textContent).toContain('docs')
+      expect(link.querySelector('.sr-only').textContent).toContain('opens in a new tab')
     })
   })
 

@@ -45,4 +45,6 @@ return [
     'theme_system' => 'Comme le système',
     'theme_light' => 'Clair',
     'theme_dark' => 'Sombre',
+    // RM-347: said after every link that leaves the dashboard.
+    'new_tab' => 's’ouvre dans un nouvel onglet',
 ];

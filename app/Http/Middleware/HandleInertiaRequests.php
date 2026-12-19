@@ -74,6 +74,17 @@ final class HandleInertiaRequests extends Middleware
         if ($organisation instanceof Organisation) {
             $current = ['slug' => (string) $organisation->slug, 'name' => (string) $organisation->name];
             $request->session()->put(self::LAST_ORGANISATION, $current['slug']);
+
+            // RM-329: remembered past sign-out, so the next sign-in lands
+            // here. Written only when it changes, so a page view is not a
+            // write; and quietly, because a preference is not an event the
+            // audit log or `updated_at` should record.
+            if ($user->last_organisation_id !== $organisation->id) {
+                $user->forceFill(['last_organisation_id' => $organisation->id]);
+                $user->timestamps = false;
+                $user->saveQuietly();
+                $user->timestamps = true;
+            }
         } else {
             /*
              * A page that belongs to no organisation (the account, the

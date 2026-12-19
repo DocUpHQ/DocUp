@@ -29,6 +29,8 @@ import PageHeader from '@/Components/PageHeader.vue'
 import PageNotice from '@/Components/PageNotice.vue'
 import PagePanel from '@/Components/PagePanel.vue'
 import ProjectFrame from '@/Components/ProjectFrame.vue'
+import DomainStateHelp from '@/Components/DomainStateHelp.vue'
+import ExternalLink from '@/Components/ExternalLink.vue'
 import StatusBadge from '@/Components/StatusBadge.vue'
 import { Button } from '@/Components/ui/button'
 import { Table } from '@/Components/ui/table'
@@ -133,11 +135,11 @@ function remove(address) {
         <tbody>
           <tr v-for="address in addresses" :key="address.mount" :data-address-row="address.host">
             <th scope="row">
-              <a
+              <ExternalLink
                 v-if="address.url && address.serving"
                 :href="address.url"
-                class="text-primary font-mono font-semibold break-all underline-offset-4 hover:underline"
-                >{{ address.host }}{{ address.path_prefix }}</a
+                class="font-mono font-semibold break-all"
+                >{{ address.host }}{{ address.path_prefix }}</ExternalLink
               >
               <code v-else class="font-mono font-semibold break-all"
                 >{{ address.host }}{{ address.path_prefix }}</code
@@ -155,6 +157,7 @@ function remove(address) {
               >
                 {{ t.state_names?.[address.state] ?? address.state }}
               </StatusBadge>
+              <DomainStateHelp :state="address.state" :host="address.host" :t="t" />
             </td>
             <td v-if="may.manage" class="text-right">
               <span class="inline-flex flex-wrap items-center justify-end gap-2">

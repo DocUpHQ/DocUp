@@ -17,6 +17,9 @@ use App\Auth\TwoFactor\RegenerateRecoveryCodes;
 use App\Branding\CredentialPageBranding;
 use App\Credentials\EnvelopeCipher;
 use App\Credentials\EnvelopeEncrypter;
+use App\Http\Middleware\EnforceSessionLifetime;
+use App\Http\Responses\SignedOut;
+use App\Http\Responses\SignedOutResponse;
 use App\Http\Responses\StepUpConfirmedResponse;
 use App\Http\Responses\UniformPasswordResetLinkResponse;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -35,6 +38,7 @@ use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
 use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
 use Laravel\Fortify\Actions\RedirectIfTwoFactorAuthenticatable;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
+use Laravel\Fortify\Contracts\LogoutResponse;
 use Laravel\Fortify\Contracts\PasswordConfirmedResponse;
 use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Fortify;
@@ -94,6 +98,9 @@ final class FortifyServiceProvider extends ServiceProvider
 
         // RM-68 (S1-07): a confirmed password restarts §8.13.5's step-up clock.
         $this->app->singleton(PasswordConfirmedResponse::class, StepUpConfirmedResponse::class);
+
+        // RM-330: signing out lands on the sign-in page, which says so.
+        $this->app->singleton(LogoutResponse::class, SignedOutResponse::class);
         Fortify::updateUserPasswordsUsing(UpdateUserPassword::class);
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
         Fortify::redirectUserForTwoFactorAuthenticationUsing(RedirectIfTwoFactorAuthenticatable::class);
@@ -147,9 +154,14 @@ final class FortifyServiceProvider extends ServiceProvider
             'branding' => $branding(),
             'locale' => app()->getLocale(),
             // §9.5.2: every user-visible string comes from a message file.
-            't' => __('auth.login'),
+            't' => __('auth.login', [
+                'minutes' => EnforceSessionLifetime::IDLE_MINUTES,
+                'hours' => EnforceSessionLifetime::ABSOLUTE_HOURS,
+            ]),
             // Fortify's own notices, such as "your password has been reset".
             'status' => session('status'),
+            // RM-330, RM-344: why the last session ended, if it just did.
+            'signedOut' => SignedOut::reason(request()),
         ]));
 
         // §8.13.5 step-up lands here.

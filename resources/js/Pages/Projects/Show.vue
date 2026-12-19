@@ -8,6 +8,7 @@ import { computed } from 'vue'
 import BuildState from '@/Components/BuildState.vue'
 import PageNotice from '@/Components/PageNotice.vue'
 import PageBody from '@/Components/PageBody.vue'
+import InfoTip from '@/Components/InfoTip.vue'
 import PagePanel from '@/Components/PagePanel.vue'
 import ProjectFrame from '@/Components/ProjectFrame.vue'
 import { Button } from '@/Components/ui/button'
@@ -279,16 +280,46 @@ function wait(seconds) {
           <dl
             class="mt-3 grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-1.5 [&_dd]:min-w-0 [&_dd]:break-words [&_dt]:text-muted-foreground"
           >
-            <dt>{{ t.mount_version }}</dt>
+            <dt class="flex items-center gap-1">
+              {{ t.mount_version }}
+              <InfoTip
+                :label="fill(t.about_field, { field: t.mount_version })"
+                :text="t.composition_help.version"
+              />
+            </dt>
             <dd>{{ mount.language }}/{{ mount.version }}</dd>
-            <dt>{{ t.mounted_at }}</dt>
+            <dt class="flex items-center gap-1">
+              {{ t.mounted_at }}
+              <InfoTip
+                :label="fill(t.about_field, { field: t.mounted_at })"
+                :text="t.composition_help.mounted_at"
+              />
+            </dt>
             <dd>{{ mount.mount_path === '' ? t.primary : `/${mount.mount_path}` }}</dd>
-            <dt>{{ t.source }}</dt>
+            <dt class="flex items-center gap-1">
+              {{ t.source }}
+              <InfoTip
+                :label="fill(t.about_field, { field: t.source })"
+                :text="t.composition_help.source"
+              />
+            </dt>
             <dd>{{ mount.source_path === '' ? t.repository_root : (mount.source_path ?? '—') }}</dd>
             <!-- SPEC 8.7.7's ceiling, visible beside the mount it governs. -->
-            <dt>{{ t.min_access }}</dt>
+            <dt class="flex items-center gap-1">
+              {{ t.min_access }}
+              <InfoTip
+                :label="fill(t.about_field, { field: t.min_access })"
+                :text="t.composition_help.min_access"
+              />
+            </dt>
             <dd>{{ mount.min_access }}</dd>
-            <dt>{{ t.base_url_mode }}</dt>
+            <dt class="flex items-center gap-1">
+              {{ t.base_url_mode }}
+              <InfoTip
+                :label="fill(t.about_field, { field: t.base_url_mode })"
+                :text="t.composition_help.base_url_mode"
+              />
+            </dt>
             <dd>{{ mount.base_url_mode }}</dd>
           </dl>
           <!--

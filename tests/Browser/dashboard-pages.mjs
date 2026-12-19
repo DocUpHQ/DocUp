@@ -91,12 +91,19 @@ export function pagesFor(person) {
   }
 }
 
+/**
+ * Whether a path is where signing in lands (RM-329): the organisation the
+ * person last worked in or their only one, or the list when there is a
+ * choice to make.
+ */
+export const landed = (pathname) => pathname === '/dashboard' || /^\/o\/[^/]+$/.test(pathname)
+
 export async function signIn(page, person) {
   await page.goto(url('/login'))
   await page.fill('#email', person.email)
   await page.fill('#password', person.password)
   await Promise.all([
-    page.waitForURL((target) => target.pathname === '/dashboard', { timeout: 30_000 }),
+    page.waitForURL((target) => landed(target.pathname), { timeout: 30_000 }),
     page.click('button[type=submit]'),
   ])
 }

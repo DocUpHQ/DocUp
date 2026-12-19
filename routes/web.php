@@ -15,6 +15,7 @@ use App\Http\Controllers\Dashboard\AccountController;
 use App\Http\Controllers\Dashboard\OrganisationOverviewController;
 use App\Http\Controllers\Dashboard\OrganisationSearchController;
 use App\Http\Controllers\DashboardHomeController;
+use App\Http\Controllers\DashboardLandingController;
 use App\Http\Controllers\Installation\AllOrganisationsController;
 use App\Http\Controllers\Installation\AuditExportController;
 use App\Http\Controllers\Installation\DisallowCrawlingController;
@@ -124,7 +125,7 @@ Route::get('/', function (Request $request) {
     // 🛑 To the landing page, never to `login`: the guest guard on `login`
     // sends a signed-in person back here, and that was RM-24's cycle.
     if ($request->user() !== null) {
-        return redirect()->route('dashboard');
+        return redirect()->route('dashboard.start');
     }
 
     return app(InstallationIndexController::class)($request);
@@ -135,6 +136,12 @@ Route::get('/', function (Request $request) {
 | organisations they can open, each linking to its projects.
 */
 Route::get('dashboard', DashboardHomeController::class)->middleware('auth')->name('dashboard');
+
+/*
+| RM-329: where signing in lands - the organisation last worked in, or the
+| only one, and `dashboard` above when there is a real choice to make.
+*/
+Route::get('start', DashboardLandingController::class)->middleware('auth')->name('dashboard.start');
 
 /*
 | 🛑 §8.13.2's audit export for the security administrator (RM-131).

@@ -146,11 +146,27 @@ final readonly class RoleGrants
             throw RoleGrantRefused::lastOwner();
         }
 
-        if ($role === Role::OrgAdmin && $organisationId !== null && $this->administratorsOf($organisationId) <= 1) {
-            throw RoleGrantRefused::lastOrganisationAdministrator();
+        if ($role !== Role::OrgAdmin || $organisationId === null) {
+            $this->assignments->revoke($existing, $actor->id);
+
+            return;
         }
 
-        $this->assignments->revoke($existing, $actor->id);
+        /*
+         * 🛑 RM-341: never an organisation without an administrator. The count
+         * and the removal are one transaction, under a lock on the
+         * organisation's row: two administrators removing each other at the
+         * same moment would otherwise each count two, and both succeed.
+         */
+        DB::transaction(function () use ($existing, $actor, $organisationId): void {
+            Organisation::query()->whereKey($organisationId)->lockForUpdate()->first();
+
+            if ($this->administratorCount($organisationId) <= 1) {
+                throw RoleGrantRefused::lastOrganisationAdministrator();
+            }
+
+            $this->assignments->revoke($existing, $actor->id);
+        });
     }
 
     /**
@@ -318,7 +334,12 @@ final readonly class RoleGrants
     }
 
     /** How many live administrators an organisation has, held directly. */
-    private function administratorsOf(string $organisationId): int
+    /**
+     * How many people hold the organisation's administrator role directly
+     * and unexpired: what RM-341's guard counts, and what the Members page
+     * reads so it never offers a removal that would be refused.
+     */
+    public function administratorCount(string $organisationId): int
     {
         return RoleAssignment::query()
             ->where('organisation_id', $organisationId)

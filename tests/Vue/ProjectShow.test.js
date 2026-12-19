@@ -74,6 +74,15 @@ describe('Project page: break-glass', () => {
       locked_taken_down: 'Taken down: :versions.',
       states: { failed: 'Failed' },
       build_named: ':state: open the build of :version',
+      about_field: 'About :field',
+      min_access: 'Minimum access',
+      composition_help: {
+        version: 'Which version.',
+        mounted_at: 'Where it appears.',
+        source: 'Which folder.',
+        min_access: 'The least access a reader needs.',
+        base_url_mode: 'How links are written.',
+      },
     },
     {
       get: (messages, key) =>
@@ -99,6 +108,34 @@ describe('Project page: break-glass', () => {
     opened_this_hour: 1,
     open: [],
     ...overrides,
+  })
+
+  // RM-345: each of the composition's five fields carries an explanation a
+  // screen reader reads without the tooltip having to open.
+  it('explains every composition field, to sight and to a screen reader', async () => {
+    page = await mount(Show, {
+      ...base,
+      composition: [
+        {
+          version: 'latest',
+          language: 'en',
+          component: 'api',
+          component_name: 'API reference',
+          mount_path: 'api',
+          source_path: 'docs',
+          min_access: 'public',
+          base_url_mode: 'relative',
+          reuse_warning: null,
+        },
+      ],
+    })
+
+    const tips = [...page.el.querySelectorAll('[data-info-tip]')]
+    expect(tips).toHaveLength(5)
+    const access = tips.find((tip) => tip.getAttribute('aria-label') === 'About Minimum access')
+    const described = document.getElementById(access.getAttribute('aria-describedby'))
+    expect(described.textContent).toBe('The least access a reader needs.')
+    expect(described.className).toContain('sr-only')
   })
 
   it('is not offered to somebody who is not an installation owner', async () => {
