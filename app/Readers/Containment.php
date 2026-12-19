@@ -135,6 +135,8 @@ final readonly class Containment
                 'project_versions.language',
                 'project_versions.published_manifest_id',
                 'projects.visibility as project_visibility',
+                'projects.default_version_id',
+                'project_versions.id as version_id',
             ]));
 
         if ($row === null || ! is_string($row->host)) {
@@ -160,8 +162,19 @@ final readonly class Containment
         $language = is_string($row->language) && $row->language !== '' ? $row->language : 'en';
         $slug = is_string($row->version_slug) && $row->version_slug !== '' ? $row->version_slug : 'latest';
 
+        /*
+         * RM-335: `/_/x/` carries no version and answers from the project's
+         * DEFAULT version (CrossReferenceController). Under a public project
+         * whose private version is not the default, a 200 there is the public
+         * default's map, correct to serve, and probing it failed zeus for
+         * a leak that was not there. It belongs to this asset only when the
+         * whole project is private or this version is the default.
+         */
+        $versionless = $row->project_visibility !== 'public'
+            || (is_string($row->default_version_id) && $row->default_version_id === $row->version_id);
+
         $probes = is_string($row->published_manifest_id)
-            ? $this->derivedProbes($row->published_manifest_id)
+            ? $this->derivedProbes($row->published_manifest_id, $versionless)
             : [];
 
         if ($row->project_visibility !== 'public' && is_string($row->domain_id) && $this->aloneOnItsHost($row->domain_id)) {
@@ -226,16 +239,18 @@ final readonly class Containment
      * must not become a second argument to `curl`.
      *
      * @param  string  $manifestId  raw 16 bytes
+     * @param  bool  $versionless  whether `/_/x/` answers from this version, so its
+     *                             map and inventory are this asset's (RM-335)
      * @return list<string>
      */
-    public function derivedProbes(string $manifestId): array
+    public function derivedProbes(string $manifestId, bool $versionless = true): array
     {
         $map = $this->manifests->crossReferences($manifestId);
         $probes = [];
         $mapProbed = false;
         $inventoryProbed = false;
 
-        foreach ($map as $key => $entry) {
+        foreach ($versionless ? $map : [] as $key => $entry) {
             if (preg_match(self::COMPONENT_KEY, $key) !== 1) {
                 continue;
             }
