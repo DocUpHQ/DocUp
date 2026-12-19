@@ -91,6 +91,7 @@ final class DomainsPageTest extends TestCase
                 ->where('addresses.0.kind', 'custom')
                 ->where('addresses.0.state', 'pending')
                 ->where('addresses.0.mode', 'canonical')
+                ->where('addresses.0.waiting', true)
                 ->where('addresses.0.dns.apex', false)
                 ->where('addresses.0.dns.required.0.type', 'CNAME')
                 ->where('addresses.0.dns.required.0.name', $this->custom->host)

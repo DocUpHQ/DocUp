@@ -99,6 +99,7 @@ final class DomainsPageTest extends TestCase
             fn (AssertableInertia $page): AssertableInertia => $page
                 ->where('may', ['manage' => true])
                 ->where('domains.0.dns.required.0.name', $this->domain->host)
+                ->where('domains.0.waiting', true)
                 ->where('t.release_question', fn (string $question): bool => str_contains($question, ':host') && ! str_contains($question, ':days')),
         );
 
@@ -179,7 +180,26 @@ final class DomainsPageTest extends TestCase
         $this->actingAs($admin)->get($this->url())->assertOk()->assertInertia(
             fn (AssertableInertia $page): AssertableInertia => $page
                 ->where('domains.0.state', 'active')
-                ->where('domains.0.dns', null),
+                ->where('domains.0.dns', null)
+                ->where('domains.0.waiting', false),
+        );
+    }
+
+    /**
+     * RM-343 note 4: a proved domain's records stay to hand, because DocUp
+     * re-checks them daily (§8.10.6); only the panel under the list goes.
+     */
+    public function test_a_proved_domain_keeps_its_records_to_hand(): void
+    {
+        $admin = $this->personWith(Role::OrgAdmin);
+        Domain::query()->withoutGlobalScopes()->whereKey($this->domain->id)->sole()
+            ->forceFill(['state' => 'active', 'verified_at' => now()])->save();
+
+        $this->actingAs($admin)->get($this->url())->assertOk()->assertInertia(
+            fn (AssertableInertia $page): AssertableInertia => $page
+                ->where('domains.0.state', 'active')
+                ->where('domains.0.waiting', false)
+                ->where('domains.0.dns.required.0.name', $this->domain->host),
         );
     }
 

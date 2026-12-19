@@ -511,6 +511,7 @@ const PAGES = {
         kind: 'custom',
         state: 'pending',
         projects: [{ slug: 'guide', name: 'Guide' }],
+        waiting: true,
         dns: {
           apex: false,
           required: [{ type: 'CNAME', name: 'docs.example.com', value: 'acme.docs.example.net' }],
@@ -739,6 +740,7 @@ const PAGES = {
         state: 'pending',
         serving: false,
         url: 'https://docs.acme.example/',
+        waiting: true,
         dns: {
           apex: false,
           required: [{ type: 'CNAME', name: 'docs.acme.example', value: 'abc.docs.example' }],

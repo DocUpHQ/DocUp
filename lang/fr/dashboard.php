@@ -1147,7 +1147,7 @@ return [
                 'suspended' => 'L’enregistrement DNS a manqué pendant plus de sept jours, donc DocUp a cessé de servir à cette adresse.',
             ],
             'todo' => [
-                'pending' => 'Appuyez sur « Afficher l’enregistrement DNS » pour le voir, ajoutez-le chez votre fournisseur DNS, puis appuyez sur « Vérifier le DNS maintenant ». Si c’est déjà fait, attendez un peu et vérifiez de nouveau.',
+                'pending' => 'Appuyez sur « Enregistrements DNS » pour le voir, ajoutez-le chez votre fournisseur DNS, puis appuyez sur « Vérifier le DNS maintenant ». Si c’est déjà fait, attendez un peu et vérifiez de nouveau.',
                 'verified' => 'Rien.',
                 'active' => 'Rien.',
                 'failing' => 'Vérifiez que l’enregistrement DNS est toujours en place chez votre fournisseur et qu’il correspond à celui indiqué ici, puis appuyez sur « Vérifier le DNS maintenant ».',
@@ -1165,9 +1165,12 @@ return [
         'col_name' => 'Nom',
         'col_value' => 'Valeur',
         'check' => 'Vérifier le DNS maintenant',
-        // RM-343 : mène à l’enregistrement qu’attend un domaine, sous la liste.
-        'show_dns' => 'Afficher l’enregistrement DNS',
-        'show_dns_named' => 'Afficher l’enregistrement DNS de :host',
+        // RM-343 : les enregistrements de chaque domaine, dans tout état, dans une fenêtre.
+        'show_dns' => 'Enregistrements DNS',
+        'show_dns_named' => 'Enregistrements DNS de :host',
+        'dns_keep' => 'Laissez ces enregistrements en place chez votre fournisseur DNS. DocUp les vérifie chaque jour et cesse de servir cette adresse s’ils manquent pendant plus de sept jours.',
+        'dns_restore' => 'DocUp ne trouve pas ces enregistrements. Remettez-les chez votre fournisseur DNS, puis appuyez sur « Vérifier le DNS maintenant ».',
+        'dns_given' => 'DocUp attribue cette adresse au projet et gère son DNS : vous n’avez rien à ajouter.',
         'remove' => 'Retirer',
         'remove_named' => 'Retirer :host',
         'remove_title' => 'Ne plus servir ce projet à :host ?',

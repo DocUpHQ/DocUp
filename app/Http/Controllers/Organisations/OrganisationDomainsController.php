@@ -81,13 +81,18 @@ final class OrganisationDomainsController
                 'state' => $serving && $domain->state === 'pending' ? 'active' : $domain->state,
                 'projects' => self::projectsFor($actor, $domain),
                 /*
-                 * The record only for somebody who can act on it, and only
-                 * while the domain waits: once proved, the record is a
-                 * detail of the past (§8.10.8).
+                 * The records only for somebody who can act on them, but in
+                 * every state (RM-343): a proved domain is re-checked daily
+                 * (§8.10.6), so its records must stay published, and fixing
+                 * a failing one starts from what should be there. None for
+                 * the address DocUp gives a project: the installation's own
+                 * DNS covers it, and there is nothing for its owner to add.
                  */
-                'dns' => $manage && ! $serving && $domain->state === 'pending' && $domain->kind !== 'default_subdomain'
+                'dns' => $manage && $domain->kind !== 'default_subdomain'
                     ? DnsRecordRows::of($domain)
                     : null,
+                // §8.10.8: a domain still waiting has its record shown under the list.
+                'waiting' => $manage && ! $serving && $domain->state === 'pending' && $domain->kind !== 'default_subdomain',
             ];
         }
 
