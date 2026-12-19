@@ -169,6 +169,17 @@
     }
 
     /*
+     * Tailwind 4 gives buttons the default arrow, where 3 gave the hand. A
+     * button styled as a link then looks like plain text under the pointer,
+     * so nothing says it can be pressed (RM-343). This is the rule Tailwind's
+     * own upgrade guide gives back; a disabled button keeps the arrow.
+     */
+    button:not(:disabled),
+    [role='button']:not(:disabled) {
+        cursor: pointer;
+    }
+
+    /*
      * 🛑 WCAG 2.4.7: one focus ring, on everything that takes the focus, in a
      * colour that is 3:1 on every surface (2.4.13's own measure). The kit's
      * components set the same ring themselves; this is for whatever does not:

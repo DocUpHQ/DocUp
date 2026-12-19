@@ -18,7 +18,7 @@
 -->
 <script setup>
 import { Head, router, useForm } from '@inertiajs/vue3'
-import { CircleCheck, CirclePause, CircleX, Clock, RefreshCw } from '@lucide/vue'
+import { CircleCheck, CirclePause, CircleX, Clock, FileText, RefreshCw } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import CodedText from '@/Components/CodedText.vue'
 import ConfirmButton from '@/Components/ConfirmButton.vue'
@@ -163,6 +163,18 @@ function remove(address) {
               <span class="inline-flex flex-wrap items-center justify-end gap-2">
                 <Button
                   v-if="address.dns"
+                  as="a"
+                  :href="`#dns-${address.domain}`"
+                  variant="outline"
+                  size="sm"
+                  :aria-label="fill(t.show_dns_named, { host: address.host })"
+                  :data-address-show-dns="address.host"
+                >
+                  <FileText aria-hidden="true" />
+                  {{ t.show_dns }}
+                </Button>
+                <Button
+                  v-if="address.dns"
                   type="button"
                   variant="outline"
                   size="sm"
@@ -192,6 +204,7 @@ function remove(address) {
     <!-- ──────────────────────────────── §8.10.8: the record to publish ── -->
     <DnsRecordsPanel
       v-for="address in waiting"
+      :id="`dns-${address.domain}`"
       :key="address.domain"
       :host="address.host"
       :dns="address.dns"

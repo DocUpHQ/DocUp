@@ -726,7 +726,7 @@ return [
         'min_access' => 'Accès minimal',
         'base_url_mode' => 'Mode d\'URL de base',
         'break_glass' => 'Accès en lecture d\'urgence',
-        'break_glass_intro' => 'En cas d’urgence, par exemple un problème à examiner, vous pouvez lire la documentation de ce projet pendant :minutes minutes même si ses règles d’accès ne vous le permettraient pas normalement. Chaque propriétaire de l’installation est prévenu immédiatement, et le motif que vous donnez est conservé dans le journal d’audit. Il faut avoir activé l’authentification à deux facteurs et confirmé votre mot de passe dans les cinq dernières minutes.',
+        'break_glass_intro' => 'En cas d’urgence, vous pouvez lire la documentation de ce projet pendant :minutes minutes même si ses règles d’accès ne vous le permettraient pas normalement. Les propriétaires de l’installation sont prévenus et votre motif est consigné. Il faut avoir activé la 2FA et confirmé votre mot de passe dans les cinq dernières minutes.',
         'break_glass_used' => 'L’accès d’urgence a été ouvert :used fois sur les :max autorisées cette heure-ci.',
         'break_glass_open_by' => 'Ouvert par :who, jusqu’à :until. Motif : :reason',
         'you' => 'vous',
@@ -1147,7 +1147,7 @@ return [
                 'suspended' => 'L’enregistrement DNS a manqué pendant plus de sept jours, donc DocUp a cessé de servir à cette adresse.',
             ],
             'todo' => [
-                'pending' => 'Ajoutez l’enregistrement DNS indiqué sur cette page chez votre fournisseur DNS, puis appuyez sur « Vérifier le DNS maintenant ». Si c’est déjà fait, attendez un peu et vérifiez de nouveau.',
+                'pending' => 'Appuyez sur « Afficher l’enregistrement DNS » pour le voir, ajoutez-le chez votre fournisseur DNS, puis appuyez sur « Vérifier le DNS maintenant ». Si c’est déjà fait, attendez un peu et vérifiez de nouveau.',
                 'verified' => 'Rien.',
                 'active' => 'Rien.',
                 'failing' => 'Vérifiez que l’enregistrement DNS est toujours en place chez votre fournisseur et qu’il correspond à celui indiqué ici, puis appuyez sur « Vérifier le DNS maintenant ».',
@@ -1165,6 +1165,9 @@ return [
         'col_name' => 'Nom',
         'col_value' => 'Valeur',
         'check' => 'Vérifier le DNS maintenant',
+        // RM-343 : mène à l’enregistrement qu’attend un domaine, sous la liste.
+        'show_dns' => 'Afficher l’enregistrement DNS',
+        'show_dns_named' => 'Afficher l’enregistrement DNS de :host',
         'remove' => 'Retirer',
         'remove_named' => 'Retirer :host',
         'remove_title' => 'Ne plus servir ce projet à :host ?',

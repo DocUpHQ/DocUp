@@ -372,6 +372,15 @@ final class BreakGlassTest extends TestCase
                 ->where('breakGlass.open.0.mine', true)
                 ->where('breakGlass.open.0.reason', $this->reason()));
 
+        // RM-346 note 3: the maintainer's own wording, as the page puts it together.
+        $this->assertSame(
+            'In an emergency, you can read this project’s documentation for 15 minutes even if its access rules would not normally let you. '
+            .'Installation owners are notified, and your reason is logged. You need 2FA enabled, and to have confirmed your password in the last five minutes. '
+            .'Emergency access has been opened 1 of 3 times allowed this hour.',
+            __('dashboard.project.break_glass_intro', ['minutes' => BreakGlass::WINDOW_MINUTES])
+                .' '.__('dashboard.project.break_glass_used', ['used' => 1, 'max' => 3]),
+        );
+
         $this->actingAs($member)
             ->withSession($this->signedInSession())
             ->get($page)

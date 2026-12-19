@@ -15,7 +15,7 @@
 -->
 <script setup>
 import { Head, Link, router, useForm } from '@inertiajs/vue3'
-import { CircleCheck, CirclePause, CircleX, Clock, RefreshCw } from '@lucide/vue'
+import { CircleCheck, CirclePause, CircleX, Clock, FileText, RefreshCw } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import CodedText from '@/Components/CodedText.vue'
 import ConfirmButton from '@/Components/ConfirmButton.vue'
@@ -146,6 +146,18 @@ function release(domain) {
               <span v-if="own(domain)" class="inline-flex flex-wrap items-center justify-end gap-2">
                 <Button
                   v-if="domain.dns"
+                  as="a"
+                  :href="`#dns-${domain.id}`"
+                  variant="outline"
+                  size="sm"
+                  :aria-label="fill(t.show_dns_named, { host: domain.host })"
+                  :data-domain-show-dns="domain.host"
+                >
+                  <FileText aria-hidden="true" />
+                  {{ t.show_dns }}
+                </Button>
+                <Button
+                  v-if="domain.dns"
                   type="button"
                   variant="outline"
                   size="sm"
@@ -174,6 +186,7 @@ function release(domain) {
     <!-- ──────────────────────────────── §8.10.8: the record to publish ── -->
     <DnsRecordsPanel
       v-for="domain in waiting"
+      :id="`dns-${domain.id}`"
       :key="domain.id"
       :host="domain.host"
       :dns="domain.dns"

@@ -20,6 +20,7 @@ use App\Models\User;
 use App\Projects\RefusalWording;
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
+use App\Serving\RoutingSnapshotLoader;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -63,18 +64,28 @@ final class OrganisationDomainsController
         $rows = [];
 
         foreach (Domain::query()->with('mounts.project')->orderBy('host')->get() as $domain) {
+            /*
+             * 🛑 The state as a reader meets it, as on the project's page
+             * (ProjectAddresses, RM-319). A project's own subdomain stays
+             * `pending` in `domains` for good, because its proof is the
+             * installation's apex, and shown raw it told an owner that a
+             * working address was waiting for a DNS record nobody can add
+             * (RM-343). The edge's own predicate, so the page cannot disagree.
+             */
+            $serving = RoutingSnapshotLoader::canServe($domain->kind, $domain->state, $domain->verified_at?->toDateTimeString());
+
             $rows[] = [
                 'id' => (string) $domain->uuid,
                 'host' => $domain->host,
                 'kind' => $domain->kind,
-                'state' => $domain->state,
+                'state' => $serving && $domain->state === 'pending' ? 'active' : $domain->state,
                 'projects' => self::projectsFor($actor, $domain),
                 /*
                  * The record only for somebody who can act on it, and only
                  * while the domain waits: once proved, the record is a
                  * detail of the past (§8.10.8).
                  */
-                'dns' => $manage && $domain->state === 'pending' && $domain->kind !== 'default_subdomain'
+                'dns' => $manage && ! $serving && $domain->state === 'pending' && $domain->kind !== 'default_subdomain'
                     ? DnsRecordRows::of($domain)
                     : null,
             ];

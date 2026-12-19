@@ -163,6 +163,26 @@ final class DomainsPageTest extends TestCase
         $this->assertTrue(Domain::query()->withoutGlobalScopes()->whereKey($given->id)->exists());
     }
 
+    /**
+     * RM-343: the address DocUp gives a project is served from the moment it
+     * exists, so it reads as live, with no record to add. Its row stays
+     * `pending` underneath; shown raw, the page sent an owner looking for a
+     * DNS record that does not exist.
+     */
+    public function test_the_address_docup_gives_a_project_reads_as_live(): void
+    {
+        $admin = $this->personWith(Role::OrgAdmin);
+        $given = Domain::query()->withoutGlobalScopes()->whereKey($this->domain->id)->sole();
+        $given->forceFill(['kind' => 'default_subdomain'])->save();
+        $this->assertSame('pending', $given->refresh()->state);
+
+        $this->actingAs($admin)->get($this->url())->assertOk()->assertInertia(
+            fn (AssertableInertia $page): AssertableInertia => $page
+                ->where('domains.0.state', 'active')
+                ->where('domains.0.dns', null),
+        );
+    }
+
     /** 🛑 A project the reader may not open is not named beside its domain (§8.2.2). */
     public function test_a_project_the_reader_cannot_open_is_not_named(): void
     {
