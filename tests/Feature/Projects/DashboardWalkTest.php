@@ -234,7 +234,9 @@ final class DashboardWalkTest extends TestCase
 
         $proved = $this->addressRow($project, $host);
         $this->assertContains($proved['state'], ['verified', 'active']);
-        $this->assertNull($proved['dns'], 'a proved domain has no record left to ask for');
+        // RM-343: a proved domain is re-checked daily, so its records stay to hand; only the panel goes.
+        $this->assertFalse($proved['waiting'], 'a proved domain is no longer waiting');
+        $this->assertSame($record, $proved['dns']['required'][0], 'a proved domain keeps the records it must keep published');
 
         $this->assertServes('http://'.$host.'/en/latest/');
 

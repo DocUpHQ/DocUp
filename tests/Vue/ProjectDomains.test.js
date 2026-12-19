@@ -18,6 +18,7 @@ const t = messages({
   dns_other_records: 'Other records for :host',
   remove_title: 'Stop serving this project at :host?',
   remove_named: 'Remove :host',
+  state_help: { close: 'Close' },
 })
 
 const BASE = '/o/acme/projects/guide/domains'
@@ -45,6 +46,7 @@ const waiting = {
   state: 'pending',
   serving: false,
   url: 'https://docs.acme.example/',
+  waiting: true,
   dns: {
     apex: false,
     required: [{ type: 'CNAME', name: 'docs.acme.example', value: 'abc.docs.example' }],
@@ -102,13 +104,25 @@ describe('Projects/Domains', () => {
     expect(row(waiting.host).querySelector('th code').textContent).toBe(waiting.host)
   })
 
-  it('links a waiting address to its record, and only a waiting one (RM-343)', async () => {
-    view = await render()
+  // RM-343: every address's records, one press away, whatever its state.
+  it('opens the records of a live domain of your own, and says so for DocUp’s', async () => {
+    const live = { ...waiting, state: 'active', serving: true, waiting: false }
+    view = await render({ addresses: [given, live] })
 
-    const show = row(waiting.host).querySelector(`[data-address-show-dns="${waiting.host}"]`)
-    expect(show.tagName).toBe('A')
-    expect(view.el.querySelector(show.getAttribute('href')).dataset.dnsFor).toBe(waiting.host)
-    expect(row(given.host).querySelector('[data-address-show-dns]')).toBeNull()
+    expect(view.el.querySelector('[data-dns-for]')).toBeNull()
+    expect(row(live.host).querySelector('[data-address-check]')).toBeNull()
+
+    row(live.host).querySelector(`[data-dns-open="${live.host}"]`).click()
+    await settle()
+    const records = document.querySelector(`[data-dns-dialog="${live.host}"]`)
+    expect(records.textContent).toContain('[dns_keep]')
+    expect(records.textContent).toContain('abc.docs.example')
+
+    row(given.host).querySelector(`[data-dns-open="${given.host}"]`).click()
+    await settle()
+    expect(document.querySelector(`[data-dns-dialog="${given.host}"]`).textContent).toContain(
+      '[dns_given]',
+    )
   })
 
   it('shows a waiting domain the record to add, and the one that can stand in for it', async () => {
@@ -224,12 +238,16 @@ describe('Projects/Domains', () => {
   })
 
   it('offers somebody who may not manage domains nothing to press, and says why', async () => {
-    view = await render({ may: { manage: false }, addresses: [given, { ...waiting, dns: null }] })
+    view = await render({
+      may: { manage: false },
+      addresses: [given, { ...waiting, dns: null, waiting: false }],
+    })
 
     expect(view.el.querySelector('[data-address-check]')).toBeNull()
     expect(view.el.querySelector('[data-address-remove]')).toBeNull()
     expect(view.el.querySelector('[data-testid="add-domain"]')).toBeNull()
     expect(view.el.querySelector('[data-dns-for]')).toBeNull()
+    expect(view.el.querySelector('[data-dns-open]')).toBeNull()
     expect(view.el.textContent).toContain('[no_manage]')
     // The list itself is still there.
     expect(row(waiting.host)).not.toBeNull()

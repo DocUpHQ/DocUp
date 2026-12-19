@@ -15,10 +15,11 @@
 -->
 <script setup>
 import { Head, Link, router, useForm } from '@inertiajs/vue3'
-import { CircleCheck, CirclePause, CircleX, Clock, FileText, RefreshCw } from '@lucide/vue'
+import { CircleCheck, CirclePause, CircleX, Clock, RefreshCw } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import CodedText from '@/Components/CodedText.vue'
 import ConfirmButton from '@/Components/ConfirmButton.vue'
+import DnsRecordsDialog from '@/Components/DnsRecordsDialog.vue'
 import DnsRecordsPanel from '@/Components/DnsRecordsPanel.vue'
 import FormField from '@/Components/FormField.vue'
 import PageBody from '@/Components/PageBody.vue'
@@ -50,7 +51,10 @@ const STATES = {
 }
 
 const base = computed(() => `/o/${props.organisation.slug}/domains`)
-const waiting = computed(() => props.domains.filter((domain) => domain.dns))
+const waiting = computed(() => props.domains.filter((domain) => domain.waiting && domain.dns))
+
+/* A check proves the domain afresh, so it is offered wherever the proof is missing. */
+const RECHECK = new Set(['pending', 'failing', 'suspended'])
 const own = (domain) => domain.kind !== 'default_subdomain'
 
 const form = useForm({ host: '' })
@@ -143,21 +147,15 @@ function release(domain) {
               <span v-else class="text-muted-foreground">{{ t.no_projects }}</span>
             </td>
             <td v-if="may.manage" class="text-right">
-              <span v-if="own(domain)" class="inline-flex flex-wrap items-center justify-end gap-2">
+              <span class="inline-flex flex-wrap items-center justify-end gap-2">
+                <DnsRecordsDialog
+                  :host="domain.host"
+                  :state="domain.state"
+                  :dns="domain.dns"
+                  :t="t"
+                />
                 <Button
-                  v-if="domain.dns"
-                  as="a"
-                  :href="`#dns-${domain.id}`"
-                  variant="outline"
-                  size="sm"
-                  :aria-label="fill(t.show_dns_named, { host: domain.host })"
-                  :data-domain-show-dns="domain.host"
-                >
-                  <FileText aria-hidden="true" />
-                  {{ t.show_dns }}
-                </Button>
-                <Button
-                  v-if="domain.dns"
+                  v-if="domain.dns && RECHECK.has(domain.state)"
                   type="button"
                   variant="outline"
                   size="sm"
@@ -169,6 +167,7 @@ function release(domain) {
                   {{ t.check }}
                 </Button>
                 <ConfirmButton
+                  v-if="own(domain)"
                   :label="t.release"
                   :question="fill(t.release_question, { host: domain.host })"
                   :cancel="t.cancel"
@@ -186,7 +185,6 @@ function release(domain) {
     <!-- ──────────────────────────────── §8.10.8: the record to publish ── -->
     <DnsRecordsPanel
       v-for="domain in waiting"
-      :id="`dns-${domain.id}`"
       :key="domain.id"
       :host="domain.host"
       :dns="domain.dns"

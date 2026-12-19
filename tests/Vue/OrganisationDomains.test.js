@@ -14,6 +14,7 @@ const t = messages({
   dns_title: 'DNS record for :host',
   release_named: 'Give up :host',
   release_question: 'Give up :host?',
+  state_help: { close: 'Close' },
 })
 
 const dns = {
@@ -46,6 +47,7 @@ describe('Organisations/Domains', () => {
           kind: 'custom',
           state: 'pending',
           projects: [{ slug: 'guide', name: 'Guide' }],
+          waiting: true,
           dns,
         },
         {
@@ -84,15 +86,69 @@ describe('Organisations/Domains', () => {
     expect(panel.querySelector('a')).toBeNull()
   })
 
-  it('links a waiting domain to its record, and only a waiting one (RM-343)', async () => {
+  // RM-343: every domain's records, in any state, one press away.
+  const openRecords = async (host) => {
+    view.el.querySelector(`[data-dns-open="${host}"]`).click()
+    await settle()
+
+    return document.querySelector(`[data-dns-dialog="${host}"]`)
+  }
+
+  it('shows a waiting domain its records in a dialog as well as under the list', async () => {
     view = await render()
 
-    const show = view.el.querySelector('[data-domain-show-dns="docs.example.com"]')
-    expect(show.tagName).toBe('A')
-    expect(show.getAttribute('aria-label')).toBe('[show_dns_named]')
-    const target = view.el.querySelector(show.getAttribute('href'))
-    expect(target.getAttribute('data-dns-for')).toBe('docs.example.com')
-    expect(view.el.querySelector('[data-domain-show-dns="guide.acme.docs.example.net"]')).toBeNull()
+    const dialog = await openRecords('docs.example.com')
+    expect(dialog.textContent).toContain('[dns_intro]')
+    expect(dialog.textContent).toContain('acme.docs.example.net')
+  })
+
+  it('keeps a live domain’s records to hand, with no panel and no check', async () => {
+    view = await render({
+      domains: [
+        {
+          id: 'd-3',
+          host: 'live.example.com',
+          kind: 'custom',
+          state: 'active',
+          projects: [],
+          waiting: false,
+          dns,
+        },
+      ],
+    })
+
+    expect(view.el.querySelector('[data-dns-for]')).toBeNull()
+    expect(view.el.querySelector('[data-domain-check]')).toBeNull()
+    const dialog = await openRecords('live.example.com')
+    expect(dialog.textContent).toContain('[dns_keep]')
+    expect(dialog.textContent).toContain('acme.docs.example.net')
+  })
+
+  it('offers a check and the records to put back on a failing domain', async () => {
+    view = await render({
+      domains: [
+        {
+          id: 'd-4',
+          host: 'bad.example.com',
+          kind: 'custom',
+          state: 'failing',
+          projects: [],
+          waiting: false,
+          dns,
+        },
+      ],
+    })
+
+    expect(view.el.querySelector('[data-domain-check="bad.example.com"]')).not.toBeNull()
+    expect((await openRecords('bad.example.com')).textContent).toContain('[dns_restore]')
+  })
+
+  it('says DocUp looks after the DNS of the address it gives', async () => {
+    view = await render()
+
+    const dialog = await openRecords('guide.acme.docs.example.net')
+    expect(dialog.textContent).toContain('[dns_given]')
+    expect(dialog.querySelector('table')).toBeNull()
   })
 
   it('never offers to give up the address DocUp gives a project', async () => {

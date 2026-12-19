@@ -73,16 +73,20 @@ final class DomainsController
             $rows[] = [
                 ...$address,
                 /*
-                 * §8.10.8's record to publish, for a domain still waiting for
-                 * its proof, and only for somebody who may act on it. The
+                 * §8.10.8's records, only for somebody who may act on them,
+                 * in every state (RM-343): a proved domain is re-checked
+                 * daily (§8.10.6), so its records must stay published. The
                  * verification token is published in DNS by design, so this
-                 * is not a secret; it is simply nobody else's business.
-                 * An address already served needs no record: a project's own
-                 * subdomain is proved by the installation's apex.
+                 * is not a secret; it is simply nobody else's business. None
+                 * for a project's own subdomain, which the installation's
+                 * apex proves and which has no record for its owner to add.
                  */
-                'dns' => $mayManage && ! $address['serving'] && $domain instanceof Domain && $domain->state === 'pending'
+                'dns' => $mayManage && $domain instanceof Domain && $domain->kind !== 'default_subdomain'
                     ? DnsRecordRows::of($domain)
                     : null,
+                // A domain still waiting has its record shown under the list.
+                'waiting' => $mayManage && ! $address['serving'] && $domain instanceof Domain
+                    && $domain->state === 'pending' && $domain->kind !== 'default_subdomain',
             ];
         }
 

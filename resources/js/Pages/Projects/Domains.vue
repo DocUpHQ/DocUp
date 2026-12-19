@@ -18,10 +18,11 @@
 -->
 <script setup>
 import { Head, router, useForm } from '@inertiajs/vue3'
-import { CircleCheck, CirclePause, CircleX, Clock, FileText, RefreshCw } from '@lucide/vue'
+import { CircleCheck, CirclePause, CircleX, Clock, RefreshCw } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import CodedText from '@/Components/CodedText.vue'
 import ConfirmButton from '@/Components/ConfirmButton.vue'
+import DnsRecordsDialog from '@/Components/DnsRecordsDialog.vue'
 import DnsRecordsPanel from '@/Components/DnsRecordsPanel.vue'
 import FormField from '@/Components/FormField.vue'
 import PageBody from '@/Components/PageBody.vue'
@@ -61,11 +62,14 @@ const STATES = {
 const base = computed(() => `/o/${props.organisation.slug}/projects/${props.project.slug}/domains`)
 
 /* Each domain once, however many of this project's addresses are on it. */
+/* A check proves the domain afresh, so it is offered wherever the proof is missing. */
+const RECHECK = new Set(['pending', 'failing', 'suspended'])
+
 const waiting = computed(() => {
   const seen = new Set()
 
   return props.addresses.filter((address) => {
-    if (!address.dns || seen.has(address.domain)) return false
+    if (!address.waiting || !address.dns || seen.has(address.domain)) return false
     seen.add(address.domain)
 
     return true
@@ -161,20 +165,14 @@ function remove(address) {
             </td>
             <td v-if="may.manage" class="text-right">
               <span class="inline-flex flex-wrap items-center justify-end gap-2">
+                <DnsRecordsDialog
+                  :host="address.host"
+                  :state="address.state"
+                  :dns="address.dns"
+                  :t="t"
+                />
                 <Button
-                  v-if="address.dns"
-                  as="a"
-                  :href="`#dns-${address.domain}`"
-                  variant="outline"
-                  size="sm"
-                  :aria-label="fill(t.show_dns_named, { host: address.host })"
-                  :data-address-show-dns="address.host"
-                >
-                  <FileText aria-hidden="true" />
-                  {{ t.show_dns }}
-                </Button>
-                <Button
-                  v-if="address.dns"
+                  v-if="address.dns && RECHECK.has(address.state)"
                   type="button"
                   variant="outline"
                   size="sm"
@@ -204,7 +202,6 @@ function remove(address) {
     <!-- ──────────────────────────────── §8.10.8: the record to publish ── -->
     <DnsRecordsPanel
       v-for="address in waiting"
-      :id="`dns-${address.domain}`"
       :key="address.domain"
       :host="address.host"
       :dns="address.dns"

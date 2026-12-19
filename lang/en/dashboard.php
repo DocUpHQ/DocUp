@@ -1161,7 +1161,7 @@ return [
                 'suspended' => 'The DNS record was missing for more than seven days, so DocUp stopped serving at this address.',
             ],
             'todo' => [
-                'pending' => 'Press “Show DNS record” to see the record, add it at your DNS provider, then press “Check DNS now”. If you have added it already, wait a while and check again.',
+                'pending' => 'Press “DNS records” to see the record, add it at your DNS provider, then press “Check DNS now”. If you have added it already, wait a while and check again.',
                 'verified' => 'Nothing.',
                 'active' => 'Nothing.',
                 'failing' => 'Check the DNS record is still in place at your DNS provider and matches the one shown here, then press “Check DNS now”.',
@@ -1179,9 +1179,12 @@ return [
         'col_name' => 'Name',
         'col_value' => 'Value',
         'check' => 'Check DNS now',
-        // RM-343: jumps to the record a waiting domain needs, below the list.
-        'show_dns' => 'Show DNS record',
-        'show_dns_named' => 'Show the DNS record for :host',
+        // RM-343: every domain's records, in any state, in a dialog.
+        'show_dns' => 'DNS records',
+        'show_dns_named' => 'DNS records for :host',
+        'dns_keep' => 'Keep these records in place at your DNS provider. DocUp checks them every day, and stops serving at this address if they are missing for more than seven days.',
+        'dns_restore' => 'DocUp cannot find these records. Put them back at your DNS provider, then press “Check DNS now”.',
+        'dns_given' => 'DocUp gives this address to the project and looks after its DNS, so there is nothing for you to add.',
         'remove' => 'Remove',
         'remove_named' => 'Remove :host',
         'remove_title' => 'Stop serving this project at :host?',
