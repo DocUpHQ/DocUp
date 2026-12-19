@@ -152,6 +152,27 @@ final class ContainmentTest extends TestCase
     }
 
     /**
+     * RM-335, seen on zeus: a public project whose private version is NOT
+     * the default. `/_/x/` has no version in its URL and answers from the
+     * default, so its 200 there is the public map and no leak; the plan
+     * leaves the version-less surfaces out and keeps the build's own.
+     */
+    public function test_a_private_version_that_is_not_the_default_skips_the_versionless_map(): void
+    {
+        $containment = app(Containment::class);
+        $all = $containment->derivedProbes($this->manifestId());
+        $own = $containment->derivedProbes($this->manifestId(), versionless: false);
+
+        $this->assertContains(true, array_map(static fn (string $p): bool => str_starts_with($p, '/_/x/'), $all), 'the fixture has a map to leave out');
+        $this->assertSame([], array_values(array_filter($own, static fn (string $p): bool => str_starts_with($p, '/_/x/'))));
+        $this->assertSame(array_values(array_filter($all, static fn (string $p): bool => ! str_starts_with($p, '/_/x/'))), $own);
+
+        DB::table('projects')->where('id', $this->version->project_id)->update(['default_version_id' => null]);
+
+        $this->assertSame($own, $containment->plan()['probes'] ?? null);
+    }
+
+    /**
      * 🛑 RM-254: a private project alone on its host has its composition
      * probed too, because an anonymous reader may read nothing there and a
      * 200 would be a leak. The endpoint refuses, so the probe would pass.
