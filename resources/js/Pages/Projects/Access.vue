@@ -317,6 +317,9 @@ const nextStates = {
             v-model="credentialTest.credential"
             name="credential"
             autocomplete="off"
+            data-1p-ignore
+            data-lpignore="true"
+            data-bwignore
             class="bg-card font-mono"
           />
         </LabelledField>
@@ -332,7 +335,10 @@ const nextStates = {
             v-model="credentialTest.password"
             name="password"
             type="password"
-            autocomplete="off"
+            autocomplete="new-password"
+            data-1p-ignore
+            data-lpignore="true"
+            data-bwignore
             class="bg-card"
           />
         </LabelledField>
@@ -380,7 +386,22 @@ const nextStates = {
             :error="bindingForm.errors.client_id"
             error-id="binding-client-id-error"
           >
-            <Input v-bind="field" v-model="bindingForm.client_id" name="client_id" />
+            <!--
+              RM-348: the identity provider's credentials, never the person's
+              own. Chrome ignores autocomplete="off" beside a password field
+              and filled in the dashboard sign-in; "new-password" is the value
+              it honours. The data-* attributes ask password managers to leave
+              the fields alone.
+            -->
+            <Input
+              v-bind="field"
+              v-model="bindingForm.client_id"
+              name="client_id"
+              autocomplete="off"
+              data-1p-ignore
+              data-lpignore="true"
+              data-bwignore
+            />
           </LabelledField>
           <LabelledField
             v-slot="{ field }"
@@ -393,7 +414,10 @@ const nextStates = {
               v-model="bindingForm.client_secret"
               name="client_secret"
               type="password"
-              autocomplete="off"
+              autocomplete="new-password"
+              data-1p-ignore
+              data-lpignore="true"
+              data-bwignore
             />
           </LabelledField>
           <LabelledField
@@ -722,6 +746,9 @@ const nextStates = {
             name="password"
             type="password"
             autocomplete="new-password"
+            data-1p-ignore
+            data-lpignore="true"
+            data-bwignore
           />
         </LabelledField>
         <div class="sm:col-span-2">

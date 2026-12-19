@@ -86,6 +86,7 @@ vi.mock('@inertiajs/vue3', () => ({
     on: () => () => {},
     reload: vi.fn(),
   },
+  usePoll: () => ({ start: () => {}, stop: () => {} }),
   // One banner showing, so the default layout's alert is audited too, and
   // the application shell (RM-318) round every page but sign-in's own.
   usePage: () => shellPage,
@@ -124,6 +125,40 @@ const t = new Proxy(
     has: () => true,
   },
 )
+
+/*
+ * The same, with real nested messages where a page part reads one (a help
+ * dialog's button name, say), so the part renders and is audited rather than
+ * skipped for want of its words.
+ */
+const tWith = (nested) =>
+  new Proxy(nested, {
+    get: (messages, key) => (Object.hasOwn(messages, key) ? messages[key] : Reflect.get(t, key)),
+    has: () => true,
+  })
+
+const help = (keys) => Object.fromEntries(keys.map((key) => [key, `[${key}]`]))
+const roleWords = help(['org_admin', 'project_writer', 'org_member'])
+const stateWords = help(['pending', 'verified', 'active', 'failing', 'suspended'])
+const tMembers = tWith({
+  roles: roleWords,
+  role_help: {
+    ...help(['open', 'title', 'intro', 'organisation', 'project', 'close']),
+    describe: roleWords,
+  },
+})
+const tDomains = tWith({
+  state_names: stateWords,
+  state_help: {
+    ...help(['open', 'open_named', 'close', 'todo_heading']),
+    about: stateWords,
+    todo: stateWords,
+  },
+})
+const tShow = tWith({
+  about_field: 'About :field',
+  composition_help: help(['version', 'mounted_at', 'source', 'min_access', 'base_url_mode']),
+})
 
 const organisation = { id: 'org-1', slug: 'acme', name: 'Acme' }
 const project = { id: 'p-1', slug: 'guide', name: 'Guide', visibility: 'public' }
@@ -293,7 +328,7 @@ const PAGES = {
   },
   'Projects/Index': { organisation, projects: [project], can_manage_repositories: true, t },
   'Projects/Show': {
-    t,
+    t: tShow,
     organisation,
     project,
     nav: projectNav,
@@ -434,7 +469,7 @@ const PAGES = {
   },
   // RM-320: people with roles, an invitation waiting, a link just issued, both forms.
   'Organisations/Members': {
-    t,
+    t: tMembers,
     organisation,
     people: [
       {
@@ -467,7 +502,7 @@ const PAGES = {
   },
   // RM-320: the organisation's domains, one waiting with its record, one given by DocUp.
   'Organisations/Domains': {
-    t,
+    t: tDomains,
     organisation,
     domains: [
       {
@@ -675,7 +710,7 @@ const PAGES = {
   // One address DocUp gave, one waiting for its DNS record: the record tables
   // and the form are audited as a domain manager sees them.
   'Projects/Domains': {
-    t,
+    t: tDomains,
     organisation,
     project,
     nav: projectNav,

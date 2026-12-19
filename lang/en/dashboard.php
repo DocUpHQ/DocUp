@@ -14,12 +14,9 @@ return [
         'title' => 'Are you still there?',
         'text' => 'You will be signed out in about two minutes, because nothing has happened for a while.',
         'stay' => 'Stay signed in',
-        'ended_title' => 'You have been signed out',
-        'ended' => 'Nothing happened for :minutes minutes. Anything you typed is still on this page, so copy it before you sign in again.',
         // The second limit, :hours hours after signing in. Nothing on the page moves it.
         'ending_title' => 'You will be signed out soon',
         'ending' => 'Sessions end :hours hours after signing in, and yours ends in about :minutes min. Save your work now. Signing out and in again starts a new session.',
-        'expired' => 'Sessions end :hours hours after signing in. Anything you typed is still on this page, so copy it before you sign in again.',
         'close' => 'Close',
     ],
 
@@ -28,7 +25,6 @@ return [
     */
     'overview' => [
         'title' => 'Overview',
-        'intro' => 'What is in :organisation, and what has been built lately.',
         'projects' => 'Projects',
         'public_projects' => ':count public',
         'versions' => 'Active versions',
@@ -76,7 +72,10 @@ return [
     */
     'audit_export' => [
         'title' => 'Audit export',
-        'intro' => 'A copy of the audit log, for an auditor or an archive. It is written in the background, and you get an email when it is ready.',
+        'intro' => 'A copy of the audit log, for an auditor or an archive. It is written in the background, and appears below as soon as it is ready.',
+        // RM-336: one or the other, by whether this installation's mail leaves it.
+        'mailed' => 'You also get an email when it is ready.',
+        'not_mailed' => 'This installation does not send email, so no email will tell you.',
         'back' => 'Back to your organisations',
         'from' => 'From',
         'to' => 'Up to, not including',
@@ -103,9 +102,9 @@ return [
     */
     'installation_organisations' => [
         'title' => 'Organisations',
-        'intro' => 'Every organisation on this installation. You become the administrator of one you create, and invite its people from its Members page.',
+        'intro' => 'Find an organisation and open it, or create a new one.',
         'list' => 'All organisations',
-        'empty' => 'There is no organisation yet. Create the first below.',
+        'empty' => 'There is no organisation yet. Use “New organisation” to create the first.',
         'search' => 'Find an organisation',
         'search_submit' => 'Find',
         'search_clear' => 'Show all',
@@ -120,7 +119,11 @@ return [
         'col_created' => 'Created',
         'open' => 'Open',
         'open_label' => 'Open :name',
+        // RM-331, RM-332: the form opens in a dialog from the page's heading.
+        'create_open' => 'New organisation',
         'create_title' => 'Create an organisation',
+        'create_intro' => 'You become the administrator of an organisation you create, and invite your team from its Members page.',
+        'close' => 'Close',
         'name' => 'Name',
         'slug' => 'Address',
         'slug_help' => 'It appears in links as /o/<address>. Lower-case letters, digits, hyphens and underscores, starting and ending with a letter or digit; at most 64 characters.',
@@ -141,7 +144,7 @@ return [
     */
     'health' => [
         'title' => 'Health',
-        'intro' => 'The checks docup:doctor runs on the server, run now. Each one names the part of the specification that requires it.',
+        'intro' => 'Checks on how this server is set up, run each time you open this page. Anything failing is listed first, with what to do about it.',
         'checked_at' => 'Checked at :at.',
         'summary' => 'Summary',
         'failing' => 'Failing',
@@ -151,16 +154,249 @@ return [
         'checks' => 'Checks',
         'col_status' => 'Result',
         'col_check' => 'Check',
-        'col_detail' => 'What it found',
-        'col_ref' => 'Requirement',
+        'col_detail' => 'What it means',
         'states' => [
             'fail' => 'Failing',
             'warn' => 'Warning',
             'pending' => 'Not yet checked',
             'pass' => 'Passing',
         ],
-        'english' => 'The checks report in English, in the words the command prints, so they match what the operator guide and a support conversation quote.',
         'again' => 'Check again',
+        // RM-335: each check in plain words, by the key HealthExplanations gives it.
+        'fix' => 'What to do:',
+        'details' => 'Technical details',
+        'details_label' => 'Technical details for :check',
+        'unexplained' => 'A check on how this server is set up.',
+        'explain' => [
+            'analytics' => [
+                'about' => 'Whether reader analytics are switched on and set up safely.',
+                'fix' => 'Review the analytics settings in the operator guide, or switch analytics off until they are set up.',
+            ],
+            'analytics_consent' => [
+                'about' => 'Whether readers are asked before anything about their visit is counted, where the law requires it.',
+                'fix' => 'Turn on the consent prompt, or switch analytics off.',
+            ],
+            'analytics_k_anonymity' => [
+                'about' => 'Whether small groups of readers are hidden in reports, so nobody can be picked out.',
+                'fix' => 'Raise the minimum group size in the analytics settings.',
+            ],
+            'analytics_retention' => [
+                'about' => 'Whether visit records are deleted after the period you set.',
+                'fix' => 'Set a retention period, and check the scheduled tasks are running.',
+            ],
+            'analytics_salt_rotation' => [
+                'about' => 'Whether the value that disguises readers’ addresses is changed every day, so visits cannot be linked across days.',
+                'fix' => 'Check the scheduled tasks are running.',
+            ],
+            'application_key' => [
+                'about' => 'Whether the secret key that protects sessions and stored secrets is set.',
+                'fix' => 'Set APP_KEY as the installation guide describes. Never change it on a running installation without following the key-rotation steps.',
+            ],
+            'password_hashing' => [
+                'about' => 'Whether passwords are stored with strong, slow hashing.',
+                'fix' => 'Use the hashing settings shipped with DocUp; do not lower them.',
+            ],
+            'branding_asset_host' => [
+                'about' => 'Whether logos and other branding files are served from a safe address, apart from the dashboard.',
+                'fix' => 'Set the branding asset host as the installation guide describes.',
+            ],
+            'audit_anchor_digest' => [
+                'about' => 'Whether a copy of the audit log’s fingerprint is kept somewhere the database cannot change, so tampering can be detected.',
+                'fix' => 'Set DOCUP_AUDIT_ANCHOR_DIGEST to a folder the database server cannot write to.',
+            ],
+            'audit_log_is_append_only' => [
+                'about' => 'Whether entries in the audit log can only be added, never changed or deleted.',
+                'fix' => 'Run the database migrations again; if it still fails, contact support.',
+            ],
+            'audit_key' => [
+                'about' => 'Whether the key that signs the audit log is set.',
+                'fix' => 'Set the audit key as the installation guide describes.',
+            ],
+            'application_cannot_alter_the_audit_log' => [
+                'about' => 'Whether the database account DocUp uses is unable to change past audit entries.',
+                'fix' => 'Give the application’s database account only the permissions the installation guide lists.',
+            ],
+            'build_image_pinning' => [
+                'about' => 'Whether documentation is built with exact, fixed versions of the build tools, so a build cannot change without notice.',
+                'fix' => 'Use the build image settings shipped with DocUp.',
+            ],
+            'build_sandbox' => [
+                'about' => 'Whether documentation builds run in a locked-down sandbox, apart from the rest of the server.',
+                'fix' => 'Follow the build sandbox section of the installation guide, or leave building switched off.',
+            ],
+            'build_isolation_declaration' => [
+                'about' => 'Whether the server has declared how builds are kept apart from each other and from the server.',
+                'fix' => 'Follow the build sandbox section of the installation guide.',
+            ],
+            'build_egress' => [
+                'about' => 'Whether builds are prevented from reaching the internet, apart from the places you allow.',
+                'fix' => 'Follow the build network section of the installation guide.',
+            ],
+            'build_egress_allowlist' => [
+                'about' => 'Which outside addresses builds may reach, such as a package mirror.',
+                'fix' => 'Check the list of allowed addresses and remove any you do not need.',
+            ],
+            'build_network_isolation_self_test' => [
+                'about' => 'A live test that a build really cannot reach the internet or the rest of your network.',
+                'fix' => 'Run deploy/build-network-self-test.sh and fix what it reports.',
+            ],
+            'clock' => [
+                'about' => 'Whether the server’s clock is correct. Sign-in codes and security tokens depend on it.',
+                'fix' => 'Turn on time synchronisation (NTP) on the server.',
+            ],
+            'compiled_dashboard_assets' => [
+                'about' => 'Whether the dashboard’s own scripts and styles have been built and installed.',
+                'fix' => 'Rebuild or reinstall the DocUp image.',
+            ],
+            'private_asset_containment' => [
+                'about' => 'A live test that private documentation cannot be read by someone who is not signed in.',
+                'fix' => 'Run deploy/containment-self-test.sh on the server. If it says the documentation address did not answer, check the server can reach its own documentation address.',
+            ],
+            'dashboard_dns' => [
+                'about' => 'Whether the dashboard’s address points at this server.',
+                'fix' => 'Check the DNS record for the dashboard’s address.',
+            ],
+            'database' => [
+                'about' => 'Whether DocUp can reach its database.',
+                'fix' => 'Check the database server is running and the connection settings are right.',
+            ],
+            'database_version' => [
+                'about' => 'Whether the database server is a version DocUp supports.',
+                'fix' => 'Upgrade the database server to a supported version.',
+            ],
+            'database_credentials' => [
+                'about' => 'Whether the database passwords are strong and not left at their examples.',
+                'fix' => 'Set strong, unique database passwords.',
+            ],
+            'database_transport' => [
+                'about' => 'Whether the connection to the database is encrypted when it leaves this server.',
+                'fix' => 'Turn on TLS for the database connection, or keep the database on the same private network.',
+            ],
+            'debug_mode' => [
+                'about' => 'Whether debug mode is off. Debug pages can show secrets to visitors.',
+                'fix' => 'Set APP_DEBUG=false.',
+            ],
+            'development_services' => [
+                'about' => 'Whether tools meant only for development, such as a test mail server, are absent.',
+                'fix' => 'Remove the development services from this installation.',
+            ],
+            'dns_wildcard' => [
+                'about' => 'Whether every project address under the documentation domain points at this server.',
+                'fix' => 'Add the wildcard DNS record the installation guide describes.',
+            ],
+            'enforcement_tier' => [
+                'about' => 'Where reading permissions are checked: by DocUp itself, or at the web server.',
+                'fix' => 'Set DOCUP_ENFORCEMENT_TIER to a or c, as the operator guide describes.',
+            ],
+            'tier_c_epoch_feed' => [
+                'about' => 'Whether the web server learns quickly when access is taken away, if it checks permissions itself.',
+                'fix' => 'Set DOCUP_EDGE_EPOCH_FEED_SECONDS, as the operator guide describes.',
+            ],
+            'feature_flag_registry' => [
+                'about' => 'Whether every feature switch DocUp reads is one it knows about.',
+                'fix' => 'Remove the unknown feature settings.',
+            ],
+            'client_addresses' => [
+                'about' => 'Whether DocUp sees each visitor’s real address, so limits on sign-in attempts apply to each person and not to everyone at once.',
+                'fix' => 'Set DOCUP_TRUSTED_PROXIES to your proxy’s address.',
+            ],
+            'hsts' => [
+                'about' => 'Whether browsers are told to use only secure (HTTPS) connections.',
+                'fix' => 'Turn on HSTS, as the installation guide describes.',
+            ],
+            'installation_owner' => [
+                'about' => 'Whether someone is the installation’s owner and can manage it.',
+                'fix' => 'Run docup:install, or give someone the installation owner role.',
+            ],
+            'mail_delivery' => [
+                'about' => 'Whether DocUp can send email, such as invitations, password resets and export notices.',
+                'fix' => 'Check the mail settings.',
+            ],
+            'maintenance_window' => [
+                'about' => 'When routine database maintenance runs.',
+                'fix' => 'Set DOCUP_MAINTENANCE_WINDOW to a quiet time, for example "sun 04:00".',
+            ],
+            'metrics_endpoint' => [
+                'about' => 'Whether the monitoring figures are protected from the public.',
+                'fix' => 'Protect the metrics address as the operator guide describes.',
+            ],
+            'metrics_store' => [
+                'about' => 'Whether monitoring figures are being recorded.',
+                'fix' => 'Check the cache service (Valkey) is running.',
+            ],
+            'origin_separation' => [
+                'about' => 'Whether the dashboard and the documentation are on separate domains. Keeping them apart stops a published page from acting on someone’s dashboard session.',
+                'fix' => 'Give the dashboard and the documentation different domains, as the installation guide describes.',
+            ],
+            'pull_request_previews' => [
+                'about' => 'Whether previews of proposed changes are kept on their own domain, apart from published documentation.',
+                'fix' => 'Set a separate preview domain, or leave previews switched off.',
+            ],
+            'partitions' => [
+                'about' => 'Whether large log tables are split by month, so old records can be removed quickly.',
+                'fix' => 'Check the scheduled tasks are running.',
+            ],
+            'search_engine' => [
+                'about' => 'Which search service DocUp uses for documentation search.',
+                'fix' => 'Check the search settings.',
+            ],
+            'search_engine_reachable' => [
+                'about' => 'Whether DocUp can reach its search service.',
+                'fix' => 'Check the search service is running.',
+            ],
+            'search_index_size' => [
+                'about' => 'How much space the search index uses.',
+                'fix' => 'Remove old versions you no longer publish, or give the search service more space.',
+            ],
+            'search_generation_gate' => [
+                'about' => 'Whether search results only ever come from the documentation that is currently published.',
+                'fix' => 'Run the search reindex command from the operator guide.',
+            ],
+            'search_index_reclaimable_space' => [
+                'about' => 'How much space old search data could give back.',
+                'fix' => 'Run the search compaction command from the operator guide.',
+            ],
+            'separation_of_duty' => [
+                'about' => 'Whether someone other than the installation’s owner looks after security settings and the audit export.',
+                'fix' => 'Give the security administrator role to a different person.',
+            ],
+            'shared_origins' => [
+                'about' => 'Whether any web address serves both public and private documentation, which would let one read the other.',
+                'fix' => 'Give private and public documentation their own addresses.',
+            ],
+            'telemetry' => [
+                'about' => 'Whether this installation sends anything to the DocUp project. It sends nothing unless you switch it on.',
+                'fix' => 'Review the telemetry setting.',
+            ],
+            'security_advisory_check' => [
+                'about' => 'Whether DocUp looks for security notices about the version you run.',
+                'fix' => 'Review the security advisory setting.',
+            ],
+            'third_party_drivers' => [
+                'about' => 'Whether sign-in add-ons from outside DocUp are installed, and which are allowed.',
+                'fix' => 'Remove add-ons you do not use, and allow only the ones you trust.',
+            ],
+            'acme_http_01_reachability' => [
+                'about' => 'Whether certificates for new addresses can be issued automatically.',
+                'fix' => 'Publish port 80, or use a certificate you provide.',
+            ],
+            'acme_account' => [
+                'about' => 'How the server gets its security certificates.',
+                'fix' => 'Check the certificate settings in the installation guide.',
+            ],
+            'unsafe_mode' => [
+                'about' => 'A setting that weakens a protection, meant only for testing. Each one is reported on its own.',
+                'fix' => 'Switch this setting off.',
+            ],
+            'unsafe_modes' => [
+                'about' => 'Whether any setting that weakens a protection is switched on. They are meant only for testing.',
+                'fix' => 'Switch off every setting the row names.',
+            ],
+            'installation_certificate' => [
+                'about' => 'Whether the server has a valid certificate for its documentation addresses.',
+                'fix' => 'Check the certificate settings in the installation guide.',
+            ],
+        ],
     ],
 
     /*
@@ -484,6 +720,15 @@ return [
         'wait_under_minute' => 'under a minute',
         'wait_one_minute' => 'about a minute',
         'wait_minutes' => 'about :minutes minutes',
+        // RM-345: a short explanation beside each of the composition's fields.
+        'about_field' => 'About :field',
+        'composition_help' => [
+            'version' => 'Which language and version of the other project is shown inside this one.',
+            'mounted_at' => 'Where its pages appear within this project’s site. “Primary” means they are the site’s own pages.',
+            'source' => 'The folder of its repository the pages are built from.',
+            'min_access' => 'The least access a reader needs to see these pages. Where it is stricter than this project’s own setting, the stricter one applies.',
+            'base_url_mode' => 'How its links are written so they keep working where it is mounted: “relative” links work anywhere; “injected” means the build is told the address it is published at.',
+        ],
         'composition' => 'Composition',
         'mount_version' => 'Version',
         'mounted_at' => 'Mounted at',
@@ -492,15 +737,17 @@ return [
         'repository_root' => 'repository root',
         'min_access' => 'Minimum access',
         'base_url_mode' => 'Base URL mode',
-        'break_glass' => 'Break-glass read access',
-        'break_glass_intro' => 'Reads this project\'s documentation for :minutes minutes, whatever its policy says. Every installation owner is alerted, and the reason is recorded. It needs a second factor and a sign-in confirmed in the last five minutes.',
-        'break_glass_used' => ':used of :max openings used this hour.',
-        'break_glass_open_by' => 'Open, by :who, until :until: :reason',
+        // RM-346: in plain words. "Break-glass" is the security term; it is
+        // not the reader's, and it stays only in the code and the operator guide.
+        'break_glass' => 'Emergency read access',
+        'break_glass_intro' => 'In an emergency, such as a problem you need to investigate, you can read this project’s documentation for :minutes minutes even if its access rules would not normally let you. Every installation owner is told straight away, and the reason you give is kept in the audit log. You need two-factor authentication turned on, and to have confirmed your password in the last five minutes.',
+        'break_glass_used' => 'Emergency access has been opened :used of :max times allowed this hour.',
+        'break_glass_open_by' => 'Opened by :who, until :until. Reason: :reason',
         'you' => 'you',
         'close' => 'Close',
         'reason' => 'Reason',
-        'reason_help' => 'At least :min characters, in words: what is broken, and why reading this project is the way to fix it.',
-        'open_window' => 'Open a break-glass window',
+        'reason_help' => 'At least :min characters. Say what is wrong, and why you need to read this project to fix it.',
+        'open_window' => 'Open emergency access',
     ],
 
     /*
@@ -508,7 +755,6 @@ return [
     */
     'projects' => [
         'title' => 'Projects',
-        'intro' => 'Every documentation site in :organisation. Open one to manage who can read it and how it looks.',
         'repositories' => 'Repositories',
         'empty' => 'No projects yet.',
         'list' => 'All projects',
@@ -902,6 +1148,27 @@ return [
             'failing' => 'DNS check failing',
             'suspended' => 'Suspended',
         ],
+        // RM-343: what each state means and what, if anything, to do.
+        'state_help' => [
+            'open' => 'What does this mean?',
+            'open_named' => 'What does “:state” mean for :host?',
+            'close' => 'Close',
+            'about' => [
+                'pending' => 'DocUp has not found this domain’s DNS record yet, so nothing is served at this address. DNS changes can take from a few minutes to a day or two to be seen.',
+                'verified' => 'DocUp found the DNS record, so the domain is proved to be yours.',
+                'active' => 'The domain is proved to be yours and the project is being served at this address.',
+                'failing' => 'DocUp checks every live domain regularly, and the last checks could not find this domain’s DNS record. The address keeps working for seven days from the first failed check.',
+                'suspended' => 'The DNS record was missing for more than seven days, so DocUp stopped serving at this address.',
+            ],
+            'todo' => [
+                'pending' => 'Add the DNS record shown on this page at your DNS provider, then press “Check DNS now”. If you have added it already, wait a while and check again.',
+                'verified' => 'Nothing.',
+                'active' => 'Nothing.',
+                'failing' => 'Check the DNS record is still in place at your DNS provider and matches the one shown here, then press “Check DNS now”.',
+                'suspended' => 'Put the DNS record back at your DNS provider, then press “Check DNS now”. The address works again once it is found.',
+            ],
+            'todo_heading' => 'What to do',
+        ],
         'dns_title' => 'DNS record for :host',
         'dns_intro' => 'Add this record at your DNS provider. DocUp serves nothing from the domain until it finds the record.',
         'dns_instead' => 'If you cannot add that record, this one proves the domain is yours in its place. You then point the domain at this installation yourself.',
@@ -1124,7 +1391,6 @@ return [
     // RM-320 (§17 P48 D3): the organisation's people, roles and invitations.
     'members' => [
         'title' => 'Members',
-        'intro' => 'Everybody with a role in :organisation, and the invitations still waiting for an answer.',
         'people' => 'People',
         'empty' => 'Nobody has a role here yet.',
         'col_person' => 'Person',
@@ -1139,7 +1405,27 @@ return [
             'project_writer' => 'Writer',
             'project_reader' => 'Reader',
         ],
+        // RM-342: what each role lets a person do, behind a help button.
+        'role_help' => [
+            'open' => 'What can each role do?',
+            'title' => 'What each role can do',
+            'intro' => 'A person can hold more than one role. Each role includes what it says, and nothing more.',
+            'organisation' => 'Across the whole organisation',
+            'project' => 'On one project only',
+            'close' => 'Close',
+            'describe' => [
+                'org_admin' => 'Runs the organisation: invites and removes people, gives roles, manages projects, repositories, domains, teams, webhooks and API tokens, and reads the audit log.',
+                'org_member' => 'Sees the organisation and its projects, and can create new projects.',
+                'org_auditor' => 'Can look but not change: sees every project, reads the audit log and can test who may read what.',
+                'project_admin' => 'Runs one project: changes its settings and who may read it, gives roles on it, publishes and rolls back versions, and manages its API tokens.',
+                'project_maintainer' => 'Looks after one project: changes its settings, publishes versions and rolls them back.',
+                'project_writer' => 'Publishes new versions of one project.',
+                'project_reader' => 'Sees one project in the dashboard, and reads it when it is private.',
+            ],
+        ],
         'on_project' => ':role on :project',
+        // RM-341: shown in place of the remove button.
+        'last_admin' => 'Only administrator. Make someone else an administrator before removing this role.',
         'remove_role' => 'Remove',
         'remove_role_named' => 'Remove :role from :name',
         'remove_question' => 'Take “:role” away from :name? They lose what it gives them straight away.',

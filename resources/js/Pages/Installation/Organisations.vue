@@ -5,12 +5,16 @@
   Every organisation on the installation, and the form that creates one
   (RM-321). `AllOrganisationsController` decides who gets here, and
   the person who creates an organisation becomes its administrator, so the
-  redirect that follows opens it. The form comes first and the list is paged
-  and searchable: an installation can hold hundreds of organisations.
+  redirect that follows opens it. The list is paged and searchable: an
+  installation can hold hundreds of organisations.
+
+  RM-331: the organisations that exist come first. The form opens in a dialog
+  from the button in the heading, and stays open with its errors when the
+  server refuses it.
 -->
 <script setup>
 import { Head, Link, router, useForm } from '@inertiajs/vue3'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import FormField from '@/Components/FormField.vue'
 import LabelledField from '@/Components/LabelledField.vue'
 import PageBody from '@/Components/PageBody.vue'
@@ -18,6 +22,14 @@ import PageHeader from '@/Components/PageHeader.vue'
 import PageNotice from '@/Components/PageNotice.vue'
 import PagePanel from '@/Components/PagePanel.vue'
 import { Button } from '@/Components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/Components/ui/dialog'
 import { NativeSelect } from '@/Components/ui/native-select'
 import { Table } from '@/Components/ui/table'
 import { fill } from '@/messages.js'
@@ -31,8 +43,22 @@ const props = defineProps({
   t: { type: Object, required: true },
 })
 
+const creating = ref(false)
 const form = useForm({ name: '', slug: '', default_timezone: 'UTC' })
-const create = () => form.post('/installation/organisations', { preserveScroll: true })
+const create = () =>
+  form.post('/installation/organisations', {
+    preserveScroll: true,
+    preserveState: true,
+    onSuccess: () => (creating.value = false),
+  })
+
+// A refusal is shown where it can be read, even if the dialog was closed.
+watch(
+  () => Object.keys(form.errors).length,
+  (errors) => {
+    if (errors > 0) creating.value = true
+  },
+)
 
 const query = ref(props.search)
 const find = () =>
@@ -45,61 +71,71 @@ const find = () =>
   <Head :title="t.title" />
 
   <PageBody>
-    <PageHeader :title="t.title" :intro="t.intro" />
+    <PageHeader :title="t.title" :intro="t.intro">
+      <Dialog v-model:open="creating">
+        <DialogTrigger as-child>
+          <Button type="button" data-organisation-create-open>{{ t.create_open }}</Button>
+        </DialogTrigger>
+        <DialogContent :close-label="t.close" class="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>{{ t.create_title }}</DialogTitle>
+            <DialogDescription>{{ t.create_intro }}</DialogDescription>
+          </DialogHeader>
+          <form
+            class="flex flex-col gap-4"
+            data-testid="organisation-create-form"
+            @submit.prevent="create"
+          >
+            <FormField
+              v-model="form.name"
+              name="name"
+              :label="t.name"
+              :error="form.errors.name"
+              required
+              maxlength="255"
+              autocomplete="off"
+            />
+            <FormField
+              v-model="form.slug"
+              name="slug"
+              :label="t.slug"
+              :help="t.slug_help"
+              :error="form.errors.slug"
+              required
+              maxlength="64"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <LabelledField
+              id="default_timezone"
+              v-slot="{ field }"
+              :label="t.timezone"
+              :help="t.timezone_help"
+              :error="form.errors.default_timezone"
+            >
+              <NativeSelect
+                v-bind="field"
+                v-model="form.default_timezone"
+                name="default_timezone"
+                required
+              >
+                <option v-for="zone in timezones" :key="zone" :value="zone">{{ zone }}</option>
+              </NativeSelect>
+            </LabelledField>
+            <div>
+              <Button type="submit" :disabled="form.processing" data-organisation-create>
+                {{ t.create }}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </PageHeader>
 
     <PageNotice v-if="status" tone="success" data-testid="organisations-status">
       {{ status }}
     </PageNotice>
 
-    <PagePanel :title="t.create_title">
-      <form
-        class="flex max-w-xl flex-col gap-4"
-        data-testid="organisation-create-form"
-        @submit.prevent="create"
-      >
-        <FormField
-          v-model="form.name"
-          name="name"
-          :label="t.name"
-          :error="form.errors.name"
-          required
-          maxlength="255"
-          autocomplete="off"
-        />
-        <FormField
-          v-model="form.slug"
-          name="slug"
-          :label="t.slug"
-          :help="t.slug_help"
-          :error="form.errors.slug"
-          required
-          maxlength="64"
-          autocomplete="off"
-          spellcheck="false"
-        />
-        <LabelledField
-          id="default_timezone"
-          v-slot="{ field }"
-          :label="t.timezone"
-          :help="t.timezone_help"
-          :error="form.errors.default_timezone"
-        >
-          <NativeSelect
-            v-bind="field"
-            v-model="form.default_timezone"
-            name="default_timezone"
-            required
-          >
-            <option v-for="zone in timezones" :key="zone" :value="zone">{{ zone }}</option>
-          </NativeSelect>
-        </LabelledField>
-        <div>
-          <Button type="submit" :disabled="form.processing" data-organisation-create>
-            {{ t.create }}
-          </Button>
-        </div>
-      </form>
-    </PagePanel>
     <PagePanel :title="t.list" flush>
       <form
         class="flex flex-wrap items-end gap-3 border-b p-5"

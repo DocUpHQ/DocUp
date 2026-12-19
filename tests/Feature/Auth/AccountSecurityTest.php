@@ -197,8 +197,13 @@ final class AccountSecurityTest extends TestCase
             ->assertInertia(static fn ($page) => $page
                 ->where('session.idle_seconds', EnforceSessionLifetime::IDLE_MINUTES * 60)
                 ->where('session.ends_in_seconds', 3600)
-                ->where('session.t.expired', static fn (string $text): bool => str_contains($text, '12 hours'))
-                ->where('session.t.stay', __('dashboard.session.stay')));
+                ->where('session.t.stay', __('dashboard.session.stay'))
+                // RM-344: the end is explained on the sign-in page, not here.
+                ->missing('session.t.expired'));
+
+        $this->assertStringContainsString('12 hours', (string) __('auth.login.signed_out.absolute', [
+            'hours' => EnforceSessionLifetime::ABSOLUTE_HOURS,
+        ]));
     }
 
     public function test_the_reset_page_says_a_link_was_sent(): void
@@ -242,7 +247,7 @@ final class AccountSecurityTest extends TestCase
         $person = User::factory()->create();
 
         // The owner signs in once from their usual address.
-        $this->post('/login', ['email' => $person->email, 'password' => 'password'])->assertRedirect('/dashboard');
+        $this->post('/login', ['email' => $person->email, 'password' => 'password'])->assertRedirect('/start');
         auth()->logout();
         $this->flushSession();
 
@@ -256,7 +261,7 @@ final class AccountSecurityTest extends TestCase
         // is aimed at the spray, not at them (RM-172's lesson).
         $this->withServerVariables(['REMOTE_ADDR' => $this->address])
             ->post('/login', ['email' => $person->email, 'password' => 'password'])
-            ->assertRedirect('/dashboard');
+            ->assertRedirect('/start');
 
         $this->assertAuthenticatedAs($person);
     }
@@ -268,7 +273,7 @@ final class AccountSecurityTest extends TestCase
         for ($address = 1; $address <= FortifyServiceProvider::ACCOUNT_FAILURES_PER_HOUR + 2; $address++) {
             $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$address])
                 ->post('/login', ['email' => $person->email, 'password' => 'password'])
-                ->assertRedirect('/dashboard');
+                ->assertRedirect('/start');
 
             $this->assertAuthenticatedAs($person);
             auth()->logout();

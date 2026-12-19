@@ -29,6 +29,16 @@ return [
         'submit' => 'Se connecter',
         'forgot' => 'Mot de passe oublié ?',
         'locale_label' => 'Langue',
+        // RM-330, RM-344 : pourquoi la dernière session a pris fin.
+        'signed_out' => [
+            'choice' => 'Vous êtes déconnecté.',
+            'idle_title' => 'Vous avez été déconnecté',
+            'idle' => 'Rien ne s’est passé pendant :minutes minutes, vous avez donc été déconnecté pour protéger votre compte. Reconnectez-vous pour continuer.',
+            'absolute' => 'Les sessions prennent fin :hours heures après la connexion, vous avez donc été déconnecté. Reconnectez-vous pour continuer.',
+            'ended' => 'Votre session avait déjà pris fin. Reconnectez-vous pour continuer.',
+            'close' => 'OK',
+            'dismiss' => 'Fermer',
+        ],
     ],
 
     /*

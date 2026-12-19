@@ -142,7 +142,10 @@ describe('Projects/Versions', () => {
 
     const link = row('latest').querySelector('[data-version-read]')
     expect(link.getAttribute('href')).toBe('https://guide.docs.example/en/latest/')
-    expect(link.getAttribute('aria-label')).toBe('Read latest')
+    // RM-347: it leaves the dashboard, so it opens a new tab and says so.
+    expect(link.getAttribute('aria-label')).toBe('Read latest (opens in a new tab)')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer')
 
     expect(row('v1').querySelector('[data-version-read]')).toBeNull()
     expect(row('v1').querySelector('a')).toBeNull()

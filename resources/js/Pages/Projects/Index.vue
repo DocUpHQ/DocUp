@@ -59,7 +59,7 @@ function openRow(event, project) {
 <template>
   <Head :title="t.title" />
   <PageBody>
-    <PageHeader :title="t.title" :intro="fill(t.intro, { organisation: organisation.name })">
+    <PageHeader :title="t.title">
       <Button v-if="can_manage_repositories" as-child variant="outline">
         <Link :href="`/o/${organisation.slug}/repositories`">
           <GitBranch aria-hidden="true" />

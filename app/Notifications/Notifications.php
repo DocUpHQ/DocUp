@@ -514,12 +514,7 @@ final class Notifications
             return;
         }
 
-        /*
-         * No cast: `config()` answers `mixed`, and a cast would turn a
-         * mis-set array or null into a string that compares equal to
-         * nothing. A strict `in_array` asks the question directly.
-         */
-        if (in_array(config('mail.default'), ['log', 'array'], true)) {
+        if (! self::mailLeaves()) {
             /*
              * Written as well, not instead: Laravel's `log` mailer already
              * writes the rendered body, but at `debug` and under a mail
@@ -528,6 +523,19 @@ final class Notifications
              */
             $this->toLog($event, $user, $data);
         }
+    }
+
+    /**
+     * Whether mail sent here reaches anybody. The `log` and `array` mailers
+     * keep every message on this server, so a page that promises an email
+     * asks this first (RM-336) rather than promising what will not arrive.
+     *
+     * No cast: `config()` answers `mixed`, and a cast would turn a mis-set
+     * array or null into a string that compares equal to nothing.
+     */
+    public static function mailLeaves(): bool
+    {
+        return ! in_array(config('mail.default'), ['log', 'array'], true);
     }
 
     /**

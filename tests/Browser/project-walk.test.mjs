@@ -29,7 +29,7 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
 import { gzipSync } from 'node:zlib'
-import { base, contextOptions, launch, seedFixture, skip, url } from './dashboard-pages.mjs'
+import { base, contextOptions, landed, launch, seedFixture, skip, url } from './dashboard-pages.mjs'
 
 const required = process.env.DOCUP_E2E === '1'
 
@@ -105,11 +105,14 @@ test('an owner creates an organisation and a project, uploads a site, makes it p
         await page.fill('#email', person.email)
         await page.fill('#password', person.password)
         await page.keyboard.press('Enter')
-        await at('/dashboard')
+        // RM-329: signing in lands in an organisation, or on the list of them.
+        await page.waitForURL((target) => landed(target.pathname), { timeout: 30_000 })
 
         // ---- the organisation, from the installation's page in the sidebar
         await page.locator('a[href$="/installation/organisations"]').first().click()
         await at('/installation/organisations')
+        // RM-331: the form is in a dialog, opened from the page's header.
+        await page.click('[data-organisation-create-open]')
         await page.fill('#name', 'Walked Organisation')
         await page.fill('#slug', organisation)
         await page.click('[data-organisation-create]')

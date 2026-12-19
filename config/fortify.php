@@ -81,8 +81,9 @@ return [
     // 🛑 RM-24 (O-03). The landing page lists the organisations a person can
     // open. Not `/login`: with `/` sending a signed-in person to `login` and
     // the guest guard sending them back to `/`, every successful sign-in
-    // would end in a redirect cycle.
-    'home' => '/dashboard',
+    // would end in a redirect cycle. RM-329: `/start` opens the organisation
+    // the person last worked in, and the list only when there is a choice.
+    'home' => '/start',
 
     /*
     |--------------------------------------------------------------------------

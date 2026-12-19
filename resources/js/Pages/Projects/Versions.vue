@@ -38,6 +38,7 @@ import {
 } from '@lucide/vue'
 import { computed, nextTick, ref } from 'vue'
 import CodedText from '@/Components/CodedText.vue'
+import ExternalLink from '@/Components/ExternalLink.vue'
 import FormField from '@/Components/FormField.vue'
 import LabelledField from '@/Components/LabelledField.vue'
 import PageBody from '@/Components/PageBody.vue'
@@ -287,13 +288,13 @@ function destroy() {
           <tr v-for="version in versions" :key="version.uuid" :data-version-row="version.slug">
             <th scope="row">
               <span class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                <a
+                <ExternalLink
                   v-if="version.url"
                   :href="version.url"
                   :aria-label="fill(t.read_named, { version: version.slug })"
-                  class="text-primary font-mono font-semibold break-all underline-offset-4 hover:underline"
+                  class="font-mono font-semibold break-all"
                   data-version-read
-                  >{{ version.slug }}</a
+                  >{{ version.slug }}</ExternalLink
                 >
                 <code v-else class="font-mono font-semibold break-all">{{ version.slug }}</code>
                 <StatusBadge

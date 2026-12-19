@@ -9,6 +9,7 @@ namespace App\Http\Controllers\Installation;
 
 use App\Auth\Capability;
 use App\Console\Doctor\Doctor;
+use App\Dashboard\HealthExplanations;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -64,7 +65,14 @@ final class HealthController extends Controller
         $counts = array_count_values(array_column($rows, 'status'));
 
         return Inertia::render('Installation/Health', [
-            'checks' => array_map(static fn (int $i): array => $rows[$i], $order),
+            // RM-335: each row carries the key of its plain-words
+            // explanation; the command's own text travels as detail.
+            'checks' => array_map(static fn (int $i): array => [
+                'status' => $rows[$i]['status'],
+                'check' => $rows[$i]['check'],
+                'key' => HealthExplanations::keyFor($rows[$i]['check']),
+                'detail' => $rows[$i]['detail'],
+            ], $order),
             'counts' => [
                 'fail' => $counts['fail'] ?? 0,
                 'warn' => $counts['warn'] ?? 0,

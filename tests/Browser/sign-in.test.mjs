@@ -28,6 +28,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execSync } from 'node:child_process'
 import { chromium } from 'playwright-core'
+import { landed } from './dashboard-pages.mjs'
 
 const base = process.env.DOCUP_BROWSER_BASE
 const seed = process.env.DOCUP_BROWSER_SEED
@@ -134,7 +135,8 @@ test('a person signs in through the rendered login page and lands on a page that
         await page.fill('#email', person.email)
         await page.fill('#password', person.password)
         await Promise.all([
-            page.waitForURL((target) => target.pathname === '/dashboard', { timeout: 30_000 }),
+            // RM-329: the person's organisation, or the list when there is a choice.
+            page.waitForURL((target) => landed(target.pathname), { timeout: 30_000 }),
             page.click('button[type=submit]'),
         ])
         await page.getByText(person.organisation.name).waitFor()
@@ -160,6 +162,17 @@ test('a person signs in through the rendered login page and lands on a page that
         const projects = await page.goto(url(`/o/${person.organisation.slug}/projects`))
         assert.equal(projects.status(), 200)
         await assertBanners(page, 'the organisation\'s projects')
+
+        // 🛑 RM-330: signing out from the account menu loads the sign-in
+        // page and says so. It used to draw the public index in Inertia's
+        // full-screen overlay over the dashboard just left.
+        await page.locator('[data-shell-account]').click()
+        await Promise.all([
+            page.waitForURL((target) => target.pathname === '/login', { timeout: 30_000 }),
+            page.locator('[data-shell-sign-out]').click(),
+        ])
+        await page.locator('[data-signed-out-toast]').waitFor({ timeout: 30_000 })
+        assert.equal(await page.locator('iframe').count(), 0, 'a page was drawn in an overlay')
     })
 })
 
@@ -191,6 +204,9 @@ async function signIn(page, email, password) {
 }
 
 const lands = (page, path) => page.waitForURL((target) => target.pathname === path, { timeout: 30_000 })
+
+// RM-329: signing in lands in the person's organisation, or on the list of them.
+const signedIn = (page) => page.waitForURL((target) => landed(target.pathname), { timeout: 30_000 })
 
 test('a person who forgot their password asks for a link, sets a new one and signs in with it', { skip, timeout: 120_000 }, async () => {
     const person = fixture()
@@ -228,7 +244,7 @@ test('a person who forgot their password asks for a link, sets a new one and sig
         await lands(page, '/login')
 
         await signIn(page, another.email, fresh)
-        await lands(page, '/dashboard')
+        await signedIn(page)
     })
 })
 
@@ -237,15 +253,19 @@ test('a person confirms their password, and a wrong one is said to be wrong', { 
 
     await withPage(async (page) => {
         await signIn(page, person.email, person.password)
-        await lands(page, '/dashboard')
+        await signedIn(page)
         await page.goto(url('/user/confirm-password'))
+        // RM-329: the shell remembers the person's organisation, so its
+        // search form is on this page too; the confirmation's own button is
+        // the one in the form that holds the password.
+        const confirm = 'form:has(#password) button[type=submit]'
         await page.fill('#password', `${person.password}-wrong`)
-        await page.click('button[type=submit]')
+        await page.click(confirm)
         await page.locator('#password-error').waitFor()
 
         await page.fill('#password', person.password)
-        await page.click('button[type=submit]')
-        await lands(page, '/dashboard')
+        await page.click(confirm)
+        await signedIn(page)
     })
 })
 
@@ -267,6 +287,6 @@ test('a person without their phone signs in with a recovery code', { skip, timeo
 
         await page.fill('#recovery_code', person.two_factor.recovery_code)
         await page.click('button[type=submit]')
-        await lands(page, '/dashboard')
+        await signedIn(page)
     })
 })

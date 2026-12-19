@@ -6,12 +6,14 @@ import { nextTick, reactive } from 'vue'
 import { modalDialogs, mount } from './mount.js'
 
 const reload = vi.fn()
+const visit = vi.fn()
 let restart
 const page_ = reactive({ props: { session: null } })
 
 vi.mock('@inertiajs/vue3', () => ({
   router: {
     reload: (...args) => reload(...args),
+    visit: (...args) => visit(...args),
     on: (event, listener) => {
       expect(event).toBe('success')
       restart = listener
@@ -35,6 +37,7 @@ describe('SessionWarning', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     reload.mockClear()
+    visit.mockClear()
     signedIn(null)
     modalDialogs()
   })
@@ -53,11 +56,8 @@ describe('SessionWarning', () => {
           title: 'Still there?',
           stay: 'Stay',
           close: 'Close',
-          ended_title: 'Signed out',
-          ended: ':minutes min',
           ending_title: 'Ending soon',
           ending: ':minutes min left',
-          expired: 'Twelve hours are over',
         },
       },
     }
@@ -93,12 +93,16 @@ describe('SessionWarning', () => {
     expect(dialog().open).toBe(true)
   })
 
-  it('says so when the session has ended', async () => {
+  // RM-344: not a message over a page whose session has gone, whose next
+  // click would fail; the sign-in page, which the server tells why.
+  it('goes to the sign-in page when the session has ended', async () => {
     page = await mount(SessionWarning)
-    await pass(900)
-    expect(dialog().open).toBe(true)
-    expect(dialog().textContent).toContain('Signed out')
-    expect(dialog().textContent).toContain('15 min')
+    await pass(899)
+    expect(visit).not.toHaveBeenCalled()
+    await pass(1)
+    expect(visit).toHaveBeenCalledExactlyOnceWith('/login')
+    await pass(5)
+    expect(visit, 'once, not on every tick').toHaveBeenCalledOnce()
   })
 
   // §9.5.1 (WCAG 2.2.1, RM-281): the 12-hour limit, which no key press moves.
@@ -121,9 +125,9 @@ describe('SessionWarning', () => {
     restart()
     await pass(599)
     expect(dialog().open, 'said once').toBe(false)
+    expect(visit).not.toHaveBeenCalled()
     await pass(1)
-    expect(dialog().open).toBe(true)
-    expect(dialog().textContent).toContain('Twelve hours are over')
+    expect(visit).toHaveBeenCalledExactlyOnceWith('/login')
   })
 
   it('counts from the server’s figure, and keeps counting when a request brings no new one', async () => {

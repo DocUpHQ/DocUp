@@ -60,6 +60,9 @@ final class MembersController
 
         $people = [];
 
+        // RM-341: the last administrator's role is shown, not offered for removal.
+        $lastAdministrator = $this->grants->administratorCount($organisation->id) <= 1;
+
         foreach ($assignments as $assignment) {
             $user = $users->get($assignment->subject_id);
 
@@ -79,6 +82,9 @@ final class MembersController
                 'id' => (string) $assignment->uuid,
                 'role' => $assignment->role->value,
                 'project' => $where,
+                'last_admin' => $lastAdministrator
+                    && $assignment->role === Role::OrgAdmin
+                    && $assignment->scope_type === Scope::Organisation,
             ];
         }
 

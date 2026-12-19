@@ -20,7 +20,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { contextOptions, launch, seedFixture, skip, url } from './dashboard-pages.mjs'
+import { contextOptions, landed, launch, seedFixture, skip, url } from './dashboard-pages.mjs'
 
 /** Signs `page` in with the login form and waits for wherever it lands. */
 async function signIn(page, email, password) {
@@ -47,11 +47,7 @@ test(
 
       await signIn(mine, person.email, person.password)
       await signIn(theirs, person.email, person.password)
-      assert.equal(
-        new URL(theirs.url()).pathname,
-        '/dashboard',
-        'the second session never signed in',
-      )
+      assert.ok(landed(new URL(theirs.url()).pathname), 'the second session never signed in')
 
       // ---- the change, from the Account page's own form
       await mine.goto(url('/account'))
@@ -83,7 +79,7 @@ test(
       await signIn(fresh, person.email, person.password)
       assert.equal(new URL(fresh.url()).pathname, '/login', 'the old password still signs in')
       await signIn(fresh, person.email, changed)
-      assert.equal(new URL(fresh.url()).pathname, '/dashboard', 'the new password does not sign in')
+      assert.ok(landed(new URL(fresh.url()).pathname), 'the new password does not sign in')
 
       assert.deepEqual(failures, [], 'a page threw during the change')
     } finally {

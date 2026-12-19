@@ -4,8 +4,12 @@
 
   The installation's health: every check `docup:doctor` runs, run when the
   page is opened (§8.1.9, RM-321). `HealthController` decides who
-  gets here and puts failures first. The rows are the command's own text, so
-  they read the same here as in the terminal.
+  gets here and puts failures first.
+
+  RM-335: each row leads with what the check is for and, when it is not
+  passing, what to do, in plain words from the message file. The command's own
+  text, written for an operator at a terminal, is kept under "Technical
+  details" for whoever supports the installation.
 -->
 <script setup>
 import { Head, router } from '@inertiajs/vue3'
@@ -19,7 +23,7 @@ import { Button } from '@/Components/ui/button'
 import { Table } from '@/Components/ui/table'
 import { fill } from '@/messages.js'
 
-defineProps({
+const props = defineProps({
   checks: { type: Array, default: () => [] },
   counts: { type: Object, default: () => ({ fail: 0, warn: 0, pass: 0 }) },
   checked_at: { type: String, default: '' },
@@ -30,6 +34,9 @@ defineProps({
 const TONES = { fail: 'danger', warn: 'warning', pending: 'neutral', pass: 'success' }
 
 const again = () => router.reload({ only: ['checks', 'counts', 'checked_at'] })
+
+/* RM-335: a check added later without an explanation still says something true. */
+const about = (row) => props.t.explain?.[row.key]?.about ?? props.t.unexplained
 </script>
 
 <template>
@@ -75,26 +82,38 @@ const again = () => router.reload({ only: ['checks', 'counts', 'checked_at'] })
       {{ t.all_pass }}
     </PageNotice>
 
-    <PagePanel :title="t.checks" :intro="t.english" flush>
-      <Table :label="t.checks" class="min-w-[48rem]">
+    <PagePanel :title="t.checks" flush>
+      <Table :label="t.checks" class="min-w-[40rem]">
         <thead>
           <tr>
             <th scope="col" class="w-[9rem]">{{ t.col_status }}</th>
-            <th scope="col" class="w-[22%]">{{ t.col_check }}</th>
+            <th scope="col" class="w-[24%]">{{ t.col_check }}</th>
             <th scope="col">{{ t.col_detail }}</th>
-            <th scope="col" class="w-[9rem]">{{ t.col_ref }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="row in checks" :key="row.check" :data-check-status="row.status">
-            <td>
+            <td class="align-top">
               <StatusBadge :tone="TONES[row.status] ?? 'neutral'">
                 {{ t.states?.[row.status] ?? row.status }}
               </StatusBadge>
             </td>
-            <th scope="row" class="font-semibold" lang="en">{{ row.check }}</th>
-            <td class="break-words" lang="en">{{ row.detail }}</td>
-            <td class="text-muted-foreground font-mono text-sm">{{ row.ref }}</td>
+            <th scope="row" class="align-top font-semibold" lang="en">{{ row.check }}</th>
+            <td class="align-top break-words">
+              <p data-check-about>{{ about(row) }}</p>
+              <p v-if="row.status === 'fail' || row.status === 'warn'" class="mt-2" data-check-fix>
+                <strong>{{ t.fix }}</strong> {{ t.explain?.[row.key]?.fix }}
+              </p>
+              <details class="text-muted-foreground mt-2 text-sm" data-check-detail>
+                <summary
+                  class="cursor-pointer underline-offset-4 hover:underline"
+                  :aria-label="fill(t.details_label, { check: row.check })"
+                >
+                  {{ t.details }}
+                </summary>
+                <p class="mt-1" lang="en">{{ row.detail }}</p>
+              </details>
+            </td>
           </tr>
         </tbody>
       </Table>
