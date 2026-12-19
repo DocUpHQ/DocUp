@@ -205,6 +205,9 @@ async function signIn(page, email, password) {
 
 const lands = (page, path) => page.waitForURL((target) => target.pathname === path, { timeout: 30_000 })
 
+// RM-329: signing in lands in the person's organisation, or on the list of them.
+const signedIn = (page) => page.waitForURL((target) => landed(target.pathname), { timeout: 30_000 })
+
 test('a person who forgot their password asks for a link, sets a new one and signs in with it', { skip, timeout: 120_000 }, async () => {
     const person = fixture()
     // The seed's password is lower-case hex; the suffix adds the upper case,
@@ -241,7 +244,7 @@ test('a person who forgot their password asks for a link, sets a new one and sig
         await lands(page, '/login')
 
         await signIn(page, another.email, fresh)
-        await lands(page, '/dashboard')
+        await signedIn(page)
     })
 })
 
@@ -250,7 +253,7 @@ test('a person confirms their password, and a wrong one is said to be wrong', { 
 
     await withPage(async (page) => {
         await signIn(page, person.email, person.password)
-        await lands(page, '/dashboard')
+        await signedIn(page)
         await page.goto(url('/user/confirm-password'))
         await page.fill('#password', `${person.password}-wrong`)
         await page.click('button[type=submit]')
@@ -258,7 +261,7 @@ test('a person confirms their password, and a wrong one is said to be wrong', { 
 
         await page.fill('#password', person.password)
         await page.click('button[type=submit]')
-        await lands(page, '/dashboard')
+        await signedIn(page)
     })
 })
 
@@ -280,6 +283,6 @@ test('a person without their phone signs in with a recovery code', { skip, timeo
 
         await page.fill('#recovery_code', person.two_factor.recovery_code)
         await page.click('button[type=submit]')
-        await lands(page, '/dashboard')
+        await signedIn(page)
     })
 })

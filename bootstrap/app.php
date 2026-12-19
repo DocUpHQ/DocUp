@@ -140,6 +140,14 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withEvents(discover: false)
     ->withMiddleware(function (Middleware $middleware): void {
         /*
+         * RM-329: a signed-in person who opens a guest page (the sign-in
+         * page, say) goes where signing in would have taken them. Laravel's
+         * default is the route named `dashboard`, which is the list of
+         * organisations rather than their own.
+         */
+        $middleware->redirectUsersTo(fn (): string => route('dashboard.start'));
+
+        /*
          * 🛑 SPEC 15.1's correlation identifier, GLOBAL and prepended.
          *
          * Global because every origin logs - the documentation hosts, the

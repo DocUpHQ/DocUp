@@ -75,11 +75,11 @@ final class SignInJourneyTest extends TestCase
             'password' => 'password',
         ]));
 
+        // RM-329: a person with one organisation lands in it.
         $this->assertAuthenticatedAs($person);
         $landing->assertOk()->assertInertia(fn (Assert $page) => $page
-            ->component('Dashboard/Home')
-            ->has('organisations', 1)
-            ->where('organisations.0.slug', $organisation->slug));
+            ->component('Organisations/Overview')
+            ->where('organisation.slug', $organisation->slug));
 
         $this->get('/o/'.$organisation->slug.'/projects')->assertOk();
     }
@@ -108,10 +108,12 @@ final class SignInJourneyTest extends TestCase
     {
         $person = $this->holding(Role::OrgMember, $this->organisation('Cycle Co'));
 
-        foreach (['/', '/login', '/dashboard'] as $path) {
+        // RM-329: `/` and `/login` land in the person's only organisation;
+        // `/dashboard` stays the list of them, so it is always reachable.
+        foreach (['/' => 'Organisations/Overview', '/login' => 'Organisations/Overview', '/dashboard' => 'Dashboard/Home'] as $path => $component) {
             $this->follow($this->actingAs($person)->get($path))
                 ->assertOk()
-                ->assertInertia(fn (Assert $page) => $page->component('Dashboard/Home'));
+                ->assertInertia(fn (Assert $page) => $page->component($component));
         }
     }
 
