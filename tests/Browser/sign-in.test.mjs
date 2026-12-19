@@ -255,12 +255,16 @@ test('a person confirms their password, and a wrong one is said to be wrong', { 
         await signIn(page, person.email, person.password)
         await signedIn(page)
         await page.goto(url('/user/confirm-password'))
+        // RM-329: the shell remembers the person's organisation, so its
+        // search form is on this page too; the confirmation's own button is
+        // the one in the form that holds the password.
+        const confirm = 'form:has(#password) button[type=submit]'
         await page.fill('#password', `${person.password}-wrong`)
-        await page.click('button[type=submit]')
+        await page.click(confirm)
         await page.locator('#password-error').waitFor()
 
         await page.fill('#password', person.password)
-        await page.click('button[type=submit]')
+        await page.click(confirm)
         await signedIn(page)
     })
 })
