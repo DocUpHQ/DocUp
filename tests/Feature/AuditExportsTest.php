@@ -103,7 +103,6 @@ final class AuditExportsTest extends TestCase
         $this->assertDatabaseHas('audit_events', ['action' => 'audit.export_downloaded', 'subject_id' => Uuid::toBytes($id)]);
     }
 
-    /** 🛑 404 and not 403, on the page, the request and the file alike. */
     /**
      * RM-336: the page promised an email on an installation whose mail never
      * left it. It now says which, from the mailer actually configured.
@@ -122,8 +121,12 @@ final class AuditExportsTest extends TestCase
             $this->assertStringNotContainsString('email', (string) __('dashboard.audit_export.intro', [], $locale));
             $this->assertStringNotContainsString('e-mail', (string) __('dashboard.audit_export.intro', [], $locale));
         }
+
+        // RM-336 note 3: the maintainer's own wording, a plain statement of the setting.
+        $this->assertSame('Email notifications are currently disabled.', __('dashboard.audit_export.not_mailed', [], 'en'));
     }
 
+    /** 🛑 404 and not 403, on the page, the request and the file alike. */
     public function test_an_owner_without_the_security_role_reaches_none_of_it(): void
     {
         $this->signedIn()->post(self::PAGE)->assertRedirect(self::PAGE);

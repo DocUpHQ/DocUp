@@ -75,7 +75,7 @@ return [
         'intro' => 'A copy of the audit log, for an auditor or an archive. It is written in the background, and appears below as soon as it is ready.',
         // RM-336: one or the other, by whether this installation's mail leaves it.
         'mailed' => 'You also get an email when it is ready.',
-        'not_mailed' => 'This installation does not send email, so no email will tell you.',
+        'not_mailed' => 'Email notifications are currently disabled.',
         'back' => 'Back to your organisations',
         'from' => 'From',
         'to' => 'Up to, not including',

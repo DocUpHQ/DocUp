@@ -67,7 +67,7 @@ return [
         'intro' => 'Une copie du journal d’audit, pour un auditeur ou une archive. Elle est écrite en arrière-plan, et apparaît ci-dessous dès qu’elle est prête.',
         // RM-336 : l’un ou l’autre, selon que le courrier de cette installation sort ou non.
         'mailed' => 'Vous recevez aussi un e-mail quand elle est prête.',
-        'not_mailed' => 'Cette installation n’envoie pas d’e-mail, donc aucun e-mail ne vous préviendra.',
+        'not_mailed' => 'Les notifications par e-mail sont actuellement désactivées.',
         'back' => 'Retour à vos organisations',
         'from' => 'Du',
         'to' => 'Jusqu’au, non inclus',
