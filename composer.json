@@ -24,6 +24,7 @@
         "matomo/device-detector": "^6.4",
         "opis/json-schema": "^2.4",
         "robrichards/xmlseclibs": "^4.0",
+        "sentry/sentry-laravel": "4.32.0",
         "symfony/yaml": "^8.1"
     },
     "require-dev": {

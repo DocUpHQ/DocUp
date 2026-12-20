@@ -35,6 +35,7 @@
     "dependencies": {
         "@inertiajs/vue3": "^3.11.0",
         "@lucide/vue": "^1.89.0",
+        "@sentry/vue": "11.27.0",
         "@vueuse/core": "^15.1.0",
         "class-variance-authority": "^0.7.1",
         "cn": "^0.5.2",
