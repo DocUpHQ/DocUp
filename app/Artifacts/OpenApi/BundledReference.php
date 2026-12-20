@@ -36,6 +36,13 @@ final readonly class BundledReference
         public string $bundle,
         public array $findings = [],
         public array $nav = [],
+        /**
+         * The https origins the document's `servers` name (§8.23.7): offered
+         * as "Try it out" suggestions, never allowed by themselves.
+         *
+         * @var list<string>
+         */
+        public array $servers = [],
     ) {}
 
     /** The reference's page, relative to the build: `html/openapi/<name>/index.html` (§8.23.3). */

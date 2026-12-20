@@ -27,6 +27,7 @@ use App\Auth\OrganisationContext;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Projects\ApiReferenceSettings;
 use App\Search\Indexer;
 use App\Support\Origins;
 use App\Support\Uuid;
@@ -129,10 +130,21 @@ $tar->addFromString('openapi/petstore.yaml', (string) file_get_contents($fixture
 $tar->addFromString('openapi/paths/pets.yaml', (string) file_get_contents($fixtures.'/petstore/paths/pets.yaml'));
 $tar->addFromString('openapi/schemas/pet.yaml', (string) file_get_contents($fixtures.'/petstore/schemas/pet.yaml'));
 $tar->addFromString('openapi/hostile.json', (string) json_encode($hostile, JSON_UNESCAPED_SLASHES));
+// The same two documents again, drawn by Swagger UI through §8.23.4's
+// per-reference override, the petstore with "Try it out" allowed for one
+// origin (§8.23.7).
+$tar->addFromString('openapi/swagger.yaml', (string) file_get_contents($fixtures.'/petstore/petstore.yaml'));
+$tar->addFromString('openapi/hostile-swagger.json', (string) json_encode($hostile, JSON_UNESCAPED_SLASHES));
 unset($tar);
 
-app(Publisher::class)->publishUpload($version, $archive);
+$outcome = app(Publisher::class)->publishUpload($version, $archive);
 unlink($archive);
+
+$component = (string) $outcome->build?->component_id;
+$settings = app(ApiReferenceSettings::class);
+$settings->setOverride($project, $component, 'swagger', 'swagger_ui', null);
+$settings->setOverride($project, $component, 'hostile-swagger', 'swagger_ui', null);
+$settings->setTryItOut($project, $component, 'swagger', ['https://api.example.com'], null);
 
 app(Indexer::class)->indexProject($project->refresh());
 
@@ -142,4 +154,6 @@ echo json_encode([
     'project' => $project->slug,
     'petstore' => '/en/latest/openapi/petstore/',
     'hostile' => '/en/latest/openapi/hostile/',
+    'swagger' => '/en/latest/openapi/swagger/',
+    'hostile_swagger' => '/en/latest/openapi/hostile-swagger/',
 ]), "\n";

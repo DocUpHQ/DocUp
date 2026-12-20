@@ -213,6 +213,7 @@ final readonly class OpenApiIngest
             bundle: $bytes,
             findings: $this->validator->findings($bytes, $version),
             nav: $index->nav($name, $title),
+            servers: self::servers($bundled),
         );
     }
 
@@ -247,6 +248,39 @@ final readonly class OpenApiIngest
             $entry,
             is_scalar($found) ? 'version '.json_encode($found) : 'no swagger or openapi field',
         );
+    }
+
+    /**
+     * The https origins a document's `servers` (3.x) or `host` (2.0) name,
+     * at most ten, for the dashboard to suggest (§8.23.7).
+     *
+     * @return list<string>
+     */
+    private static function servers(\stdClass $document): array
+    {
+        $urls = [];
+
+        foreach (is_array($document->servers ?? null) ? $document->servers : [] as $server) {
+            if ($server instanceof \stdClass && is_string($server->url ?? null)) {
+                $urls[] = $server->url;
+            }
+        }
+
+        if (is_string($document->host ?? null)) {
+            $urls[] = 'https://'.$document->host;
+        }
+
+        $origins = [];
+
+        foreach ($urls as $url) {
+            $parts = parse_url($url);
+
+            if (is_array($parts) && ($parts['scheme'] ?? null) === 'https' && is_string($parts['host'] ?? null)) {
+                $origins['https://'.strtolower($parts['host']).(isset($parts['port']) ? ':'.$parts['port'] : '')] = true;
+            }
+        }
+
+        return array_slice(array_keys($origins), 0, 10);
     }
 
     /**

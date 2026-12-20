@@ -318,9 +318,14 @@ adapters.redoc = async ({ element, documentUrl, spec, files, payload }) => {
 
 /** Load a stylesheet from this origin, once. */
 export function loadStyle(href) {
+  // Compared as attributes rather than through a selector: `CSS.escape` is
+  // not reliably there on a documentation page (measured with the chrome
+  // loaded), and an href needs no escaping to be compared.
   if (
     !href ||
-    document.querySelector('link[data-docup-openapi-style="' + CSS.escape(href) + '"]')
+    [...document.querySelectorAll('link[data-docup-openapi-style]')].some(
+      (link) => link.dataset.docupOpenapiStyle === href,
+    )
   ) {
     return
   }
@@ -350,6 +355,101 @@ async function fetchPayload() {
   })
 
   return response.ok ? response.json() : null
+}
+
+/** Every method "Try it out" may send, when a project administrator allows it (§8.23.7). */
+export const SUBMIT_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']
+
+/**
+ * 🛑 Swagger UI (Apache-2.0), configured so that nothing reaches it from
+ * anywhere but DocUp (§8.23.6):
+ *
+ * - the document is the one the loader fetched from this origin, passed as
+ *   `spec`, so Swagger UI fetches nothing itself;
+ * - `queryConfigEnabled: false` and no `configUrl`, so `?url=` and
+ *   `?configUrl=` in the page's address change nothing (GHSA-qrmm-w75w-3wpx);
+ * - `validatorUrl: 'none'`, so the document is never sent to
+ *   validator.swagger.io;
+ * - `persistAuthorization: false` and `withCredentials: false`, so a
+ *   credential a reader types stays in this page's memory;
+ * - "Try it out" (`supportedSubmitMethods`) only when the reference has an
+ *   allowlist, and then a request to any other origin is refused here as
+ *   well as by the page's `connect-src`.
+ */
+adapters.swagger_ui = async ({ element, spec, files, settings }) => {
+  loadStyle(files.style)
+  await loadScript(files.script)
+
+  const allowed = new Set(settings.try_it_out_origins ?? [])
+  const SwaggerUIBundle = window.SwaggerUIBundle
+
+  SwaggerUIBundle({
+    domNode: element,
+    spec,
+    queryConfigEnabled: false,
+    validatorUrl: 'none',
+    deepLinking: true,
+    tryItOutEnabled: false,
+    supportedSubmitMethods: allowed.size > 0 ? SUBMIT_METHODS : [],
+    persistAuthorization: false,
+    withCredentials: false,
+    presets: [SwaggerUIBundle.presets.apis],
+    layout: 'BaseLayout',
+    requestInterceptor: (request) => {
+      if (!allowed.has(new URL(request.url, location.href).origin)) {
+        throw new Error('This origin is not allowed for Try it out.')
+      }
+
+      return request
+    },
+  })
+
+  return {
+    /*
+     * Found by what Swagger UI renders rather than by its deep-link ids:
+     * an operation is the block whose method and `data-path` match, so one
+     * without an `operationId` is found as surely as one with.
+     */
+    navigate(target) {
+      let tries = 0
+      const follow = () => {
+        const found =
+          target.kind === 'tag'
+            ? [...element.querySelectorAll('.opblock-tag[data-tag]')].find(
+                (tag) => tag.getAttribute('data-tag') === target.name,
+              )
+            : [...element.querySelectorAll('.opblock')].find(
+                (block) =>
+                  block
+                    .querySelector('.opblock-summary-method')
+                    ?.textContent.trim()
+                    .toLowerCase() === target.method &&
+                  block.querySelector('.opblock-summary-path')?.getAttribute('data-path') ===
+                    target.path,
+              )
+
+        if (!found) {
+          if (tries++ < 50) {
+            setTimeout(follow, 100)
+          }
+
+          return
+        }
+
+        if (target.kind === 'operation' && !found.classList.contains('is-open')) {
+          // Swagger UI 5 toggles an operation from its summary's own button.
+          ;(
+            found.querySelector('.opblock-summary-control') ??
+            found.querySelector('.opblock-summary')
+          )?.click()
+        }
+
+        found.scrollIntoView()
+      }
+
+      follow()
+    },
+  }
 }
 
 function notice(main, text) {
@@ -448,6 +548,17 @@ export async function boot() {
 
   if (isAddress) {
     history.replaceState(history.state, '', location.pathname + location.search)
+  }
+
+  // §8.23.7: "The page states that the API's own CORS policy decides
+  // whether a call succeeds."
+  if (renderer === 'swagger_ui' && (settings.try_it_out_origins ?? []).length > 0) {
+    notice(
+      main,
+      'Try it out sends requests from your browser to ' +
+        settings.try_it_out_origins.join(', ') +
+        ". Whether they succeed is up to that API's own CORS settings. Anything you type stays in this page.",
+    )
   }
 
   const instance = await adapter({

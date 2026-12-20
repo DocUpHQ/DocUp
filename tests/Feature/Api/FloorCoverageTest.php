@@ -97,6 +97,7 @@ final class FloorCoverageTest extends TestCase
         'projects/*/api-references' => "§8.23.4's renderer setting, and the references it applies to",
         'projects/*/api-references/renderer' => "§8.23.4's project default renderer",
         'projects/*/api-references/*/*/renderer' => "§8.23.4's per-reference override, keyed by component and name",
+        'projects/*/api-references/*/*/try-it-out' => "§8.23.7's per-reference \"Try it out\" allowlist",
         // RM-19 (D1-01): what an operator needs to brand without code.
         'projects/*/theme-revisions/*/preview' => "§8.14.6's preview before publish, on one version",
         'projects/*/theme-assets' => "§8.14.11's sanitised upload, which §8.14.7's logo, favicon and social card need",

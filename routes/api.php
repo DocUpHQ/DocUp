@@ -8,6 +8,7 @@ declare(strict_types=1);
 use App\Auth\Capability;
 use App\Http\Controllers\Api\ApiReferenceRendererController;
 use App\Http\Controllers\Api\ApiReferenceSettingsController;
+use App\Http\Controllers\Api\ApiReferenceTryItOutController;
 use App\Http\Controllers\Api\ApiTokenController;
 use App\Http\Controllers\Api\ApiTokenRotationController;
 use App\Http\Controllers\Api\AuditEventController;
@@ -277,6 +278,11 @@ Route::prefix('api/v3')
         Route::put('projects/{project}/api-references/{component}/{reference}/renderer', ApiReferenceRendererController::class)
             ->middleware('token.can:'.Capability::ProjectUpdate->value)
             ->name('api.v3.projects.api-references.reference');
+
+        // §8.23.7: "Try it out", per reference, refused for this installation's own origins.
+        Route::put('projects/{project}/api-references/{component}/{reference}/try-it-out', ApiReferenceTryItOutController::class)
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.api-references.try-it-out');
 
         /*
          * §8.19.1's access families (RM-2, RM-26): a project's

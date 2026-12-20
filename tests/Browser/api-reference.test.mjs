@@ -164,3 +164,116 @@ test('ReDoc: a hostile document executes nothing', { skip }, async () => {
     await browser.close()
   }
 })
+
+test(
+  'Swagger UI: its own origin only, query configuration ignored, Try it out only where allowed',
+  { skip },
+  async () => {
+    const seeded = fixture()
+    const origin = `http://${seeded.host}:${new URL(base).port || 80}`
+    const browser = await launch()
+
+    try {
+      const context = await browser.newContext()
+      await context.addInitScript(() => {
+        window.__docupViolations = []
+        document.addEventListener('securitypolicyviolation', (event) =>
+          window.__docupViolations.push(`${event.violatedDirective} ${event.blockedURI}`),
+        )
+      })
+      const page = await context.newPage()
+      const attempted = []
+
+      page.on('request', (request) => attempted.push(request.url()))
+
+      // GHSA-qrmm-w75w-3wpx: query-string configuration must change nothing.
+      const response = await page.goto(
+        `${origin}${seeded.swagger}?url=https://example.invalid/evil.json&configUrl=https://example.invalid/config.json#op/showPetById`,
+        { waitUntil: 'networkidle' },
+      )
+      await page.waitForSelector('.opblock.is-open', { timeout: 15000 })
+
+      assert.deepEqual(
+        attempted.filter((url) => new URL(url).origin !== origin),
+        [],
+        'not even an attempt at another origin, validator.swagger.io included',
+      )
+      assert.equal(
+        await page.evaluate(() =>
+          document.querySelector('.title')?.textContent?.startsWith('Petstore'),
+        ),
+        true,
+      )
+
+      // §8.23.8: the address opened its operation.
+      const open = await page.evaluate(() =>
+        document.querySelector('.opblock.is-open .opblock-summary-path')?.getAttribute('data-path'),
+      )
+      assert.equal(open, '/pets/{petId}')
+
+      // §8.23.7: allowed here, for exactly one origin.
+      assert.match(
+        response?.headers()['content-security-policy'] ?? '',
+        /connect-src 'self' https:\/\/api\.example\.com;/,
+      )
+      assert.ok(
+        (await page.locator('.try-out__btn').count()) > 0,
+        'Try it out is offered where allowed',
+      )
+
+      // Any other origin is refused by the page's policy.
+      await page.evaluate(() =>
+        fetch('https://other.example.com/', { mode: 'no-cors' }).catch(() => null),
+      )
+      await page.waitForTimeout(500)
+      assert.ok(
+        (await page.evaluate(() => window.__docupViolations)).some((line) =>
+          line.startsWith('connect-src https://other.example.com'),
+        ),
+        'a call to an origin not on the list is blocked',
+      )
+    } finally {
+      await browser.close()
+    }
+  },
+)
+
+test(
+  'Swagger UI: a hostile document executes nothing, and Try it out is off by default',
+  { skip },
+  async () => {
+    const seeded = fixture()
+    const origin = `http://${seeded.host}:${new URL(base).port || 80}`
+    const browser = await launch()
+
+    try {
+      const context = await browser.newContext()
+      await context.addInitScript(watchLiveDocument)
+      const page = await context.newPage()
+
+      await page.goto(`${origin}${seeded.hostile_swagger}#op/getThing`, {
+        waitUntil: 'networkidle',
+      })
+      await page.waitForSelector('.opblock.is-open', { timeout: 15000 })
+      await page.waitForTimeout(1000)
+
+      const state = await page.evaluate(() => ({
+        pwned: window.__docupPwned ?? null,
+        live: window.__docupLive,
+        javascriptLinks: document.querySelectorAll('a[href^="javascript:" i]').length,
+        tryItOut: document.querySelectorAll('.try-out__btn').length,
+      }))
+
+      assert.equal(state.pwned, null, 'no payload ran')
+      assert.deepEqual(state.live, [], 'no event handler ever reached the live page')
+      assert.equal(state.javascriptLinks, 0, 'no javascript: link')
+      assert.equal(
+        state.tryItOut,
+        0,
+        'Try it out is absent until a project administrator allows an origin',
+      )
+    } finally {
+      await browser.close()
+    }
+  },
+)

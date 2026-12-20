@@ -108,7 +108,7 @@ final class ApiReferenceSettings
      * by version, because a renderer that changed between versions would be
      * a reader's surprise rather than a choice.
      *
-     * @return list<array{component: string, component_key: string, name: string, title: string, versions: list<string>, renderer: string|null, effective_renderer: string}>
+     * @return list<array{component: string, component_key: string, name: string, title: string, versions: list<string>, renderer: string|null, effective_renderer: string, try_it_out_origins: list<string>, servers: list<string>}>
      */
     public function references(Project $project): array
     {
@@ -120,7 +120,7 @@ final class ApiReferenceSettings
             ->orderBy('components.key')
             ->orderBy('api_references.name')
             ->orderBy('project_versions.slug')
-            ->get(['manifest_builds.component_id', 'components.key', 'api_references.name', 'api_references.title', 'project_versions.slug']);
+            ->get(['manifest_builds.component_id', 'components.key', 'api_references.name', 'api_references.title', 'api_references.servers', 'project_versions.slug']);
 
         $settings = $this->rowsFor($project->id);
         $references = [];
@@ -138,8 +138,19 @@ final class ApiReferenceSettings
                 'versions' => [],
                 'renderer' => $settings[$scope]['renderer'] ?? null,
                 'effective_renderer' => $this->resolve($project->id, $componentId, $name)['renderer'],
+                'try_it_out_origins' => $settings[$scope]['try_it_out_origins'] ?? [],
+                'servers' => [],
             ];
             $references[$scope]['versions'][] = (string) $row->slug;
+
+            // §8.23.7: the document's own servers, as suggestions only.
+            $servers = is_string($row->servers) ? json_decode($row->servers, true, 4) : null;
+
+            foreach (is_array($servers) ? $servers : [] as $server) {
+                if (is_string($server) && ! in_array($server, $references[$scope]['servers'], true)) {
+                    $references[$scope]['servers'][] = $server;
+                }
+            }
         }
 
         return array_values($references);
@@ -149,7 +160,7 @@ final class ApiReferenceSettings
      * The setting as API v3 answers it: the project's default, the renderers
      * there are, and every reference with the renderer that draws it.
      *
-     * @return array{default_renderer: string, renderers: list<string>, references: list<array{component: string, component_key: string, name: string, title: string, versions: list<string>, renderer: string|null, effective_renderer: string}>}
+     * @return array{default_renderer: string, renderers: list<string>, references: list<array{component: string, component_key: string, name: string, title: string, versions: list<string>, renderer: string|null, effective_renderer: string, try_it_out_origins: list<string>, servers: list<string>}>}
      */
     public function describe(Project $project): array
     {
@@ -164,6 +175,22 @@ final class ApiReferenceSettings
     public function defaultFor(Project $project): string
     {
         return $this->rowsFor($project->id)['']['renderer'] ?? self::DEFAULT_RENDERER;
+    }
+
+    /**
+     * Set one reference's "Try it out" allowlist; an empty list turns it off.
+     *
+     * @param  string  $componentId  raw 16 bytes
+     * @param  list<mixed>  $origins  as the person typed them
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     *
+     * @throws \InvalidArgumentException naming each refused origin and why
+     */
+    public function setTryItOut(Project $project, string $componentId, string $name, array $origins, ?string $actorId): void
+    {
+        $validated = TryItOutOrigins::from($origins)->origins;
+
+        $this->write($project, $componentId, $name, ['try_it_out_origins' => $validated === [] ? null : $validated], $actorId);
     }
 
     /** The scope key of one reference's row. */
@@ -201,7 +228,7 @@ final class ApiReferenceSettings
                 actorId: $actorId,
                 subjectType: 'project',
                 subjectId: $project->id,
-                payload: ['scope' => $scope === '' ? 'project' : $scope, 'fields' => array_keys($values), ...array_intersect_key($values, ['renderer' => true])],
+                payload: ['scope' => $scope === '' ? 'project' : $scope, 'fields' => array_keys($values), ...array_intersect_key($values, ['renderer' => true, 'try_it_out_origins' => true])],
             );
         });
 

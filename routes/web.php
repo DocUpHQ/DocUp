@@ -52,6 +52,7 @@ use App\Http\Controllers\Projects\AccessShareLinkController;
 use App\Http\Controllers\Projects\AnalyticsController;
 use App\Http\Controllers\Projects\ApiReferenceRendererController;
 use App\Http\Controllers\Projects\ApiReferencesController;
+use App\Http\Controllers\Projects\ApiReferenceTryItOutController;
 use App\Http\Controllers\Projects\BuildsController;
 use App\Http\Controllers\Projects\ComponentCeilingController;
 use App\Http\Controllers\Projects\DomainsController;
@@ -640,6 +641,9 @@ Route::middleware(['auth', 'tenant'])
 
         Route::put('projects/{project}/api-references/{component}/{reference}', ApiReferenceRendererController::class)
             ->name('projects.api-references.reference');
+
+        Route::put('projects/{project}/api-references/{component}/{reference}/try-it-out', ApiReferenceTryItOutController::class)
+            ->name('projects.api-references.try-it-out');
 
         /*
          * 🛑 §8.14.6's draft, preview and publish, and §8.14.11's upload, on

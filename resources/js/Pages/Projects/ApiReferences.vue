@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 import { reactive, ref } from 'vue'
-import { Head, router } from '@inertiajs/vue3'
+import { Head, router, usePage } from '@inertiajs/vue3'
 import PageBody from '@/Components/PageBody.vue'
 import PageHeader from '@/Components/PageHeader.vue'
 import PageNotice from '@/Components/PageNotice.vue'
@@ -11,6 +11,7 @@ import ProjectFrame from '@/Components/ProjectFrame.vue'
 import { Button } from '@/Components/ui/button'
 import { NativeSelect } from '@/Components/ui/native-select'
 import { Table } from '@/Components/ui/table'
+import { Textarea } from '@/Components/ui/textarea'
 import { fill } from '@/messages.js'
 
 // 🛑 SPEC 8.23.4: the renderer is server-side state, set per project with a
@@ -34,7 +35,16 @@ const overrides = reactive(
     props.references.map((reference) => [key(reference), reference.renderer ?? '']),
   ),
 )
+const origins = reactive(
+  Object.fromEntries(
+    props.references.map((reference) => [
+      key(reference),
+      (reference.try_it_out_origins ?? []).join('\n'),
+    ]),
+  ),
+)
 const saved = ref(false)
+const page = usePage()
 
 function key(reference) {
   return reference.component + '/' + reference.name
@@ -50,6 +60,31 @@ function saveDefault() {
   router.put(
     window.location.pathname,
     { renderer: projectRenderer.value },
+    { preserveScroll: true, onSuccess: () => (saved.value = true) },
+  )
+}
+
+// SPEC 8.23.7: the document's own servers are offered, never applied by themselves.
+function suggest(reference, origin) {
+  const lines = origins[key(reference)]
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+
+  if (!lines.includes(origin)) {
+    origins[key(reference)] = [...lines, origin].join('\n')
+  }
+}
+
+function saveTryItOut(reference) {
+  router.put(
+    window.location.pathname + '/' + reference.component + '/' + reference.name + '/try-it-out',
+    {
+      origins: origins[key(reference)]
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== ''),
+    },
     { preserveScroll: true, onSuccess: () => (saved.value = true) },
   )
 }
@@ -71,6 +106,14 @@ function saveReference(reference) {
   <PageBody>
     <PageHeader :title="t.title" :intro="t.intro" />
 
+    <PageNotice
+      v-if="page.props.errors?.origins"
+      tone="danger"
+      role="alert"
+      data-testid="api-references-error"
+    >
+      {{ page.props.errors.origins }}
+    </PageNotice>
     <PageNotice v-if="saved" tone="success" role="status" data-testid="api-references-saved">
       {{ t.saved }}
     </PageNotice>
@@ -139,6 +182,46 @@ function saveReference(reference) {
                   </option>
                 </NativeSelect>
                 <Button type="submit" variant="outline" size="sm">{{ t.save }}</Button>
+              </form>
+              <form
+                class="mt-3 flex flex-col gap-1.5"
+                data-testid="try-it-out"
+                @submit.prevent="saveTryItOut(reference)"
+              >
+                <label :for="`try-it-out-${reference.name}`" class="text-sm font-medium">
+                  {{ t.try_it_out_label }}
+                </label>
+                <Textarea
+                  :id="`try-it-out-${reference.name}`"
+                  v-model="origins[key(reference)]"
+                  rows="2"
+                  class="font-mono text-xs"
+                  spellcheck="false"
+                  :aria-describedby="`try-it-out-${reference.name}-help`"
+                />
+                <p :id="`try-it-out-${reference.name}-help`" class="text-muted-foreground text-xs">
+                  {{ t.try_it_out_help }}
+                </p>
+                <p
+                  v-if="reference.servers.length > 0"
+                  class="flex flex-wrap items-center gap-1.5 text-xs"
+                >
+                  <span class="text-muted-foreground">{{ t.suggestions }}</span>
+                  <Button
+                    v-for="server in reference.servers"
+                    :key="server"
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    :aria-label="fill(t.suggestion_add, { origin: server })"
+                    data-testid="suggestion"
+                    @click="suggest(reference, server)"
+                    ><code class="font-mono">{{ server }}</code></Button
+                  >
+                </p>
+                <div>
+                  <Button type="submit" variant="outline" size="sm">{{ t.try_it_out_save }}</Button>
+                </div>
               </form>
             </td>
           </tr>

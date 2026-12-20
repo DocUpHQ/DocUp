@@ -507,6 +507,12 @@ return [
         'inherit' => 'Par défaut du projet (:renderer)',
         'renderer_redoc' => 'ReDoc',
         'renderer_swagger_ui' => 'Swagger UI',
+        'column_try_it_out' => 'Essayer',
+        'try_it_out_label' => 'Adresses que « Essayer » peut appeler',
+        'try_it_out_help' => 'Swagger UI seulement. Une adresse https:// par ligne, 10 au plus. Les requêtes partent du navigateur du lecteur vers ces adresses, et les réglages CORS de l’API décident si elles aboutissent. Laissez vide pour désactiver « Essayer ».',
+        'try_it_out_save' => 'Enregistrer les adresses',
+        'suggestions' => 'Dans le document :',
+        'suggestion_add' => 'Ajouter :origin',
     ],
 
     /*

@@ -929,6 +929,8 @@ const PAGES = {
         versions: ['latest'],
         renderer: null,
         effective_renderer: 'redoc',
+        try_it_out_origins: ['https://api.example.com'],
+        servers: ['https://api.example.com'],
       },
     ],
   },

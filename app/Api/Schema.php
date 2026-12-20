@@ -624,6 +624,7 @@ final class Schema
         'api.v3.projects.api-references' => 'apiReferenceSettings',
         'api.v3.projects.api-references.reference' => 'apiReferenceSettings',
         'api.v3.projects.api-references.renderer' => 'apiReferenceSettings',
+        'api.v3.projects.api-references.try-it-out' => 'apiReferenceSettings',
         'api.v3.projects.bindings.destroy' => '-',
         'api.v3.projects.bindings.index' => 'binding[]',
         'api.v3.projects.bindings.probe' => 'binding',
