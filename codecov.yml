@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Codecov's settings for DocUp, read from the repository so that a change to
+# them is a reviewed change, not a click on a dashboard. The workflow that
+# uploads is .github/workflows/coverage.yml.
+
+codecov:
+  # Work lands on `development`; `main` moves only at a release (RM-374), so
+  # its coverage would be weeks old. Pull requests are compared with this.
+  branch: development
+
+coverage:
+  status:
+    # 🛑 Informational: each status reports and never fails. Coverage is a
+    # report here, not a gate (coverage.yml says why); a minimum, if one is
+    # ever wanted, is set in SPEC 9.4 with the other thresholds.
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+
+comment:
+  layout: 'condensed_header, diff, flags, condensed_files'
+  # One comment, updated in place on every push, not a new one each time.
+  behavior: default
+  require_changes: false
+
+flags:
+  php:
+    paths:
+      - app/
+  js:
+    paths:
+      - resources/js/
+
+# What is measured is what the reports cover (phpunit.xml's <source> and
+# vitest.config.js); these keep anything else out if a report ever names it.
+ignore:
+  - 'tests/**'
+  - 'vendor/**'
+  - 'node_modules/**'
+  - 'database/**'
+  - 'resources/js/chrome/**'

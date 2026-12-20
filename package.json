@@ -10,12 +10,14 @@
         "test:browser": "node --test --test-concurrency=1 \"tests/Browser/*.test.mjs\"",
         "lint": "eslint resources/js tests/Js tests/Browser tests/Accessibility tests/Vue",
         "format:check": "prettier --check \"resources/js/**/*.{js,vue}\" \"tests/Vue/**/*.js\"",
-        "test:vue": "vitest run"
+        "test:vue": "vitest run",
+        "test:vue:coverage": "vitest run --coverage"
     },
     "devDependencies": {
         "@eslint/js": "^10.0.1",
         "@tailwindcss/vite": "^4.3.5",
         "@vitejs/plugin-vue": "^6.1.1",
+        "@vitest/coverage-v8": "^5.1.2",
         "axe-core": "^4.14.1",
         "concurrently": "^10.1.0",
         "eslint": "^10.17.0",
