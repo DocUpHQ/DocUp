@@ -28,6 +28,7 @@ use App\Console\Doctor\Checks\DebugModeCheck;
 use App\Console\Doctor\Checks\DevelopmentServicesCheck;
 use App\Console\Doctor\Checks\DnsWildcardCheck;
 use App\Console\Doctor\Checks\EnforcementTierCheck;
+use App\Console\Doctor\Checks\ErrorReportingCheck;
 use App\Console\Doctor\Checks\FeatureFlagsCheck;
 use App\Console\Doctor\Checks\ForwardedClientsCheck;
 use App\Console\Doctor\Checks\HstsCheck;
@@ -80,6 +81,7 @@ final class Doctor
         ForwardedClientsCheck::class,
         FeatureFlagsCheck::class,
         TelemetryCheck::class,
+        ErrorReportingCheck::class,
         DatabaseCheck::class,
         DatabaseTransportCheck::class,
         DatabaseCredentialsCheck::class,

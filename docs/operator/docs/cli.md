@@ -84,6 +84,7 @@ list of commands, so it cannot miss one.
 | `docup:domains:verify` | Re-verify custom domains' DNS proof | yes |
 | `docup:dsar:export` | Export every personal-data column held about one subject | yes |
 | `docup:erase` | Erase one subject's platform personal data, leaving the audit chain verifiable | yes |
+| `docup:error-reporting:test` | Send a test event to the Sentry project in DOCUP_SENTRY_DSN | yes |
 | `docup:export` | Export a portable bundle or a static HTML tree | yes |
 | `docup:generated-files` | Rebuild robots.txt, sitemap.xml, llms.txt and llms-full.txt for every domain mount | no — writes |
 | `docup:import` | Import a portable bundle, re-keying identifiers that are already taken | yes |

@@ -34,6 +34,7 @@ nav:
   - Run and maintain:
       - Running DocUp: operations.md
       - Monitoring: monitoring.md
+      - Report errors to Sentry: error-reporting.md
       - Storage, quotas and retention: storage.md
       - The audit log: audit.md
       - Back up and restore: backup.md

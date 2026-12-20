@@ -17,6 +17,7 @@ use App\Builds\Sandbox\EgressMode;
 use App\Builds\Stage;
 use App\Credentials\SecretRedactor;
 use App\Credentials\SecretRegistry;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\Support\RequiresBuildImages;
 use Tests\TestCase;
 
@@ -168,6 +169,7 @@ final class BuildLogStreamingTest extends TestCase
      * budget covers the whole chain: the marker appearing, the runner's
      * half-second check noticing it, and `docker kill` returning.
      */
+    #[Group('timing')]
     public function test_a_running_container_is_cancelled_within_five_seconds(): void
     {
         $this->requireBuildImages(['docup/build-mkdocs:1']);

@@ -12,6 +12,7 @@ use App\Auth\RoleResolver;
 use App\Auth\SessionStamps;
 use App\Builds\Sandbox\SandboxPolicy;
 use App\Dashboard\OrganisationDirectory;
+use App\Logging\BrowserErrorReporting;
 use App\Models\Organisation;
 use App\Models\User;
 use App\Unsafe\UnsafeMode;
@@ -48,6 +49,9 @@ final class HandleInertiaRequests extends Middleware
             // Fortify's one-word outcomes (`password-updated`, …), which the
             // page turns into a sentence from its own message file.
             'status' => fn (): ?string => is_string($status = $request->session()->get('status')) ? $status : null,
+            // SPEC 15.1, RM-376: null unless DOCUP_SENTRY_BROWSER_DSN is set,
+            // and then the page loads `@sentry/vue` (resources/js/error-reporting.js).
+            'errorReporting' => BrowserErrorReporting::settings(),
         ];
     }
 

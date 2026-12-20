@@ -376,6 +376,14 @@ return [
                 'about' => 'Whether DocUp looks for security notices about the version you run.',
                 'fix' => 'Review the security advisory setting.',
             ],
+            'error_reporting' => [
+                'about' => 'Whether DocUp sends its errors to Sentry, and whether Sentry can be reached.',
+                'fix' => 'Check the Sentry setting, and that this server can reach Sentry.',
+            ],
+            'browser_error_reporting' => [
+                'about' => 'Whether the dashboard sends errors from people’s browsers to Sentry.',
+                'fix' => 'Check the browser Sentry setting.',
+            ],
             'third_party_drivers' => [
                 'about' => 'Whether sign-in add-ons from outside DocUp are installed, and which are allowed.',
                 'fix' => 'Remove add-ons you do not use, and allow only the ones you trust.',

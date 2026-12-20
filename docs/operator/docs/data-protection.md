@@ -286,7 +286,8 @@ would not be a promise.
 
 ## What DocUp sends to anyone
 
-Nothing, by default. Two separate settings can change that.
+Nothing, by default. Three separate choices can change that: telemetry, the
+security-advisory check, and error reporting to Sentry.
 
 ### Telemetry
 
@@ -338,6 +339,18 @@ docker compose exec app php artisan docup:telemetry --advisories
 Both settings are feature flags, so the audit log records turning either one on
 or off. The scheduler sends telemetry weekly and checks for advisories daily.
 With both off, both scheduled jobs do nothing and succeed.
+
+### Error reports to Sentry
+
+**Error reporting** sends each unhandled error to a Sentry project you name. It
+is off unless you set `DOCUP_SENTRY_DSN`, and the dashboard's browser errors
+need their own setting, `DOCUP_SENTRY_BROWSER_DSN`.
+
+A report holds the error, its stack trace and the route it happened on. DocUp
+removes credentials, email addresses, query strings, cookies, form values, IP
+addresses and who was signed in before it leaves, and pages readers see never
+load Sentry. [Report errors to Sentry](error-reporting.md) lists exactly what
+is sent and what never is.
 
 ## Next steps
 

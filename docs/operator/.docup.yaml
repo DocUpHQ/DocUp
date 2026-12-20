@@ -30,6 +30,7 @@ nav:
   - Notifications: notifications.html
   - Running DocUp: operations.html
   - Monitoring: monitoring.html
+  - Report errors to Sentry: error-reporting.html
   - Storage, quotas and retention: storage.html
   - The audit log: audit.html
   - Back up and restore: backup.html
