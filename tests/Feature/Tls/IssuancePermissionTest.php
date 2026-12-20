@@ -29,6 +29,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\FakeDnsRecords;
 use Tests\TestCase;
@@ -137,6 +138,7 @@ final class IssuancePermissionTest extends TestCase
      * requires is that the hit path does no I/O, which is assertable
      * exactly.
      */
+    #[Group('timing')]
     public function test_a_cached_verdict_touches_nothing(): void
     {
         $host = 'docs.'.$this->uniqueApex();
