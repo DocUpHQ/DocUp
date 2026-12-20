@@ -44,6 +44,8 @@ final class ProjectNavigation
         'theme' => ['theme', 'nav_theme', Capability::ProjectUpdate],
         'reader-chrome' => ['reader-chrome', 'nav_reader_chrome', Capability::ProjectUpdate],
         'api-references' => ['api-references', 'nav_api_references', Capability::ProjectUpdate],
+        // §8.24 (P50): what AI agents read of the project.
+        'agents' => ['agents', 'nav_agents', Capability::ProjectUpdate],
     ];
 
     /**

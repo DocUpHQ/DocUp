@@ -7,6 +7,10 @@ declare(strict_types=1);
 
 namespace App\Search;
 
+use App\Knowledge\InvisibleCodePoints;
+use App\Knowledge\KnowledgeCap;
+use App\Knowledge\MarkdownRenderer;
+use App\Knowledge\RemovedCodePoints;
 use App\Metrics\SwallowedErrors;
 use App\Metrics\SwallowSite;
 use Dom\Element;
@@ -72,8 +76,13 @@ final readonly class SectionExtractor
      * is stored on every document, so an
      * operator can see which rows predate a change and
      * `docup:search-index --force` can be told to re-extract only those.
+     *
+     * 2 (§8.24.9, P50): knowledge Markdown beside the search text, and
+     * invisible code points removed from both. Every build is re-extracted on
+     * its next pass, which is how a build published before this version gains
+     * its knowledge sections.
      */
-    public const int VERSION = 1;
+    public const int VERSION = 2;
 
     /**
      * 🛑 The largest document parsed, in bytes.
@@ -100,8 +109,13 @@ final readonly class SectionExtractor
      *                                                         the one test that proves a refused page is counted:
      *                                                         no input found makes the real parser throw, so the
      *                                                         catch below cannot otherwise be reached (RM-238).
+     * @param  MarkdownRenderer  $renderer  §8.24.9's knowledge rendering of the
+     *                                      same nodes this class reads for search
      */
-    public function __construct(private ?\Closure $parser = null) {}
+    public function __construct(
+        private ?\Closure $parser = null,
+        private MarkdownRenderer $renderer = new MarkdownRenderer,
+    ) {}
 
     /**
      * 🛑 How far {@see self::anchorOf()} looks up for an `id`.
@@ -219,10 +233,10 @@ final readonly class SectionExtractor
 
         $this->strip($root);
 
-        $pageTitle = $this->pageTitle($document, $root);
+        [$pageTitle, $titleRemovals] = $this->cleanTitle($this->pageTitle($document, $root), $root, fromHeading: true);
         $rank = $ranking->rankFor($path);
 
-        return $this->sectionsIn($root, $path, $pageTitle, $rank);
+        return KnowledgeCap::apply($this->sectionsIn($root, $path, $pageTitle, $rank, $titleRemovals), $path);
     }
 
     /**
@@ -279,9 +293,49 @@ final readonly class SectionExtractor
 
         $this->strip($root);
 
-        $pageTitle = $title !== '' ? $this->cap($title, 500) : $this->pageTitle($document, $root);
+        [$pageTitle, $titleRemovals] = $title !== ''
+            ? $this->cleanTitle($this->cap($title, 500), $root, fromHeading: false)
+            : $this->cleanTitle($this->pageTitle($document, $root), $root, fromHeading: true);
 
-        return $this->sectionsIn($root, $path, $pageTitle, $ranking->rankFor($path));
+        return KnowledgeCap::apply($this->sectionsIn($root, $path, $pageTitle, $ranking->rankFor($path), $titleRemovals), $path);
+    }
+
+    /**
+     * One entry of a generator's structured index whose text is an HTML
+     * fragment — Material's `search_index.json`, which keeps `p`, lists and
+     * `pre` with its whitespace (§8.16.4).
+     *
+     * The same stripping, cleaning and two renderings as a page, so a section
+     * read from the structured route is what the HTML route would make of the
+     * same markup.
+     *
+     * @param  string  $fragment  the entry's text
+     * @param  RemovedCodePoints  $removed  counted into, for the entry's section
+     * @return array{0: string, 1: list<string>} the search text, not yet
+     *                                           collapsed, and the Markdown blocks
+     */
+    public function entry(string $fragment, RemovedCodePoints $removed): array
+    {
+        if (trim($fragment) === '' || strlen($fragment) > self::MAX_DOCUMENT_BYTES) {
+            return ['', []];
+        }
+
+        $document = $this->parse(
+            '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><main>'
+            .$fragment
+            .'</main></body></html>',
+        );
+
+        $root = $document instanceof HTMLDocument ? $document->querySelector('main') : null;
+
+        if (! $root instanceof Element) {
+            return ['', []];
+        }
+
+        $this->strip($root);
+        $this->clean($root, $removed);
+
+        return [$this->searchText($root), $this->renderer->blocksOf($root)];
     }
 
     /**
@@ -480,7 +534,7 @@ final readonly class SectionExtractor
      *
      * @return list<Section>
      */
-    private function sectionsIn(Element $root, string $path, string $pageTitle, int $rank): array
+    private function sectionsIn(Element $root, string $path, string $pageTitle, int $rank, RemovedCodePoints $titleRemovals): array
     {
         /**
          * The heading stack: level => text, for §8.16.3's nested title.
@@ -503,9 +557,15 @@ final readonly class SectionExtractor
             title: $pageTitle,
             headingPath: '',
             position: 0,
+            removed: $titleRemovals,
         );
 
-        /** @var list<Node> $stack */
+        /**
+         * `false` marks the end of a block element the walk descended into,
+         * where the Markdown paragraph being gathered closes.
+         *
+         * @var list<Node|false> $stack
+         */
         $stack = [];
 
         for ($child = $root->lastChild; $child !== null; $child = $child->previousSibling) {
@@ -515,8 +575,16 @@ final readonly class SectionExtractor
         while ($stack !== []) {
             $node = array_pop($stack);
 
+            if ($node === false) {
+                $current->closeParagraph($this->renderer);
+
+                continue;
+            }
+
             if ($node instanceof Text) {
-                $current->append($node->data);
+                $data = InvisibleCodePoints::clean($node->data, $current->removed);
+                $current->append($data);
+                $current->appendInline($this->renderer->text($data));
 
                 continue;
             }
@@ -533,6 +601,10 @@ final readonly class SectionExtractor
                 if ($section instanceof Section) {
                     $sections[] = $section;
                 }
+
+                // §8.24.9: the heading's own removals count against its section.
+                $removed = new RemovedCodePoints;
+                $this->clean($node, $removed);
 
                 $heading = $this->textOf($node);
 
@@ -560,7 +632,31 @@ final readonly class SectionExtractor
                     title: $heading,
                     headingPath: implode(Section::HEADING_SEPARATOR, $trail),
                     position: ++$position,
+                    headingMarkdown: $this->renderer->heading($node, $level),
+                    removed: $removed,
                 );
+
+                continue;
+            }
+
+            /*
+             * 🛑 §8.24.9's "one extraction": an element with no heading inside
+             * it belongs wholly to the current section, so it is rendered
+             * whole, once for search and once as Markdown, from the same
+             * cleaned nodes. The search text is exactly what descending would
+             * have appended ({@see self::searchText()}); only an element that
+             * holds a heading needs the walk, because only there can a section
+             * begin.
+             */
+            if ($node->querySelector('h1, h2, h3, h4, h5, h6') === null) {
+                $this->clean($node, $current->removed);
+                $current->append($this->searchText($node));
+
+                if ($this->renderer->isInline($node)) {
+                    $current->appendInline($this->renderer->inline($node));
+                } else {
+                    $current->appendBlocks($this->renderer->blocksOf($node));
+                }
 
                 continue;
             }
@@ -568,10 +664,13 @@ final readonly class SectionExtractor
             /*
              * Descend. Pushed in reverse so the children pop in document
              * order; a block element contributes a space so that
-             * `<p>a</p><p>b</p>` is `a b` and not `ab`.
+             * `<p>a</p><p>b</p>` is `a b` and not `ab`, and closes the
+             * Markdown paragraph on the way in and on the way out.
              */
             if ($this->isBlock($node)) {
                 $current->append(' ');
+                $current->closeParagraph($this->renderer);
+                $stack[] = false;
             }
 
             for ($child = $node->lastChild; $child !== null; $child = $child->previousSibling) {
@@ -617,10 +716,128 @@ final readonly class SectionExtractor
         $first = $sections[0];
 
         if ($first->anchor === null && trim($first->content) === '') {
-            return array_slice($sections, 1);
+            /*
+             * §8.24.9: what was removed from a page title the extractor did not
+             * otherwise walk (a `<title>`, or a Sphinx title from metadata) was
+             * counted here, and must not leave with the empty section.
+             */
+            $rest = array_slice($sections, 1);
+            $rest[0] = $rest[0]->withAddedRemovals($first->removedCodePoints, $first->flaggedCodePoints);
+
+            return $rest;
         }
 
         return $sections;
+    }
+
+    /**
+     * A page title, cleaned.
+     *
+     * A title read from an `h1` the walk will reach is counted there, when the
+     * heading's own text is cleaned, so it is cleaned here without counting.
+     * A title from anywhere else — `<title>`, or a title the generator
+     * reported — is counted into the page-level section, or a hostile title
+     * would reach an agent's citation without flagging the page.
+     *
+     * @return array{0: string, 1: RemovedCodePoints}
+     */
+    private function cleanTitle(string $title, Element $root, bool $fromHeading): array
+    {
+        $removed = new RemovedCodePoints;
+
+        if ($fromHeading && $root->querySelector('h1') instanceof Element) {
+            return [InvisibleCodePoints::strip($title), $removed];
+        }
+
+        return [$this->collapse(InvisibleCodePoints::clean($title, $removed)), $removed];
+    }
+
+    /**
+     * 🛑 §8.24.9: remove invisible code points from every text node under an
+     * element, and from the attributes the Markdown renders (`alt`, `title`,
+     * `href`, `src`), counting into the section's tally.
+     *
+     * In place, before either rendering reads the subtree, so the search text
+     * and the Markdown are made from the same cleaned text and neither can
+     * carry what the other lost. Iterative, not recursive: the input is
+     * hostile, and a page nested a hundred thousand elements deep must cost a
+     * loop, not the stack.
+     */
+    private function clean(Element $element, RemovedCodePoints $removed): void
+    {
+        /** @var list<Node> $stack */
+        $stack = [$element];
+
+        while ($stack !== []) {
+            $node = array_pop($stack);
+
+            if ($node instanceof Text) {
+                $cleaned = InvisibleCodePoints::clean($node->data, $removed);
+
+                if ($cleaned !== $node->data) {
+                    $node->data = $cleaned;
+                }
+
+                continue;
+            }
+
+            if (! $node instanceof Element) {
+                continue;
+            }
+
+            foreach (['alt', 'title', 'href', 'src'] as $attribute) {
+                $value = $node->getAttribute($attribute);
+
+                if ($value !== null && $value !== '') {
+                    $cleaned = InvisibleCodePoints::clean($value, $removed);
+
+                    if ($cleaned !== $value) {
+                        $node->setAttribute($attribute, $cleaned);
+                    }
+                }
+            }
+
+            for ($child = $node->lastChild; $child !== null; $child = $child->previousSibling) {
+                $stack[] = $child;
+            }
+        }
+    }
+
+    /**
+     * An element's search text, exactly as descending into it appended it
+     * before §8.24.9: each text node's data, and a space where each block
+     * element begins. Iterative for the reason {@see self::clean()} gives.
+     */
+    private function searchText(Element $element): string
+    {
+        $text = '';
+
+        /** @var list<Node> $stack */
+        $stack = [$element];
+
+        while ($stack !== []) {
+            $node = array_pop($stack);
+
+            if ($node instanceof Text) {
+                $text .= $node->data;
+
+                continue;
+            }
+
+            if (! $node instanceof Element) {
+                continue;
+            }
+
+            if ($this->isBlock($node)) {
+                $text .= ' ';
+            }
+
+            for ($child = $node->lastChild; $child !== null; $child = $child->previousSibling) {
+                $stack[] = $child;
+            }
+        }
+
+        return $text;
     }
 
     /** `h1`…`h6`, or null. */

@@ -491,6 +491,19 @@ return [
     /*
     | Les références d'API d'un projet et la visionneuse de chacune (§8.23.4).
     */
+    // §8.24 : la page « Agents d’IA » d’un projet (P50).
+    'agents' => [
+        'title' => 'Agents d’IA',
+        'intro' => 'Ce que les agents d’IA et la recherche lisent de :name.',
+        'hidden_title' => 'Texte caché',
+        'hidden_intro' => 'Certains caractères n’affichent rien à l’écran, mais un modèle d’IA les lit quand même : ils peuvent donc cacher des instructions aux personnes qui relisent une page. DocUp les retire avant que la recherche ou un agent d’IA ne lise une page. Ces pages en contenaient. Cherchez comment ils sont arrivés dans la source : la page publiée les contient toujours.',
+        'hidden_none' => 'Aucune page actuellement en ligne n’a eu de texte caché retiré.',
+        'hidden_caption' => 'Pages dont du texte caché a été retiré',
+        'col_version' => 'Version',
+        'col_page' => 'Page',
+        'col_flagged' => 'Caractères cachés',
+        'hidden_more' => ':shown pages affichées sur :total.',
+    ],
     'api_references' => [
         'title' => 'Références d’API',
         'intro' => 'Choisissez la visionneuse qui affiche les références d’API de ce projet. Le prochain chargement de page l’utilise, sans aucune reconstruction.',
@@ -705,6 +718,11 @@ return [
         'nav_policy_simulator' => 'Simulateur de politique',
         'nav_analytics' => 'Statistiques',
         'nav_api_references' => 'Références d’API',
+        'nav_agents' => 'Agents d’IA',
+        // §8.24.9 : le signalement sur la page du projet, pour ses administrateurs.
+        'hidden_notice_title' => 'Texte caché retiré',
+        'hidden_notice' => 'Pages dont du texte caché a été retiré avant que les agents d’IA et la recherche ne les lisent : :count.',
+        'hidden_notice_link' => 'Voir lesquelles',
         'nav_theme' => 'Thème',
         'nav_reader_chrome' => 'Habillage lecteur',
         'visibility' => 'Visibilité',

@@ -13,6 +13,7 @@ use App\Builds\RecentBuilds;
 use App\Composition\CompositionSummary;
 use App\Composition\LockedComponents;
 use App\Http\Middleware\ResolveOrganisation;
+use App\Knowledge\HiddenTextFlags;
 use App\Models\BreakGlassGrant;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -38,8 +39,14 @@ use Inertia\Response;
  */
 final class ProjectController
 {
-    /** @param  BreakGlass  $breakGlass  what the project page offers an installation owner (RM-239) */
-    public function __construct(private readonly BreakGlass $breakGlass) {}
+    /**
+     * @param  BreakGlass  $breakGlass  what the project page offers an installation owner (RM-239)
+     * @param  HiddenTextFlags  $hiddenText  §8.24.9's flag, counted for the project's administrators
+     */
+    public function __construct(
+        private readonly BreakGlass $breakGlass,
+        private readonly HiddenTextFlags $hiddenText,
+    ) {}
 
     /** The organisation's projects, by slug (§8.2.1). */
     public function index(Request $request): Response
@@ -165,6 +172,12 @@ final class ProjectController
 
             // §8.12.20's break-glass control (RM-239), for installation owners only.
             'breakGlass' => $this->breakGlassFor($request->user(), $project),
+
+            // 🛑 §8.24.9: pages whose hidden text was removed, "flagged to its
+            // project's administrators" — so counted only for one.
+            'hiddenText' => $request->user()->can(Capability::ProjectUpdate->value, $project) === true
+                ? $this->hiddenText->count($project)
+                : 0,
             // §9.5.2: the page's copy comes from the message file (RM-71).
             // The build states are the overview's: one set of names for a state,
             // wherever it is shown (RM-323).

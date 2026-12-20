@@ -500,6 +500,19 @@ return [
     /*
     | A project's API references and the viewer that draws each (§8.23.4).
     */
+    // §8.24: a project's "AI agents" page (P50).
+    'agents' => [
+        'title' => 'AI agents',
+        'intro' => 'What AI agents and search read of :name.',
+        'hidden_title' => 'Hidden text',
+        'hidden_intro' => 'Some characters show nothing on screen, but an AI model still reads them, so they can hide instructions from the people who review a page. DocUp removes them before search or an AI agent reads a page. These pages had some. Find out how they got into the source: the published page still contains them.',
+        'hidden_none' => 'No page that is live now had hidden text removed.',
+        'hidden_caption' => 'Pages that had hidden text removed',
+        'col_version' => 'Version',
+        'col_page' => 'Page',
+        'col_flagged' => 'Hidden characters',
+        'hidden_more' => 'Showing :shown of :total pages.',
+    ],
     'api_references' => [
         'title' => 'API references',
         'intro' => 'Choose the viewer that draws this project\'s API references. The next page load uses it, and nothing is rebuilt.',
@@ -717,6 +730,11 @@ return [
         'nav_policy_simulator' => 'Policy simulator',
         'nav_analytics' => 'Analytics',
         'nav_api_references' => 'API references',
+        'nav_agents' => 'AI agents',
+        // §8.24.9's flag on the project page, for its administrators.
+        'hidden_notice_title' => 'Hidden text removed',
+        'hidden_notice' => 'Pages with hidden text removed before AI agents and search read them: :count.',
+        'hidden_notice_link' => 'See which pages',
         'nav_theme' => 'Theme',
         'nav_reader_chrome' => 'Reader chrome',
         'visibility' => 'Visibility',

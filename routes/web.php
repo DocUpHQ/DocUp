@@ -49,6 +49,7 @@ use App\Http\Controllers\Projects\AccessController;
 use App\Http\Controllers\Projects\AccessPolicyController;
 use App\Http\Controllers\Projects\AccessPolicyRuleController;
 use App\Http\Controllers\Projects\AccessShareLinkController;
+use App\Http\Controllers\Projects\AgentsController;
 use App\Http\Controllers\Projects\AnalyticsController;
 use App\Http\Controllers\Projects\ApiReferenceRendererController;
 use App\Http\Controllers\Projects\ApiReferencesController;
@@ -644,6 +645,13 @@ Route::middleware(['auth', 'tenant'])
 
         Route::put('projects/{project}/api-references/{component}/{reference}/try-it-out', ApiReferenceTryItOutController::class)
             ->name('projects.api-references.try-it-out');
+
+        /*
+         * §8.24's "AI agents" page: §8.24.9's hidden-text flag first.
+         * `AgentsController` gates on `project.update`.
+         */
+        Route::get('projects/{project}/agents', [AgentsController::class, 'show'])
+            ->name('projects.agents');
 
         /*
          * 🛑 §8.14.6's draft, preview and publish, and §8.14.11's upload, on
