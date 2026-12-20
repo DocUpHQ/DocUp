@@ -46,7 +46,7 @@ final class UsersInviteCommand extends Command
         {--as= : The e-mail of the person inviting (required)}
         {--json : Machine-readable output}';
 
-    protected $description = 'Invite a person with a role and print the link to accept it (§8.2.4)';
+    protected $description = 'Invite a person with a role and print the link to accept it';
 
     /** Invite a person with a role and print the link to accept it (§8.2.4). */
     public function handle(Invitations $invitations, OrganisationContext $context): int

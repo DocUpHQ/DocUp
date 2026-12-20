@@ -1,124 +1,159 @@
-# Connecting repositories
+# Connect repositories
 
-DocUp can build documentation from git repositories, once you have [turned
-building on](installing.md#building-from-repositories). Until then a connected
-repository publishes nothing, and the page says so.
+Connect your git provider to DocUp, so that a push to a repository builds and
+publishes its documentation. This page covers connecting an account,
+connecting a repository, and setting up the webhook that reports each push.
 
-A public repository needs only its address. For a private one you first connect an **account**: a token
-that lets DocUp read the repository and, where the provider allows it, set up
-the webhook that tells DocUp about a push.
+A public repository needs only its address. A private one needs an
+**account** first: a token that lets DocUp read the repository and, where the
+provider allows it, set up the webhook.
 
-Both are on the **Repositories** page, which is linked from your
-organisation's project list. You need the `organisation.repository.manage`
-capability ([roles](roles.md)), and DocUp asks for your password again before
-it saves a change.
+## Before you begin
 
-## What works with which provider
+- **Building must be on.** Until it is, a connected repository publishes
+  nothing, and the **Repositories** page says so.
+  [Install DocUp](installing.md#building-from-repositories) explains how to
+  turn it on and what that allows.
+- **You need the `organisation.repository.manage` capability.** An
+  organisation's administrators have it. [Roles and
+  capabilities](roles.md) lists who else does.
+- **DocUp asks for your password again** before it saves a change on this
+  page.
 
-| Provider | Builds from private repositories | Lists your repositories | Sets up the webhook |
+## What each provider supports
+
+| Provider | Builds private repositories | Lists your repositories | Sets up the webhook |
 |---|---|---|---|
-| GitHub, and GitHub Enterprise Server | yes | yes | yes |
-| Bitbucket Cloud | yes | yes | yes |
-| Bitbucket Data Center | yes | yes | yes |
-| GitLab | yes | no | no, you add it |
-| Gitea, Forgejo | yes | no | no, you add it |
+| GitHub, and GitHub Enterprise Server | Yes | Yes | Yes |
+| Bitbucket Cloud | Yes | Yes | Yes |
+| Bitbucket Data Center | Yes | Yes | Yes |
+| GitLab | Yes | No | No: you add it |
+| Gitea and Forgejo | Yes | No | No: you add it |
 
-DocUp reads every repository over HTTPS. You can paste an SSH address
-(`git@…` or `ssh://…`), and DocUp stores and uses the HTTPS address of the same
-repository. A private one needs an account with a token: DocUp does not use
-deploy keys or a GitHub App.
+DocUp reads every repository over HTTPS. You can paste an SSH address, such
+as `git@github.com:acme/handbook.git`, and DocUp stores and uses the HTTPS
+address of the same repository. DocUp does not use deploy keys or a GitHub
+App: a private repository needs an account with a token.
 
-## Your own git server
+## Make a token at your provider
 
-Builds can reach only the servers in `deploy/egress-allowlist.conf`, which
-starts with the public providers. Add yours at the end of that file, then
-restart the proxy:
+Make a token that reaches only the repositories DocUp should read:
+
+| Provider | Kind of token | What it needs |
+|---|---|---|
+| GitHub | Fine-grained personal access token | *Contents: read-only* and *Webhooks: read and write* |
+| Bitbucket Cloud | API token, or an access token for one repository, project or workspace | `read:repository:bitbucket`, `read:workspace:bitbucket`, `read:webhook:bitbucket` and `write:webhook:bitbucket` |
+| Bitbucket Data Center | HTTP access token | *Repository admin*. With less, DocUp can read repositories but cannot set up webhooks. |
+| GitLab | Personal, project or group access token | `read_repository` |
+| Gitea and Forgejo | Access token | Read access to repositories |
+
+For comments on GitHub pull requests that link to their previews, also give
+the token *Pull requests* and *Commit statuses*, both *read and write*.
+
+Without the webhook permission, everything else still works, and DocUp shows
+you how to add the webhook yourself.
+
+DocUp encrypts the token and never shows it again. It sends the token only to
+the server you named, and records each use in the audit log as
+`credential.opened`. A build started by a pull request, or from a fork, never
+gets the token.
+
+## Connect an account
+
+1. In the dashboard's sidebar, select **Repositories**.
+2. Under **Accounts**, enter a **Name** for the account, and choose its
+   **Provider**.
+3. For a provider you run yourself, enter its **Server**, such as
+   `git.example.org`.
+4. Paste the token into **Access token**. Enter a **Username** too if your
+   provider needs one.
+5. Select **Connect the account**.
+
+The page shows **The account is connected.**
+
+## Connect a repository
+
+To pick a repository that an account can reach:
+
+1. Beside the account, select **Choose a repository**.
+2. For Bitbucket Cloud, choose a workspace under **Organisation or
+   workspace**, then select **Show**. Bitbucket Cloud lists one workspace at a
+   time. If the token cannot list workspaces, type the workspace's name.
+3. Beside the repository, select **Connect**.
+
+To connect a repository by its address instead, use **Connect a repository by
+its address**. Enter the repository's **Address**, and choose an **Account**,
+or **None: the repository is public**. This is the only way to connect a
+GitLab, Gitea or Forgejo repository.
+
+When you connect a repository, DocUp sets up its webhook if the token allows
+it. **Connected repositories** then shows the webhook's state:
+
+| State | What it means |
+|---|---|
+| **Set up** | A push starts a build. |
+| **Has to be added by hand** | DocUp has no token that can do it, or cannot do it for this provider. |
+| **Could not be set up** | The provider refused or did not answer. Select **Set up the webhook** to try again. |
+| **Not set up** | Nobody has tried yet. |
+
+In every state but **Set up**, DocUp checks the repository for changes every
+15 minutes instead, so a push is still built, only later.
+`DOCUP_POLL_INTERVAL_MINUTES` sets the interval.
+
+## Add the webhook by hand
+
+1. In the repository's row, select **Set up the webhook**.
+2. In the repository's settings at your provider, add a webhook with the
+   **Address**, **Content type**, **Events** and **Secret** that DocUp shows.
+
+🛑 DocUp shows the secret once. If you lose it, select **Make a new secret**.
+The old secret stops working at once, so enter the new one at your provider
+straight away.
+
+The webhook's state changes to **Set up** when the first push arrives through
+it.
+
+Your provider must be able to reach DocUp over HTTPS. A provider on the
+internet cannot deliver to an installation that only your own network can
+reach, so there DocUp's 15-minute check does the work instead.
+
+## Connect your own git server
+
+Builds can reach only the servers listed in `deploy/egress-allowlist.conf`,
+which starts with the public providers. Add your server's name at the end of
+that file:
 
 ```text
 git.example.com
 ```
 
+Then restart the proxy that enforces the list:
+
 ```bash
 docker compose restart proxy
 ```
 
-If the server answers HTTPS on another port, give the port in the file
-(`git.example.com:8443`) and in the repository's address
-(`https://git.example.com:8443/docs/handbook`). DocUp looks for the server's
-API on the standard port, so on another port you connect repositories by
-address, and add the webhook by hand.
+If the server answers HTTPS on another port, give the port in the file, such
+as `git.example.com:8443`, and in the repository's address, such as
+`https://git.example.com:8443/docs/handbook`. DocUp looks for the server's API
+on the standard port only, so on another port, connect repositories by their
+address and add webhooks by hand.
 
-Builds never connect to a private network address, whatever the file says.
+A build never connects to a private network address, whatever the file says.
 
-## The token
+## Remove an account
 
-Make a token that reaches only the repositories DocUp should read.
-
-| Provider | Kind of token | What it needs |
-|---|---|---|
-| GitHub | Fine-grained personal access token | *Contents: read-only* and *Webhooks: read and write* |
-| Bitbucket Cloud | API token, or an access token for one repository, project or workspace | `read:repository:bitbucket`, `read:workspace:bitbucket`, `read:webhook:bitbucket`, `write:webhook:bitbucket` |
-| Bitbucket Data Center | HTTP access token | *Repository admin*. With less, DocUp can read repositories and cannot set up webhooks |
-| GitLab | Personal, project or group access token | `read_repository` |
-| Gitea, Forgejo | Access token | Read access to repositories |
-
-For preview comments on GitHub, add *Pull requests* and *Commit statuses*, both
-*read and write*.
-
-Without the webhook permission everything else still works. DocUp then shows
-you how to add the webhook yourself.
-
-DocUp encrypts the token and never shows it again. It sends the token only to
-the server you named, and records each use in the audit log as
-`credential.opened`. A build started by a pull request or a fork never gets it.
-
-## Connecting a repository
-
-Choose **Choose a repository** beside an account and pick from the list.
-Bitbucket Cloud lists one workspace at a time, so choose the workspace first.
-A token made for one workspace may not be allowed to list them, in which case
-you type its name.
-
-Or give the repository's address under **Connect a repository by its address**,
-with an account if it is private.
-
-DocUp sets up the webhook when you connect, if the token permits it. The page
-then shows one of these:
-
-| State | What it means |
-|---|---|
-| Set up | A push starts a build |
-| Has to be added by hand | DocUp has no token that may do it, or does not do it for this provider |
-| Could not be set up | The provider refused or did not answer. **Set up the webhook** tries again |
-| Not set up | Nobody has tried yet |
-
-In every state but the first, DocUp looks for changes on a timer instead
-(`DOCUP_POLL_INTERVAL_MINUTES`, 15 by default), so a push is still built, only
-later.
-
-A webhook you added by hand changes to **Set up** when the first push arrives
-through it.
-
-## Adding the webhook by hand
-
-**Set up the webhook** shows the address, the content type, the events and the
-secret to enter at your provider. 🛑 The secret is shown once. If you lose it,
-**Make a new secret** replaces it. The old one stops working at once, so enter
-the new one at the provider straight away.
-
-The provider has to be able to reach DocUp over HTTPS. A provider on the
-internet cannot deliver to an installation that only your own network can see,
-so leave the timer to do it there.
-
-## Removing an account
-
-An account that a repository still uses cannot be removed. Give the repository
-another account first, by connecting the same address again with the new one.
+DocUp does not remove an account that a repository still uses. Give the
+repository another account first, by connecting its address again with the new
+account.
 
 Removing an account deletes its token from DocUp. It does not revoke the token
-at the provider, so do that as well.
+at your provider, so revoke it there as well.
 
-## From a script
+## Connect from a script
+
+The same tasks work through the API, with a DocUp token that has
+`organisation.repository.manage`:
 
 ```bash
 curl -s -X POST https://docup.example.com/api/v3/repository-credentials \
@@ -128,10 +163,18 @@ curl -s -X POST https://docup.example.com/api/v3/repository-credentials \
 
 | Request | What it does |
 |---|---|
-| `GET /api/v3/repository-credentials` | Lists the accounts, without their tokens |
-| `GET /api/v3/repository-credentials/{credential}/owners` | The organisations or workspaces an account reaches |
-| `GET /api/v3/repository-credentials/{credential}/repositories?owner=` | Its repositories, a page at a time |
-| `POST /api/v3/repositories` with `url` and `credential_id` | Connects one, and sets up its webhook where it can |
-| `POST /api/v3/repositories/{repository}/webhook` | Sets up the webhook, or answers with the manual steps |
+| `GET /api/v3/repository-credentials` | Lists the accounts, without their tokens. |
+| `GET /api/v3/repository-credentials/{credential}/owners` | Lists the organisations or workspaces an account reaches. |
+| `GET /api/v3/repository-credentials/{credential}/repositories?owner=` | Lists an account's repositories, a page at a time. |
+| `POST /api/v3/repositories` with `url` and `credential_id` | Connects a repository, and sets up its webhook where it can. |
+| `POST /api/v3/repositories/{repository}/webhook` | Sets up the webhook, or answers with the steps to add it by hand. |
 
-`/api/v3/openapi.json` describes every field.
+`/api/v3/openapi.json`, on the dashboard host, describes every field.
+
+## Next steps
+
+- [Composition modes](composition.md): build one site from several
+  repositories.
+- [Webhooks](webhooks.md): send DocUp's own events to your systems.
+- [Publish your first project](first-project.md#build-from-a-repository-instead):
+  attach a connected repository to a project.

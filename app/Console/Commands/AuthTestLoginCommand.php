@@ -40,7 +40,7 @@ final class AuthTestLoginCommand extends Command
         {--password : Also read a password from standard input (a passworded link, or a password binding)}
         {--json : Machine-readable output}';
 
-    protected $description = 'Run a binding\'s human test login: print the OIDC URL to open, or check a credential (§8.12.19)';
+    protected $description = 'Run a binding\'s human test login: print the OIDC URL to open, or check a credential';
 
     /**
      * Run a binding's human test login: print the OIDC URL to open, or check a credential

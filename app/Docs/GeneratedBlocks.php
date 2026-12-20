@@ -168,13 +168,13 @@ final class GeneratedBlocks
              * an operator writes a cron entry from this page once and does not
              * come back to check that the command still exists.
              *
-             * The minimum-set table is generated for the opposite reason. It
-             * records what §8.19.7 asks for and DocUp does not yet have, and a
-             * hand-written version of that list is a list nobody shortens.
+             * The minimum-set table is no longer published (RM-349). It records
+             * what §8.19.7 asks for, which is a maintainers' question about the
+             * specification rather than an operator's about the product, and
+             * `CliInventoryTest` holds it to the registry directly.
              */
             'docs/operator/docs/cli.md' => [
                 'command-inventory' => CommandInventory::toMarkdown(...),
-                'command-minimum-set' => CommandInventory::minimumSetToMarkdown(...),
             ],
             /*
              * 🛑 §12.2: capabilities "enumerable from code and rendered as a
@@ -220,7 +220,26 @@ final class GeneratedBlocks
         }
 
         return substr($contents, 0, $from + strlen($begin))
-            ."\n\n".trim($body)."\n\n"
+            ."\n\n".trim(self::withoutCitations($body))."\n\n"
             .substr($contents, $to);
+    }
+
+    /**
+     * A generated block's text, with its bracketed specification citations
+     * removed.
+     *
+     * 🛑 The specification is not published (RM-349). The registries these
+     * blocks are rendered from cite it, which is right in code a maintainer
+     * reads beside the specification and wrong on a page an operator reads:
+     * "(§8.17.3, §8.17.4)" is a reference nobody reading the manual can
+     * follow. A citation woven into a sentence cannot be cut without breaking
+     * the sentence, so those are reworded at their source instead, and
+     * `GeneratedBlocksTest` fails on any that remain.
+     */
+    public static function withoutCitations(string $text): string
+    {
+        $citation = '(?:§ ?|SPEC )\d+(?:\.\d+)*';
+
+        return (string) preg_replace('/ ?\((?:'.$citation.')(?:(?:, | and |; )(?:'.$citation.'))*\)/u', '', $text);
     }
 }

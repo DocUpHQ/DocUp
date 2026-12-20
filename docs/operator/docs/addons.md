@@ -288,18 +288,18 @@ does not have has no counterpart.
 | `--readthedocs-flyout-current-version-color` | Flyout | `color.brand.on-primary` | The current version is the selected option, painted on `color.brand.primary` — so the text colour is its pair. |
 | `--readthedocs-flyout-font-family` | Flyout | `font.body` | Chrome uses one body family. |
 | `--readthedocs-flyout-font-size` | Flyout | `font.size.root` | Derived, not independent — see the note below the table. |
-| `--readthedocs-flyout-header-font-size` | Flyout | *no equivalent* | DocUp has no separate flyout header. §8.14.1 confines type scale to `font.size.root` and a weight token, so a second size would be a forty-sixth token with nothing to justify it. |
+| `--readthedocs-flyout-header-font-size` | Flyout | *no equivalent* | DocUp has no separate flyout header. Type size comes from `font.size.root` and a weight token alone, so a second size would be a new token with nothing to justify it. |
 | `--readthedocs-flyout-item-link-color` | Flyout | `color.text.link` | Every link in chrome. |
 | `--readthedocs-flyout-link-color` | Flyout | `color.text.link` | The same token: DocUp does not distinguish an item link from a section link. |
 | `--readthedocs-flyout-section-heading-color` | Flyout | `color.text.secondary` | The flyout's notes and headings are secondary text. |
-| `--readthedocs-notification-background-color` | Notifications | `color.surface.sunken` | §8.15.6's banners sit on the sunken surface, which is what distinguishes them from the header bar above. |
+| `--readthedocs-notification-background-color` | Notifications | `color.surface.sunken` | DocUp's banners sit on the sunken surface, which is what distinguishes them from the header bar. |
 | `--readthedocs-notification-color` | Notifications | `color.text.primary` | Banner text. |
 | `--readthedocs-notification-font-family` | Notifications | `font.body` | One body family. |
 | `--readthedocs-notification-font-size` | Notifications | `font.size.root` | Derived. |
 | `--readthedocs-notification-link-color` | Notifications | `color.text.link` | The banner's one action link. |
-| `--readthedocs-notification-title-background-color` | Notifications | `banner.tone` | 🛑 **Not a colour in DocUp.** §8.14.1 makes the banner's emphasis a **tone** — `notice`, `warning` or `danger` — which selects `color.state.*`. A tenant choosing an arbitrary colour could make a pull-request build look like a release, which §8.15.6's `BannerKind` refuses by fixing the tone per kind. |
+| `--readthedocs-notification-title-background-color` | Notifications | `banner.tone` | 🛑 **Not a colour in DocUp.** The banner's emphasis is a **tone** — `notice`, `warning` or `danger` — which selects `color.state.*`. A tenant choosing an arbitrary colour could make a pull-request build look like a release, so DocUp fixes the tone for each kind of banner. |
 | `--readthedocs-notification-title-color` | Notifications | `color.text.primary` | See the row above: the tone decides the accent, not the text. |
-| `--readthedocs-notification-toast-font-size` | Notifications | *no equivalent* | DocUp renders no toast. §8.15.6's banners are in the document flow at the top of the page, because a floating toast over third-party documentation covers content the reader came for. |
+| `--readthedocs-notification-toast-font-size` | Notifications | *no equivalent* | DocUp renders no toast. Its banners are in the document flow at the top of the page, because a floating toast over third-party documentation covers content the reader came for. |
 | `--readthedocs-search-font-family` | Search | `font.body` | One body family. |
 | `--readthedocs-search-font-size` | Search | `font.size.root` | Derived. |
 | `--readthedocs-search-color` | Search | `color.text.primary` | Text in the search modal. |
@@ -308,11 +308,11 @@ does not have has no counterpart.
 | `--readthedocs-search-input-background-color` | Search | `color.surface.page` | The input shares the modal's surface. |
 | `--readthedocs-search-result-section-color` | Search | `color.text.primary` | A result's title. |
 | `--readthedocs-search-result-section-subheading-color` | Search | `color.text.secondary` | A result's breadcrumb. |
-| `--readthedocs-search-result-section-highlight-color` | Search | `color.brand.accent` | The matched term. §8.14.5 judges the accent against both surfaces, so a highlight is legible by the same gate that judges everything else. |
+| `--readthedocs-search-result-section-highlight-color` | Search | `color.brand.accent` | The matched term. The contrast check judges the accent against both surfaces, so a highlight is legible by the same rule as everything else. |
 | `--readthedocs-search-result-section-border-color` | Search | `color.border.subtle` | Between results. |
 | `--readthedocs-search-backdrop-color` | Search | `color.surface.sunken` | DocUp derives the backdrop from the sunken surface at reduced opacity. |
 | `--readthedocs-search-filters-border-color` | Search | *no equivalent* | DocUp's search filters are not a styled surface of their own in its chrome. |
-| `--readthedocs-search-footer-background-color` | Search | *no equivalent* | DocUp's search modal has no footer: the keyboard hints §8.15.8 requires are announced through the live region rather than printed in a bar. |
+| `--readthedocs-search-footer-background-color` | Search | *no equivalent* | DocUp's search modal has no footer: its keyboard hints are announced through the live region rather than printed in a bar. |
 | `--readthedocs-search-footer-code-background-color` | Search | *no equivalent* | See the row above — no footer, so no key legend to style. |
 | `--readthedocs-search-footer-code-border-color` | Search | *no equivalent* | See the row above. |
 

@@ -171,4 +171,4 @@ repository's push webhook arrives, or on a schedule that you create with
   readable by some people only.
 - [Connect repositories](repositories.md): publish on every push, once
   building is on.
-- [TLS and certificates](tls.md): serve the project on your own domain.
+- [Domains and certificates](tls.md): serve the project on your own domain.

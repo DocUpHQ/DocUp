@@ -52,7 +52,7 @@ final class ContainmentCommand extends Command
         {--derived=* : A derived surface probed with no credentials, as PATH=STATUS}
         {--json : Machine-readable output of the stored verdict}';
 
-    protected $description = 'Plan and record §8.12.22’s private-asset containment self-test';
+    protected $description = 'Plan and record the private-asset containment self-test';
 
     /**
      * 🛑 Statuses that mean the request never reached the application's

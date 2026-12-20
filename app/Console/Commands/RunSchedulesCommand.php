@@ -39,7 +39,7 @@ final class RunSchedulesCommand extends Command
         {--dry-run : Report what would fire without firing it}
         {--json : Machine-readable output}';
 
-    protected $description = 'Fire the SPEC 8.5.3 build schedules that are due';
+    protected $description = 'Fire the build schedules that are due';
 
     /** Fire the §8.5.3 build schedules that are due. */
     public function handle(OrganisationContext $context, BuildTrigger $trigger): int

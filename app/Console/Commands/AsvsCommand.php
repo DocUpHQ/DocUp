@@ -61,7 +61,7 @@ final class AsvsCommand extends Command
         {--publish : Regenerate the published page from the matrix}
         {--evidence= : A directory of JUnit reports; every cited test must have passed in one and failed in none}';
 
-    protected $description = 'Check the ASVS 5.0.0 self-assessment against the standard and the test suite (SPEC 9.3.1)';
+    protected $description = 'Check the ASVS 5.0.0 self-assessment against the standard and the test suite';
 
     /**
      * The published standard's own requirement index.

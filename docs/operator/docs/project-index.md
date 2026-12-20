@@ -80,14 +80,14 @@ There is no setting that turns the index off. The apex has to answer
 `robots.txt` for crawlers, and a 404 page beside a working `robots.txt` would
 look broken. Do not place a `robots.txt` file of your own in the application's
 `public/` directory either:
-[Redirects, 404 pages and crawlers](redirects.md#crawler-and-agent-surfaces)
+[Redirects, 404 pages and crawlers](redirects.md#files-for-crawlers-and-agents)
 explains why.
 
 ## Next steps
 
 - [Who can read your documentation](access.md): set a project's visibility,
   and the visibility of each version.
-- [TLS and certificates](tls.md): verify a custom domain, so a project that
+- [Domains and certificates](tls.md): verify a custom domain, so a project that
   uses it can be listed.
 - [Redirects, 404 pages and crawlers](redirects.md): control what crawlers see
   on each project's own domain.

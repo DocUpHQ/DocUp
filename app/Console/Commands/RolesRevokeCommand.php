@@ -38,7 +38,7 @@ final class RolesRevokeCommand extends Command
         {--project= : For a project role: the project, as organisation/project or UUID}
         {--as= : The e-mail of the person revoking it (required)}';
 
-    protected $description = 'Revoke a directly held role (§8.13.1)';
+    protected $description = 'Revoke a directly held role';
 
     /** Revoke a directly held role (§8.13.1). */
     public function handle(RoleGrants $grants, OrganisationContext $context): int

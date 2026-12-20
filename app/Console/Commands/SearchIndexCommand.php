@@ -61,7 +61,7 @@ final class SearchIndexCommand extends Command
         {--limit=0 : Stop after this many projects (0 means no limit)}';
 
     protected $description
-        = 'Index the default, stable and latest versions of every project for §8.16 search';
+        = 'Index the default, stable and latest versions of every project for search';
 
     /** Index the default, stable and latest versions of every project for §8.16 search. */
     public function handle(Indexer $indexer, SearchEngine $engine, OrganisationContext $context): int

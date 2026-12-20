@@ -26,7 +26,7 @@ final class PolicyCreateCommand extends Command
         {--network-only : Allow a rule to admit on network position alone (§8.12.11)}
         {--as= : The e-mail of the operator to record as the actor}';
 
-    protected $description = 'Give a project a reader policy (§8.12.9)';
+    protected $description = 'Give a project a reader policy';
 
     /** Give a project a reader policy (§8.12.9). */
     public function handle(ReaderPolicies $policies, OrganisationContext $context): int

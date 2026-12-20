@@ -37,7 +37,7 @@ final class AnalyticsRetentionCommand extends Command
     protected $signature = 'docup:analytics-retention
         {--json : Machine-readable output}';
 
-    protected $description = 'Purge expired analytics rollups and destroy rotated visitor salts (§8.17.3, §8.17.4)';
+    protected $description = 'Purge expired analytics rollups and destroy rotated visitor salts';
 
     /** Purge expired analytics rollups and destroy rotated visitor salts (§8.17.3, §8.17.4). */
     public function handle(AnalyticsRetention $retention): int

@@ -22,8 +22,8 @@ For the person who installs DocUp and keeps it running.
   and which page covers each task.
 - [Who can read your documentation](operator/docs/access.md): make a project
   public, private, or readable by some people only.
-- [TLS and certificates](operator/docs/tls.md): serve documentation over HTTPS
-  on your own domains.
+- [Domains and certificates](operator/docs/tls.md): serve a project on your own
+  domain, over HTTPS.
 - [Back up and restore](operator/docs/backup.md): protect an installation and
   bring it back.
 - [Upgrade DocUp](operator/docs/upgrading.md): move to a new release safely.

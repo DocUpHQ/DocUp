@@ -46,7 +46,7 @@ final class AuditExportCommand extends Command
         {--output= : Write to this file instead of stdout}
         {--no-anchors : Omit the anchor records}';
 
-    protected $description = 'Export the audit log as NDJSON (SPEC 8.22.1)';
+    protected $description = 'Export the audit log as NDJSON';
 
     /** Export the audit log as NDJSON (§8.22.1). */
     public function handle(AuditExporter $exporter): int

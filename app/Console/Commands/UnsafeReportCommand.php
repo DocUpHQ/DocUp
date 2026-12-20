@@ -37,7 +37,7 @@ final class UnsafeReportCommand extends Command
     protected $signature = 'docup:unsafe:report
         {--json : Machine-readable output}';
 
-    protected $description = 'Report the SPEC 20.4 unsafe-modes registry and audit any change of posture';
+    protected $description = 'Report the unsafe-modes registry and audit any change of posture';
 
     /** Report the §20.4 unsafe-modes registry and audit any change of posture. */
     public function handle(UnsafeModes $modes): int

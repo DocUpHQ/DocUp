@@ -42,7 +42,7 @@ final class RunnerCommand extends Command
         {--once : claim at most one job and exit, for tests and for `doctor`}
         {--max-jobs=0 : stop after this many jobs (0 means run until stopped)}';
 
-    protected $description = 'Run build containers from the spool (SPEC 8.5.13). Holds the runtime socket; holds no credentials.';
+    protected $description = 'Run build containers from the spool. Holds the runtime socket; holds no credentials.';
 
     /**
      * Run build containers from the spool (§8.5.13). Holds the runtime socket; holds no

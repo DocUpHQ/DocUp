@@ -47,7 +47,7 @@ final class EraseCommand extends Command
         {--now : With --confirm, erase here instead and print the full report}
         {--json : Machine-readable output}';
 
-    protected $description = 'Erase one subject\'s platform personal data, leaving the audit chain verifiable (SPEC 8.22.9)';
+    protected $description = 'Erase one subject\'s platform personal data, leaving the audit chain verifiable';
 
     /** Erase one subject's platform personal data, leaving the audit chain verifiable (§8.22.9). */
     public function handle(SubjectLookup $lookup, Erasures $erasures): int

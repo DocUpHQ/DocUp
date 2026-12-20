@@ -39,7 +39,7 @@ final class ImportCommand extends Command
         {--commit : Actually write. Without it nothing is kept}
         {--json : Machine-readable output}';
 
-    protected $description = 'Import a portable bundle with the SPEC 8.21.3 collision policy';
+    protected $description = 'Import a portable bundle, re-keying identifiers that are already taken';
 
     /** Import a portable bundle with the §8.21.3 collision policy. */
     public function handle(OrganisationContext $context, BundleImporter $importer): int

@@ -75,7 +75,7 @@ while it cannot send email.
 | `DOCUP_INGRESS_ADDRESSES` | The public addresses readers reach DocUp on. With them, DocUp gives authors A-record instructions for custom domains. | Empty |
 | `DOCUP_DNS_RESOLVERS` | The DNS-over-HTTPS resolvers DocUp asks when it checks DNS, as `label=url` pairs. | Cloudflare and Google |
 
-[TLS and certificates](tls.md) explains the three ways to provide
+[Domains and certificates](tls.md) explains the three ways to provide
 certificates.
 
 ## Building, storage and search

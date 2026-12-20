@@ -32,7 +32,7 @@ final class RestoreCommand extends Command
         {--force : Restore even when a pre-flight check fails}
         {--json : Machine-readable output}';
 
-    protected $description = 'Restore a SPEC 15.2 backup, pre-flight checks first';
+    protected $description = 'Restore a backup, pre-flight checks first';
 
     /** Restore a §15.2 backup, pre-flight checks first. */
     public function handle(Restore $restore): int

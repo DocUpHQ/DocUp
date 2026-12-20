@@ -49,7 +49,7 @@ final class PruneWebhookDeliveriesCommand extends Command
         {--dry-run : Report what would be removed without removing it}
         {--json : Machine-readable output}';
 
-    protected $description = 'Remove webhook deliveries past the SPEC 20.3 retention window';
+    protected $description = 'Remove webhook deliveries past their retention period';
 
     /** Remove webhook deliveries past the §20.3 retention window. */
     public function handle(OrganisationContext $context): int

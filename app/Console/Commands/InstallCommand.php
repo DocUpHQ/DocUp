@@ -51,7 +51,7 @@ final class InstallCommand extends Command
         {--admin-email= : Without a terminal: the first administrator\'s e-mail}
         {--admin-password-file= : Without a terminal: a file holding the password (/dev/stdin for a pipe)}';
 
-    protected $description = 'Prepare this installation for first use (SPEC 8.1.8)';
+    protected $description = 'Prepare this installation for first use';
 
     /** Prepare this installation for first use (§8.1.8). */
     public function handle(): int

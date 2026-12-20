@@ -35,7 +35,7 @@ final class ProjectsDeleteCommand extends Command
         {--as= : The e-mail of the person deleting it (required)}
         {--force : Do not ask for confirmation}';
 
-    protected $description = 'Delete a project: slug reserved, hostnames quarantined, certificates revoked, search purged (§8.2.8)';
+    protected $description = 'Delete a project: slug reserved, hostnames quarantined, certificates revoked, search purged';
 
     /**
      * Delete a project: slug reserved, hostnames quarantined, certificates revoked, search purged

@@ -25,7 +25,7 @@ final class ShareLinkListCommand extends Command
         {project : The project, as its UUID, organisation/project or slug}
         {--json : Machine-readable output}';
 
-    protected $description = 'List a project\'s share links and reader tokens (§8.12.16)';
+    protected $description = 'List a project\'s share links and reader tokens';
 
     /** List a project's share links and reader tokens (§8.12.16). */
     public function handle(ReaderCredentials $credentials, OrganisationContext $context): int

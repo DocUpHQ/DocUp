@@ -75,7 +75,7 @@ final class PurgeCommand extends Command
         {--dry-run : Report what would be destroyed without destroying it}
         {--json : Machine-readable output}';
 
-    protected $description = 'Hard-purge rows past the SPEC 8.22.6 recovery window, and sweep the SPEC 20.3 classes this job owns';
+    protected $description = 'Hard-purge deleted rows past their recovery window, and sweep the retention classes this job owns';
 
     /**
      * Hard-purge rows past the §8.22.6 recovery window, and sweep the §20.3 classes this job owns.

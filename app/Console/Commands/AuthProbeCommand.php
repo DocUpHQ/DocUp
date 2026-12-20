@@ -42,7 +42,7 @@ final class AuthProbeCommand extends Command
         {--json : Machine-readable output}
         {--check : Exit non-zero if any probe fails}';
 
-    protected $description = 'Probe authentication bindings and record the verdict (§8.12.19)';
+    protected $description = 'Probe authentication bindings and record the verdict';
 
     /** Probe authentication bindings and record the verdict (§8.12.19). */
     public function handle(Bindings $bindings, OrganisationContext $context): int

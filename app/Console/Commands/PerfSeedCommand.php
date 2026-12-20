@@ -55,7 +55,7 @@ final class PerfSeedCommand extends Command
         {--sections=500000 : Indexed search sections (§9.2 measures search at 500k)}
         {--fresh : Delete a previous seed of this command before seeding}';
 
-    protected $description = 'Seed §9.2\'s measurement scale: 500 projects, 10,000 versions, 2,000 domains';
+    protected $description = 'Seed the measurement scale: 500 projects, 10,000 versions, 2,000 domains';
 
     /**
      * Every seeded row carries this marker, so `--fresh` can remove exactly

@@ -36,7 +36,7 @@ final class KeysRotateCommand extends Command
         {--confirm : Actually re-wrap; without this the command reports what would change}
         {--json : Machine-readable output}';
 
-    protected $description = 'Re-wrap every sealed data key under the current APP_KEY (SPEC 15.2)';
+    protected $description = 'Re-wrap every sealed data key under the current APP_KEY';
 
     /** Re-wrap every sealed data key under the current APP_KEY (§15.2). */
     public function handle(): int

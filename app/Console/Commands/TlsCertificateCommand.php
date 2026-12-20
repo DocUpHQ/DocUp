@@ -55,7 +55,7 @@ final class TlsCertificateCommand extends Command
         {--key= : Path to the matching private key, for --source=upload}
         {--force : Issue even when the registrable domain is out of budget}';
 
-    protected $description = 'Obtain or import a certificate and serve it from the database (§8.10.14)';
+    protected $description = 'Obtain or import a certificate and serve it from the database';
 
     /** Obtain or import a certificate and serve it from the database (§8.10.14). */
     public function handle(

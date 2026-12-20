@@ -27,7 +27,7 @@ final class AuthDeleteCommand extends Command
         {binding : The binding UUID}
         {--as= : The e-mail of the operator to record as the actor}';
 
-    protected $description = 'Delete an authentication binding nothing depends on (§8.12.2)';
+    protected $description = 'Delete an authentication binding nothing depends on';
 
     /** Delete an authentication binding nothing depends on (§8.12.2). */
     public function handle(Bindings $bindings, OrganisationContext $context): int

@@ -44,7 +44,7 @@ final class PolicyRuleAddCommand extends Command
         {--as= : The e-mail of the operator to record as the actor}
         {--json : Machine-readable output}';
 
-    protected $description = 'Add a rule to a project\'s reader policy (§8.12.9)';
+    protected $description = 'Add a rule to a project\'s reader policy';
 
     /** Add a rule to a project's reader policy (§8.12.9). */
     public function handle(ReaderPolicies $policies, OrganisationContext $context): int

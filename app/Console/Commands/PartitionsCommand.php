@@ -67,7 +67,7 @@ final class PartitionsCommand extends Command
         {--dry-run : Report what it would do and change nothing}
         {--json : Machine-readable output}';
 
-    protected $description = 'Keep the partition horizon ahead of now, retire the audit log past retention, and alert when either cannot (SPEC 10.9, 8.22.1, 20.3)';
+    protected $description = 'Keep the partition horizon ahead of now, retire the audit log past retention, and alert when either cannot';
 
     /**
      * Keep the partition horizon ahead of now, retire the audit log past retention, and alert when

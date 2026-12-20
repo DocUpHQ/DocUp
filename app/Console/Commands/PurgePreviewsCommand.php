@@ -32,7 +32,7 @@ final class PurgePreviewsCommand extends Command
     protected $signature = 'docup:previews:purge
         {--json : Machine-readable output}';
 
-    protected $description = 'Discard the artifacts of previews closed more than 7 days ago (§8.20.4)';
+    protected $description = 'Discard the artifacts of previews closed more than 7 days ago';
 
     /** Discard the artifacts of previews closed more than 7 days ago (§8.20.4). */
     public function handle(PreviewPurge $purge): int

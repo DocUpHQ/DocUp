@@ -1,211 +1,241 @@
-# Redirects, 404s and crawler surfaces
+# Redirects, 404 pages and crawlers
 
-A documentation URL that somebody linked to is a promise. This page is how
-you keep it after a reorganisation, and what DocUp does when you have not.
+A documentation address that someone linked to is a promise. This page shows
+how to keep that promise after you reorganise, what DocUp does when no rule
+applies, and what DocUp tells search engines and AI agents.
 
-## The evaluation order
+## How DocUp answers a request
 
-Every request goes through the same eleven steps, in the same order, and
-nothing is skipped or reordered under load:
+DocUp handles every request in the same eleven steps, always in this order:
 
-1. ACME challenge escape — `/.well-known/acme-challenge/*`
-2. HTTP → HTTPS
-3. Host canonicalisation
+1. ACME certificate challenges, at `/.well-known/acme-challenge/`
+2. HTTP to HTTPS
+3. The canonical hostname
 4. Path normalisation
-5. Domain-mount resolution
-6. Version and path resolution
-7. Authorisation
-8. **Forced** redirect rules
-9. Implicit redirects — the ones composition generates
-10. The existence probe
-11. **Unforced** redirect rules, by position
+5. Which project and mount the address belongs to
+6. Which version and page it names
+7. Whether the reader may read it
+8. Your **forced** redirect rules
+9. Redirects that DocUp creates for itself, such as for a moved mount
+10. Whether the page exists
+11. Your **unforced** redirect rules, in order
 
-Steps 8 and 11 are both your rules. The difference is the existence probe
-between them, and it is the only thing you need to understand about redirect
-rules to use them well:
+Steps 8 and 11 are both your rules. The difference between them is step 10:
 
-- A **forced** rule fires even when the path names a page that still exists.
-  It is how you retire a page your generator keeps emitting.
-- An **unforced** rule fires only once the path has been shown to name
-  nothing. It is how you catch inbound links to pages that were removed.
+- **A forced rule** applies even when the address names a page that still
+  exists. Use one to retire a page your generator still produces.
+- **An unforced rule** applies only when the address names nothing. Use one to
+  catch links to pages you removed.
 
-If you are unsure, leave a rule unforced. A forced rule with a pattern that
-is wider than you meant will shadow a page that works.
+If you are not sure, leave a rule unforced. A forced rule whose pattern is
+wider than you meant hides a page that works.
 
-## The six rule types
+## Add a redirect rule
+
+Redirect rules are managed through the API, with a token that has
+`project.update`. This rule sends one moved page to its new address:
+
+```bash
+curl -s -X POST https://docup.example.com/api/v3/projects/$PROJECT/redirects \
+  -H "Authorization: Bearer $DOCUP_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"kind":"exact","from":"/en/v2/old.html","to":"/en/v2/new.html"}'
+```
+
+The request takes these fields:
+
+- **`kind`**: the rule type, from [the table of rule types](#rule-types).
+- **`from`** and **`to`**: the pattern and the target.
+- **`status`**: `301`, `302`, `307` or `308`. The default is `301`.
+- **`forced`**: `true` for a forced rule. The default is `false`.
+- **`position`**: where the rule sits among the project's rules. Rules are
+  checked in order.
+
+`GET /api/v3/projects/$PROJECT/redirects` lists a project's rules. To change a
+rule's pattern, delete it with `DELETE /api/v3/projects/$PROJECT/redirects/$RULE`
+and add it again: DocUp checks the whole rule set for loops each time you add
+one.
+
+## Rule types
 
 | Type | Use it when | Pattern | Target |
 |---|---|---|---|
-| `exact` | one page moved | `/en/v2/old.html` | `/en/v2/new.html` |
-| `prefix` | a section moved | `/en/v2/guide/:splat` | `/en/v2/handbook/:splat` |
-| `version_agnostic` | a page moved in **every** version | `/api/old.html` | `/reference/new.html` |
-| `clean_url` | you switched to directory URLs | a scope, e.g. `/en/v2/` | computed |
-| `html_extension` | you switched away from them | a scope | computed |
-| `regex` | nothing above fits | a PCRE pattern | `$1`-style references |
+| `exact` | One page moved | `/en/v2/old.html` | `/en/v2/new.html` |
+| `prefix` | A section moved | `/en/v2/guide/:splat` | `/en/v2/handbook/:splat` |
+| `version_agnostic` | A page moved in every version | `/api/old.html` | `/reference/new.html` |
+| `clean_url` | You switched to addresses without `.html` | A scope, such as `/en/v2/` | Worked out by DocUp |
+| `html_extension` | You switched back to `.html` addresses | A scope | Worked out by DocUp |
+| `regex` | Nothing else fits | A PCRE pattern | A target with `$1`-style references |
 
-`version_agnostic` is the one worth reaching for first when a page moved: it
-is written without the language and version segments, and DocUp supplies
-whatever the request carried. One rule covers every version you have and
-every version you will add.
+When a page moves, reach for `version_agnostic` first. Its pattern leaves out
+the language and the version, and DocUp fills in whatever the request had. One
+rule covers every version you have now and every version you add later.
 
-### Patterns are relative to the mount
+Three more rules apply to every type:
 
-Write `/en/v2/guide/install.html`, not
-`/docs/handbook/en/v2/guide/install.html`. Your rules do not know where the
-project is mounted, which is deliberate: the mount can move and your rules
-survive it.
+- **Write patterns from the project's own address.** Write
+  `/en/v2/guide/install.html`, not `/docs/handbook/en/v2/guide/install.html`.
+  Your rules then keep working if the project moves.
+- **Use `307` or `308` for an API endpoint.** They keep the request's method
+  and body, where `301` and `302` allow a client to turn a POST into a GET.
+- **A target must be on this site, or on a domain your organisation has
+  verified.** Write a path that starts with `/`, or a full address on a
+  verified domain. DocUp refuses any other target, because a redirect to a
+  host you do not control would be an open redirect on a domain your readers
+  trust.
 
-### Status codes
+## Why a rule is refused
 
-301, 302, 307 and 308. Reach for **307 or 308** if the URL is an API
-endpoint rather than a page: they preserve the request method and body,
-where 301 and 302 are permitted to turn a POST into a GET.
-
-### Targets
-
-A target must be a root-relative path on this origin, **or** an absolute URL
-on a hostname your organisation has verified. An absolute target to anything
-else is refused when you save it — a redirect rule pointing at a host you do
-not control is an open redirect on a domain your readers trust.
-
-## What is refused when you save a rule
+DocUp checks a rule when you add it:
 
 | Refusal | Why |
 |---|---|
-| `redirect.cycle_detected` | your rules would form a loop |
-| `redirect.self_redirect` | the pattern and the target are the same path |
-| `redirect.splat_missing` | a `:splat` pattern with a target that discards it sends a whole section to one page |
-| `redirect.target_not_proven` | an absolute target to a hostname you have not verified |
-| `redirect.status_refused` | not 301, 302, 307 or 308 |
-| `redirect.regex_nested_quantifier` | a pattern like `(a+)+`, which backtracks exponentially |
-| `redirect.regex_too_long` | over 255 bytes |
+| `redirect.cycle_detected` | Your rules would form a loop. |
+| `redirect.self_redirect` | The pattern and the target are the same path. |
+| `redirect.splat_missing` | A `:splat` pattern's target drops `:splat`, so a whole section would go to one page. |
+| `redirect.target_not_proven` | The target is on a domain your organisation has not verified. |
+| `redirect.status_refused` | The status is not `301`, `302`, `307` or `308`. |
+| `redirect.regex_nested_quantifier` | The pattern has a nested quantifier, such as `(a+)+`, which can take exponential time. |
+| `redirect.regex_too_long` | The pattern is over 255 bytes. |
 
-Cycle detection runs over the literal rules you wrote. It cannot see a loop
-formed by a `prefix` rule pointing under its own pattern, because that is a
-template rather than a path — so there is also a **runtime hop cap of four**.
-A chain longer than that answers 404 rather than looping.
+The loop check works on the paths you wrote. It cannot see a loop that a
+`prefix` rule makes by pointing inside its own pattern, so DocUp also follows
+at most four redirects for one request. A longer chain answers with a 404
+page rather than looping.
 
-## Regular expressions are contained, deliberately
+## Regular expressions are limited
 
-Six controls, and you may hit any of them:
+Six limits apply to `regex` rules:
 
-- patterns are capped at 255 bytes;
-- a nested quantifier is refused by shape, before it ever runs;
-- the pattern must compile;
-- PCRE is given a lowered backtracking budget;
-- at most **20** regex rules are evaluated per request;
-- the operator can turn regex rules off for the whole installation.
+- A pattern is at most 255 bytes.
+- A pattern with a nested quantifier is refused before it ever runs.
+- The pattern must compile.
+- PCRE gets a lower backtracking budget than usual.
+- DocUp checks at most **20** regex rules for one request.
+- The operator can turn regex rules off for the whole installation, with
+  `DOCUP_REDIRECT_REGEX=false`.
 
-The evaluation cap is a fixed count and not a time budget, on purpose. A
-rule that fires on a quiet morning and not under load is a rule whose
-behaviour you cannot reproduce — so DocUp would rather be predictably
-limited than unpredictably fast.
+The limit of 20 is a fixed count, not a time limit, so a rule behaves the
+same on a quiet morning and under heavy load.
 
-Patterns are anchored at both ends. `/guide/.*` does not match
+Patterns must match the whole path: `/guide/.*` does not match
 `/not-the-guide/page.html`.
 
 ## Twelve worked cases
 
-Each of these is asserted by the test suite, against the rule set below the
-table. The table is generated from the same source the tests use, so it
-cannot drift from the behaviour.
+A test checks each of these cases against the rules below, and this table is
+generated from the same cases, so the two cannot disagree.
 
-Rules, in order: a forced `exact` at position 1; `prefix` at 2;
-`version_agnostic` at 3; `clean_url` at 4; `exact` (307) at 5; `regex` at 6;
-`exact` (308) at 7; and a two-link chain at 8 and 9.
+The rules, in order, are: a forced `exact` rule at position 1, a `prefix`
+rule at 2, a `version_agnostic` rule at 3, a `clean_url` rule at 4, an `exact`
+rule with status 307 at 5, a `regex` rule at 6, an `exact` rule with status
+308 at 7, and a chain of two `exact` rules at 8 and 9.
 
 <!-- BEGIN GENERATED: url-cases -->
 
-| # | Clause | Request | Status | `Location` | Rule | Why |
+| # | Case | Request | Status | `Location` | Rule | Why |
 |---|---|---|---|---|---|---|
-| 1 | §8.11.1 forced | `/en/v2/retired.html` | 301 | `/en/v2/replacement.html` | `exact#1` | A forced rule fires before the existence probe, so it retires a page the generator still emits. |
-| 2 | §8.11.2 prefix | `/en/v2/guide/install.html` | 301 | `/en/v2/handbook/install.html` | `prefix#2` | The remainder after the prefix is substituted for `:splat`. |
-| 3 | §8.11.2 prefix | `/en/v2/guide/` | 301 | `/en/v2/handbook/` | `prefix#2` | An empty remainder still matches: a section that moved moved its index too. |
-| 4 | §8.11.2 version-agnostic | `/en/v2/api/old.html` | 301 | `/en/v2/reference/new.html` | `version_agnostic#3` | The rule names neither language nor version; the engine re-attaches what the request carried. |
-| 5 | §8.11.2 version-agnostic | `/ja/v9/api/old.html` | 301 | `/ja/v9/reference/new.html` | `version_agnostic#3` | The same single rule covers a language and a version that did not exist when it was written. |
-| 6 | §8.11.2 clean URL | `/en/v2/tutorials/first.html` | 301 | `/en/v2/tutorials/first/` | `clean_url#4` | The target is computed, not written; the rule supplies only the scope. |
-| 7 | §8.11.2 clean URL | `/en/v2/tutorials/index.html` | 301 | `/en/v2/tutorials/` | `clean_url#4` | An index becomes its directory, not `…/index/`. Getting this wrong 404s every section root. |
-| 8 | §8.11.2 status 307 | `/en/v2/hooks/receive` | 307 | `/en/v2/webhooks/receive` | `exact#5` | Method and body preserved. Read the Docs has only 301/302 and cannot express this. |
-| 9 | §8.11.2 status 308 | `/en/v2/upload` | 308 | `/en/v2/uploads/` | `exact#7` | Permanent and method-preserving: the pair 301 cannot give. |
-| 10 | §8.11.2 regex | `/en/v2/rfc-42.html` | 302 | `/en/v2/proposals/42/` | `regex#6` | A back-reference in the target. Contained by all six of §8.11.4's controls. |
-| 11 | §8.11.3 chain | `/en/v2/a.html` | 301 | `/en/v2/c.html` | `exact#9` | Two hops followed server-side, so the reader gets one redirect rather than two round trips. |
-| 12 | §8.11.5 absence | `/en/v2/never-existed.html` | 404 | — | — | No rule matches, so the 404 chain answers. A rule set is not a catch-all. |
+| 1 | Forced | `/en/v2/retired.html` | 301 | `/en/v2/replacement.html` | `exact#1` | A forced rule fires before the existence probe, so it retires a page the generator still emits. |
+| 2 | Prefix | `/en/v2/guide/install.html` | 301 | `/en/v2/handbook/install.html` | `prefix#2` | The remainder after the prefix is substituted for `:splat`. |
+| 3 | Prefix | `/en/v2/guide/` | 301 | `/en/v2/handbook/` | `prefix#2` | An empty remainder still matches: a section that moved moved its index too. |
+| 4 | Version-agnostic | `/en/v2/api/old.html` | 301 | `/en/v2/reference/new.html` | `version_agnostic#3` | The rule names neither language nor version; the engine re-attaches what the request carried. |
+| 5 | Version-agnostic | `/ja/v9/api/old.html` | 301 | `/ja/v9/reference/new.html` | `version_agnostic#3` | The same single rule covers a language and a version that did not exist when it was written. |
+| 6 | Clean URL | `/en/v2/tutorials/first.html` | 301 | `/en/v2/tutorials/first/` | `clean_url#4` | The target is computed, not written; the rule supplies only the scope. |
+| 7 | Clean URL | `/en/v2/tutorials/index.html` | 301 | `/en/v2/tutorials/` | `clean_url#4` | An index becomes its directory, not `…/index/`. Getting this wrong 404s every section root. |
+| 8 | Status 307 | `/en/v2/hooks/receive` | 307 | `/en/v2/webhooks/receive` | `exact#5` | Method and body preserved. Read the Docs has only 301/302 and cannot express this. |
+| 9 | Status 308 | `/en/v2/upload` | 308 | `/en/v2/uploads/` | `exact#7` | Permanent and method-preserving: the pair 301 cannot give. |
+| 10 | Regex | `/en/v2/rfc-42.html` | 302 | `/en/v2/proposals/42/` | `regex#6` | A back-reference in the target. Contained by all six limits on regular expressions. |
+| 11 | Chain | `/en/v2/a.html` | 301 | `/en/v2/c.html` | `exact#9` | Two hops followed server-side, so the reader gets one redirect rather than two round trips. |
+| 12 | Absence | `/en/v2/never-existed.html` | 404 | — | — | No rule matches, so the 404 chain answers. A rule set is not a catch-all. |
 
 <!-- END GENERATED: url-cases -->
 
-## When nothing matches: the 404 chain
+## When nothing matches
 
-1. `{path}/index.html` — a 302 to the slash form
-2. your ordered redirect rules
-3. the matched mount's own `404.html`
-4. the primary mount's
-5. the default version's
-6. DocUp's built-in page
+When no page and no rule matches, DocUp tries these in order:
+
+1. `{path}/index.html`, with a 302 redirect to the address with a slash
+2. Your redirect rules, in order
+3. The `404.html` page of the mount the address belongs to
+4. The primary mount's `404.html`
+5. The default version's `404.html`
+6. DocUp's own 404 page
 
 ### Why your `404.html` is sometimes skipped
 
-A 404 page is served for a URL that does not exist, at a depth nobody chose
-— so it cannot use relative asset paths, and every generator therefore emits
-root-absolute ones. MkDocs Material puts all eight of its root-absolute
-references in that one file.
+A 404 page can be served at any depth of address, so generators write it with
+addresses that start at the root, such as `/css/main.css`. MkDocs Material's
+404 page has eight of them.
 
-Those references are correct when your project is at the root of its host
-and wrong the moment it is at `/docs/`, where `/css/main.css` belongs to
-whatever is at the root instead. DocUp records at ingest whether your
-`404.html` contains root-absolute references, and **skips it** when the
-project is served under a path prefix or a component mount — falling through
-to its own page rather than serving yours without styling.
+Those addresses are right when your project is at the root of its host, and
+wrong when it is served under a path, such as `/docs/`: `/css/main.css` then
+belongs to whatever is at the root. DocUp notes whether your `404.html` uses
+root addresses when it receives the build. Under a path or a mount, it skips
+such a page and shows its own, rather than show yours without its styles.
 
-If you want your own 404 page under a prefix, emit it with no root-absolute
-references.
+To use your own 404 page under a path, build it with no root addresses.
 
-### 404s are cached, and bursts are limited
+### 404 pages are cached, and bursts are limited
 
-A 404 about something that genuinely does not exist is cacheable at the edge
-for a short time. A 404 that is hiding something private is not, and never
-will be.
+A shared cache at the edge can keep a 404 page for a short time when the page
+really does not exist. DocUp never lets a cache keep a 404 page that stands in
+for something private.
 
-A source producing more than sixty 404s a minute is held off for a period
-that doubles each time it happens, up to an hour. Ordinary readers with
+A source that causes more than 60 404 pages in a minute is held off, for a
+time that doubles each time it happens, up to an hour. Readers with a few
 stale bookmarks are never affected.
 
-## Crawler and agent surfaces
+## Files for crawlers and agents
 
-Four files are generated per domain mount, and rewritten whenever you publish
-and whenever who may read the project changes — its visibility, a version's
-visibility, or a reader policy rule:
+DocUp writes four files for each domain a project is served on, and writes
+them again when you publish, and when who can read the project changes:
 
 | File | What it is |
 |---|---|
-| `robots.txt` | crawl policy, with a `Sitemap:` line |
-| `sitemap.xml` | every listed, published, public version and page, with `hreflang` |
-| `llms.txt` | an index of the navigation tree, for agents |
-| `llms-full.txt` | the same index plus the Markdown your generator emitted |
+| `robots.txt` | The crawl rules, with a `Sitemap:` line |
+| `sitemap.xml` | Every listed, published, public version and page, with `hreflang` |
+| `llms.txt` | An index of the project's menu, for AI agents |
+| `llms-full.txt` | The same index, with the Markdown your generator produced |
 
-**A file your build ships always wins.** If your generator emits a
-`robots.txt`, that is what is served and DocUp's generated one is never
-consulted.
+Four rules decide what these files say:
 
-**Only your canonical domain is indexable.** Every other verified domain
-serves the same documentation with `Disallow: /` and `X-Robots-Tag:
-noindex`, because the content is genuinely reachable at several hostnames and
-a crawler should index it once.
+- **A file your build ships wins.** If your generator produces a `robots.txt`,
+  DocUp serves it and never uses its own.
+- **Only the project's main domain can be indexed.** Every other verified
+  domain serves the same pages with `Disallow: /` and
+  `X-Robots-Tag: noindex`, so that a search engine indexes the pages once.
+- **Hidden versions are left out of the sitemap.** A version that is hidden
+  from lists still answers at its own address, and a sitemap that listed it
+  would undo the point of hiding it.
+- **A file written before an access change is never served.** The files list
+  what an anonymous visitor can read, so a file written before a project was
+  made private would list pages nobody can now read. Until DocUp has written
+  the files again, `sitemap.xml`, `llms.txt` and `llms-full.txt` answer with a
+  404 page, and `robots.txt` serves default rules with no `Sitemap:` line. If
+  writing them fails, they stay that way until the next publish, or until you
+  run `php artisan docup:generated-files`.
 
-**Hidden versions are omitted from the sitemap.** A version with `listed` off
-still answers by direct URL — that is what the axis is for — and a sitemap
-listing it would undo the point.
+!!! warning "Never put a robots.txt file in public/"
 
-**A copy built before an access change is never served.** The files list what
-an anonymous visitor may read, so one built before a project was made private
-lists pages nobody may now see. Until the rewrite after the change has
-finished, `sitemap.xml`, `llms.txt` and `llms-full.txt` answer 404 and
-`robots.txt` serves its default rules, with no `Sitemap:` line. If the rewrite
-fails, that is how they stay until the next publish, or until you run
-`php artisan docup:generated-files`.
+    🛑 The web server serves a file in the application's `public/` directory
+    before DocUp runs. One `robots.txt` there would answer for every host of
+    the installation, and replace the file DocUp works out for each host:
+    the only one that knows whether a host is a project's main domain, a
+    second domain or a preview. A test fails DocUp's own build if
+    `robots.txt`, `sitemap.xml`, `llms.txt` or `llms-full.txt` appears in
+    `public/`. To change a project's crawl rules, ship the file from your
+    build.
 
-### `.md` siblings
+### Markdown copies of your pages
 
-DocUp serves the Markdown files **your generator emitted**, beside the HTML.
-It does not convert HTML to Markdown at request time and never will: the
-result would be DocUp's reconstruction of your document rather than your
-document, and an agent quoting it would be quoting the reconstruction.
+DocUp serves the Markdown files your generator produced, beside the HTML. It
+does not convert HTML to Markdown when a request arrives, and never will: an
+agent would then quote DocUp's reconstruction of your page, rather than your
+page.
+
+## Next steps
+
+- [The public project index](project-index.md): the list of public projects
+  at the root of the documentation apex.
+- [Composition modes](composition.md): how mounts decide which build answers
+  an address.
+- [Monitoring](monitoring.md): the 404 and penalty metrics to alert on.

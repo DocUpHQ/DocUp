@@ -33,7 +33,7 @@ For a real installation, you also need:
   such as `*.docs.example.net`.
 - **A wildcard certificate** for the documentation and preview apexes, and a
   certificate for the dashboard. DocUp obtains certificates for custom
-  domains, but not for these. [TLS and certificates](tls.md) explains why.
+  domains, but not for these. [Domains and certificates](tls.md) explains why.
 - **Ports 80 and 443** open to the internet, so that certificates can be
   issued and readers can connect.
 
@@ -404,7 +404,7 @@ which means the clock has gone backwards since that entry was written.
 
 - [Publish your first project](first-project.md): create a project and
   publish a page in a few minutes.
-- [TLS and certificates](tls.md): set up HTTPS for a real installation.
+- [Domains and certificates](tls.md): set up HTTPS for a real installation.
 - [Back up and restore](backup.md): schedule backups before you rely on the
   installation.
 - [Configuration reference](configuration.md): every setting in `.env`.

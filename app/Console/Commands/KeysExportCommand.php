@@ -43,7 +43,7 @@ final class KeysExportCommand extends Command
         {--force : Overwrite an existing file at --out}
         {--json : Machine-readable output}';
 
-    protected $description = 'Export the operator-held keys for escrow (SPEC 15.2)';
+    protected $description = 'Export the operator-held keys for escrow';
 
     /** The escrow file's format, so a reader in five years knows what it is. */
     private const string FORMAT = 'docup.keys/1';

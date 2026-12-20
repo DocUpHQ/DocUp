@@ -30,7 +30,7 @@ final class RolesListCommand extends Command
         {--organisation= : Only this organisation\'s grants (and the installation\'s), by UUID or slug}
         {--json : Machine-readable output}';
 
-    protected $description = 'List role assignments (§8.13.1)';
+    protected $description = 'List role assignments';
 
     /** List role assignments (§8.13.1). */
     public function handle(RoleGrants $grants, SeparationOfDuty $duty, OrganisationContext $context): int

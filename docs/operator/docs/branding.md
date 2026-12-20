@@ -74,10 +74,10 @@ designed and a dark scheme nobody checked.
 | `asset.social.card` | asset | a `social_card` asset id | installation → mount | _none until uploaded_ |
 
 - `brand.name` — The wordmark, used wherever no logo asset is set and as the logo’s alt text.
-- `asset.logo` — The light-scheme logo. Rendered via `<img src>` from the asset host (§8.14.11).
+- `asset.logo` — The light-scheme logo. Rendered via `<img src>` from the asset host.
 - `asset.logo.dark` — The dark-scheme logo. Falls back to `asset.logo` when unset.
 - `asset.favicon` — The favicon, re-encoded to PNG at ingest.
-- `asset.social.card` — The Open Graph and social card image (§8.14.7).
+- `asset.social.card` — The Open Graph and social card image.
 
 ### Surfaces
 
@@ -95,7 +95,7 @@ designed and a dark scheme nobody checked.
 - `color.surface.sunken` — Wells and inset regions.
 - `color.border.subtle` — Dividers that separate without being seen.
 - `color.border.strong` — Control outlines. Judged as a non-text pair at WCAG 1.4.11’s 3:1.
-- `color.focus.ring` — 🛑 The focus indicator. §9.5’s WCAG 2.2 AA posture makes this a requirement, not a preference.
+- `color.focus.ring` — 🛑 The focus indicator. DocUp meets WCAG 2.2 AA, so a visible focus indicator is a requirement, not a preference.
 
 ### Text
 
@@ -150,7 +150,7 @@ designed and a dark scheme nobody checked.
 | `font.weight.heading` | count | an integer in the token's range (100–900) | installation → mount | `650` |
 | `font.line-height.body` | ratio | a plain decimal in the token's range, no unit (1–2.5) | installation → mount | `1.6` |
 
-- `font.body` — Body text. 🛑 Catalogue names or `asset:<id>` only — DocUp never fetches a remote font (§8.14.2).
+- `font.body` — Body text. 🛑 Catalogue names or `asset:<id>` only — DocUp never fetches a remote font.
 - `font.heading` — Headings.
 - `font.mono` — Code and identifiers.
 - `font.size.root` — The root font size every `rem` is relative to.
@@ -186,8 +186,8 @@ designed and a dark scheme nobody checked.
 - `layout.sidebar.width` — The navigation column’s width.
 - `chrome.header.style` — How the header separates from the page.
 - `chrome.header.sticky` — Whether the header stays on screen while the reader scrolls.
-- `chrome.sidebar.position` — 🛑 `start`/`end`, not left/right, because §9.5 requires RTL and the sides swap.
-- `chrome.footer.style` — How the footer separates from the page (§8.14.7).
+- `chrome.sidebar.position` — 🛑 `start` or `end`, not left or right, because the sides swap in a right-to-left language.
+- `chrome.footer.style` — How the footer separates from the page.
 
 ### Scheme and behaviour
 
@@ -199,10 +199,10 @@ designed and a dark scheme nobody checked.
 | `banner.text` | text | plain text to the token's length; no angle brackets, control characters or bidi overrides (≤ 160 characters) | installation → version | _unset_ |
 | `banner.tone` | option | `notice` / `warning` / `danger` | installation → version | `notice` |
 
-- `scheme.default` — 🛑 One of the two things §8.14.1 lets a **version** set. Reconciled with `prefers-color-scheme` per §8.15.8.
+- `scheme.default` — 🛑 One of the two tokens a **version** can set. DocUp reconciles it with the reader’s `prefers-color-scheme` setting.
 - `scheme.toggle` — Whether chrome offers the reader a scheme switch.
-- `motion.allow` — False suppresses chrome animation for every reader. `prefers-reduced-motion` is honoured regardless (§8.15.8).
-- `banner.text` — 🛑 The other thing §8.14.1 lets a version set. Plain text; §8.14.3’s inline allowlist is for the announcement, not here.
+- `motion.allow` — False suppresses chrome animation for every reader. `prefers-reduced-motion` is honoured regardless.
+- `banner.text` — 🛑 The other token a version can set. Plain text: the formatting an announcement allows does not apply here.
 - `banner.tone` — Which state colour the banner takes.
 
 ### Security
@@ -211,9 +211,9 @@ designed and a dark scheme nobody checked.
 |---|---|---|---|---|
 | `security.frame-ancestors` | origin_list | `'self'`, `'none'` or `https://` origins; never a wildcard | installation → project | `'self'` |
 
-- `security.frame-ancestors` — 🛑 §8.14.16: per project, an explicit allowlist, never a wildcard. **Enforced** as the `frame-ancestors` directive of §8.14.15’s documentation Content-Security-Policy, on every file the project serves, HTML or not. A published change takes effect on the next request, with no rebuild.
+- `security.frame-ancestors` — 🛑 Per project, an explicit allowlist, never a wildcard. **Enforced** as the `frame-ancestors` directive of the documentation Content-Security-Policy, on every file the project serves, HTML or not. A published change takes effect on the next request, with no rebuild.
 
-**45 tokens.** §8.14.1 budgets "roughly 45", and `BrandingArchitectureTest` asserts the count — so a forty-sixth is a decision somebody makes rather than one that happens. Every token is a row in this table, a value the contrast gate may have to reason about, and a property a migrating theme has to find a counterpart for.
+**45 tokens.** A test holds the count, so adding one is a deliberate decision. Every token is a row in this table, a value the contrast check may have to judge, and a property a theme moved from elsewhere has to find a match for.
 
 <!-- END GENERATED: token-table -->
 

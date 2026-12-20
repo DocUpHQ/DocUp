@@ -41,7 +41,7 @@ final class TlsAccountCommand extends Command
         {--contact= : An address the CA may mail about expiry and policy}
         {--kind=public : public or internal (§8.10.14)}';
 
-    protected $description = 'Register an ACME account and seal its key (§8.10.14, §8.10.15)';
+    protected $description = 'Register an ACME account and seal its key';
 
     /** Register an ACME account and seal its key (§8.10.14, §8.10.15). */
     public function handle(EnvelopeCipher $cipher): int

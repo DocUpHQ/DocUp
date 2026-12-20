@@ -330,7 +330,7 @@ quickly it takes effect.
 
 <!-- BEGIN GENERATED: deprovisioning-latency -->
 
-A deprovisioned reader stops being able to read within 10 minutes at enforcement Tier A or B — the grant they already hold, since their sessions are revoked at once and cannot mint another. At Tier C the bound is unstated, because Tier C is refused without an epoch feed (§8.12.13). Were sessions left to expire instead of being revoked, it would be 24 hours.
+A deprovisioned reader stops being able to read within 10 minutes at enforcement Tier A or B — the grant they already hold, since their sessions are revoked at once and cannot mint another. At Tier C the bound is unstated, because Tier C is refused without an epoch feed. Were sessions left to expire instead of being revoked, it would be 24 hours.
 
 <!-- END GENERATED: deprovisioning-latency -->
 

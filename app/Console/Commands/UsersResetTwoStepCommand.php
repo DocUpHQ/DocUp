@@ -32,7 +32,7 @@ final class UsersResetTwoStepCommand extends Command
         {email : Whose two-step sign-in is removed}
         {--confirm : Actually remove it; without this the command reports what would change}';
 
-    protected $description = 'Remove an account\'s two-step sign-in so its owner can set it up again (SPEC 8.13.4)';
+    protected $description = 'Remove an account\'s two-step sign-in so its owner can set it up again';
 
     /** Remove an account's two-step sign-in so its owner can set it up again (§8.13.4). */
     public function handle(): int

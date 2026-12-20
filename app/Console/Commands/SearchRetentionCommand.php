@@ -32,7 +32,7 @@ final class SearchRetentionCommand extends Command
         {--optimize : Run OPTIMIZE TABLE on search_documents. It LOCKS: maintenance window only (§10.9)}
         {--json : Machine-readable output}';
 
-    protected $description = 'Sweep orphaned search document generations and report reclaimable space (§8.16.11)';
+    protected $description = 'Sweep orphaned search document generations and report reclaimable space';
 
     /** Sweep orphaned search document generations and report reclaimable space (§8.16.11). */
     public function handle(SearchRetention $retention): int

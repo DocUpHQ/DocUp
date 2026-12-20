@@ -93,9 +93,9 @@ final readonly class ReadTheDocsMapping
             self::covered(
                 '--readthedocs-flyout-header-font-size',
                 'Flyout',
-                'DocUp has no separate flyout header. §8.14.1 confines type scale to '
-                .'`font.size.root` and a weight token, so a second size would be a '
-                .'forty-sixth token with nothing to justify it.',
+                'DocUp has no separate flyout header. Type size comes from '
+                .'`font.size.root` and a weight token alone, so a second size would be a '
+                .'new token with nothing to justify it.',
             ),
             self::mapped('--readthedocs-flyout-item-link-color', 'Flyout', 'color.text.link', 'Every link in chrome.'),
             self::mapped('--readthedocs-flyout-link-color', 'Flyout', 'color.text.link', 'The same token: DocUp does not distinguish an item link from a section link.'),
@@ -111,8 +111,8 @@ final readonly class ReadTheDocsMapping
                 '--readthedocs-notification-background-color',
                 'Notifications',
                 'color.surface.sunken',
-                '§8.15.6\'s banners sit on the sunken surface, which is what '
-                .'distinguishes them from the header bar above.',
+                'DocUp\'s banners sit on the sunken surface, which is what '
+                .'distinguishes them from the header bar.',
             ),
             self::mapped('--readthedocs-notification-color', 'Notifications', 'color.text.primary', 'Banner text.'),
             self::mapped('--readthedocs-notification-font-family', 'Notifications', 'font.body', 'One body family.'),
@@ -122,17 +122,17 @@ final readonly class ReadTheDocsMapping
                 '--readthedocs-notification-title-background-color',
                 'Notifications',
                 'banner.tone',
-                '🛑 **Not a colour in DocUp.** §8.14.1 makes the banner\'s emphasis a '
+                '🛑 **Not a colour in DocUp.** The banner\'s emphasis is a '
                 .'**tone** — `notice`, `warning` or `danger` — which selects '
                 .'`color.state.*`. A tenant choosing an arbitrary colour could make a '
-                .'pull-request build look like a release, which §8.15.6\'s `BannerKind` '
-                .'refuses by fixing the tone per kind.',
+                .'pull-request build look like a release, so DocUp fixes the tone for '
+                .'each kind of banner.',
             ),
             self::mapped('--readthedocs-notification-title-color', 'Notifications', 'color.text.primary', 'See the row above: the tone decides the accent, not the text.'),
             self::covered(
                 '--readthedocs-notification-toast-font-size',
                 'Notifications',
-                'DocUp renders no toast. §8.15.6\'s banners are in the document flow at '
+                'DocUp renders no toast. Its banners are in the document flow at '
                 .'the top of the page, because a floating toast over third-party '
                 .'documentation covers content the reader came for.',
             ),
@@ -156,8 +156,8 @@ final readonly class ReadTheDocsMapping
                 '--readthedocs-search-result-section-highlight-color',
                 'Search',
                 'color.brand.accent',
-                'The matched term. §8.14.5 judges the accent against both surfaces, so '
-                .'a highlight is legible by the same gate that judges everything else.',
+                'The matched term. The contrast check judges the accent against both '
+                .'surfaces, so a highlight is legible by the same rule as everything else.',
             ),
             self::mapped('--readthedocs-search-result-section-border-color', 'Search', 'color.border.subtle', 'Between results.'),
             self::mapped('--readthedocs-search-backdrop-color', 'Search', 'color.surface.sunken', 'DocUp derives the backdrop from the sunken surface at reduced opacity.'),
@@ -170,8 +170,8 @@ final readonly class ReadTheDocsMapping
             self::covered(
                 '--readthedocs-search-footer-background-color',
                 'Search',
-                'DocUp\'s search modal has no footer: the keyboard hints §8.15.8 requires '
-                .'are announced through the live region rather than printed in a bar.',
+                'DocUp\'s search modal has no footer: its keyboard hints are announced '
+                .'through the live region rather than printed in a bar.',
             ),
             self::covered('--readthedocs-search-footer-code-background-color', 'Search', 'See the row above — no footer, so no key legend to style.'),
             self::covered('--readthedocs-search-footer-code-border-color', 'Search', 'See the row above.'),

@@ -73,7 +73,7 @@ final class PerfMeasureCommand extends Command
         {--warmup=200 : Samples discarded before measuring}
         {--json : Emit the figures as JSON}';
 
-    protected $description = 'Measure §9.2\'s resolution, authorisation, search, manifest and permission budgets at seeded scale';
+    protected $description = 'Measure the resolution, authorisation, search, manifest and permission budgets at seeded scale';
 
     /**
      * §9.2's budgets, in seconds, keyed by the label this command prints.

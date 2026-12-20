@@ -46,7 +46,7 @@ off.
   and control what search engines and AI crawlers see.
 - [The public project index](project-index.md): the list of public projects
   that DocUp shows at the documentation apex.
-- [TLS and certificates](tls.md): serve every domain over HTTPS, with
+- [Domains and certificates](tls.md): serve a project on its own domain, with
   certificates DocUp obtains or ones you bring.
 - [Migrate to and from DocUp](migrating.md): import projects from Read the
   Docs, move a project between installations, or leave.

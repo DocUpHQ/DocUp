@@ -33,7 +33,7 @@ final class DoctorCommand extends Command
 {
     protected $signature = 'docup:doctor {--json : Machine-readable output}';
 
-    protected $description = 'Check this installation for misconfiguration (SPEC 8.1.9)';
+    protected $description = 'Check this installation for misconfiguration';
 
     /**
      * Runs every check, then prints the findings as a table or as JSON.
