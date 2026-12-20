@@ -163,7 +163,9 @@ final class GateScope
         $hands = static fn (string $variable): bool => preg_match('/mutation-score\.php\b[^\n]*"\$'.$variable.'"/', $mutation) === 1;
         $measures['workflow.mutation_score_check'] = [self::FLOOR, str_contains($mutation, 'mutation_min_score') && $hands('min') ? 1 : 0];
         $measures['workflow.mutation_uncovered_check'] = [self::FLOOR, str_contains($mutation, 'mutation_max_uncovered') && $hands('max') ? 1 : 0];
-        $measures['workflow.mutation_narrowing_flags'] = [self::CEILING, (int) preg_match_all('/--(?:covered-only|except|ignore)\b/', $mutation)];
+        // npm's `--ignore-scripts` (RM-380) keeps install scripts from running
+        // and narrows no test, so it is the one `--ignore…` not counted.
+        $measures['workflow.mutation_narrowing_flags'] = [self::CEILING, (int) preg_match_all('/--(?:covered-only|except|ignore(?!-scripts\b))\b/', $mutation)];
         $measures['workflow.continue_on_error'] = [self::CEILING, (int) preg_match_all('/continue-on-error:\s*true/', $workflow)];
 
         $out = [];

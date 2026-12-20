@@ -92,15 +92,7 @@ final readonly class AssetIntake
         }
 
         /* Step 1: the byte cap, before anything parses the bytes. */
-        $maxBytes = self::maxBytesFor($kind);
-
-        if (strlen($bytes) > $maxBytes) {
-            throw TokenRefused::of(
-                TokenRejection::AssetTooLarge,
-                'asset',
-                sprintf('%d bytes; the limit for a %s is %d', strlen($bytes), $kind->value, $maxBytes),
-            );
-        }
+        self::assertWithinCap($kind, strlen($bytes));
 
         if ($bytes === '') {
             throw TokenRefused::of(TokenRejection::AssetTypeNotSniffed, 'asset', 'empty');
@@ -279,6 +271,32 @@ final readonly class AssetIntake
         return stripos($head, '<svg') !== false
             || stripos($head, '<?xml') === 0
             || stripos($head, '<!doctype svg') === 0;
+    }
+
+    /**
+     * Refuse an asset over its kind's byte cap, from its size alone.
+     *
+     * 🛑 Public so an upload is measured **before it is read** (RM-380).
+     * PHP accepts a 1 GB body, because a documentation archive needs one,
+     * so a controller that read an upload into memory first and let
+     * {@see self::accept()} measure it afterwards held up to 1 GB for a
+     * file whose cap is 512 KB. The uploaded file's size is known without
+     * reading it, so it is asked here first; `accept()` still measures the
+     * bytes it is given, because a size a client reports is not the bytes.
+     *
+     * @throws TokenRefused `asset_too_large` (§8.14.2's reason code)
+     */
+    public static function assertWithinCap(AssetKind $kind, int $bytes): void
+    {
+        $maxBytes = self::maxBytesFor($kind);
+
+        if ($bytes > $maxBytes) {
+            throw TokenRefused::of(
+                TokenRejection::AssetTooLarge,
+                'asset',
+                sprintf('%d bytes; the limit for a %s is %d', $bytes, $kind->value, $maxBytes),
+            );
+        }
     }
 
     private static function maxBytesFor(AssetKind $kind): int

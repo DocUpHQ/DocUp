@@ -123,7 +123,7 @@ jobs:
 
       - name: Build the front end
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
 
       - name: Prepare the application
@@ -186,7 +186,7 @@ jobs:
           node-version: '24'
           cache: npm
 
-      - run: npm ci
+      - run: npm ci --ignore-scripts
 
       - name: Component tests, with coverage
         run: npm run test:vue:coverage

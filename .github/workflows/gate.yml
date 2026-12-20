@@ -211,7 +211,7 @@ jobs:
 
       - name: Build the front end
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
 
       # RM-163 (Q-16): the front end's linter, formatter and component
@@ -1024,7 +1024,7 @@ jobs:
           # A container is given its settings when it is made (RM-29), so it is
           # made again, as an operator who changes `.env` is told to.
           docker compose up -d --no-deps --wait app
-          npm ci
+          npm ci --ignore-scripts
           npm run build
           # The pinned Playwright's own builds. Only the leg with a TLS edge
           # runs the journey that needs them.
@@ -1248,7 +1248,7 @@ jobs:
 
       - name: Build the front end
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
 
       # The four images the sandbox is made of. Built rather than pulled:
@@ -1626,7 +1626,7 @@ jobs:
 
       - name: Build the front end
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
 
       - name: Prepare the application
@@ -1934,7 +1934,7 @@ jobs:
 
       - name: Build the front end
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
 
       - name: Start the stack and Keycloak
