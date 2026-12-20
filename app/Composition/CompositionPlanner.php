@@ -11,6 +11,8 @@ use App\Artifacts\ArtifactIngestor;
 use App\Artifacts\Publisher;
 use App\Composition\Navigation\LayoutTree;
 use App\Composition\Navigation\NavFragment;
+use App\Composition\Navigation\NavNode;
+use App\Models\ApiReference;
 use App\Models\Build;
 use App\Models\Component;
 use App\Models\ComponentMount;
@@ -307,7 +309,7 @@ final readonly class CompositionPlanner
      * 🛑 §8.7.6's two layers, spliced.
      *
      * @param  list<ResolvedMount>  $mounts
-     * @return list<Navigation\NavNode>
+     * @return list<NavNode>
      *
      * @throws CompositionRefused
      */
@@ -352,6 +354,45 @@ final readonly class CompositionPlanner
             return NavFragment::empty();
         }
 
+        return $this->withApiReferences($this->generatorFragmentFor($mount, $build), $build);
+    }
+
+    /**
+     * §8.23.10: "Each reference MUST contribute a nav fragment — tags, then
+     * operations by summary — that composes into the project's navigation
+     * like any generator's (§8.7.6)."
+     *
+     * Appended after the generator's own entries, one node per reference, from
+     * the fragment ingest computed (`api_references.nav_json`). Through
+     * {@see NavFragment::normalise()} with the rest, so its bounds and its
+     * href rules apply: the summaries in it are the author's text.
+     */
+    private function withApiReferences(NavFragment $fragment, Build $build): NavFragment
+    {
+        $references = ApiReference::withoutGlobalScopes()
+            ->where('build_id', $build->id)
+            ->orderBy('name')
+            ->pluck('nav_json')
+            ->all();
+
+        $nodes = array_merge(...array_map(
+            static fn (mixed $nav): array => is_array($nav) ? array_values($nav) : [],
+            $references,
+        ));
+
+        if ($nodes === []) {
+            return $fragment;
+        }
+
+        return NavFragment::normalise([
+            ...array_map(static fn (NavNode $node): array => $node->toArray(), $fragment->nodes),
+            ...$nodes,
+        ]);
+    }
+
+    /** The generator's fragment, or the repository's declared one. */
+    private function generatorFragmentFor(ResolvedMount $mount, Build $build): NavFragment
+    {
         $declared = $build->nav_json;
 
         if (is_array($declared) && $declared !== []) {

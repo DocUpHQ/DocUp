@@ -13,7 +13,7 @@ This report follows the structure of the Voluntary Product Accessibility Templat
 
 ## Result
 
-Of the 55 criteria, DocUp supports 40, partially supports 2, and 13 do not apply.
+Of the 55 criteria, DocUp supports 38, partially supports 4, and 13 do not apply.
 It does not yet conform to level A or level AA, because conformance needs every
 criterion met.
 
@@ -80,7 +80,7 @@ browser; DocUp's command line; and this guide.
 | 3.3.1 Error identification | Supports | Each refused value is said beside its field, in words, and tied to it. |
 | 3.3.2 Labels or instructions | Supports | Every field has a visible label. |
 | 3.3.7 Redundant entry | Supports | Nothing is asked for twice, except a password asked for again for security. |
-| 4.1.2 Name, role, value | Supports | Checked with axe on every dashboard page and on the reader's controls, closed and open. |
+| 4.1.2 Name, role, value | Partially supports | Checked with axe on every dashboard page and on the reader's controls, closed and open. API reference pages drawn by Swagger UI 5.36.0 nest a link inside each operation's expand button, in Swagger UI's own markup. |
 
 ## Level AA
 
@@ -90,7 +90,7 @@ browser; DocUp's command line; and this guide.
 | 1.2.5 Audio description (prerecorded) | Not applicable | No video. |
 | 1.3.4 Orientation | Supports | Works in both orientations. |
 | 1.3.5 Identify input purpose | Supports | Name, e-mail, password and one-time-code fields say what they are for. |
-| 1.4.3 Contrast (minimum) | Partially supports | DocUp's own pages and default theme meet 4.5:1 in light and dark, measured in a browser. An organisation can set its own colours: DocUp warns below 4.5:1, and refuses below 3:1 unless an administrator overrides it, so a theme that does not meet this criterion can be published. |
+| 1.4.3 Contrast (minimum) | Partially supports | DocUp's own pages and default theme meet 4.5:1 in light and dark, measured in a browser. An organisation can set its own colours: DocUp warns below 4.5:1, and refuses below 3:1 unless an administrator overrides it, so a theme that does not meet this criterion can be published. API reference pages drawn by ReDoc 3.3.0 or Swagger UI 5.36.0 have muted labels and secondary text below 4.5:1 in the viewer's own styles, measured with axe on the petstore reference. |
 | 1.4.4 Resize text | Supports | Text enlarges to 200% without loss. |
 | 1.4.5 Images of text | Supports | None, apart from logos. |
 | 1.4.10 Reflow | Supports | No sideways scrolling at 320 pixels. Wide tables scroll by themselves. |
@@ -102,7 +102,7 @@ browser; DocUp's command line; and this guide.
 | 2.4.7 Focus visible | Supports | Checked at every stop on every page in the sweep. |
 | 2.4.11 Focus not obscured (minimum) | Supports | Nothing covers the focused control. |
 | 2.5.7 Dragging movements | Not applicable | Nothing is dragged. Lists are reordered with buttons. |
-| 2.5.8 Target size (minimum) | Supports | Controls are 24 by 24 pixels or have the spacing the criterion allows. |
+| 2.5.8 Target size (minimum) | Partially supports | DocUp's own controls are 24 by 24 pixels or have the spacing the criterion allows. API reference pages drawn by Swagger UI 5.36.0 have smaller operation links, in Swagger UI's own styles. |
 | 3.1.2 Language of parts | Supports | The dashboard is in English and French, its error messages included. The sentences that exist only in English (a refusal's technical explanation and the warnings about unsafe settings) are marked as English. |
 | 3.2.3 Consistent navigation | Supports | Repeated links are in the same order. |
 | 3.2.4 Consistent identification | Supports | The same thing has the same name throughout. |
@@ -114,9 +114,11 @@ browser; DocUp's command line; and this guide.
 ## Known gaps
 
 - **1.4.3 Contrast (minimum)**
+- **2.5.8 Target size (minimum)**
 - **3.2.1 On focus**
+- **4.1.2 Name, role, value**
 
-Both are an organisation's choice: its own theme colours (1.4.3), and letting DocUp take over its search box (3.2.1).
+Two are an organisation's choice: its own theme colours (1.4.3), and letting DocUp take over its search box (3.2.1). The others are in the API reference viewers DocUp ships, ReDoc and Swagger UI, whose own styles and markup DocUp does not change: their muted text (1.4.3), Swagger UI's small operation links (2.5.8), and the link Swagger UI nests in each operation's button (4.1.2).
 
 ## EN 301 549
 
@@ -142,7 +144,7 @@ Every other clause in 9.1 to 9.4 is supported or does not apply. Clause 9.6, WCA
 
 | Clause | Remarks |
 |---|---|
-| 9.1.4.3 Contrast (minimum) | DocUp's own pages and default theme meet 4.5:1 in light and dark, measured in a browser. An organisation can set its own colours: DocUp warns below 4.5:1, and refuses below 3:1 unless an administrator overrides it, so a theme that does not meet this criterion can be published. |
+| 9.1.4.3 Contrast (minimum) | DocUp's own pages and default theme meet 4.5:1 in light and dark, measured in a browser. An organisation can set its own colours: DocUp warns below 4.5:1, and refuses below 3:1 unless an administrator overrides it, so a theme that does not meet this criterion can be published. API reference pages drawn by ReDoc 3.3.0 or Swagger UI 5.36.0 have muted labels and secondary text below 4.5:1 in the viewer's own styles. |
 | 9.3.2.1 On focus | On the dashboard, the focus changes nothing. If a project lets DocUp take over the documentation's own search box, focusing that box opens DocUp's search. |
 
 EN 301 549 also lists 9.4.1.1, Parsing. WCAG 2.2 removed that criterion and it was not assessed.

@@ -1050,6 +1050,21 @@ final class Presenter
     }
 
     /**
+     * §8.23.4's renderer setting, as both of its endpoints answer it.
+     *
+     * @param  array{default_renderer: string, renderers: list<string>, references: list<array<string, mixed>>}  $settings
+     * @return array{default_renderer: string, renderers: list<string>, references: list<array<string, mixed>>}
+     */
+    public static function apiReferenceSettings(array $settings): array
+    {
+        return [
+            'default_renderer' => $settings['default_renderer'],
+            'renderers' => $settings['renderers'],
+            'references' => $settings['references'],
+        ];
+    }
+
+    /**
      * §8.17's reports for one project and window, assembled by the
      * controller from {@see AnalyticsReports}. The report's
      * own arrays pass through: their shapes are that class's documented

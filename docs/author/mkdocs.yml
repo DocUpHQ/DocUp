@@ -5,6 +5,7 @@ nav:
   - Builds: builds.md
   - Navigation: navigation.md
   - What DocUp will accept: uploads.md
+  - Publishing an API reference: api-references.md
 
 # 🛑 Flat .html URLs, not MkDocs' default directory URLs.
 #

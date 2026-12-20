@@ -1,0 +1,38 @@
+get:
+  operationId: listPets
+  summary: List all pets
+  tags: [pets]
+  parameters:
+    - name: limit
+      in: query
+      description: How many items to return at one time (max 100)
+      schema:
+        type: integer
+        maximum: 100
+  responses:
+    '200':
+      description: A paged array of pets
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              $ref: ../schemas/pet.yaml
+    default:
+      description: unexpected error
+      content:
+        application/json:
+          schema:
+            $ref: ../petstore.yaml#/components/schemas/Error
+post:
+  operationId: createPets
+  summary: Create a pet
+  tags: [pets]
+  requestBody:
+    content:
+      application/json:
+        schema:
+          $ref: ../schemas/pet.yaml
+  responses:
+    '201':
+      description: Null response

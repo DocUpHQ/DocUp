@@ -22,6 +22,7 @@ use App\Composition\CompositionRejection;
 use App\Composition\DriftGate;
 use App\Composition\Mounts;
 use App\Composition\Navigation\NavNode;
+use App\Models\ApiReference;
 use App\Models\Build;
 use App\Models\BuildOutput;
 use App\Models\Component;
@@ -912,6 +913,10 @@ final class Publisher
                 // §8.11.5: what the ingestor saw in the build's own 404.html.
                 'notfound_root_absolute' => $result->notFoundRootAbsolute,
 
+                // §8.23.3: html/index.html is DocUp's list of references, so a
+                // re-ingest leaves it out and lets ingest write it again.
+                'openapi_index_generated' => $result->openApiIndexGenerated ? true : null,
+
                 'chrome_documents' => $result->coverage->documents(),
                 'chrome_injected' => $result->coverage->injected(),
                 'chrome_coverage' => $result->coverage->toArray(),
@@ -953,6 +958,28 @@ final class Publisher
                 'total_bytes' => strlen($result->manifest->encode()),
                 'content_sha256' => $result->contentSha256,
             ])->save();
+
+            /*
+             * §10.10: "one row per reference in a build … Written at ingest
+             * and immutable with its build." In the same transaction as the
+             * build row, so a build is never visible without its references.
+             */
+            foreach ($result->apiReferences as $reference) {
+                $row = new ApiReference;
+                $row->forceFill([
+                    'organisation_id' => $version->organisation_id,
+                    'build_id' => $buildId,
+                    'name' => $reference->name,
+                    'openapi_version' => $reference->version,
+                    'title' => $reference->title,
+                    'operation_count' => $reference->operations,
+                    'bundle_sha256' => $reference->digest(),
+                    'bundle_bytes' => $reference->bytes(),
+                    'advisory_findings' => $reference->findings === [] ? null : $reference->findings,
+                    'nav_json' => $reference->nav === [] ? null : $reference->nav,
+                    'servers' => $reference->servers === [] ? null : $reference->servers,
+                ])->save();
+            }
 
             return $build;
         });

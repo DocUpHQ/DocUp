@@ -1,0 +1,17 @@
+{
+  "swagger": "2.0",
+  "info": {"title": "Swagger 2.0 fixture", "version": "1.0.0"},
+  "paths": {
+    "/users/{id}": {
+      "get": {
+        "operationId": "getUser",
+        "summary": "Get a user",
+        "parameters": [{"name": "id", "in": "path", "required": true, "type": "string"}],
+        "responses": {"200": {"description": "A user", "schema": {"$ref": "#/definitions/User"}}}
+      }
+    }
+  },
+  "definitions": {
+    "User": {"type": "object", "properties": {"id": {"type": "string"}, "tags": {"type": "object"}}}
+  }
+}

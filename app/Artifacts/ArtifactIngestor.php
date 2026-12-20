@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace App\Artifacts;
 
 use App\Artifacts\Exceptions\IngestRejected;
+use App\Artifacts\OpenApi\OpenApiIngest;
+use App\Artifacts\OpenApi\ReferencePages;
 use App\Composition\Navigation\NavFragment;
 use App\Serving\Resolver;
 use App\Support\Uuid;
@@ -69,8 +71,13 @@ final class ArtifactIngestor
      * directories: DocUp emits those itself, so accepting them from an upload
      * would let a build supply its own manifest — and the manifest is what the
      * serving path trusts instead of probing storage.
+     *
+     * `openapi` is §8.23.1's: the OpenAPI documents a build or an upload
+     * carries. They are stored as they came, beside the bundles DocUp writes
+     * under `html/openapi/`, and never served — {@see Resolver::resolveFile()}
+     * only looks under `html/`.
      */
-    private const OUTPUT_FORMATS = ['html', 'pdf', 'epub', 'htmlzip', 'nav'];
+    private const OUTPUT_FORMATS = ['html', 'pdf', 'epub', 'htmlzip', 'nav', 'openapi'];
 
     /** The formats §8.4.5 restricts to exactly one file. */
     private const SINGLE_FILE_FORMATS = ['pdf', 'epub', 'htmlzip'];
@@ -155,18 +162,26 @@ final class ArtifactIngestor
     /** §8.8.2's limit on one path component. */
     private const MAX_SEGMENT_BYTES = 255;
 
+    /** §8.23's OpenAPI documents, checked in both passes. */
+    private readonly OpenApiIngest $openApi;
+
     /**
      * @param  ArtifactStore  $store  where an accepted tree is written, keyed by
      *                                build id alone (§10.3)
      * @param  IngestCaps  $caps  §8.8.2's limits, as configured
      * @param  ChromeInjector  $chrome  §8.15.1's injection, applied to each
      *                                  document small enough to take it
+     * @param  OpenApiIngest|null  $openApi  §8.23.2's caps and bundling; the
+     *                                       configured one when null
      */
     public function __construct(
         private readonly ArtifactStore $store,
         private readonly IngestCaps $caps,
         private readonly ChromeInjector $chrome,
-    ) {}
+        ?OpenApiIngest $openApi = null,
+    ) {
+        $this->openApi = $openApi ?? OpenApiIngest::fromConfig();
+    }
 
     /**
      * Validate an uploaded build output and write it to the store.
@@ -416,6 +431,11 @@ final class ArtifactIngestor
      * An html tree with no index would publish a version whose own URL is a
      * 404 — worse than a failed build, because it looks like a success.
      *
+     * 🛑 §8.4.5 as amended for §8.23.3: "An artifact with references and no
+     * `html/index.html` MUST be accepted", because DocUp writes the version's
+     * root page from the references. §8.23's own names and caps are checked
+     * here too, on the declared sizes, before a byte is read.
+     *
      * @param  array<string, ArchiveEntry>  $paths
      *
      * @throws IngestRejected
@@ -434,7 +454,12 @@ final class ArtifactIngestor
             $counts[$format] = ($counts[$format] ?? 0) + 1;
         }
 
-        if (! isset($paths['html/index.html'])) {
+        $hasReferences = $this->openApi->assertTree(array_map(
+            static fn (ArchiveEntry $entry): int => $entry->declaredSize,
+            $paths,
+        ));
+
+        if (! isset($paths['html/index.html']) && ! $hasReferences) {
             throw IngestRejected::because(RejectionCode::MissingHtmlIndex, detail: 'no html/index.html');
         }
 
@@ -559,6 +584,16 @@ final class ArtifactIngestor
          */
         $this->measure($reader, $paths);
 
+        /*
+         * 🛑 §8.23.2's documents are parsed and bundled here: after the real
+         * sizes are known to be the declared ones, and before anything is
+         * stored, so a document refused for a remote `$ref` leaves nothing
+         * behind. Pass one held them to 64 MiB together, which bounds the
+         * memory this read takes.
+         */
+        $apiReferences = $this->openApi->ingest($this->openApiSources($reader, $paths));
+        $indexGenerated = false;
+
         $manifest = new FileManifest;
         $coverage = new InjectionCoverage;
         $references = new CrossReferences;
@@ -622,6 +657,52 @@ final class ArtifactIngestor
                     $buffered ?? $reader->stream($entry),
                 );
             }
+
+            /*
+             * §8.23.2: "Each reference is stored as one bundled JSON document
+             * beside its sources", at the path the reference page fetches it
+             * from, and §8.23.3's page beside it. Under `html/`, so both are
+             * served — and authorised — exactly as any page is (§8.23.11).
+             * The pages are injected like any other (§8.15.1).
+             */
+            $generated = [];
+
+            foreach ($apiReferences as $reference) {
+                $generated[$reference->bundlePath()] = $reference->bundle;
+                $generated[$reference->pagePath()] = $this->injectGenerated(
+                    ReferencePages::page($reference),
+                    $reference->pagePath(),
+                    $buildIdText,
+                    $coverage,
+                );
+            }
+
+            // §8.23.3: "An artifact with references and no `html/index.html`
+            // MUST be accepted", and DocUp writes the version's root page.
+            if ($apiReferences !== [] && ! isset($paths['html/index.html'])) {
+                $generated['html/index.html'] = $this->injectGenerated(
+                    ReferencePages::root($apiReferences),
+                    'html/index.html',
+                    $buildIdText,
+                    $coverage,
+                );
+                $indexGenerated = true;
+            }
+
+            foreach ($generated as $path => $bytes) {
+                $digest = hash('sha256', $bytes);
+                $actualTotal += strlen($bytes);
+                $this->assertTotalWithin($actualTotal, 'stored');
+
+                $manifest->add($path, $digest, strlen($bytes));
+
+                $perFormat['html'] ??= ['files' => 0, 'bytes' => 0, 'digests' => []];
+                $perFormat['html']['files']++;
+                $perFormat['html']['bytes'] += strlen($bytes);
+                $perFormat['html']['digests'][] = $path.':'.$digest;
+
+                $this->store->put($this->keyFor($buildId, $path), $bytes);
+            }
         } catch (IngestRejected $rejected) {
             /*
              * 🛑 §8.8.2: nothing of a refused tree stays in the store. Most
@@ -666,7 +747,50 @@ final class ArtifactIngestor
             coverage: $coverage,
             references: $references,
             notFoundRootAbsolute: $notFoundRootAbsolute,
+            apiReferences: $apiReferences,
+            openApiIndexGenerated: $indexGenerated,
         );
+    }
+
+    /** §8.15.1's injection, on a page DocUp wrote rather than one the archive held. */
+    private function injectGenerated(string $html, string $path, string $buildIdText, InjectionCoverage $coverage): string
+    {
+        $injection = $this->chrome->inject($html, $buildIdText);
+        $coverage->record($path, $injection->outcome);
+
+        return $injection->bytes;
+    }
+
+    /**
+     * The bytes of every file under `openapi/`, keyed by its path below it.
+     *
+     * Read whole, because a `$ref` may name any of them. Pass one held them
+     * to §8.23.2's caps and {@see self::measure()} proved the real sizes are
+     * the declared ones, so this is at most 64 MiB however the archive lies.
+     *
+     * @param  array<string, ArchiveEntry>  $paths
+     * @return array<string, string>
+     *
+     * @throws IngestRejected
+     */
+    private function openApiSources(ArchiveReader $reader, array $paths): array
+    {
+        $files = [];
+
+        foreach ($paths as $path => $entry) {
+            if (! str_starts_with($path, OpenApiIngest::DIRECTORY)) {
+                continue;
+            }
+
+            $files[substr($path, strlen(OpenApiIngest::DIRECTORY))] = self::reading(
+                $reader,
+                $entry,
+                /** @param  resource  $stream */
+                static fn ($stream): string => (string) stream_get_contents($stream),
+            );
+        }
+
+        return $files;
     }
 
     /**

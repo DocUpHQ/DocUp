@@ -24,12 +24,14 @@ use App\Metrics\Sli;
 use App\Metrics\Stopwatch;
 use App\Metrics\SwallowedErrors;
 use App\Metrics\SwallowSite;
+use App\Projects\ApiReferenceSettings;
 use App\Readers\EstablishedReader;
 use App\Readers\ReaderResolver;
 use App\Redirects\RedirectEngine;
 use App\Redirects\Redirects;
 use App\Redirects\RedirectSet;
 use App\Redirects\RedirectTarget;
+use App\Serving\ApiReferencePages;
 use App\Serving\ArtifactHandoff;
 use App\Serving\CacheDirectives;
 use App\Serving\CachePolicy;
@@ -675,6 +677,7 @@ final class DocumentController
              */
             indexable: $mount->isIndexable && ! $version->isPreview(),
             frameAncestors: $mount->project->frameAncestors,
+            policy: $this->apiReferencePolicy($file->key, $buildId, $mount),
         ) + [
             RejectNonCanonicalPath::RESOLVER_HEADER => $route->matchedRule,
         ];
@@ -915,6 +918,39 @@ final class DocumentController
     }
 
     /**
+     * 🛑 §8.23.5's own policy when the file is an API reference page, or null
+     * for the documentation default.
+     *
+     * Decided from the build's reference rows (cached, immutable with the
+     * build) and the project's settings, never from the bytes: nothing on the
+     * serving path reads documentation (§4.3/6). `connect-src` gains exactly
+     * the reference's "Try it out" origins, which are server-side state the
+     * document cannot set (§8.23.7).
+     */
+    private function apiReferencePolicy(string $key, string $buildId, SnapshotMount $mount): ?string
+    {
+        // The resolved manifest path, `html/<path within the build>`.
+        if (! str_starts_with($key, 'html/')) {
+            return null;
+        }
+
+        $pages = app(ApiReferencePages::class);
+        $name = $pages->referenceAt($buildId, substr($key, strlen('html/')));
+
+        if ($name === null) {
+            return null;
+        }
+
+        $settings = app(ApiReferenceSettings::class)->resolve(
+            $mount->project->id,
+            $pages->forBuild($buildId)['component_id'],
+            $name,
+        );
+
+        return DocumentationPolicy::forApiReference($mount->project->frameAncestors, $settings['try_it_out_origins']);
+    }
+
+    /**
      * §8.9.11's type and disposition, plus the headers that are always on.
      *
      * @return array<string, string>
@@ -925,6 +961,7 @@ final class DocumentController
         string $etag,
         bool $indexable,
         string $frameAncestors,
+        ?string $policy = null,
     ): array {
         $headers = [
             'Content-Type' => $contentType,
@@ -943,7 +980,7 @@ final class DocumentController
              * See {@see DocumentationPolicy} for why the default policy is
              * three directives and why `sandbox` is never one of them.
              */
-            DocumentationPolicy::HEADER => DocumentationPolicy::for($frameAncestors),
+            DocumentationPolicy::HEADER => $policy ?? DocumentationPolicy::for($frameAncestors),
 
             /*
              * 🛑 §8.9.11: "`X-Content-Type-Options: nosniff` **always**". Not

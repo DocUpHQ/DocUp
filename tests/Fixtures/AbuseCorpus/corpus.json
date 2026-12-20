@@ -4154,6 +4154,33 @@
       "note": "RM-173 (S2-10, CWE-409). The archive's ratio caps measure the archive layer, so the entry passed them and gzdecode() inflated it whole in the queue worker. It is now bounded at the ceiling."
     },
     {
+      "id": "archive-027",
+      "category": "archive",
+      "defends": "8.23.2",
+      "builder": "openapi_ref_remote",
+      "input": "an artifact whose openapi/api.yaml has a path item `$ref: 'http://169.254.169.254/latest/meta-data/'`",
+      "expect": "contract.openapi_ref_remote",
+      "note": "P49, RM-350. Server-side request forgery through $ref: refused from the string, before any resolution, and the OpenAPI namespace can reach no network client (PresetsTest)."
+    },
+    {
+      "id": "archive-028",
+      "category": "archive",
+      "defends": "8.23.2",
+      "builder": "openapi_ref_escape",
+      "input": "an artifact whose openapi/paths/a.yaml has `$ref: ../../html/index.html`, which leaves openapi/",
+      "expect": "contract.openapi_ref_escape",
+      "note": "P49, RM-350. A relative $ref is resolved against its own file's directory, and one that climbs out of openapi/ is refused rather than read."
+    },
+    {
+      "id": "archive-029",
+      "category": "archive",
+      "defends": "8.23.2",
+      "builder": "openapi_yaml_alias_bomb",
+      "input": "an artifact whose openapi/api.yaml is a billion-laughs alias chain, a few hundred bytes that would expand to gigabytes",
+      "expect": "contract.openapi_yaml_alias",
+      "note": "P49, RM-350. Refused on sight of the first anchor by YamlGate's scan, before symfony/yaml (which resolves aliases unconditionally) is called."
+    },
+    {
       "id": "runner-009",
       "category": "runner",
       "defends": "8.5.10",

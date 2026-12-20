@@ -53,6 +53,7 @@ use Illuminate\Support\Carbon;
  * @property int $chrome_injected
  * @property array<string, mixed>|null $chrome_coverage
  * @property bool|null $notfound_root_absolute §8.11.5: the build's 404.html references root-absolute paths; null is unknown
+ * @property bool|null $openapi_index_generated §8.23.3: html/index.html is DocUp's list of references; null is the artifact's own
  * @property array<array-key, mixed>|null $nav_json §8.7.6 fragment lifted from .docup.yaml
  * @property array<array-key, mixed>|null $cross_references §8.7.16 outgoing /_/x/ references
  * @property Carbon|null $started_at
@@ -105,6 +106,7 @@ final class Build extends Model
             'chrome_injected' => 'integer',
             'chrome_coverage' => 'array',
             'notfound_root_absolute' => 'boolean',
+            'openapi_index_generated' => 'boolean',
             'nav_json' => 'array',
             'search_config' => 'array',
             'cross_references' => 'array',
