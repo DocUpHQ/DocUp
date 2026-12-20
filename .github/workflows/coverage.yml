@@ -1,0 +1,225 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Test coverage, reported to Codecov (codecov.io/gh/DocUpHQ/DocUp).
+#
+# A report, not a gate. Nothing here is a required check, and codecov.yml
+# makes Codecov's own statuses informational, so a drop in coverage is shown
+# and never blocks anything. A minimum would be a gate, and a
+# gate belongs in SPEC 9.4 with its threshold committed beside the others,
+# not set from a dashboard.
+#
+# Why a workflow of its own and not a step in checks.yml: a coverage driver
+# slows every test, and the fast tier's five minutes is the point of it
+# (RM-374). FastChecksTest also holds checks.yml's jobs identical to
+# gate.yml's, and a coverage step in one would be a difference between them.
+#
+# 🛑 Why it never runs on a feature pull request (RM-378, the maintainer's
+# decision, 2026-12-20): it ran beside the fast tier on every pull request
+# into `development`, and a merge waited for its four slower PHP shards
+# after the fast tier had passed. Delaying a feature merge is not
+# acceptable. So it runs after the merge instead, on `push` to
+# `development`, where it delays nothing and keeps the branch's figure
+# current, and on the release pull request into `main`, where it finishes
+# well inside the whole gate's run. The cost: a feature pull request gets
+# no Codecov comment or status. Do not add a `pull_request` trigger for
+# `development` back to get them.
+#
+# Why no upload token: the upload proves itself with GitHub's OIDC token,
+# which lives for the job and names this repository, so no long-lived
+# secret is stored to leak or rotate. A pull request from a fork is given no
+# OIDC token, and Codecov accepts a fork's upload without one.
+#
+# 🛑 The uploader is pinned. The action downloads Codecov's CLI when it runs,
+# and by default the latest one, which would be the only unpinned code in CI
+# (SPEC 9.3.6). `version` names the release; the action checks its
+# signature against Codecov's published key before running it.
+
+name: coverage
+
+on:
+  push:
+    branches: [development]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Why, at length, in gate.yml.
+env:
+  COMPOSER_MAX_PARALLEL_HTTP: '6'
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # The suite as checks.yml runs it, in the same four shards, with a coverage
+  # driver. Codecov merges the four reports of one commit into one.
+  php:
+    name: coverage, PHP (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    services:
+      mysql:
+        # SPEC 11.1: MySQL 8.4 LTS, as checks.yml.
+        image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+        env:
+          MYSQL_ROOT_PASSWORD: docup-root
+          MYSQL_DATABASE: docup_test
+          MYSQL_USER: docup
+          MYSQL_PASSWORD: docup
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pdocup-root"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          # ADR 0007's floor, as checks.yml.
+          php-version: '8.4'
+          extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
+          # pcov rather than Xdebug: it only counts lines, which is all a
+          # report needs, at a fraction of Xdebug's cost.
+          coverage: pcov
+          tools: composer:v2
+          # checks.yml's upload limits, for checks.yml's reason. pcov is told
+          # to watch app/ only, which is the code measured; the memory limit
+          # is raised because the driver holds the counts for the whole run.
+          ini-values: upload_max_filesize=1G, post_max_size=1G, memory_limit=1G, pcov.directory=app
+
+      # Before `composer install`, for the reason checks.yml gives.
+      - name: Provide an environment file before anything boots the app
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
+
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      # The tests that render a page need the Vite manifest (checks.yml).
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Build the front end
+        run: |
+          npm ci
+          npm run build
+
+      - name: Prepare the application
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: docup_test
+        run: |
+          php artisan key:generate
+          php artisan migrate --force
+
+      # The audit log hardened as an operator hardens it (checks.yml), so the
+      # tests that assert it run here too and are counted.
+      - name: Harden the audit log
+        env:
+          MYSQL_PWD: docup-root
+        run: |
+          mysql -h 127.0.0.1 -u root docup_test < deploy/mysql/init/10-audit-append-only.sql
+
+      # PHPUnit's own clover writer, through Pest. Not Pest's `--coverage`,
+      # which prints a table and would fail the run on a minimum this
+      # workflow deliberately does not set.
+      #
+      # 🛑 Without the `timing` group: the tests that assert on wall-clock
+      # time (10 ms for a thousand redirects, 5 ms for a cached TLS verdict).
+      # A coverage driver slows every line, so under it they measure the
+      # driver, and one failed on the first run after the merge (RM-378).
+      # They run, unexcluded, in checks.yml and gate.yml, which is where
+      # their limits mean something; CoverageWorkflowTest holds both halves.
+      - name: Tests, with coverage
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: docup_test
+          NO_COLOR: '1'
+        run: ./vendor/bin/pest --colors=never --shard=${{ matrix.shard }}/4 --exclude-group=timing --coverage-clover=coverage/php/clover.xml
+
+      # Uploaded even when a test failed: the failure still fails this job,
+      # and the shard's report is still a true count of what ran. Without
+      # it, one failure leaves `development`'s figure a quarter short.
+      - name: Upload to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: coverage/php/clover.xml
+          disable_search: true
+          flags: php
+          name: php-${{ matrix.shard }}
+          use_oidc: ${{ !github.event.pull_request.head.repo.fork }}
+          version: v11.3.2
+          # A report that does not arrive fails this job, visibly. It is not
+          # a required check, so an outage at Codecov blocks nothing.
+          fail_ci_if_error: true
+
+  # The dashboard's component tests (Vitest) and the Node tests (node --test).
+  # The chrome runtime is left out of both counts: vitest.config.js says why.
+  js:
+    name: coverage, JavaScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Component tests, with coverage
+        run: npm run test:vue:coverage
+
+      # Node's own coverage, so the loader the OpenAPI pages run is counted
+      # from the tests that exercise it, with no package added for it.
+      - name: Node tests, with coverage
+        run: |
+          mkdir -p coverage/node
+          node --test --experimental-test-coverage \
+            --test-coverage-exclude='tests/**' --test-coverage-exclude='node_modules/**' \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination=coverage/node/lcov.info \
+            'tests/Js/*.test.mjs'
+
+      - name: Upload to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: coverage/js/lcov.info,coverage/node/lcov.info
+          disable_search: true
+          flags: js
+          name: js
+          use_oidc: ${{ !github.event.pull_request.head.repo.fork }}
+          version: v11.3.2
+          fail_ci_if_error: true

@@ -154,6 +154,18 @@ your container starting, and it is working as intended.
   identity providers, the restore drill, the scanner stack and the
   performance budgets. What it finds is fixed on a `bugfix/` branch off the
   release branch.
+- **Coverage** is measured after every merge to `development` and on the
+  release pull request into `main` (`.github/workflows/coverage.yml`), and
+  reported to [Codecov](https://app.codecov.io/gh/DocUpHQ/DocUp). It never runs
+  on a feature pull request, so it never delays one, and it is a report, not a
+  gate.
+- **Code quality and security findings** come from
+  [SonarQube Cloud](https://sonarcloud.io/project/overview?id=DocUpHQ_DocUp),
+  which analyses every pull request and every push to `development` on its own
+  servers and comments on the pull request with what it finds: bugs,
+  security issues, duplication and complexity in the code the change touches.
+  Its scope is `.sonarcloud.properties`. It is a report, not a gate: no branch
+  rule requires it, and a finding is weighed as a reviewer's comment is.
 
 You can run all of the baseline locally:
 

@@ -10,6 +10,8 @@
 
 **Your docs, your servers, nothing held back.**
 
+[![Test coverage](https://codecov.io/gh/DocUpHQ/DocUp/branch/development/graph/badge.svg)](https://app.codecov.io/gh/DocUpHQ/DocUp)
+
 A self-hosted documentation portal. Upload the site your own CI builds, or let
 DocUp build it from your repository, and it is served on your own domains:
 versioned, searchable, and private if you want it private.
@@ -146,7 +148,7 @@ hold them. All three are safe to run twice.
 docker compose exec app php artisan docup:doctor
 ```
 
-Forty-nine checks (49). It is meant to be read, not merely to exit zero: it
+Fifty-one checks (51). It is meant to be read, not merely to exit zero: it
 finds a missing DNS wildcard, weak Argon2 parameters, an exposed phpMyAdmin, a
 non-TLS database link, debug mode left on in production, a serving domain with
 no HSTS policy, a shared-origin hostname nobody acknowledged, an unsandboxed build runtime, a missing next-month partition, a

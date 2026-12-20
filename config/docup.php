@@ -565,6 +565,18 @@ return [
     ],
 
     /*
+     * Errors in the dashboard's own pages, reported from the browser to
+     * Sentry (SPEC 15.1, RM-376). Separate from DOCUP_SENTRY_DSN because it
+     * sends from people's browsers rather than from this server, and it
+     * opens the dashboard's Content-Security-Policy to the DSN's host. Off
+     * unless set; documentation pages never load it. The server-side
+     * settings are config/sentry.php's.
+     */
+    'error_reporting' => [
+        'browser_dsn' => env('DOCUP_SENTRY_BROWSER_DSN') ?: null,
+    ],
+
+    /*
      * The release identifier: what the `RELEASE` file at the root of the tree
      * says, or null when the tree is not a release.
      *
