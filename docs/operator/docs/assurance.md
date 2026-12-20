@@ -137,8 +137,8 @@ refuses every reader, and the cause is somewhere else.
 | `shadowed` | An earlier rule covers every address this one does. | Reorder the rules, or narrow the earlier one. |
 
 The first four, and `expired`, make the command exit with an error, so your
-monitoring sees them without anyone reading email. `shadowed` does not, because
-a shadowed rule is often deliberate, and a nightly job that fails on a choice you
+monitoring sees them without anyone reading email. `shadowed` does not. A
+shadowed rule is often deliberate, and a nightly job that fails on a choice you
 made is one that gets switched off.
 
 ### Which way a change goes

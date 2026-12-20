@@ -3,215 +3,93 @@ SPDX-FileCopyrightText: 2026 The DocUp contributors
 SPDX-License-Identifier: Apache-2.0
 -->
 
-# Backup and restore
+# Back up and restore
 
-Two commands, and one sentence worth reading before either of them.
+Back up a DocUp installation, schedule backups, and restore one, on the same
+host or a new one. A backup nobody has restored is not a backup, so DocUp tests
+its own. On every push, CI backs up a sample installation, restores it into an
+empty database, and compares every table and every file. If that job passed, the
+commands on this page worked that day.
 
-> A backup nobody has restored is not a backup.
+## What a backup holds
 
-DocUp proves that sentence about itself on every push: CI takes a backup of a
-seeded installation, restores it into an empty schema, and compares every table
-and every artifact byte. If that job is green, the commands on this page worked
-this morning.
-
-## What a backup contains
-
-```
-docup:backup --destination=/mnt/backups/2026-12-08
-```
-
-The set is **not obvious**, which is the reason this command exists rather than
-a line in your snapshot tool's configuration:
-
-| Member | Where it is |
+| Part | Where it goes |
 |---|---|
-| the artifact tree | copied into the archive |
-| theme assets | copied into the archive |
-| every database row | `database.sql` in the archive |
-| the Ed25519 grant keypair | in the dump, encrypted |
-| certificates and ACME account keys | in the dump, encrypted |
-| per-record data keys | in the dump, encrypted |
-| `APP_KEY`, `APP_PREVIOUS_KEYS`, `DOCUP_AUDIT_KEY` | **you hold these** |
-| the search index, the fragment cache, compiled theme CSS | not backed up — rebuilt |
+| The built documentation | Copied into the backup |
+| Theme files, such as logos and fonts | Copied into the backup |
+| Every database row | `database.sql`, in the backup |
+| The grant signing keys | In the database dump, encrypted |
+| Certificates and ACME account keys | In the database dump, encrypted |
+| The key that seals each record | In the database dump, encrypted |
+| `APP_KEY`, `APP_PREVIOUS_KEYS` and `DOCUP_AUDIT_KEY` | **Not in the backup: you keep these** |
+| The search index, cached build pieces and compiled theme CSS | Not backed up: DocUp rebuilds them |
 
-`docup:backup` prints that table on every run, and prints what losing each key
-costs underneath it.
+`docup:backup` prints this table every time it runs, with what losing each key
+would cost.
 
-### 🛑 The archive does not contain your keys
+### 🛑 Your keys are not in the backup
 
-Everything sealed in the dump is unreadable without `APP_KEY`: provider secrets,
-certificate and ACME account keys, webhook secrets, private build variables and
-two-step sign-in secrets ([the full list](keys.md#what-gets-rotated)). An archive
-carrying both the ciphertext and the key that unwraps it is a single object whose
-theft is total compromise — and a backup is the copy that leaves the building.
+Everything sealed in the database dump is unreadable without `APP_KEY`: identity
+provider secrets, certificate keys, webhook secrets, private build variables and
+two-step sign-in secrets. [Keys, escrow and rotation](keys.md#what-gets-rotated)
+has the full list. A backup that held both those secrets and the key that opens
+them would give everything away to anyone who stole it. And a backup is the copy
+that leaves the building.
 
-So the archive records a **key check value** for each key instead: a one-way
-fingerprint that proves a restore has the right key without the archive ever
-holding it. Keep the keys themselves wherever you keep your other secrets — a
-password manager, a sealed envelope, your KMS. Not in the backup directory.
+So the backup records a **key check value** for each key instead: a one-way
+fingerprint that lets a restore prove it has the right key, without the backup
+ever holding the key. Keep the keys with your other secrets, such as in a
+password manager or a key management service, never in the backup directory.
 
-⚠️ **If you lose `APP_KEY`, all of them are gone.** No procedure recovers them.
-What you do instead is replace each one, family by family
-([when `APP_KEY` is genuinely gone](keys.md#when-app_key-is-genuinely-gone)); the
-restore tells you which rows are affected.
+🛑 **If you lose `APP_KEY`, every sealed secret is gone.** Nothing recovers them.
+Instead, you replace each one, as [When `APP_KEY` is genuinely
+gone](keys.md#when-app_key-is-genuinely-gone) describes, and the restore tells you which
+records are affected.
 
-### Artifacts before the database, always
+## Take a backup
 
-The command does this for you, and it matters enough to explain. Version rows
-reference build identifiers. Restore the database first and, until the artifacts
-land, every request resolves correctly, authorises correctly, and then 404s at
-the edge — with nothing in any log saying anything is wrong.
-
-### File dates
-
-Both commands keep each artifact's date, which is when its build was published.
-The web server tells browsers and CDNs "nothing has changed" from that date, so
-a restore that lost it would make every reader download everything again. If you
-copy the artifact tree yourself, use a tool that keeps dates: `rsync -a`,
-`cp -a` or `tar`.
-
-### Checksums
-
-`--checksums` records a SHA-256 for every file. It costs a complete read of the
-artifact tree, so it is off by default; the manifest always records a digest over
-the file list and sizes, which catches a missing, extra or truncated file.
-
-## Restoring
-
-`docup:restore` runs its pre-flight checks and **stops**. Nothing is written
-until you pass `--confirm`.
-
-```
-docup:restore --source=/mnt/backups/2026-12-08
-docup:restore --source=/mnt/backups/2026-12-08 --confirm
+```bash
+docker compose exec app php artisan docup:backup
 ```
 
-The pre-flight is the point of the command. It answers, before anything is
-touched:
+Without `--destination`, the backup goes into the `backups` volume, at
+`/var/lib/docup/backups` in the container, in a folder named after the time it
+started, in UTC.
 
-- is this a complete backup? (the manifest is written **last**, so a directory
-  without one holds an interrupted backup)
-- is `APP_KEY` here the key that sealed those rows?
-- is the dump the size and digest the manifest recorded?
-- is every artifact file present, at the length it had?
-- what is already in the target schema?
-- can the account it runs as recreate that schema?
+`docup:backup` always copies the built documentation **before** the database.
+Versions name the builds they serve. A database restored without its builds
+would answer every request and check access correctly, then serve a 404 page for
+everything, with nothing in any log saying why.
 
-🛑 A wrong `APP_KEY` is the failure this exists for. It restores every row
-perfectly. The dashboard loads. Nothing is wrong until a build fails to clone
-weeks later, by which time the correct key may be gone.
+Two more things it does:
 
-### 🛑 Restore as the database's owner
+- **It keeps each file's date**, which is when its build was published. The web
+  server tells browsers and CDNs "nothing has changed" from that date, so losing
+  the dates would make every reader download everything again. If you copy the
+  files yourself, use a tool that keeps dates: `rsync -a`, `cp -a` or `tar`.
+- **It records a fingerprint of the file list and sizes**, which catches a
+  missing, extra or cut-short file. Add `--checksums` to record a SHA-256 for
+  every file as well. That reads every file, so it is off by default.
 
-A restore drops and recreates every table in the dump. Once
-`30-application-principal.sql` is applied, the application's own account
-cannot do that (SPEC 8.22.1), so the pre-flight fails on **Database account**
-and nothing is touched. Run the confirming restore as the owner, exactly as an
-upgrade is run ([Upgrading](upgrading.md#run-it-as-the-databases-owner)):
+## Schedule backups
 
-```
-DB_USERNAME=root DB_PASSWORD="$(docker compose exec -T db printenv MYSQL_ROOT_PASSWORD)" \
-    docker compose exec -e DB_USERNAME -e DB_PASSWORD app \
-    php artisan docup:restore --source=/mnt/backups/2026-12-08 --confirm
-```
+DocUp deliberately schedules no backups. How often, how long to keep them and
+where to put them are your decisions. A default that wrote a gigabyte a night to
+the same disk as the database would be worse than none. Add a cron job on the
+host, with your own retention:
 
-Run as root, the restore also recreates the triggers, which the section below
-otherwise describes as missing. Then apply both hardening scripts again, as the
-[one manual step](installing.md#the-one-manual-step) does at install. A restore
-carries neither the maintenance account nor its grants, because MySQL keeps
-accounts outside the schema being dumped, and on a new server the application's
-account starts with ALL again.
-
-### The append-only triggers
-
-`audit_events` and `audit_anchors` carry triggers that refuse UPDATE and DELETE.
-They are in the dump, and the restore tries to recreate them - but `CREATE
-TRIGGER` needs `SUPER` while binary logging is on, and the application's database
-user must never hold `SUPER`. So a restore run as the application user normally
-restores the data and **not** the triggers, and says so:
-
-```
-the append-only control was NOT restored
-    SQLSTATE[HY000]: ... You do not have the SUPER privilege ...
-```
-
-That is a real finding and `docup:restore` exits non-zero for it. The audit log
-is present and it is mutable until you fix it. `docup:doctor` reports the same
-gap, so an installation that stops here is told about it rather than quietly
-keeping a forgeable log.
-
-Fix it the same way the installation created them in the first place - as a
-database administrator, with the file that ships in the repository:
-
-```
-mysql -u root -p docup < deploy/mysql/init/10-audit-append-only.sql
-```
-
-That file is idempotent and unqualified, so it applies to whichever schema you
-point it at and is safe to run again. Prefer it to hand-picking the trigger
-section out of `database.sql`: it also recreates the `docup_maintenance`
-principal and its grants, which a restore does not carry either (MySQL accounts
-live in `mysql.*`, outside the schema being dumped).
-
-If you would rather have the restore do it in one pass, give the restore session
-the privilege instead - `SET GLOBAL log_bin_trust_function_creators = 1` as an
-administrator, run `docup:restore --confirm`, then set it back to `0`. The CI
-restore drill takes this route, because it is the only one that proves the
-dump's own trigger section is still correct. It is the less safe of the two on a
-live server: while it is on, any account that can create a routine can do so
-without `SUPER`.
-
-## Restoring to a different hostname
-
-The backup is portable; the identity of the installation is not. Five things are
-tied to where it used to live, and each needs a decision rather than a copy.
-
-1. **Set the new hostnames first.** `DOCUP_APP_HOST`, `DOCUP_DOCS_APEX` and
-   `DOCUP_ASSET_HOST` in the new environment, before the restore. The
-   documentation origin is part of every absolute URL DocUp emits.
-2. **Custom domains arrive unverified.** Every row keeps its hostname and loses
-   its proof, by design: a copy of a bundle must never be a claim on a hostname.
-   Re-run verification per domain (`docup:domains:verify`) once DNS points at the
-   new host.
-3. **Certificates re-issue.** The edge's own ACME store is not in the backup.
-   Uploaded and internally issued certificates are in the dump and still valid
-   for their old names; a new name needs a new certificate.
-4. **Reader grants rotate.** The Ed25519 keypair restores, but grants are scoped
-   to the documentation origin. Rotate after the move
-   (`docup:readers:rotate`), which invalidates in-flight grants rather than
-   leaving them valid for an origin that no longer exists.
-5. **Rebuild the derivable set.** `docup:search-index` per version; the fragment
-   cache and theme CSS fill themselves.
-
-Then run `docup:doctor`. It is the check that the installation is coherent in its
-new home.
-
-## Scheduling
-
-Nothing in DocUp schedules a backup, deliberately: the right cadence, retention
-and destination are an operator's decisions, and a default that wrote a
-gigabyte a night to the same disk as the database would be worse than nothing.
-A cron entry on the host and your own retention policy:
-
-```
+```text
 15 2 * * *  cd /srv/docup && docker compose exec -T app php artisan docup:backup
 ```
 
-`/srv/docup` stands for the directory you cloned DocUp into. There is no
-`docup` executable on the host: every command on this page is an Artisan
-command inside the `app` container. `-T` is there because cron gives the job no
-terminal.
+`/srv/docup` stands for the directory you cloned DocUp into. `-T` is there
+because cron gives the job no terminal. The line has no `date` command, because
+cron turns every unescaped `%` into a new line, so a `date -u +%Y%m%d` in a
+crontab runs a different command from the one you tested.
 
-Give it no `--destination`. Without one, `docup:backup` writes to
-`DOCUP_BACKUP_ROOT` plus a UTC timestamp, so the line needs no `date`. That
-matters because cron turns every unescaped `%` in a crontab line into a
-newline, so `date -u +%Y%m%d` in a cron entry runs a different command from
-the one you tested in a shell.
-
-🛑 `DOCUP_BACKUP_ROOT` (`/var/lib/docup/backups`) is the `backups` volume in
-`compose.yaml`. It outlives the containers, and it is on the same disk as the
-database it is a backup of. Mount a host directory over it, on another disk if
-you have one, with a `compose.override.yaml` beside `compose.yaml`:
+🛑 **The `backups` volume is on the same disk as the database.** It outlives the
+containers, but not the disk. Mount a host directory over it, on another disk if
+you have one, in a `compose.override.yaml` beside `compose.yaml`:
 
 ```yaml
 services:
@@ -220,12 +98,111 @@ services:
       - /srv/docup-backups:/var/lib/docup/backups
 ```
 
-The application runs as uid 33, so that directory has to be its own:
-`sudo chown 33:33 /srv/docup-backups`.
+The application runs as uid 33, so give it the directory with
+`sudo chown 33:33 /srv/docup-backups`. Any other path you give `--destination`
+or `--source` is a path inside the container, and needs a mount like this one.
+Without one, the command fails, because the container's own file system is
+read-only.
 
-Paths such as `/mnt/backups` in the examples above work the same way: they are
-paths inside the container, and need a mount. Without one the command fails,
-because the container's own filesystem is read-only.
+Keep enough backups to outlast the time it takes someone to notice a problem.
+That is longer than you think.
 
-Keep enough generations to outlive the time it takes somebody to notice a
-problem. That is longer than you think.
+## Restore a backup
+
+`docup:restore` checks the backup first, and **stops**. Nothing changes until
+you add `--confirm`. To check a backup:
+
+```bash
+docker compose exec app php artisan docup:restore --source=/var/lib/docup/backups/20261208T021500Z
+```
+
+The checks answer, before anything is touched:
+
+- **Is the backup complete?** The manifest is written **last**, so a folder
+  without one holds a backup that stopped part-way.
+- **Is this installation's `APP_KEY` the key that sealed the backup's secrets?**
+- **Is the database dump the size, and does it have the fingerprint, the
+  manifest recorded?**
+- **Is every file present, at its recorded size?**
+- **What is already in the database?**
+- **Can the account the restore runs as recreate the tables?**
+
+🛑 A wrong `APP_KEY` is the failure these checks exist for. It restores every row
+perfectly, and the dashboard loads. Nothing seems wrong until a build fails to
+fetch a repository weeks later, by which time the right key might be gone.
+
+### 🛑 Restore as the database's owner
+
+A restore drops and recreates every table. Since the [append-only
+step](installing.md#step-6-make-the-audit-log-append-only), the application's
+own database account cannot do that, so the checks fail on **Database account**
+and nothing is touched. Run the confirmed restore as the database's owner, as
+an upgrade is run:
+
+```bash
+DB_USERNAME=root DB_PASSWORD="$(docker compose exec -T db printenv MYSQL_ROOT_PASSWORD)" \
+    docker compose exec -e DB_USERNAME -e DB_PASSWORD app \
+    php artisan docup:restore --source=/var/lib/docup/backups/20261208T021500Z --confirm
+```
+
+Run as the owner, the restore also recreates the audit log's append-only
+triggers. Then run both scripts of the [append-only
+step](installing.md#step-6-make-the-audit-log-append-only) again. A restore
+does not bring back the maintenance account or the application account's
+restrictions, because MySQL keeps accounts outside the database being restored.
+On a new server, the application's account starts with every privilege.
+
+### If the append-only triggers were not restored
+
+A restore run as the application's own account restores the data and **not** the
+triggers. Creating a trigger needs the `SUPER` privilege while binary logging is
+on, and that account must never hold `SUPER`. The restore says so,
+and exits with an error:
+
+```text
+the append-only control was NOT restored
+    SQLSTATE[HY000]: ... You do not have the SUPER privilege ...
+```
+
+The audit log is then present, but can be changed, until you fix it.
+`docup:doctor` reports the same problem. To fix it, run the first append-only
+script as the database's administrator:
+
+```bash
+docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" docup' < deploy/mysql/init/10-audit-append-only.sql
+```
+
+It is safe to run again, and it also recreates the maintenance account, which a
+restore does not bring back. Prefer it to copying the trigger section out of
+`database.sql` by hand.
+
+## Restore to a different hostname
+
+A backup can move to a new host, but the installation's identity is tied to
+where it lived. Five things need a decision, not a copy:
+
+1. **Set the new hostnames first.** Set `DOCUP_APP_HOST`, `DOCUP_DOCS_APEX` and
+   `DOCUP_ASSET_HOST` before you restore, because the documentation apex is part
+   of every full address DocUp writes.
+2. **Verify custom domains again.** Every domain keeps its hostname and loses its
+   proof, on purpose: a copy of an installation must never be a claim on a
+   hostname. Once DNS points at the new host, verify each domain with
+   `docup:domains:verify`.
+3. **Certificates are issued again.** The edge's own certificate store is not in
+   the backup. Uploaded certificates are, and are still valid for their old names,
+   but a new name needs a new certificate.
+4. **Rotate the grant keys.** Grants belong to the documentation apex, so run
+   `docup:readers:rotate`, which stops grants for the old apex rather than
+   leaving them valid.
+5. **Rebuild the search index** with `docup:search-index`. The cached build
+   pieces and theme CSS rebuild themselves.
+
+Then run `docup:doctor`, to check that the installation is consistent in its new
+home.
+
+## Next steps
+
+- [Keys, escrow and rotation](keys.md): keep the keys a backup does not hold.
+- [Upgrade DocUp](upgrading.md): take a backup before every upgrade.
+- [Migrate to and from DocUp](migrating.md): move one project rather than the
+  whole installation.

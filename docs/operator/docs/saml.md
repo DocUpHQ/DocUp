@@ -99,9 +99,9 @@ what you registered.
 ## Readers and groups
 
 Groups and provisioning work exactly as for OpenID Connect, because they are the
-same code: the three provisioning modes, groups that are **added and removed**
-at each sign-in, a removal that takes effect on the reader's next request, and
-no dashboard roles from a project's binding. [Connect an OpenID Connect
+same code. That means the three provisioning modes, and groups that are **added
+and removed** at each sign-in. A removal takes effect on the reader's next
+request, and a project's binding gives no dashboard roles. [Connect an OpenID Connect
 provider](oidc.md#readers-and-groups) describes them.
 
 SAML sends attributes rather than claims, so its settings have their own names:

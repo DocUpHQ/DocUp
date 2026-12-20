@@ -23,9 +23,9 @@ final class PerformanceRecordTest extends TestCase
 {
     private function section(): string
     {
-        $page = (string) file_get_contents(base_path('docs/operator/docs/operations.md'));
+        $page = (string) file_get_contents(base_path('docs/operator/docs/monitoring.md'));
         $start = strpos($page, "## Performance, as measured\n");
-        $this->assertNotFalse($start, 'operations.md has no "Performance, as measured" section');
+        $this->assertNotFalse($start, 'monitoring.md has no "Performance, as measured" section');
 
         $end = strpos($page, "\n## ", $start + 1);
 
@@ -78,7 +78,7 @@ final class PerformanceRecordTest extends TestCase
     {
         $section = $this->section();
 
-        $this->assertStringContainsString('| byte handoff | PHP memory flat | `deploy/verify-edge.sh` | 500 MB under a 128M limit', $section);
+        $this->assertStringContainsString('| Sending large files | PHP memory stays flat | `deploy/verify-edge.sh` | 500 MB under a 128M limit', $section);
         $this->assertStringContainsString('LARGE_MB="${EDGE_LARGE_MB:-500}"', (string) file_get_contents(base_path('deploy/verify-edge.sh')));
         $this->assertStringNotContainsString('**over**', $section);
     }

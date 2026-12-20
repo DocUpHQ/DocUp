@@ -4,38 +4,42 @@
      The source is `resources/assurance/asvs-matrix.yaml`; this page is
      generated from it so the two cannot disagree, and a test asserts it. -->
 
-**DocUp does not claim ASVS Level 2.** This page is the project's own assessment.
-Nobody independent has reviewed it, and no independent penetration test has been
-done.
+DocUp's own assessment of its security against the OWASP Application Security
+Verification Standard (ASVS), requirement by requirement. Use it to decide
+whether DocUp's controls meet your needs.
 
-The checklist is **OWASP ASVS 5.0.0 Level 2**, with Level 3 on
-file handling, authorisation, sandboxing and security logging. In 5.0.0 a
-requirement's level is the *lowest* level at which it applies, so Level 2 means
-every Level 1 and Level 2 requirement — 269 of the standard's 345 in all,
-once the Level 3 areas are added.
+**DocUp does not claim ASVS Level 2.** Nobody independent has reviewed this
+assessment, and no independent penetration test has been done.
 
-Every one of them has a row below. Each row is one of four things:
+The checklist is **OWASP ASVS 5.0.0 Level 2**, with Level 3 on file handling,
+authorisation, sandboxing and security logging. In 5.0.0, a requirement's level
+is the *lowest* level at which it applies, so Level 2 means every Level 1 and
+Level 2 requirement: 269 of the standard's 345 in all, once the Level 3 areas
+are added.
 
-| | What it means |
+Every one of them has an entry below, and each entry has one of four results:
+
+| Result | What it means |
 |---|---|
-| **Tested** | One or more named tests prove it. They exist, CI runs them, and a renamed test fails the matrix check rather than silently becoming a fiction. |
-| **Compensating** | **Not met as written.** The control DocUp has instead is stated in full, with what it does *not* cover, and the date it was accepted. |
-| **Not met** | DocUp does not do this. The row says what is missing, what limits the effect, and the date that was accepted. |
-| **Not applicable** | The requirement addresses a surface DocUp does not have, with the argument for why. |
+| **Tested** | Named tests prove it. CI runs them, and renaming a test fails the matrix check, so an entry cannot quietly become fiction. |
+| **Compensating** | **Not met as written.** The entry states the control DocUp has instead, what it does *not* cover, and the date it was accepted. |
+| **Not met** | DocUp does not do this. The entry says what is missing, what limits the effect, and the date that was accepted. |
+| **Not applicable** | The requirement concerns something DocUp does not have, and the entry says why. |
 
-## Read this before you read a compensating control
+## Before you rely on a compensating control
 
-Every control here was authored during the build and accepted by the sign-off on
-its own commit. **That is a maintainer's attestation, not an independent
-review.** DocUp makes an operator's compliance possible; it does not confer it.
+Each control here was written during DocUp's development, and accepted by the
+sign-off on its own commit. **That is a maintainer's attestation, not an
+independent review.** DocUp makes your own compliance possible; it does not
+confer it.
 
-So read the control text and decide whether *you* accept it. The value of a row
-is its reasoning — written out in full for exactly that purpose — not the fact
-that somebody accepted it.
+So read each control, and decide whether *you* accept it. An entry's value is its
+reasoning, written out in full for that purpose, not the fact that someone
+accepted it.
 
-Requirement text is not reproduced here. Read it in the
-[published standard](https://github.com/OWASP/ASVS); each row carries its own
-one-line claim in DocUp's words instead, which is what makes it reviewable.
+Requirement text is not reproduced here: read it in the [published
+standard](https://github.com/OWASP/ASVS). Each entry states its claim in DocUp's
+own words instead, so you can check it.
 
 ## Coverage
 
@@ -66,7 +70,7 @@ one-line claim in DocUp's words instead, which is what makes it reviewable.
 
 **Tested** · Level 2
 
-🛑 Decoded once, before any decision, and never again afterwards. The canonical-path corpus is the proof: double-encoded traversal, overlong UTF-8, a NUL byte and a backslash are each refused with the identifier the corpus commits to, and the refusal happens before any cache lookup - an ordering §8.9.6 calls the whole defence.
+🛑 Decoded once, before any decision, and never again afterwards. The canonical-path corpus is the proof: double-encoded traversal, overlong UTF-8, a NUL byte and a backslash are each refused with the identifier the corpus commits to, and the refusal happens before any cache lookup - an ordering that is the whole defence.
 
 <details><summary>Evidence (3)</summary>
 
@@ -152,7 +156,7 @@ Every JSON response is built by a declared presenter and validated against a bod
 
 **Tested** · Level 1
 
-🛑 The strongest row in this chapter. A project's build commands are not escaped into a shell on the host - they are handed to a container with no credential, no database reachability and an egress allowlist, and §8.7.10 forbids project-scoped input entering a build container in the default mode at all. An architecture test is the gate, so the property cannot be lost by a well-meaning refactor.
+🛑 The strongest row in this chapter. A project's build commands are not escaped into a shell on the host - they are handed to a container with no credential, no database reachability and an egress allowlist, and in the default mode no project-scoped input enters a build container at all. An architecture test is the gate, so the property cannot be lost by a well-meaning refactor.
 
 <details><summary>Evidence (4)</summary>
 
@@ -199,7 +203,7 @@ Every JSON response is built by a declared presenter and validated against a bod
 
 DocUp runs no LaTeX processor.
 
-**Why it does not apply.** §4.2 excludes PDF generation, and no build preset includes a TeX distribution. The build-image allowlist is the enforcement: an image outside it is refused, so a LaTeX toolchain cannot be introduced by configuration. Were one added as a preset, V15.1.4's "risky components" row would be where it is named.
+**Why it does not apply.** DocUp does not generate PDFs, and no build preset includes a TeX distribution. The build-image allowlist is the enforcement: an image outside it is refused, so a LaTeX toolchain cannot be introduced by configuration. Were one added as a preset, V15.1.4's "risky components" row would be where it is named.
 
 ### V1.2.9
 
@@ -221,7 +225,7 @@ Every user-supplied pattern is quoted before it reaches a regular expression, an
 
 There is no WYSIWYG editor and no rich-text input anywhere.
 
-**Why it does not apply.** Documentation arrives already built, as an archive of bytes DocUp never interprets (§4.3/2). The dashboard's inputs are names, slugs, hostnames and policy rules - each validated against its own grammar rather than sanitized - and §4.2 excludes an in-browser editor outright. There is therefore no untrusted HTML for a sanitizer to clean: V5's archive refusals and V1.2.1's branding grammar are the controls that stand in its place, and both are stricter than sanitization.
+**Why it does not apply.** Documentation arrives already built, as an archive of bytes DocUp never interprets. The dashboard's inputs are names, slugs, hostnames and policy rules - each validated against its own grammar rather than sanitized - and DocUp has no in-browser editor. There is therefore no untrusted HTML for a sanitizer to clean: V5's archive refusals and V1.2.1's branding grammar are the controls that stand in its place, and both are stricter than sanitization.
 
 ### V1.3.2
 
@@ -323,7 +327,7 @@ There is no JNDI; this is a PHP application.
 
 There is no memcache.
 
-**Why it does not apply.** §11.1 names Valkey as the only cache, reached through a client library with a binary protocol rather than the text protocol memcache injection exploits. The cache key grammar is still asserted, because a key built from unvalidated input is a tenancy bug even where it is not an injection one - see V8's cache rows.
+**Why it does not apply.** Valkey is the only cache, reached through a client library with a binary protocol rather than the text protocol memcache injection exploits. The cache key grammar is still asserted, because a key built from unvalidated input is a tenancy bug even where it is not an injection one - see V8's cache rows.
 
 ### V1.3.10
 
@@ -668,7 +672,7 @@ The `__Host-` prefix where the cookie belongs to one host, and the deliberate ex
 
 🛑 HSTS is NOT on by default, and that is deliberate. This row is a divergence from the requirement as written, recorded as one.
 
-**The control instead.** §8.10.19 requires HSTS to default to **off**, and the reason is this product's shape. A custom domain is a hostname the operator's customer controls and may also be serving their own application from. Sending `Strict-Transport-Security` on DocUp's initiative commits that hostname to HTTPS-only for a year across paths DocUp has never seen and does not serve - so a documentation portal would be able to take a third party's site offline by being installed. `includeSubDomains` makes it worse, which is why it is a validation error on a shared apex or over another claimed hostname. 🛑 An operator is told when the policy is off: `docup:doctor` names every serving custom domain with no HSTS policy, states that the exposure is the FIRST visit over plaintext, and gives the remedy - a warning rather than a failure, because it is reporting the shipped default and a check that goes red on the default is one operators learn to scroll past. What remains uncovered, stated plainly: a first visit to a custom domain whose operator has not set a max-age is downgradeable. Every later request is upgraded by the 308 redirect, and the operator can set a per-domain max-age of a year or more with `includeSubDomains` where they own the whole hostname. A buyer who needs V3.4.1 as written should set a policy on every domain and read this check.
+**The control instead.** HSTS defaults to **off**, and the reason is this product's shape. A custom domain is a hostname the operator's customer controls and may also be serving their own application from. Sending `Strict-Transport-Security` on DocUp's initiative commits that hostname to HTTPS-only for a year across paths DocUp has never seen and does not serve - so a documentation portal would be able to take a third party's site offline by being installed. `includeSubDomains` makes it worse, which is why it is a validation error on a shared apex or over another claimed hostname. 🛑 An operator is told when the policy is off: `docup:doctor` names every serving custom domain with no HSTS policy, states that the exposure is the FIRST visit over plaintext, and gives the remedy - a warning rather than a failure, because it is reporting the shipped default and a check that goes red on the default is one operators learn to scroll past. What remains uncovered, stated plainly: a first visit to a custom domain whose operator has not set a max-age is downgradeable. Every later request is upgraded by the 308 redirect, and the operator can set a per-domain max-age of a year or more with `includeSubDomains` where they own the whole hostname. A buyer who needs V3.4.1 as written should set a policy on every domain and read this check.
 
 *Accepted 2026-12-09 in 15ce4d8.*
 
@@ -715,7 +719,7 @@ A global policy is emitted on documentation responses and the `frame-ancestors` 
 
 **Tested** · Level 2
 
-`X-Content-Type-Options: nosniff` is in the preserved header set, set exactly once by each edge driver, re-emitted unconditionally, and the two drivers are asserted to agree byte for byte - which matters more than the header itself, because a header present on one profile and absent on the other is the shape this project's §18.18 parity test exists to catch.
+`X-Content-Type-Options: nosniff` is in the preserved header set, set exactly once by each edge driver, re-emitted unconditionally, and the two drivers are asserted to agree byte for byte - which matters more than the header itself, because a header present on one profile and absent on the other is the shape the edge-parity test exists to catch.
 
 <details><summary>Evidence (3)</summary>
 
@@ -799,7 +803,7 @@ Laravel's CSRF token on every state-changing dashboard form, and 🛑 the two de
 
 **Tested** · Level 2
 
-🛑 Exactly this, and it is a BOOT CONDITION rather than a deployment recommendation: the dashboard and the documentation must be different registrable domains, the installation refuses to start on a collision, and the single-origin flag that permits one is in §20.4's unsafe-mode registry where `docup:doctor` reports it. Multi-label public suffixes are handled, because `docs.example.co.uk` and `app.example.co.uk` are siblings and a naive comparison would call them distinct.
+🛑 Exactly this, and it is a BOOT CONDITION rather than a deployment recommendation: the dashboard and the documentation must be different registrable domains, the installation refuses to start on a collision, and the single-origin flag that permits one is in the unsafe-mode registry, where `docup:doctor` reports it. Multi-label public suffixes are handled, because `docs.example.co.uk` and `app.example.co.uk` are siblings and a naive comparison would call them distinct.
 
 <details><summary>Evidence (5)</summary>
 
@@ -908,7 +912,7 @@ Message framing is the edge's job and DocUp does not implement an HTTP parser.
 
 There is no GraphQL endpoint and no client-supplied query language.
 
-**Why it does not apply.** The API is REST with fixed resources, and §4.2 excludes a query API outright. The nearest thing to a client-shaped query is search, which has its own cost controls: an operator-like query degrades to terms rather than being executed, a hostile query never becomes a filter or an exclusion, and the index is refused while its generation lags the policy generation. Those are verified under V2.4.1 and V8.
+**Why it does not apply.** The API is REST with fixed resources, and DocUp has no query API. The nearest thing to a client-shaped query is search, which has its own cost controls: an operator-like query degrades to terms rather than being executed, a hostile query never becomes a filter or an exclusion, and the index is refused while its generation lags the policy generation. Those are verified under V2.4.1 and V8.
 
 ### V4.3.2
 
@@ -1060,7 +1064,7 @@ A symlink in an archive is refused outright. There is no allowlist, because a do
 
 The one image DocUp decodes, an uploaded branding asset, is refused from its header when it declares more pixels than the cap (4,000,000 by default), before any pixel buffer is allocated; a documentation image is never decoded at all.
 
-**Note.** Re-dispositioned under RM-72. This row was "not applicable" on the ground that DocUp never decodes an image. That holds for documentation trees (§4.3/2, §8.9.8: their bytes never traverse PHP), but RasterReencoder decodes every raster logo, favicon and social image to strip metadata, which is exactly the pixel-flood surface this requirement names. The cap is checked by getimagesizefromstring, which reads the header and allocates nothing.
+**Note.** Re-assessed after review. This row was "not applicable" on the ground that DocUp never decodes an image. That holds for documentation trees (their bytes never pass through PHP), but RasterReencoder decodes every raster logo, favicon and social image to strip metadata, which is exactly the pixel-flood surface this requirement names. The cap is checked by getimagesizefromstring, which reads the header and allocates nothing.
 
 <details><summary>Evidence (2)</summary>
 
@@ -1142,7 +1146,7 @@ The Content-Disposition filename is built from slugs that are already constraine
 
 DocUp ships no antivirus scanner.
 
-**The control instead.** §4.2 excludes a malware scanner, and the exclusion is a scope decision rather than an oversight: DocUp serves documentation built from repositories an operator connected, to readers that operator chose, and an AV engine in that path would be a second daemon with its own signature feed, its own egress and its own privilege - on a profile whose whole claim is that it runs on one host from one compose file. What is in place instead: a documentation tree is refused unless every entry is of a known type and within its caps (V5.2.2, V5.2.3); nothing in a tree is ever executed server-side (V5.3.1); the tree is served from a path with no interpreter, with `X-Content-Type-Options: nosniff` and a content-security policy, so a planted executable is bytes a reader must choose to download and run; and the build that produced it ran in a sandbox with no credentials and an egress allowlist (§8.5.9), so a compromised dependency cannot have reached anything. 🛑 What this does NOT cover: an operator who serves documentation whose repository was compromised is serving whatever that repository contained. An operator for whom that risk is unacceptable should scan at the storage layer - the artifact disk is ordinary object storage and a bucket-level scanner sees every tree before any reader does. That is the recommendation, and it is in the operator documentation rather than only here.
+**The control instead.** DocUp ships no malware scanner, and that is a scope decision rather than an oversight: DocUp serves documentation built from repositories an operator connected, to readers that operator chose, and an AV engine in that path would be a second daemon with its own signature feed, its own egress and its own privilege - on a profile whose whole claim is that it runs on one host from one compose file. What is in place instead: a documentation tree is refused unless every entry is of a known type and within its caps (V5.2.2, V5.2.3); nothing in a tree is ever executed server-side (V5.3.1); the tree is served from a path with no interpreter, with `X-Content-Type-Options: nosniff` and a content-security policy, so a planted executable is bytes a reader must choose to download and run; and the build that produced it ran in a sandbox with no credentials and an egress allowlist, so a compromised dependency cannot have reached anything. 🛑 What this does NOT cover: an operator who serves documentation whose repository was compromised is serving whatever that repository contained. An operator for whom that risk is unacceptable should scan at the storage layer - the artifact disk is ordinary object storage and a bucket-level scanner sees every tree before any reader does. That is the recommendation, and it is in the operator documentation rather than only here.
 
 *Accepted 2026-12-09 in 8a7a9db.*
 
@@ -1168,7 +1172,7 @@ DocUp ships no antivirus scanner.
 
 There is no context-word list, so there is no list to document. DocUp does not refuse a password for containing the product's name, the installation's hostname, an organisation's name or the user's own.
 
-**What limits the effect.** 🛑 Removed on 2026-12-18 by the maintainer's decision (RM-322), after the check refused ordinary passwords in use; the remaining word and pattern checks went the same day (RM-327). The policy is length and the four character types, and nothing else. Multi-factor sign-in can be required per organisation, and the sign-in rate limits bound online guessing. `docs/operator/docs/authentication.md` says plainly that no such list is applied, so an operator reads the gap rather than assuming the control.
+**What limits the effect.** 🛑 Removed on 2026-12-18 by the maintainer's decision, after the check refused ordinary passwords in use; the remaining word and pattern checks went the same day. The policy is length and the four character types, and nothing else. Multi-factor sign-in can be required per organisation, and the sign-in rate limits bound online guessing. `docs/operator/docs/authentication.md` says plainly that no such list is applied, so an operator reads the gap rather than assuming the control.
 
 *Accepted 2026-12-18 in 39d3f5a.*
 
@@ -1230,7 +1234,7 @@ Fortify's password-update action, behind the dashboard's own authentication. The
 
 🛑 No common-password check. A password is not compared with any list of common or top-3000 passwords.
 
-**What limits the effect.** Removed on 2026-12-18 by the maintainer's decision (RM-327), after the check refused the maintainer's own password in use. The policy is ten characters with an upper-case letter, a lower-case letter, a number and a symbol, and nothing else. What limits online guessing of a common password is the sign-in rate limits (V6.1.1) and multi-factor sign-in, which an organisation can require. The operator page states the gap.
+**What limits the effect.** Removed on 2026-12-18 by the maintainer's decision, after the check refused the maintainer's own password in use. The policy is ten characters with an upper-case letter, a lower-case letter, a number and a symbol, and nothing else. What limits online guessing of a common password is the sign-in rate limits (V6.1.1) and multi-factor sign-in, which an organisation can require. The operator page states the gap.
 
 *Accepted 2026-12-18 in 39d3f5a.*
 
@@ -1238,7 +1242,7 @@ Fortify's password-update action, behind the dashboard's own authentication. The
 
 **Not met** · Level 1
 
-🛑 A composition rule IS imposed: at least one upper-case letter, one lower-case letter, one number and one symbol. The requirement forbids that, and DocUp does it by the maintainer's decision of 2026-12-18 (RM-327).
+🛑 A composition rule IS imposed: at least one upper-case letter, one lower-case letter, one number and one symbol. The requirement forbids that, and DocUp does it by the maintainer's decision of 2026-12-18.
 
 **What limits the effect.** The four types are stated under every field that sets a password, so a person meets the rule before they type rather than after a refusal. The ten-character minimum still governs strength; the composition rule is the maintainer's chosen policy, recorded here rather than claimed as the standard's.
 
@@ -1323,7 +1327,7 @@ A password containing a word specific to this installation or account is accepte
 
 No breached-password check. A new password is not looked up in any breach corpus, and there is no setting to turn one on.
 
-**What limits the effect.** 🛑 Removed on 2026-12-18 by the maintainer's decision (RM-327): the policy is length and the four character types only. The opt-in Pwned Passwords setting went with it. The sign-in rate limits and multi-factor sign-in are what stand against a reused breached password.
+**What limits the effect.** 🛑 Removed on 2026-12-18 by the maintainer's decision: the policy is length and the four character types only. The opt-in Pwned Passwords setting went with it. The sign-in rate limits and multi-factor sign-in are what stand against a reused breached password.
 
 *Accepted 2026-12-18 in 39d3f5a.*
 
@@ -1360,7 +1364,7 @@ The limiters are registered for login, the two-factor challenge and passkeys, ex
 
 MFA is enforceable per installation and per organisation and REQUIRED above `project_writer` where enforcement is on, via TOTP. 🛑 The gate is on the whole web group and exactly one class decides it, both asserted architecturally - a per-route MFA check is a per-route MFA omission waiting to happen. The installation switch dominates the organisation's, so one organisation cannot opt out of the installation's requirement.
 
-**Note.** L3 wants a hardware factor. Passkeys ship DISABLED pending the library assessment in §18, so DocUp meets L2 here and not L3 - stated rather than implied, and the operator page says which pathway is which strength.
+**Note.** L3 wants a hardware factor. Passkeys ship DISABLED pending an assessment of the library, so DocUp meets L2 here and not L3 - stated rather than implied, and the operator page says which pathway is which strength.
 
 <details><summary>Evidence (5)</summary>
 
@@ -1434,7 +1438,7 @@ No password hints and no knowledge-based authentication, anywhere - asserted as 
 
 There is no self-service recovery for a lost second factor, and no identity proofing to perform at any level, because DocUp proofs no identity at enrolment either.
 
-**The control instead.** A lost factor is an administrative action: an installation owner clears the enrolment, which is audited, and the user enrols again. 🛑 The honest statement is that this is exactly as strong as the installation owner's own authentication and no stronger - which is why MFA is enforceable ON the owner, why break-glass requires MFA plus step-up plus an audited window, and why §8.13.2 makes `doctor` report the owner-holds-everything combination as a finding on a single-operator install. An installation that needs proofing at enrolment strength must put it at the identity provider; DocUp does not pretend to perform it.
+**The control instead.** A lost factor is an administrative action: an installation owner clears the enrolment, which is audited, and the user enrols again. 🛑 The honest statement is that this is exactly as strong as the installation owner's own authentication and no stronger - which is why MFA is enforceable ON the owner, why break-glass requires MFA plus step-up plus an audited window, and why `doctor` reports the owner-holds-everything combination as a finding on a single-operator install. An installation that needs proofing at enrolment strength must put it at the identity provider; DocUp does not pretend to perform it.
 
 *Accepted 2026-12-09 in a23d7d2.*
 
@@ -1609,7 +1613,7 @@ A replayed assertion is refused, with its own audit event so an operator can tel
 
 DocUp expects no specific authentication strength, method or recentness of an identity provider, so there is nothing to verify in the assertion.
 
-**Why it does not apply.** 🛑 A deliberate refusal rather than a gap, and the same decision as V10.3.4. Requiring `acr`, `amr` or `auth_time` would put a third party on the authorisation path in a way that can FAIL: a provider that stopped asserting the value would lock out every reader, which is §4.2's fail-open dilemma - and §4.2 gives `fail_mode` exactly one value, `closed`. The requirement's own fallback clause is therefore DocUp's permanent position: it assumes the minimum strength was used, and the operator page states in those words that DocUp knows an identity was asserted and "not how hard it was to assert", directing anybody who needs a guaranteed strength to enforce it at the provider. DocUp's own controls - enforceable MFA and five-minute step-up on §8.13.5's six areas - are what it can actually guarantee, and they are V6.3.3 and V7 rows.
+**Why it does not apply.** 🛑 A deliberate refusal rather than a gap, and the same decision as V10.3.4. Requiring `acr`, `amr` or `auth_time` would put a third party on the authorisation path in a way that can FAIL: a provider that stopped asserting the value would lock out every reader, which is the fail-open dilemma - and DocUp gives `fail_mode` exactly one value, `closed`. The requirement's own fallback clause is therefore DocUp's permanent position: it assumes the minimum strength was used, and the operator page states in those words that DocUp knows an identity was asserted and "not how hard it was to assert", directing anybody who needs a guaranteed strength to enforce it at the provider. DocUp's own controls - enforceable MFA and five-minute step-up on six sensitive areas - are what it can actually guarantee, and they are V6.3.3 and V7 rows.
 
 <details><summary>Evidence (2)</summary>
 
@@ -1653,7 +1657,7 @@ The documented figures are the enforced figures: 15-minute idle and 12-hour abso
 
 **Tested** · Level 2
 
-🛑 The federated row, and the honest one: the page states deprovisioning latency as the sum of three things - the epoch bump, the grant TTL and the refresh-session ceiling - and says in those words that the worst case is NOT zero. §8.12.26 requires that, and the alternative every product reaches for is "revocation is immediate", which is false.
+🛑 The federated row, and the honest one: the page states deprovisioning latency as the sum of three things - the epoch bump, the grant TTL and the refresh-session ceiling - and says in those words that the worst case is NOT zero. That is deliberate: the alternative every product reaches for is "revocation is immediate", which is false.
 
 <details><summary>Evidence (4)</summary>
 
@@ -1712,7 +1716,7 @@ Reference tokens are CSPRNG-drawn, stored hashed with an indexed prefix, and abo
 
 **Tested** · Level 1
 
-§8.13.3 requires the session identifier to be regenerated on authentication AND on privilege change, which is the half most products miss. A fresh session is served, a session with no stamp is ended outright rather than adopted, and a reader whose project turns private loses a live session.
+The session identifier is regenerated on authentication AND on privilege change, which is the half most products miss. A fresh session is served, a session with no stamp is ended outright rather than adopted, and a reader whose project turns private loses a live session.
 
 <details><summary>Evidence (3)</summary>
 
@@ -1829,7 +1833,7 @@ An administrator can end sessions for one identity or for all of them: revoke a 
 
 **Tested** · Level 2
 
-🛑 §8.13.5's five-minute window, over the six areas the requirement names. The test enumerates the REQUIREMENT'S areas rather than the code's list, and a second test reads the real route table to check that every sensitive mutation route carries the middleware.
+🛑 A five-minute window, over the six areas the requirement names. The test enumerates the REQUIREMENT'S areas rather than the code's list, and a second test reads the real route table to check that every sensitive mutation route carries the middleware.
 
 <details><summary>Evidence (4)</summary>
 
@@ -1907,7 +1911,7 @@ The policy language, the four-column lattice and the first-match-wins rule order
 
 DocUp has no field-level permissions to document.
 
-**Why it does not apply.** Authorisation in DocUp decides whether an identity may read a documentation URL or administer a project (§12.3). There is no record-with-fields surface where one consumer sees a subset of an object's properties: a reader is served a page or is not. The API's object shapes are the same for every caller who may see the object at all, which is asserted by the API contract tests rather than assumed.
+**Why it does not apply.** Authorisation in DocUp decides whether an identity may read a documentation URL or administer a project. There is no record-with-fields surface where one consumer sees a subset of an object's properties: a reader is served a page or is not. The API's object shapes are the same for every caller who may see the object at all, which is asserted by the API contract tests rather than assumed.
 
 ### V8.1.3
 
@@ -2000,7 +2004,7 @@ The one contextual control DocUp has is evaluated on every request, not only at 
 
 **Tested** · Level 3
 
-🛑 A change to what an identity may read takes effect on the next request. DocUp issues no self-contained token, so there is no window in which a revoked grant is still believed - which is why §9.1.4 forbids one.
+🛑 A change to what an identity may read takes effect on the next request. DocUp issues no self-contained token, so there is no window in which a revoked grant is still believed - which is why DocUp forbids one.
 
 <details><summary>Evidence (3)</summary>
 
@@ -2043,7 +2047,7 @@ Multi-tenancy is enforced by a scope applied at the query layer, and the cross-t
 
 Administrative access requires a second factor and, for the widest actions, a fresh step-up - but DocUp assesses no device posture and runs no risk engine.
 
-**The control instead.** What is in place: MFA can be enforced per organisation (§8.13.4) and is required outright for the one action that crosses a tenant boundary; break-glass needs an installation owner, a second factor, a step-up inside its freshness window and a written reason, is capped at three an hour, reaches exactly one project, and is audited whether it succeeds or is refused. Network location is never a factor at all, so it cannot be the sole one. What is absent: continuous identity verification, device security posture and contextual risk analysis. 🛑 Each would need a signal DocUp does not have and should not collect - a device inventory, a geolocation feed, a behavioural baseline - and §4.2 excludes building them. An installation that needs them already has them: they belong to the identity provider in front of DocUp, which is why §8.12 makes OIDC and SAML first-class and why conditional access configured there applies to DocUp's dashboard without DocUp knowing anything about it. The residual risk is an installation using local accounts with no IdP. For that case the documentation says plainly that MFA enforcement is the whole of the control and recommends an IdP for anything stronger.
+**The control instead.** What is in place: MFA can be enforced per organisation and is required outright for the one action that crosses a tenant boundary; break-glass needs an installation owner, a second factor, a step-up inside its freshness window and a written reason, is capped at three an hour, reaches exactly one project, and is audited whether it succeeds or is refused. Network location is never a factor at all, so it cannot be the sole one. What is absent: continuous identity verification, device security posture and contextual risk analysis. 🛑 Each would need a signal DocUp does not have and should not collect - a device inventory, a geolocation feed, a behavioural baseline - and DocUp deliberately does not build them. An installation that needs them already has them: they belong to the identity provider in front of DocUp, which is why OIDC and SAML are first-class and why conditional access configured there applies to DocUp's dashboard without DocUp knowing anything about it. The residual risk is an installation using local accounts with no IdP. For that case the documentation says plainly that MFA enforcement is the whole of the control and recommends an IdP for anything stronger.
 
 *Accepted 2026-12-09 in 8a7a9db.*
 
@@ -2137,7 +2141,7 @@ The audience and the issuer are both checked, and a token minted for the other c
 
 DocUp is not a token issuer.
 
-**Why it does not apply.** This requirement governs an issuer that signs tokens for several audiences with one key. DocUp signs none: §9.1.4 makes every security token it mints a CSPRNG value stored hashed, with no claims and no audience, and an architecture test forbids a self-contained one. The related risk on the consuming side - a token for another audience being accepted - is V9.2.3, which is tested.
+**Why it does not apply.** This requirement governs an issuer that signs tokens for several audiences with one key. DocUp signs none: every security token it mints is a CSPRNG value stored hashed, with no claims and no audience, and an architecture test forbids a self-contained one. The related risk on the consuming side - a token for another audience being accepted - is V9.2.3, which is tested.
 
 ## V10 OAuth and OIDC
 
@@ -2240,7 +2244,7 @@ There are no delegated-authorization claims to enforce, because there is no dele
 
 DocUp requires no specific authentication strength, method or recentness of a provider.
 
-**Why it does not apply.** §4.2 refuses to put a third party on the authorisation path, and an `acr`/`amr` requirement would do exactly that: a provider that stopped asserting the value would lock out every reader, which is the fail-open versus fail-closed dilemma §4.2 names. DocUp's equivalent controls are its own - MFA enforceable per installation and per organisation above `project_writer`, and step-up re-authentication within five minutes for §8.13.5's six areas - and those are V6 and V7 rows.
+**Why it does not apply.** DocUp refuses to put a third party on the authorisation path, and an `acr`/`amr` requirement would do exactly that: a provider that stopped asserting the value would lock out every reader, which is the fail-open versus fail-closed dilemma. DocUp's equivalent controls are its own - MFA enforceable per installation and per organisation above `project_writer`, and step-up re-authentication within five minutes for six sensitive areas - and those are V6 and V7 rows.
 
 ### V10.4.1
 
@@ -2248,7 +2252,7 @@ DocUp requires no specific authentication strength, method or recentness of a pr
 
 DocUp is not an authorization server; it registers no clients and validates no redirect URI of anybody else's.
 
-**Why it does not apply.** §4.2 excludes being an identity provider. The mirror-image property - that DocUp's OWN redirect URI cannot be influenced - is a client concern and is covered: one fixed callback per binding with no domain dimension (ADR 0008), a return URL read from the domain row rather than the request, and a redirect target refused unless the host is a proven domain of the same organisation.
+**Why it does not apply.** DocUp is not an identity provider. The mirror-image property - that DocUp's OWN redirect URI cannot be influenced - is a client concern and is covered: one fixed callback per binding with no domain dimension, a return URL read from the domain row rather than the request, and a redirect target refused unless the host is a proven domain of the same organisation.
 
 ### V10.4.2
 
@@ -2466,7 +2470,7 @@ DocUp does not implement OIDC back-channel logout.
 
 DocUp is not an OpenID Provider.
 
-**Why it does not apply.** §4.2 excludes it; see V10.4.1. The client-side mirror - that an implicit response is never accepted - is asserted under V10.4.4, and it is asserted in the sharper form: the response is refused WITHOUT spending the pending state.
+**Why it does not apply.** DocUp does not support it; see V10.4.1. The client-side mirror - that an implicit response is never accepted - is asserted under V10.4.4, and it is asserted in the sharper form: the response is refused WITHOUT spending the pending state.
 
 ### V10.6.2
 
@@ -2749,7 +2753,7 @@ No cipher list is configured, so the defaults stand: forward-secret suites only,
 
 **Tested** · Level 1
 
-🛑 Plaintext HTTP on a configured hostname is a 308 to HTTPS, not an alternative route to the same bytes, which §8.10.18 presupposes. TLS itself cannot be switched off - an endpoint configured as `https` on a served hostname is a validation error the application refuses to boot on - and the `tls:` CI job probes the running edge rather than trusting the configuration file.
+🛑 Plaintext HTTP on a configured hostname is a 308 to HTTPS, not an alternative route to the same bytes. TLS itself cannot be switched off - an endpoint configured as `https` on a served hostname is a validation error the application refuses to boot on - and the `tls:` CI job probes the running edge rather than trusting the configuration file.
 
 <details><summary>Evidence (5)</summary>
 
@@ -2808,7 +2812,7 @@ The one egress client validates peer certificates and the option that would disa
 
 The internal hops - application to database, to Valkey, to the search engine, and the edge's byte handoff - are unencrypted on the default single-host profile.
 
-**The control instead.** §11's deployment profile is one host running one compose file: every internal hop is a Docker bridge between containers on that host, and no internal hop crosses a physical network. The byte handoff is a unix domain socket or a loopback redirect, not a network call at all (ADR 0001). What is in place: `docup:doctor` reports the database link's actual transport, read from the session cipher, so an operator who has moved the database to another host is told the link is unencrypted rather than left to assume; `MYSQL_ATTR_SSL_CA` is honoured and documented; and the internal edge endpoints refuse any caller that is not local, so a compromised neighbour on the bridge cannot reach them even unencrypted (`EdgeEndpointsTest`). 🛑 What this does NOT cover: an installation that splits the stack across hosts without turning on TLS per hop. That configuration is supported, and the operator documentation says in plain words that it is the one case where these hops must be encrypted - which is why the doctor check exists rather than a configuration flag that could be left at its default.
+**The control instead.** DocUp's supported deployment is one host running one compose file: every internal hop is a Docker bridge between containers on that host, and no internal hop crosses a physical network. The byte handoff is a unix domain socket or a loopback redirect, not a network call at all. What is in place: `docup:doctor` reports the database link's actual transport, read from the session cipher, so an operator who has moved the database to another host is told the link is unencrypted rather than left to assume; `MYSQL_ATTR_SSL_CA` is honoured and documented; and the internal edge endpoints refuse any caller that is not local, so a compromised neighbour on the bridge cannot reach them even unencrypted (`EdgeEndpointsTest`). 🛑 What this does NOT cover: an installation that splits the stack across hosts without turning on TLS per hop. That configuration is supported, and the operator documentation says in plain words that it is the one case where these hops must be encrypted - which is why the doctor check exists rather than a configuration flag that could be left at its default.
 
 *Accepted 2026-12-09 in 8a7a9db.*
 
@@ -2848,7 +2852,7 @@ Where an internal CA is used - the internal ACME directory for air-gapped names 
 
 The database, Valkey and the search engine are reached with per-component credentials from the environment, not with short-term tokens or client certificates.
 
-**The control instead.** 🛑 What this requirement is protecting against is a shared privileged account, and that part is met rather than compensated: there are four distinct database principals, not one. The application principal cannot UPDATE, DELETE, ALTER or DROP the audit tables, and holds no privilege that changes any table's definition; the maintenance principal that can purge a partition runs in the scheduler, the only service compose gives its password to; the runner has no database reachability whatsoever, enforced by nftables and self-tested at boot; and the search engine holds a key scoped to its own indexes. No container mounts the project directory, so none can read another's credential out of `.env` (RM-29). ASVS 13.2.2's least-privilege property is therefore tested, not accepted. What is compensated is the credential *form*. A short-term token or a client certificate per component needs an issuer, a rotation path and a renewal failure mode - which on §11's single-host profile means a vault daemon this product does not ship and §4.2 declines to bundle. The credentials are long-lived secrets in the environment, scoped per component. Mitigations in place: no credential is in source or in a build artifact (asserted by the secret-scanning gate and the first-run corpus); the first-run flow generates them rather than shipping defaults, and `docup:doctor` fails on a default or absent one; nothing crosses a physical network on the supported profile; and envelope encryption means a credential stored by DocUp for a third-party system is never a plaintext row even to the database principal. The residual risk is an attacker with the application container's environment, who holds those credentials until the operator rotates them. The keys documentation states the rotation procedure for each.
+**The control instead.** 🛑 What this requirement is protecting against is a shared privileged account, and that part is met rather than compensated: there are four distinct database principals, not one. The application principal cannot UPDATE, DELETE, ALTER or DROP the audit tables, and holds no privilege that changes any table's definition; the maintenance principal that can purge a partition runs in the scheduler, the only service compose gives its password to; the runner has no database reachability whatsoever, enforced by nftables and self-tested at boot; and the search engine holds a key scoped to its own indexes. No container mounts the project directory, so none can read another's credential out of `.env`. ASVS 13.2.2's least-privilege property is therefore tested, not accepted. What is compensated is the credential *form*. A short-term token or a client certificate per component needs an issuer, a rotation path and a renewal failure mode - which on a single-host deployment means a vault daemon this product does not ship or bundle. The credentials are long-lived secrets in the environment, scoped per component. Mitigations in place: no credential is in source or in a build artifact (asserted by the secret-scanning gate and the first-run corpus); the first-run flow generates them rather than shipping defaults, and `docup:doctor` fails on a default or absent one; nothing crosses a physical network on the supported profile; and envelope encryption means a credential stored by DocUp for a third-party system is never a plaintext row even to the database principal. The residual risk is an attacker with the application container's environment, who holds those credentials until the operator rotates them. The keys documentation states the rotation procedure for each.
 
 *Accepted 2026-12-09 in cf2a77b.*
 
@@ -2918,7 +2922,7 @@ The edge's own outbound calls are a fixed list in the shipped configuration - th
 
 Backend secrets live in the environment and in envelope-encrypted database rows, not in a key vault.
 
-**The control instead.** §4.2 excludes bundling a secrets manager and §11's profile is one host: a vault on the same host, unlocked by a key on the same host, is a ceremony rather than a control, and a remote vault is an availability dependency this deployment profile does not have. What is in place for each half of the requirement: - **Not in source, not in a build artifact.** Asserted, not asserted-ish: the secret-scanning gate runs on every push, the first-run corpus refuses a release whose provenance envelope does not match, and no fixture or seed in this repository carries a real credential. - **Created, stored, access-controlled and destroyed.** Credentials DocUp holds for third-party systems are sealed per record under their own data key, so the database alone does not open them; rotation re-wraps the key without touching the payload; and destruction is the hard purge, which is the one retention class an operator cannot switch off. - **Least privilege** is V13.3.2, tested separately. 🛑 The residual risk is explicit and documented: an attacker who reads the application container's environment holds the wrapping key, and from there every sealed row. That is the boundary a vault or an HSM would move, which is why V13.3.3 below is recorded as not met rather than quietly satisfied by this control.
+**The control instead.** DocUp does not bundle a secrets manager, and its supported deployment is one host: a vault on the same host, unlocked by a key on the same host, is a ceremony rather than a control, and a remote vault is an availability dependency this deployment profile does not have. What is in place for each half of the requirement: - **Not in source, not in a build artifact.** Asserted, not asserted-ish: the secret-scanning gate runs on every push, the first-run corpus refuses a release whose provenance envelope does not match, and no fixture or seed in this repository carries a real credential. - **Created, stored, access-controlled and destroyed.** Credentials DocUp holds for third-party systems are sealed per record under their own data key, so the database alone does not open them; rotation re-wraps the key without touching the payload; and destruction is the hard purge, which is the one retention class an operator cannot switch off. - **Least privilege** is V13.3.2, tested separately. 🛑 The residual risk is explicit and documented: an attacker who reads the application container's environment holds the wrapping key, and from there every sealed row. That is the boundary a vault or an HSM would move, which is why V13.3.3 below is recorded as not met rather than quietly satisfied by this control.
 
 *Accepted 2026-12-09 in cf2a77b.*
 
@@ -2943,7 +2947,7 @@ Backend secrets live in the environment and in envelope-encrypted database rows,
 
 Cryptographic operations run in the application process, not in an isolated security module. There is no HSM and no vault.
 
-**The control instead.** 🛑 This one is recorded as **not met**, with its consequence stated, rather than argued away - which is the only honest disposition available and the reason this matrix distinguishes a compensating control from a pass. An attacker with code execution in the application container can read the wrapping key and therefore open every sealed row. No control listed here changes that. What is in place limits the blast radius rather than removing it: data keys are per record, so one leaked key opens one record and the wrapping key is the single thing worth protecting; the audit key is held by a different principal, so the log of what happened is not forgeable with the application's own secrets; the daily audit anchor is written to an independently configured store, so tampering is detectable even by somebody who owns the database; and the build sandbox - the one place untrusted code runs - has no credential and no database reachability at all. For an installation that needs this requirement met: terminate the wrapping key in an external KMS. §4.3's envelope seam is the place that plugs in, and `app/Credentials` has one call site for sealing and one for opening, which is what makes that a change rather than a rewrite. DocUp does not ship it, and this row says so.
+**The control instead.** 🛑 This one is recorded as **not met**, with its consequence stated, rather than argued away - which is the only honest disposition available and the reason this matrix distinguishes a compensating control from a pass. An attacker with code execution in the application container can read the wrapping key and therefore open every sealed row. No control listed here changes that. What is in place limits the blast radius rather than removing it: data keys are per record, so one leaked key opens one record and the wrapping key is the single thing worth protecting; the audit key is held by a different principal, so the log of what happened is not forgeable with the application's own secrets; the daily audit anchor is written to an independently configured store, so tampering is detectable even by somebody who owns the database; and the build sandbox - the one place untrusted code runs - has no credential and no database reachability at all. For an installation that needs this requirement met: terminate the wrapping key in an external KMS. The envelope-encryption seam is where that plugs in, and `app/Credentials` has one call site for sealing and one for opening, which is what makes that a change rather than a rewrite. DocUp does not ship it, and this row says so.
 
 *Accepted 2026-12-09 in cf2a77b.*
 
@@ -3021,7 +3025,7 @@ Only the methods a documentation host needs are answered. TRACE, TRACK and the r
 
 **Tested** · Level 2
 
-🛑 Every column in the schema carries a data classification and CI fails on an unclassified one - including a column added by a migration, which is checked across the whole migration history rather than only against the current schema. That is the mechanism; the classification itself is the §8.22 register.
+🛑 Every column in the schema carries a data classification and CI fails on an unclassified one - including a column added by a migration, which is checked across the whole migration history rather than only against the current schema. That is the mechanism; the classification itself is the data-protection register.
 
 <details><summary>Evidence (3)</summary>
 
@@ -3497,7 +3501,7 @@ Authentication is audited on both outcomes, with the factors used, and the audit
 
 Every denial and every challenge is its own row. Allows are aggregated to one row per session, version and hour, so "all authorization decisions" is not literally true of an allow.
 
-**The control instead.** 🛑 The asymmetry is deliberate and it is the only version of this requirement that survives contact with a documentation host. A reader opening one page with sixty assets authorises sixty times. Sixty rows per page view is the shape that makes an access log unaffordable, then switched off by an operator who needs the disk, then absent on the day somebody asks what happened - which is a worse outcome than aggregation by every measure. What is kept in full: every denial, every challenge, the rule that decided, the binding that satisfied it and the reason code, for ninety days, individually. Those are the rows an incident review, §8.12.22's containment self-test and §8.12.25's simulator all read. An allow is still recorded - the session, the version and the hour are there - so "this identity read this version in this hour" is answerable; what is not answerable is which of the sixty assets they fetched. The aggregation is done by a nullable unique key rather than a branch, so a denial cannot be aggregated by a coding mistake: the key is NULL for a denial and a digest for an allow, and MySQL's treatment of NULL in a unique index does the rest.
+**The control instead.** 🛑 The asymmetry is deliberate and it is the only version of this requirement that survives contact with a documentation host. A reader opening one page with sixty assets authorises sixty times. Sixty rows per page view is the shape that makes an access log unaffordable, then switched off by an operator who needs the disk, then absent on the day somebody asks what happened - which is a worse outcome than aggregation by every measure. What is kept in full: every denial, every challenge, the rule that decided, the binding that satisfied it and the reason code, for ninety days, individually. Those are the rows an incident review, the containment self-test and the access simulator all read. An allow is still recorded - the session, the version and the hour are there - so "this identity read this version in this hour" is answerable; what is not answerable is which of the sixty assets they fetched. The aggregation is done by a nullable unique key rather than a branch, so a denial cannot be aggregated by a coding mistake: the key is NULL for a denial and a digest for an allow, and MySQL's treatment of NULL in a unique index does the rest.
 
 *Accepted 2026-12-09 in 8a7a9db.*
 
@@ -3565,7 +3569,7 @@ An unexpected failure is logged with its trace and without its arguments, and a 
 
 DocUp writes structured logs to standard error, keeps a rotated copy on the host, and writes its audit anchor to a second store. It does not itself ship logs to a separate system.
 
-**The control instead.** §11's profile is one host and one compose file, and §4.2 excludes bundling a log pipeline: an installation that needs one has one, and a second opinionated shipper in this repository would be a daemon with its own credentials, its own egress and its own failure modes on a profile whose claim is that it has none of those. What is in place so that shipping is an operator's configuration rather than an engineering project: every channel is one line of JSON with the same keys, so any collector reads it without a parser; everything goes to standard error, which is where every container log driver already looks, and to a daily file on the host rotated at §20.3's application-log period; the log inventory documents each channel and its retention; and 🛑 the one thing that genuinely cannot wait for an external system - proof that the audit chain was not rewritten - is solved inside the product by anchoring the daily head to an independently configured store, which `audit:verify` and `docup:doctor` both check. The residual risk is an installation that never configures a collector: its logs live and die with the host, for the retention period and no longer. The operator documentation states that plainly, and the backup documentation names the log archive as one of the things a backup must include.
+**The control instead.** DocUp's supported deployment is one host and one compose file, and it does not bundle a log pipeline: an installation that needs one has one, and a second opinionated shipper in this repository would be a daemon with its own credentials, its own egress and its own failure modes on a profile whose claim is that it has none of those. What is in place so that shipping is an operator's configuration rather than an engineering project: every channel is one line of JSON with the same keys, so any collector reads it without a parser; everything goes to standard error, which is where every container log driver already looks, and to a daily file on the host rotated at the application-log retention period; the log inventory documents each channel and its retention; and 🛑 the one thing that genuinely cannot wait for an external system - proof that the audit chain was not rewritten - is solved inside the product by anchoring the daily head to an independently configured store, which `audit:verify` and `docup:doctor` both check. The residual risk is an installation that never configures a collector: its logs live and die with the host, for the retention period and no longer. The operator documentation states that plainly.
 
 *Accepted 2026-12-16 in 7fdd77b.*
 
@@ -3635,7 +3639,7 @@ The framework's handler is the last resort for a web request, and the runner - t
 
 There is no TURN service.
 
-**Why it does not apply.** DocUp ships no TURN relay. The only outbound network capability in the product is one hardened HTTP client whose address policy refuses reserved, loopback and link-local ranges outright (§8.3.9) - which is the same protection this requirement asks a TURN service for, applied to the surface that does exist.
+**Why it does not apply.** DocUp ships no TURN relay. The only outbound network capability in the product is one hardened HTTP client whose address policy refuses reserved, loopback and link-local ranges outright - which is the same protection this requirement asks a TURN service for, applied to the surface that does exist.
 
 ### V17.2.1
 
@@ -3643,7 +3647,7 @@ There is no TURN service.
 
 There is no DTLS certificate, because there is no media server.
 
-**Why it does not apply.** No media is transported. The documented key-management policy that this requirement would govern does exist (§8.22 and the keys documentation, covering the application key, data keys and the audit key), and it is verified under V11 and V14 rather than here.
+**Why it does not apply.** No media is transported. The documented key-management policy that this requirement would govern does exist (the keys documentation, covering the application key, data keys and the audit key), and it is verified under V11 and V14 rather than here.
 
 ### V17.2.2
 
@@ -3675,7 +3679,7 @@ There is no media server to feed malformed SRTP to.
 
 There is no signalling server.
 
-**Why it does not apply.** DocUp has one real-time surface - the build-log stream over WebSocket - and it is not WebRTC signalling. It is covered where it belongs: by the named rate-limiter registry (§9.3.5), by `BuildLogBroadcastTest`, and by the build-log authorisation rows at V8.2.3.
+**Why it does not apply.** DocUp has one real-time surface - the build-log stream over WebSocket - and it is not WebRTC signalling. It is covered where it belongs: by the named rate-limiter registry, by `BuildLogBroadcastTest`, and by the build-log authorisation rows at V8.2.3.
 
 ### V17.3.2
 

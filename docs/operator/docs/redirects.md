@@ -125,10 +125,17 @@ Patterns must match the whole path: `/guide/.*` does not match
 A test checks each of these cases against the rules below, and this table is
 generated from the same cases, so the two cannot disagree.
 
-The rules, in order, are: a forced `exact` rule at position 1, a `prefix`
-rule at 2, a `version_agnostic` rule at 3, a `clean_url` rule at 4, an `exact`
-rule with status 307 at 5, a `regex` rule at 6, an `exact` rule with status
-308 at 7, and a chain of two `exact` rules at 8 and 9.
+The rules, in order, are:
+
+1. A forced `exact` rule.
+2. A `prefix` rule.
+3. A `version_agnostic` rule.
+4. A `clean_url` rule.
+5. An `exact` rule with status 307.
+6. A `regex` rule.
+7. An `exact` rule with status 308.
+8. The first of a chain of two `exact` rules.
+9. The second rule of that chain.
 
 <!-- BEGIN GENERATED: url-cases -->
 

@@ -347,7 +347,7 @@ final class PurgeCommand extends Command
 
         $this->newLine();
         $this->line(sprintf(
-            '  <options=bold>tables swept here</> <fg=gray>(%d of §20.3’s %d classes)</>',
+            '  <options=bold>tables swept here</> <fg=gray>(%d of %d retention classes)</>',
             count($owned),
             count(RetentionClass::cases()),
         ));
@@ -375,7 +375,7 @@ final class PurgeCommand extends Command
 
         if ($unswept !== []) {
             $this->newLine();
-            $this->line('  <fg=yellow>🛑 §20.3 publishes a period for these and nothing sweeps them:</>');
+            $this->line('  <fg=yellow>🛑 These have a retention period and nothing sweeps them:</>');
 
             foreach ($unswept as $class) {
                 $this->line('        '.$class);
@@ -404,10 +404,10 @@ final class PurgeCommand extends Command
     private function renderCollection(array $collected): void
     {
         $this->newLine();
-        $this->line('  <options=bold>artifact collection</> <fg=gray>(§8.8.9, two-phase with quarantine)</>');
+        $this->line('  <options=bold>artifact collection</> <fg=gray>(two-phase, with quarantine)</>');
 
         $lines = [
-            'failed discarded' => ['discarded', 'bytes', 'exempt from the floor and the quarantine (§8.8.9)'],
+            'failed discarded' => ['discarded', 'bytes', 'exempt from the floor and the quarantine'],
             'quarantine expired' => ['deleted', 'bytes', 'grace elapsed; destroyed'],
             'marked' => ['marked', null, 'phase one: observed unreferenced'],
             'swept' => ['swept', 'bytes', 'phase two: moved to quarantine'],

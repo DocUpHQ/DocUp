@@ -234,7 +234,7 @@ final class GeneratedBlocks
      * "(§8.17.3, §8.17.4)" is a reference nobody reading the manual can
      * follow. A citation woven into a sentence cannot be cut without breaking
      * the sentence, so those are reworded at their source instead, and
-     * `GeneratedBlocksTest` fails on any that remain.
+     * `NoSpecificationCitationsTest` fails on any that remain.
      */
     public static function withoutCitations(string $text): string
     {

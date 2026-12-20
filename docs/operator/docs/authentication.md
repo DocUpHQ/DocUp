@@ -174,8 +174,8 @@ certificates and header trust cannot be set up in this release.
 - **No knowledge-based recovery.** No security questions, password hints or
   "what was your first pet". They are a second, weaker password that people
   publish on social media.
-- **No SMS or telephone one-time passwords.** SIM swapping makes them too easy
-  to take over.
+- **No SMS or telephone one-time passwords.** SIM swapping lets an attacker
+  take them over.
 - **No adaptive or risk-based sign-in.** No device fingerprinting and no
   "impossible travel" scoring.
 - **No password expiry.** Deliberately, as the password rules explain.

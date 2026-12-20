@@ -148,7 +148,7 @@ it fails, because the host has no PHP and no DocUp. Run inside a container with
 `scheduler` service.
 
 The one cron job an operator does need is a backup, which DocUp deliberately
-does not schedule for you. [Back up and restore](backup.md#scheduling) shows
+does not schedule for you. [Back up and restore](backup.md#schedule-backups) shows
 the cron line.
 
 ## Next steps

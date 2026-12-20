@@ -252,9 +252,9 @@ docker compose exec app php artisan docup:tls:probe
 ```
 
 `docup:tls:probe` connects to every serving domain and records each
-certificate's expiry date, issuer and any error. Run it from cron and alert on
-it: a certificate that expires in six days is invisible from inside the
-application, because nothing in a request reads an expiry date.
+certificate's expiry date, issuer and any error. Run it from cron, and alert
+on it. From inside the application, a certificate that expires in six days is
+invisible, because nothing in a request reads an expiry date.
 `docup:doctor` checks the configuration, and the probe checks what readers
 actually get. You need both.
 

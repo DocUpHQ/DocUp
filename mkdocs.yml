@@ -16,9 +16,11 @@
 # builds; this one exists so the manual survives DocUp being broken, and the
 # moment the two disagree about which pages exist, `DogfoodManualTest` fails.
 #
-# The nav below is flat on purpose. DocUp's composed site arranges the same
-# pages by topic through SPEC 8.7.6's layout tree, which is a project-side
-# construct this file deliberately has no equivalent of.
+# This build is what docs.docup.co.uk serves. Within the operator guide the
+# nav follows the groups of the guide's own index page (RM-349), so a reader
+# finds a page where the overview said it would be. DocUp's composed site
+# arranges the three guides by topic through SPEC 8.7.6's layout tree, which
+# is a project-side construct this file deliberately has no equivalent of.
 
 site_name: DocUp
 site_description: A self-hosted documentation portal
@@ -30,39 +32,53 @@ nav:
   # its root, and DocUp's own upload path refuses it (contract.missing_html_index).
   - Home: index.md
   - Operating DocUp:
-      - Overview: operator/docs/index.md
-      - Installing: operator/docs/installing.md
-      - Your first project: operator/docs/first-project.md
-      - Connecting repositories: operator/docs/repositories.md
-      - TLS and certificates: operator/docs/tls.md
-      - Composition modes: operator/docs/composition.md
-      - Redirects and crawlers: operator/docs/redirects.md
-      - Who may read it: operator/docs/access.md
-      - Signing in to the dashboard: operator/docs/authentication.md
-      - Roles and what they allow: operator/docs/roles.md
-      - Private without an IdP: operator/docs/providers.md
-      - Connecting an IdP: operator/docs/oidc.md
-      - Sessions and their limits: operator/docs/sessions.md
-      - Connecting SAML: operator/docs/saml.md
-      - Directories and edge identity: operator/docs/directories.md
-      - Proving who may read it: operator/docs/assurance.md
-      - The ASVS 5.0.0 self-assessment: operator/docs/asvs.md
-      - Branding and themes: operator/docs/branding.md
-      - Reader chrome: operator/docs/addons.md
-      - Search: operator/docs/search.md
-      - Analytics and feedback: operator/docs/analytics.md
-      - Webhooks: operator/docs/webhooks.md
-      - Notifications: operator/docs/notifications.md
-      - Migrating in and leaving: operator/docs/migrating.md
-      - Data protection and retention: operator/docs/data-protection.md
-      - Command line: operator/docs/cli.md
-      - Backup and restore: operator/docs/backup.md
-      - Keys, escrow and rotation: operator/docs/keys.md
-      - Upgrading: operator/docs/upgrading.md
-      - Running it: operator/docs/operations.md
-      - Incident runbooks: operator/docs/incidents.md
-      - Accessibility statement: operator/docs/accessibility.md
-      - Accessibility conformance report: operator/docs/accessibility-report.md
+      - Get started:
+          - Overview: operator/docs/index.md
+          - Install DocUp: operator/docs/installing.md
+          - Publish your first project: operator/docs/first-project.md
+      - Publish and serve:
+          - Connect repositories: operator/docs/repositories.md
+          - Composition modes: operator/docs/composition.md
+          - Redirects, 404 pages and crawlers: operator/docs/redirects.md
+          - The public project index: operator/docs/project-index.md
+          - Domains and certificates: operator/docs/tls.md
+          - Migrate to and from DocUp: operator/docs/migrating.md
+      - Control who can read it:
+          - Who can read your documentation: operator/docs/access.md
+          - Private documentation without an identity provider: operator/docs/providers.md
+          - Connect an OpenID Connect provider: operator/docs/oidc.md
+          - Connect a SAML provider: operator/docs/saml.md
+          - Directories and edge identity: operator/docs/directories.md
+          - Check your access rules: operator/docs/assurance.md
+      - Dashboard accounts:
+          - Dashboard sign-in: operator/docs/authentication.md
+          - Roles and capabilities: operator/docs/roles.md
+          - Sessions: operator/docs/sessions.md
+      - What readers see:
+          - Branding and themes: operator/docs/branding.md
+          - Reader chrome: operator/docs/addons.md
+          - Search: operator/docs/search.md
+          - Analytics and page feedback: operator/docs/analytics.md
+      - Connect other systems:
+          - Webhooks: operator/docs/webhooks.md
+          - Notifications: operator/docs/notifications.md
+      - Run and maintain:
+          - Running DocUp: operator/docs/operations.md
+          - Monitoring: operator/docs/monitoring.md
+          - Storage, quotas and retention: operator/docs/storage.md
+          - The audit log: operator/docs/audit.md
+          - Back up and restore: operator/docs/backup.md
+          - Keys, escrow and rotation: operator/docs/keys.md
+          - Upgrade DocUp: operator/docs/upgrading.md
+          - Incident runbooks: operator/docs/incidents.md
+          - Data protection and retention: operator/docs/data-protection.md
+      - Reference:
+          - Configuration reference: operator/docs/configuration.md
+          - Command line: operator/docs/cli.md
+      - Security and accessibility:
+          - The ASVS 5.0.0 self-assessment: operator/docs/asvs.md
+          - Accessibility statement: operator/docs/accessibility.md
+          - Accessibility conformance report: operator/docs/accessibility-report.md
   - Writing for DocUp:
       - Overview: author/docs/index.md
       - Builds: author/docs/builds.md

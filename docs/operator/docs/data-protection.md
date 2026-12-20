@@ -1,54 +1,78 @@
-# Data protection, erasure and retention
+# Data protection and retention
 
-This page is the answer to three questions an operator gets asked and has to
-answer in writing: *what do you hold about me*, *what happens when I ask you to
-delete it*, and *how long do you keep anything*.
-
-DocUp answers all three from the same place — the data classification every
-column carries — so the answers cannot drift apart from what the software
-actually does.
+How to answer the three questions people ask about their data: what DocUp holds
+about them, what happens when they ask you to delete it, and how long DocUp keeps
+anything. DocUp answers all three from the data classification every database
+column carries, so the answers cannot drift from what the software does.
 
 !!! note "DocUp makes no claim of certification"
 
-    Nothing on this page is a compliance certification, and DocUp does not
-    claim one. These are descriptions of what the software does. Whether that
-    is sufficient for your obligations is a question about your installation,
-    your content and your jurisdiction, and it is yours to answer.
+    Nothing on this page is a compliance certification. It describes what the
+    software does. Whether that meets your obligations depends on your
+    installation, your content and your jurisdiction, and is yours to decide.
 
-## What is held, per column
+## What DocUp holds
 
-Every column in the schema carries a data classification, written by the
-migration that created it. `docup:doctor` fails if one does not.
+Every database column carries a **classification**, written by the migration
+that created it. `docup:doctor` fails if a column has none.
 
 | Classification | Meaning |
 |---|---|
-| `personal` | Identifies a person: a name, an address, an IP, a label |
-| `pseudonymous` | An opaque identifier — a key, a hash — that names a row rather than a person |
-| `operational` | How the installation runs: states, counts, timestamps |
+| `personal` | Identifies a person: a name, an email address, an IP address, a label |
+| `pseudonymous` | An opaque identifier, such as a key or a hash, that names a row rather than a person |
+| `operational` | How the installation runs: states, counts and times |
 | `content` | Documentation you gave DocUp to publish |
-| `secret` | Credentials, wrapped keys, token hashes |
-| `derived` | Computed from another column |
+| `secret` | Credentials, sealed keys and token hashes |
+| `derived` | Calculated from another column |
 
-Each also carries an **erasure class**: `platform` (DocUp erases it),
-`content` (yours to change at the source), or `not_applicable` (there is no key
-left to find it by — see [analytics](#analytics-cannot-be-erased-by-design)).
+Each column also has an **erasure class**, which says who can erase it:
 
-## Answering a subject-access request
+- **`platform`**: DocUp erases it.
+- **`content`**: you change it at the source, as [Documentation and git
+  history](#documentation-and-git-history) describes.
+- **`not_applicable`**: nothing is left to find it by, as [Analytics cannot be
+  erased](#analytics-cannot-be-erased-by-design) explains.
 
+## Answer a subject-access request
+
+A **subject-access request** asks what you hold about a person. To answer one
+for a dashboard account, give its email address or ID:
+
+```bash
+docker compose exec app php artisan docup:dsar:export ada@example.com
 ```
-docup:dsar:export <email-or-uuid>
-docup:dsar:export <email-or-uuid> --output=subject.json
-docup:dsar:export <reader-identity-uuid> --reader
+
+The command prints a summary, and what erasure would and would not reach. To get
+the rows themselves, as JSON, write them to a file and copy it out of the
+container:
+
+```bash
+docker compose exec app php artisan docup:dsar:export ada@example.com --output=/tmp/subject.json
+docker compose cp app:/tmp/subject.json ./subject.json
+docker compose exec app rm /tmp/subject.json
 ```
 
-The bare form prints a summary and the erasure boundary. `--output` writes the
-rows themselves as JSON — one object per table, including the tables that hold
-nothing, because "we hold nothing here" is part of the answer.
+The file has one object for each table, including tables that hold nothing about
+the person, because "we hold nothing here" is part of the answer.
 
-A **reader** is a different data subject from a dashboard account. Somebody who
-read your documentation through your identity provider has no DocUp account:
-`--reader` takes the reader identity's id. No page shows it, so look it up by
-the name the provider gave:
+### Answer one for a reader
+
+A **reader** who signed in through your identity provider has no dashboard
+account, so they are a different data subject. Add `--reader`, and give the
+reader's ID:
+
+```bash
+docker compose exec app php artisan docup:dsar:export 0190f0c2-7b1e-7c9a-8d2e-1f3a4b5c6d7e --reader
+```
+
+No page shows a reader's ID. To find it from the name their provider gave, open
+a database shell:
+
+```bash
+docker compose exec db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" docup'
+```
+
+Then search by name:
 
 ```sql
 SELECT LOWER(HEX(id)) AS id, display_label
@@ -56,147 +80,145 @@ FROM   reader_identities
 WHERE  display_label LIKE '%Hopper%';
 ```
 
-!!! tip "The export cannot silently be incomplete"
+The export cannot be incomplete without anyone noticing. Its columns come from
+the classification of every column, not from a list inside the command, and a
+column classified as personal with no export entry fails DocUp's own build. An
+export that left out a column added last month would still run and still
+succeed, and nobody would find out.
 
-    The columns come from the classification register, not from a list inside
-    the command. A column classified as personal data with no export entry
-    fails CI. That is the point of doing it this way: an export that quietly
-    omitted a column added last month would still run, still succeed, and
-    nobody would ever find out.
+## Erase someone
 
-## Erasing somebody
+1. **See what erasure would reach.** This changes nothing:
 
-```
-docup:erase <email-or-uuid>              # reports, erases nothing
-docup:erase <email-or-uuid> --confirm    # erases, in a worker
-docup:erase <email-or-uuid> --confirm --now    # erases here, and reports
-```
+    ```bash
+    docker compose exec app php artisan docup:erase ada@example.com
+    ```
 
-Without `--confirm` the command prints what erasure reaches and what it does
-not, and stops. Read that output before you use `--confirm`: **there is no
-recovery window and no undo.**
+    The command lists what erasure reaches and what it does not, then stops.
+    Add `--reader` to erase a reader rather than a dashboard account.
 
-`--confirm` queues the erasure and returns. The queued job names the person by
-identifier, never by address. When it has finished, the holder of a dashboard
-account gets one receipt by mail, at the address held before the erasure. A
-failure is logged as `erasure.failed`. Add `--now` to erase in the command
-itself and read what was reached and what is left for you.
+2. **Read the list.** 🛑 Erasure cannot be undone, and has no recovery window.
 
-What happens:
+3. **Erase:**
 
-- The account's **name, address and timezone are overwritten.** The `users` row
-  itself survives, holding no name — see [why](#why-the-account-row-survives).
-- Its **display label is tombstoned** in `actor_labels`.
-- **Sessions, notification preferences, pending invitations and queued digest
-  mail are deleted.** Erasure signs the person out everywhere, which is the
-  correct side effect.
-- **Security records survive with their reasons overwritten.** A break-glass
+    ```bash
+    docker compose exec app php artisan docup:erase ada@example.com --confirm
+    ```
+
+    The command queues the erasure and returns. The queued job names the person
+    by ID, never by email address. When it finishes, the owner of a dashboard
+    account gets one receipt, at the address DocUp held before the erasure. A
+    failure is logged as `erasure.failed`.
+
+To erase straight away and see the full report, add `--now` to `--confirm`.
+
+### What erasure does
+
+- **The account's name, email address and time zone are overwritten.** The
+  account's row stays, holding no name, for the reason the next section gives.
+- **Its display label is replaced** with a placeholder, in `actor_labels`.
+- **Its sessions, notification settings, pending invitations and queued digest
+  email are deleted.** Erasure signs the person out everywhere, which is the
+  right side effect.
+- **Security records stay, with their reasons overwritten.** An emergency access
   grant stays, because an incident review eighteen months later needs to know
-  somebody took emergency access.
-- A **tombstone** is written to `erasure_requests`: when it happened, what it
-  touched as counts, and what was left for you. It holds no name — a tombstone
-  bearing a name would retain the very thing it records the removal of.
+  someone used emergency access.
+- **A record of the erasure is written** to `erasure_requests`: when it
+  happened, how many rows it touched, and what it left for you to do. It holds
+  no name, because a record that named the person would keep what it records
+  removing.
 
 ### Why the account row survives
 
-Every audit event refers to its actor by key. The audit log is hash-chained and
-cannot be rewritten — that is what it is for — so if erasure deleted the `users`
-row, every reference to it would point at nothing and the log would stop being
+Every audit log entry names the person who acted by an ID. The audit log is
+chained and cannot be rewritten, which is its purpose, so deleting the account's
+row would leave entries pointing at nothing, and the log would stop being
 evidence.
 
-So the key stays and the name goes. The audit chain hashes **opaque identifiers
-only**: an actor id, a subject reference, a reason code. Display labels live in
-a separate mutable table that erasure overwrites. This is why "erasure removed
-all personal data" and "the audit chain still verifies" are both true after
-`docup:erase`, and it is why it was designed this way from the first migration
-rather than retrofitted.
+So the ID stays and the name goes. The chain covers **opaque IDs only**: who
+acted, what they acted on, and a reason code. Names live in a separate table
+that erasure overwrites. That is why both statements hold after `docup:erase`:
+the person's data is gone, and `docup:audit:verify` still passes.
 
 ## What erasure does not reach
 
-### Documentation content and git provenance
+### Documentation and git history
 
-A name in a committed `CHANGELOG`, an email in a git author line, a face in a
-screenshot: DocUp holds these as **content you gave it to publish**. It does
-not edit documentation — nothing on the serving path rewrites a published byte,
-by design — so removing them means changing the source and rebuilding.
+A name in a published `CHANGELOG`, an email address in a commit's author line,
+or a face in a screenshot is **content you gave DocUp to publish**. DocUp never
+edits published documentation, so removing it means changing the source and
+building again. That is your responsibility. To remove it:
 
-That is your responsibility as controller, and the procedure is:
-
-1. **Find it.** Search across the installation for occurrences in indexed text.
-   A name in an image or a PDF will not be found that way and needs the source
-   repository searched directly.
-2. **Change the source.** Editing a published artifact would be undone by the
-   next build.
-3. **For git provenance** — an author name or address in commit metadata —
-   rewriting history is the only removal, and it is a repository decision with
-   consequences DocUp cannot see. If you do not rewrite history, record that
-   the data remains.
-4. **Rebuild** the affected versions, confirm the content is gone from the
-   output, then purge retained build artifacts that still carry it. DocUp keeps
-   3 artifact copies by default, so the previous build is still on disk until
-   it rolls off.
-5. **Record what you did** against the erasure's tombstone. An erasure whose
-   content half was never completed should not read as complete.
+1. **Find it.** [Search](search.md) finds it in page text. A name in an image or
+   a PDF is not indexed, so search the source repository for those.
+2. **Change the source.** Editing a published build would be undone by the next
+   build.
+3. **For a name or address in commit history**, rewriting the history is the
+   only way to remove it. That is a decision about your repository, with
+   consequences DocUp cannot see. If you do not rewrite it, record that the data
+   remains.
+4. **Build the affected versions again**, and check that the content is gone
+   from the result.
+5. **Remove the older builds that still hold it.** DocUp keeps 3 builds of each
+   version by default, so the previous build is still on disk until it ages
+   out. [Storage, quotas and retention](storage.md) explains how.
+6. **Record what you did**, beside the erasure record, so that an erasure whose
+   content half was never done does not read as complete.
 
 ### Analytics cannot be erased, by design
 
-Page views, search queries and page feedback carry a **visitor hash** computed
-with a salt that is destroyed every 24 hours. After that there is no key left
-to find a person's rows by — not by you, not by anyone with the database.
+Page views, searches and page feedback carry a **visitor hash**, made with a
+random value that DocUp destroys every 24 hours. After that, nothing is left to
+find a person's rows by: not for you, and not for anyone with the database.
 
-This is the point of the design rather than a limitation of it. Analytics that
-could be traced back to a person would be analytics that needed consent,
-retention and erasure machinery of its own; analytics that cannot be is a
-counter. It is also why the salt **must** be destroyed rather than kept "in
-case we need to reverse it later" — the moment it is kept, every property above
-stops being true.
+That is the purpose of the design. Analytics that could be traced to a person
+would need consent, retention and erasure of their own. Analytics that cannot be
+traced are only counts. It is also why the value **must** be destroyed, rather
+than kept in case it is needed later: once it is kept, none of this holds.
 
 ### Backups
 
-Backups are not rewritten. They are "beyond use" in the ICO's sense: not
-searched, not selectively restored, and overwritten by rotation. **Your backup
-rotation window is therefore the effective erasure latency** for data already
-captured.
+Backups are not rewritten. They are "beyond use", as the UK Information
+Commissioner's Office puts it: nobody searches them or restores single records
+from them, and newer backups replace them. **So the time you keep backups for
+is how long erased data can survive in them.**
 
-### Soft-deleted rows
+### Items deleted in the dashboard
 
-Anything deleted through the dashboard sits in a 30-day recovery window, then
-is **hard-purged by a scheduled job you cannot disable**. Thirty days is the
-erasure latency floor for a dashboard delete, as against `docup:erase`, which
-destroys now.
+Anything deleted in the dashboard stays recoverable for 30 days, then a
+scheduled job **removes it for good, and you cannot turn that job off**. So a
+dashboard delete takes up to 30 days to become permanent, while `docup:erase`
+erases at once.
 
 ## Retention
 
-One table. Every retention period in DocUp is in one configuration block,
-applied by one reader, with a minimum and a maximum per class.
+Every retention period in DocUp is set in one place, and each has a minimum and
+a maximum. To see the periods in force:
 
+```bash
+docker compose exec app php artisan docup:retention:report
 ```
-docup:retention:report
-docup:retention:report --json
-```
 
-It prints, for all twenty-one classes: the period **in force**, the bounds, the
-environment variable that governs it, and which job sweeps it. Three things are
-worth knowing about the output:
+Add `--json` for output a program can read. For each of the twenty-one
+**retention classes**, the report shows the period in force, its limits, the
+setting that changes it, and the job that deletes what is older. Three things
+about the report are worth knowing:
 
-- A period you set outside the bounds is **clamped and reported**, not silently
-  honoured and not silently ignored. If you set the analytics retention to ten
-  years you get 25 months and a `doctor` finding.
-- A value that cannot be read as a number falls to the **documented default**,
-  never to the minimum. `DOCUP_ANALYTICS_RETENTION_DAYS=ninety` gives you 90
-  days and a finding — not one day.
-- A class no job sweeps is listed as swept by **nothing**, and the command
-  exits non-zero. Today there is none. A published period that no job enforces
-  would be a false promise, so it is reported as a fault.
-- **Manifest revisions** are the record of what each publication was made of.
-  The last 20 of each version are kept, and three more whatever their age: the
-  one being served, the one it replaced, and the one a rollback returns to.
+- **A period outside its limits is clamped, and reported.** Set analytics
+  retention to ten years, and you get 25 months and a `docup:doctor` finding.
+- **A value that is not a number falls back to the default**, never to the
+  minimum. `DOCUP_ANALYTICS_RETENTION_DAYS=ninety` gives you 90 days and a
+  finding, not one day.
+- **A class no job deletes from is listed as deleted by nothing**, and the
+  command exits with an error, because a period that nothing enforces would be a
+  false promise. Today there is none.
 
-Each class has exactly one owner, and seven share the twenty-one classes:
-`docup:purge` takes most; four other commands sweep beside the data they
-produce; the maintenance principal retires the audit log; and the log channel
-rotates itself. The scheduler runs all of them. Defaults are shown; the report prints what your configuration
-puts in force.
+Each class has exactly one owner, and seven owners share the twenty-one classes.
+`docup:purge` owns most of them. Four other commands delete beside the data they
+produce, the maintenance account removes old audit log entries, and the log
+channel rotates itself. The scheduler runs all of them.
+
+The defaults are below. The report shows what your settings put in force.
 
 <!-- BEGIN GENERATED: retention-owners -->
 
@@ -226,88 +248,101 @@ puts in force.
 
 <!-- END GENERATED: retention-owners -->
 
-The `daily` log channel's owner is its own rotation: it keeps one file per day
-and deletes the oldest past the application-log period. The copy on standard
-error is kept by your container log driver, which DocUp does not configure.
+**Manifest revisions** are the record of what each publication was made of.
+DocUp keeps the last 20 for each version, and three more whatever their age: the
+one being served, the one it replaced, and the one a rollback would return to.
 
-The audit log is the one class the application cannot purge. Its database
-account can INSERT and SELECT the audit tables, and nothing more: UPDATE and
-DELETE meet triggers that raise MySQL's permission error, and once
-`30-application-principal.sql` is applied ([installing](installing.md)) it
-holds no privilege that changes a table's definition, so it cannot drop a
-partition or the triggers either. `docup:doctor` fails until both scripts have
-been applied. Retention there runs as a separate
-maintenance principal, `docup_maintenance`, in the scheduler, the only service
-given its password. `docup:partitions:maintain` retires audit partitions and
-anchors older than the window (400 days by default, never below 365), and
+The `daily` log channel owns its own retention: it keeps one file a day, and
+deletes the oldest once they pass the application log period. The copy written
+to standard error is kept by your container log driver, which DocUp does not
+configure.
+
+### The audit log
+
+The audit log is the one class the application itself cannot delete from. After
+the [append-only step](installing.md#step-6-make-the-audit-log-append-only), its
+database account can only add and read audit entries, and cannot remove the
+protection either. `docup:doctor` fails until both of that step's scripts have
+run.
+
+So a separate maintenance account, `docup_maintenance`, deletes old entries. Only
+the scheduler has its password. `docup:partitions:maintain` removes audit entries
+older than the retention period: 400 days by default, and never less than 365.
 `docup:retention:report` names it as the owner.
 
-🛑 Each purge is recorded in the log first. Dropping a partition removes the
-oldest part of every chain with rows in it, so before it drops anything the job
-appends a chained, keyed checkpoint to each affected chain, naming the last
-sequence it will remove and that event's hash. `docup:audit:verify` accepts a
-chain that starts after sequence 1 only where such a checkpoint matches exactly,
-and reports any other missing prefix as deleted history. A checkpoint written
-without the audit key fails its own hash check.
+🛑 Each removal is recorded in the log first. Before it removes anything, the job
+adds a signed checkpoint to each affected chain. The checkpoint names the last
+entry it will remove. `docup:audit:verify` accepts a chain that starts part-way only where such
+a checkpoint matches exactly, and reports any other missing start as deleted
+history. A checkpoint written without the audit key fails its own check. [The
+audit log](audit.md) explains the chain.
 
-### The mandatory one
+### The class you cannot turn off
 
-`soft_deleted_rows` is the only class you cannot switch off. It is the erasure
-latency floor: if the hard purge could be disabled, "deleted" would mean
-"hidden", and the erasure promise above would not be a promise.
+`soft_deleted_rows` is the only class you cannot switch off. It sets the longest
+a dashboard delete can take to become permanent. If the final removal could be
+turned off, "deleted" would mean "hidden", and the erasure described on this page
+would not be a promise.
 
-## What DocUp sends anywhere
+## What DocUp sends to anyone
 
-Nothing, by default. Two switches can change that, and they are separate.
+Nothing, by default. Two separate settings can change that.
 
 ### Telemetry
 
-Off unless you set `DOCUP_TELEMETRY=true` **and** an endpoint. There is no
-default endpoint, deliberately: a default would mean typing one variable
-started sending to a host you never chose.
+**Telemetry** is an anonymous weekly report about the installation. It is off
+unless you set both `DOCUP_TELEMETRY=true` and `DOCUP_TELEMETRY_ENDPOINT`. There
+is no default endpoint, on purpose: with one, setting a single variable would
+start sending data to a host you never chose.
 
-🛑 **The promise: telemetry will never gate a feature.** No capability, no
-limit, no warning and no nag depends on whether you send it. One class reads
-the switch, and an architecture test fails the build if a second one appears
-— which is what makes that a property of the code rather than a sentence on
-this page.
+🛑 **Telemetry will never decide whether a feature works.** No feature, limit,
+warning or reminder depends on whether you send it. One class reads the setting,
+and a test fails DocUp's build if a second one appears, so this is a property of
+the code, not only a sentence on this page.
 
-See exactly what would leave, from your own installation:
+To see exactly what would be sent from your installation:
 
-```powershell
-php artisan docup:telemetry
+```bash
+docker compose exec app php artisan docup:telemetry
 ```
 
-It is one payload: a release identifier, the PHP and MySQL versions, **bucketed**
-project and version counts, and the driver types in use. No hostnames, no
-domains, no email addresses, no project or organisation names, and **no
-installation identifier** — so two reports cannot be joined into a history of
+It is one report: a release identifier, the PHP and MySQL versions, project and
+version counts in ranges, and the kinds of driver in use. It holds no
+hostnames, domains, email addresses, project names or organisation names, and
+**no installation identifier**, so two reports cannot be joined into a history of
 one site.
 
-Counts are bucketed rather than exact because an exact count is a fingerprint:
-eleven projects, four versions and a particular driver set identifies one
-installation among a population, which is the thing aggregate telemetry is
-supposed not to do. You get `"6-20"`.
+Counts are given as ranges, such as `"6-20"`, because an exact count is a
+fingerprint. Eleven projects, four versions and a particular set of drivers can
+pick out one installation from all the others, which anonymous telemetry must
+never do.
 
-A test asserts this rather than the page: it builds an installation with an
-organisation name, a project slug, a user's email address and a configured
-domain, and fails if any of those strings appears anywhere in the encoded
-payload.
+A test proves this. It builds an installation with an organisation name, a
+project, a person's email address and a custom domain, and fails if any of them
+appears anywhere in the report.
 
 ### The security-advisory check
 
-A separate switch, and worth more than telemetry: it is how an installation
-learns that the version it is running has a vulnerability. `docup:doctor`
-recommends turning it on.
+The **security-advisory check** tells you when the version you run has a known
+vulnerability, so it is worth more than telemetry, and `docup:doctor` recommends
+it. To turn it on, set `DOCUP_ADVISORY_CHECK=true` and `DOCUP_ADVISORY_ENDPOINT`.
 
-Its cost, plainly: the check reveals **this installation's IP address and its
-version** to whoever serves the feed. It sends no payload at all — it is a
-GET, so there is no body to get wrong.
+Its cost: the check reveals **your installation's IP address and its version**
+to whoever serves the advisories. It sends nothing else. It is a plain `GET`
+request, so there is no content to get wrong. To run it now:
 
-```powershell
-php artisan docup:telemetry --advisories
+```bash
+docker compose exec app php artisan docup:telemetry --advisories
 ```
 
-Both switches are feature flags, so turning either on or off is audited. The
-scheduler runs the telemetry send weekly and the advisory check daily; with
-both off, both are no-ops that exit cleanly rather than failed tasks.
+Both settings are feature flags, so the audit log records turning either one on
+or off. The scheduler sends telemetry weekly and checks for advisories daily.
+With both off, both scheduled jobs do nothing and succeed.
+
+## Next steps
+
+- [The audit log](audit.md): what it records, and how to prove nobody altered
+  it.
+- [Storage, quotas and retention](storage.md): free space and remove old builds.
+- [Analytics and page feedback](analytics.md): what readers' visits record.
+- [Back up and restore](backup.md): backups, and how long they keep erased data.

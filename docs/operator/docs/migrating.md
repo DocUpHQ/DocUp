@@ -114,7 +114,7 @@ docker compose exec app php artisan docup:import:rtd acme-sdk --organisation=acm
 
 Save the same five files for each subproject and translation, under its own
 slug. A saved file holds one page of results, so for a project with more than
-50 versions, let the importer read Read the Docs itself.
+50 versions, let the importer fetch them from Read the Docs itself.
 
 ### Open the project to readers
 

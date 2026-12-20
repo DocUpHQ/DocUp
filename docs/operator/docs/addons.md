@@ -218,8 +218,8 @@ documentation, and the reader's sign-in inside DocUp's chrome. It accepts a list
 of sites, and refuses `*`.
 
 The policy is **short on purpose.** A strict policy breaks Sphinx's inline
-scripts, MathJax and Mermaid, and an operator who meets that turns the policy
-off, which is worse than a short policy nobody turns off.
+scripts, MathJax and Mermaid. An operator who meets that turns the policy off,
+which is worse than a short policy nobody turns off.
 `DOCUP_CSP_DOCUMENTATION_STRICT=true` adds `img-src`, `font-src` and
 `connect-src`, which stop CSS from leaking data. That only matters with
 per-project custom CSS, which DocUp does not offer, so most installations gain

@@ -107,7 +107,7 @@ final class ScalingPreconditionsTest extends TestCase
      */
     public function test_no_replica_caches_an_authorisation(): void
     {
-        $this->assertStringContainsString('No replica keeps its own record of who may read what', $this->section());
+        $this->assertStringContainsString('No host keeps its own record of who can read what', $this->section());
 
         $nginx = (string) file_get_contents(base_path('deploy/nginx.conf'));
         $this->assertDoesNotMatchRegularExpression('/\b(fastcgi_cache|proxy_cache|auth_request)\b/', $nginx);

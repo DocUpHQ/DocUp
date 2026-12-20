@@ -35,7 +35,7 @@ starts a new session.
 
 ### Change the idle timeout
 
-Laravel's `session.lifetime` setting renews with every request, so DocUp
+Laravel's `session.lifetime` setting renews with every request. So DocUp
 enforces both limits itself, and keeps the store's own lifetime longer.
 `SESSION_LIFETIME` is how long the store keeps a session, not the idle timeout,
 so changing it does not change when people are signed out.

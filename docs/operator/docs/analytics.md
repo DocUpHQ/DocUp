@@ -272,9 +272,9 @@ comparison would compare two meanings of "day" without saying so.
 DOCUP_ANALYTICS_RETENTION_DAYS=90
 ```
 
-90 days is the default, and DocUp keeps the value between 1 and 760 days,
-whatever you set. `docup:doctor` reports when it has kept a value within those
-limits, so a privacy notice never quotes a period DocUp is not keeping.
+90 days is the default. Whatever you set, DocUp keeps the value between 1 and
+760 days. `docup:doctor` reports when it has had to, so a privacy notice never
+quotes a period DocUp is not keeping.
 
 One scheduled job, at 03:50 UTC, replaces the salt and removes old rows. To run
 it yourself:

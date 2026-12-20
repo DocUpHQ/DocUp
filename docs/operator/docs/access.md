@@ -174,11 +174,11 @@ DocUp judges a link where a browser would land:
 `guide/%2e%2e/internal/` is judged as `internal/`.
 
 🛑 **Path rules are best-effort, and this is where the effort stops.** DocUp
-filters the lists it builds. It never changes your documentation, so whatever
-your generator wrote into the pages themselves is served to anyone who can read
-that page: a cross-reference from a public page to `/internal/runbook/`, a
-title in a rendered sidebar, a "next page" link, or the build's own search
-index, such as `searchindex.js`. If a page's existence or title is itself the
+filters the lists it builds. It never changes your documentation. So whatever
+your generator wrote into the pages themselves reaches anyone who can read that
+page. That includes a cross-reference from a public page to
+`/internal/runbook/`, a title in a rendered sidebar, a "next page" link, and the
+build's own search index, such as `searchindex.js`. If a page's existence or title is itself the
 secret, a path rule is the wrong tool. **For a hard boundary, put those pages
 in another version or another project.**
 

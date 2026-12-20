@@ -58,9 +58,9 @@ The dashboard's **Search** page then shows 2, because it reads the server.
 | Recommended | Up to 200,000 sections | Above 200,000 sections |
 
 The threshold was measured. At 200,000 sections, the default engine answered a
-search in about 10 ms, and a **filtered** search, which is what every real
-search is, because DocUp applies access rules on the server, in about 80 ms for
-95% of searches.
+search in about 10 ms. A **filtered** search took about 80 ms for 95% of
+searches, and every real search is filtered, because DocUp applies access rules
+on the server.
 
 At 500,000 sections, the answer depends on the word. On a GitHub-hosted runner,
 95% of searches of one 10,000-section project finished within:

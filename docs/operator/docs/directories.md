@@ -185,10 +185,10 @@ and, if you want, a list of SHA-256 certificate fingerprints.
 | The certificate has **expired** or is **not yet valid** | A sign-in prompt: a credential was presented and rejected. |
 | The certificate cannot be read | The ordinary refusal, **not** a sign-in prompt. |
 
-The last row matters. Your proxy sends its headers with every request, so if an
+The last row matters. Your proxy sends its headers with every request. If an
 unreadable certificate counted as a rejected credential, one typing mistake in
 the proxy's setup would turn every private 404 page on the installation into a
-`401`, and a `401` confirms the page exists.
+`401`. And a `401` confirms the page exists.
 
 ## An identity from a trusted proxy (`header_trust`)
 
