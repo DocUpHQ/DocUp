@@ -7,6 +7,9 @@ declare(strict_types=1);
 
 namespace App\Search;
 
+use App\Knowledge\MarkdownRenderer;
+use App\Knowledge\RemovedCodePoints;
+
 /**
  * A section under construction, inside {@see SectionExtractor}'s walk.
  *
@@ -37,18 +40,39 @@ final class MutableSection
     private int $length = 0;
 
     /**
+     * §8.24.9's Markdown blocks, in document order.
+     *
+     * @var list<string>
+     */
+    private array $blocks = [];
+
+    /** Inline Markdown not yet closed into a paragraph. */
+    private string $inline = '';
+
+    /**
      * @param  string|null  $anchor  the heading's own `id`, or null for the page-level
      *                               section before the first heading
      * @param  string  $title  the section's own heading text
      * @param  string  $headingPath  the ancestor headings, outermost first (§8.16.3)
      * @param  int  $position  document order within the page
+     * @param  string  $headingMarkdown  the heading's Markdown line, which
+     *                                   opens the section's knowledge text;
+     *                                   empty for the page-level section
+     * @param  RemovedCodePoints  $removed  what §8.24.9 removed from this
+     *                                      section's text, as the walk finds it
      */
     public function __construct(
         private readonly ?string $anchor,
         private readonly string $title,
         private readonly string $headingPath,
         private readonly int $position,
-    ) {}
+        string $headingMarkdown = '',
+        public readonly RemovedCodePoints $removed = new RemovedCodePoints,
+    ) {
+        if ($headingMarkdown !== '') {
+            $this->blocks[] = $headingMarkdown;
+        }
+    }
 
     /** Add a text node's data, stopping at the cap. */
     public function append(string $text): void
@@ -59,6 +83,47 @@ final class MutableSection
 
         $this->chunks[] = $text;
         $this->length += strlen($text);
+    }
+
+    /** Add inline Markdown to the paragraph being gathered. */
+    public function appendInline(string $markdown): void
+    {
+        $this->inline .= $markdown;
+    }
+
+    /**
+     * Add whole Markdown blocks, closing the paragraph before them.
+     *
+     * @param  list<string>  $blocks
+     */
+    public function appendBlocks(array $blocks): void
+    {
+        $this->closeParagraph();
+
+        foreach ($blocks as $block) {
+            if ($block !== '') {
+                $this->blocks[] = $block;
+            }
+        }
+    }
+
+    /**
+     * Close the paragraph being gathered: the walk calls this when it leaves
+     * a block element, so text either side of a `<div>` boundary stays in two
+     * paragraphs, as the page shows it.
+     */
+    public function closeParagraph(MarkdownRenderer $renderer = new MarkdownRenderer): void
+    {
+        if ($this->inline === '') {
+            return;
+        }
+
+        $paragraph = $renderer->paragraph($this->inline);
+        $this->inline = '';
+
+        if ($paragraph !== '') {
+            $this->blocks[] = $paragraph;
+        }
     }
 
     /**
@@ -76,6 +141,8 @@ final class MutableSection
         $content = trim((string) preg_replace('/\s+/u', ' ', $content));
         $content = mb_substr($content, 0, SectionExtractor::MAX_CONTENT_CHARS);
 
+        $this->closeParagraph();
+
         $section = new Section(
             path: $path,
             anchor: $this->anchor,
@@ -85,6 +152,9 @@ final class MutableSection
             content: $content,
             rank: SearchRanking::clamp($rank),
             position: $this->position,
+            markdown: implode("\n\n", $this->blocks),
+            removedCodePoints: $this->removed->removed,
+            flaggedCodePoints: $this->removed->flagged,
         );
 
         return $section->isEmpty() ? null : $section;

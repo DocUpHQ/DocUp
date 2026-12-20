@@ -914,6 +914,16 @@ const PAGES = {
       },
     },
   },
+  'Projects/Agents': {
+    t,
+    project,
+    nav: projectNav,
+    hidden: {
+      pages: [{ version: 'latest', path: 'guide/setup.html', flagged: 6, removed: 6 }],
+      total: 501,
+      limit: 500,
+    },
+  },
   'Projects/ApiReferences': {
     t,
     project,

@@ -162,6 +162,9 @@ trait CommitsSearchDocuments
          * than this one.
          */
         DB::table('search_documents')->delete();
+        // §8.24.9's knowledge sections: committed beside their search
+        // documents, with no foreign key for the same reason, so they go too.
+        DB::table('knowledge_sections')->delete();
         DB::table('search_build_index')->delete();
         DB::table('organisations')->whereIn('id', $organisations)->delete();
 

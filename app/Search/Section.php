@@ -40,6 +40,15 @@ final readonly class Section
      * @param  int  $rank  §8.16.3's −10…+10, clamped by
      *                     {@see SearchRanking::clamp()}
      * @param  int  $position  document order within the page
+     * @param  string  $markdown  §8.24.9's knowledge rendering of the same
+     *                            section: structure kept, code exact. Search
+     *                            engines never read it; `knowledge_sections`
+     *                            stores it
+     * @param  int  $removedCodePoints  invisible code points §8.24.9 removed
+     *                                  from this section's text
+     * @param  int  $flaggedCodePoints  of those, the ones that flag the page:
+     *                                  tag characters, bidirectional controls
+     *                                  and variation-selector runs
      */
     public function __construct(
         public string $path,
@@ -50,7 +59,52 @@ final readonly class Section
         public string $content,
         public int $rank = 0,
         public int $position = 0,
+        public string $markdown = '',
+        public int $removedCodePoints = 0,
+        public int $flaggedCodePoints = 0,
     ) {}
+
+    /**
+     * The same section with other Markdown: §8.24.9's page cap truncates a
+     * section's knowledge rendering and leaves its search text alone.
+     */
+    public function withMarkdown(string $markdown): self
+    {
+        return new self(
+            path: $this->path,
+            anchor: $this->anchor,
+            title: $this->title,
+            headingPath: $this->headingPath,
+            pageTitle: $this->pageTitle,
+            content: $this->content,
+            rank: $this->rank,
+            position: $this->position,
+            markdown: $markdown,
+            removedCodePoints: $this->removedCodePoints,
+            flaggedCodePoints: $this->flaggedCodePoints,
+        );
+    }
+
+    /**
+     * The same section, counting removals made elsewhere on its page: a page
+     * title's, when the empty section that counted them is dropped.
+     */
+    public function withAddedRemovals(int $removed, int $flagged): self
+    {
+        return new self(
+            path: $this->path,
+            anchor: $this->anchor,
+            title: $this->title,
+            headingPath: $this->headingPath,
+            pageTitle: $this->pageTitle,
+            content: $this->content,
+            rank: $this->rank,
+            position: $this->position,
+            markdown: $this->markdown,
+            removedCodePoints: $this->removedCodePoints + $removed,
+            flaggedCodePoints: $this->flaggedCodePoints + $flagged,
+        );
+    }
 
     /** §8.16.3's nested-title separator, in the stored value and in the UI. */
     public const string HEADING_SEPARATOR = ' › ';

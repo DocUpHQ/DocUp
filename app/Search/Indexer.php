@@ -10,6 +10,7 @@ namespace App\Search;
 use App\Artifacts\ArtifactStore;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Knowledge\KnowledgeSections;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Serving\ManifestReader;
@@ -101,6 +102,8 @@ final class Indexer
      * @param  SearchBuildIndex  $builds  which index generation of each build is live
      * @param  OpenApiSections|null  $openApi  §8.23.9's reader of API references;
      *                                         the configured one when null
+     * @param  KnowledgeSections  $knowledge  §8.24.9's knowledge sections,
+     *                                        written beside each search batch
      */
     public function __construct(
         private readonly SearchEngine $engine,
@@ -111,6 +114,7 @@ final class Indexer
         private readonly OrganisationContext $context,
         private readonly SearchBuildIndex $builds,
         private readonly ?OpenApiSections $openApi = null,
+        private readonly KnowledgeSections $knowledge = new KnowledgeSections,
     ) {}
 
     /**
@@ -590,14 +594,23 @@ final class Indexer
             return 0;
         }
 
-        $this->engine->writeSections(new SectionBatch(
+        $sections = new SectionBatch(
             buildId: $buildId,
             buildGeneration: $generation,
             language: $language,
             extractedFrom: $from,
             extractorVersion: SectionExtractor::VERSION,
             sections: $batch,
-        ));
+        );
+
+        /*
+         * 🛑 §8.24.9: the knowledge sections of the same batch, under the same
+         * generation, so the generation swap that makes the search sections
+         * live makes these live too, and there is never a window in which an
+         * agent reads one generation's text and search finds another's.
+         */
+        $this->engine->writeSections($sections);
+        $this->knowledge->write($sections);
 
         return count($batch);
     }
