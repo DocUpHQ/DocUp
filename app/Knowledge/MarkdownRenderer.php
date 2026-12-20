@@ -388,7 +388,7 @@ final class MarkdownRenderer
         $number = max(0, (int) ($list->getAttribute('start') ?? '1'));
         $items = [];
 
-        foreach ($list->children as $item) {
+        foreach ($this->elementsOf($list) as $item) {
             if (strtolower($item->localName) !== 'li') {
                 continue;
             }
@@ -408,7 +408,7 @@ final class MarkdownRenderer
              */
             $paragraphs = 0;
 
-            foreach ($item->children as $child) {
+            foreach ($this->elementsOf($item) as $child) {
                 if (in_array(strtolower($child->localName), ['p', 'pre', 'blockquote', 'table', 'dl'], true)) {
                     $paragraphs++;
                 }
@@ -456,7 +456,7 @@ final class MarkdownRenderer
 
             $cells = [];
 
-            foreach ($row->children as $cell) {
+            foreach ($this->elementsOf($row) as $cell) {
                 $name = strtolower($cell->localName);
 
                 if ($name !== 'td' && $name !== 'th') {
@@ -540,7 +540,7 @@ final class MarkdownRenderer
     {
         $summary = null;
 
-        foreach ($details->children as $child) {
+        foreach ($this->elementsOf($details) as $child) {
             if (strtolower($child->localName) === 'summary') {
                 $summary = $child;
 
@@ -570,7 +570,7 @@ final class MarkdownRenderer
     {
         $out = [];
 
-        foreach ($list->children as $child) {
+        foreach ($this->elementsOf($list) as $child) {
             $name = strtolower($child->localName);
 
             if ($name === 'dt') {
@@ -782,6 +782,28 @@ final class MarkdownRenderer
         }
 
         return false;
+    }
+
+    /**
+     * An element's child elements, in order.
+     *
+     * 🛑 Not `Dom\Element::$children`: PHP 8.4, DocUp's floor (§11.1), has
+     * no such property on the new DOM's elements, and 8.5 does — so code
+     * written against it passes on a developer's machine and fails in CI.
+     *
+     * @return list<Element>
+     */
+    private function elementsOf(Node $node): array
+    {
+        $elements = [];
+
+        foreach ($node->childNodes as $child) {
+            if ($child instanceof Element) {
+                $elements[] = $child;
+            }
+        }
+
+        return $elements;
     }
 
     /** The longest run of one character in a string. */
