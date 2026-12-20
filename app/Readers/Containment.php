@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Readers;
 
 use App\Auth\OrganisationContext;
+use App\Knowledge\MarkdownAddress;
 use App\Metrics\SwallowedErrors;
 use App\Metrics\SwallowSite;
 use App\Serving\ManifestReader;
@@ -70,6 +71,9 @@ final readonly class Containment
 
     /** §8.7.21's composition document, which names every component a host serves. */
     private const string COMPOSITION = '/_/composition';
+
+    /** §8.24.16's Markdown of the probed page: a language and a version, §8.6.12's and §8.6.6's classes. */
+    private const string MARKDOWN_PROBE = '#^/_/md/[a-z]{2,3}(-[a-z0-9]{2,8})?/[a-z0-9][a-z0-9._-]{0,79}/$#';
 
     /**
      * @param  OrganisationContext  $context  the probe picks its asset from every
@@ -176,6 +180,20 @@ final readonly class Containment
         $probes = is_string($row->published_manifest_id)
             ? $this->derivedProbes($row->published_manifest_id, $versionless)
             : [];
+
+        /*
+         * 🛑 §8.24.16: "§8.12.22's containment self-test MUST also fetch a
+         * known-private page's `/_/md/` with no credentials and fail on any
+         * 200." The same page, through the Markdown surface, which is
+         * "authorised exactly as the page". Checked against the route's own
+         * character classes before it is printed, for the reason
+         * {@see self::derivedProbes()} gives.
+         */
+        $markdown = MarkdownAddress::for('/'.$language.'/'.$slug.'/');
+
+        if (preg_match(self::MARKDOWN_PROBE, $markdown) === 1) {
+            $probes[] = $markdown;
+        }
 
         if ($row->project_visibility !== 'public' && is_string($row->domain_id) && $this->aloneOnItsHost($row->domain_id)) {
             $probes[] = self::COMPOSITION;

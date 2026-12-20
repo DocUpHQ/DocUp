@@ -18,11 +18,15 @@ use App\Readers\Containment;
 use App\Support\Uuid;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
+use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ArchiveWriter;
+use Tests\Support\SeedsKnowledge;
 use Tests\TestCase;
 
 /**
@@ -37,6 +41,7 @@ use Tests\TestCase;
 final class ContainmentTest extends TestCase
 {
     use DatabaseTransactions;
+    use SeedsKnowledge;
 
     private OrganisationContext $context;
 
@@ -148,7 +153,53 @@ final class ContainmentTest extends TestCase
         $probes = $containment->derivedProbes($this->manifestId());
 
         $this->assertNotSame([], $probes, 'a published build has derived surfaces to probe');
-        $this->assertSame(['host' => $this->host, 'path' => '/fr/v1/', 'probes' => $probes], $containment->plan());
+        $this->assertSame(['host' => $this->host, 'path' => '/fr/v1/', 'probes' => [...$probes, '/_/md/fr/v1/']], $containment->plan());
+    }
+
+    /**
+     * 🛑 §8.24.16: the private page's Markdown is probed, and refused with no
+     * credentials as the page itself is.
+     *
+     * A probe of an empty table would pass whatever the guard did, so the
+     * page is given Markdown first, and the case ends by showing the decision
+     * is all that stands between the probe and a 200: once the version is
+     * public, the same request serves the text. With the guard removed, the
+     * self-test's "fails on any 200" would therefore fail.
+     */
+    public function test_the_private_pages_markdown_is_probed_and_refused_as_the_page_is(): void
+    {
+        $this->seedKnowledge($this->version, 'index.html', "# Private\n\nMembers only.");
+
+        $this->assertContains('/_/md/fr/v1/', app(Containment::class)->plan()['probes'] ?? []);
+
+        $markdown = $this->getExactly('http://'.$this->host.'/_/md/fr/v1/');
+        $page = $this->getExactly('http://'.$this->host.'/fr/v1/');
+
+        $this->assertNotSame(200, $markdown->getStatusCode());
+        $this->assertSame($page->getStatusCode(), $markdown->getStatusCode(), 'refused as the page is');
+        $this->assertStringNotContainsString('Members only', (string) $markdown->getContent());
+
+        $this->context->spanAllOrganisations();
+        ProjectVersion::query()->whereKey($this->version->id)->update(['visibility' => 'public']);
+        DB::table('projects')->where('id', $this->version->project_id)->increment('authz_epoch');
+        $this->context->forget();
+        Cache::flush();
+
+        $served = $this->getExactly('http://'.$this->host.'/_/md/fr/v1/');
+
+        $this->assertSame(200, $served->getStatusCode(), 'the guard was the only thing refusing it');
+        $this->assertSame("# Private\n\nMembers only.", $served->getContent());
+    }
+
+    /**
+     * A GET with its path exactly as written: the test client's own `get()`
+     * drops a trailing slash, and `/fr/v1` is a slash redirect, not the page.
+     *
+     * @return TestResponse<Response>
+     */
+    private function getExactly(string $url): TestResponse
+    {
+        return TestResponse::fromBaseResponse($this->app->handle(Request::create($url, 'GET')));
     }
 
     /**
@@ -169,7 +220,7 @@ final class ContainmentTest extends TestCase
 
         DB::table('projects')->where('id', $this->version->project_id)->update(['default_version_id' => null]);
 
-        $this->assertSame($own, $containment->plan()['probes'] ?? null);
+        $this->assertSame([...$own, '/_/md/fr/v1/'], $containment->plan()['probes'] ?? null);
     }
 
     /**
@@ -184,7 +235,7 @@ final class ContainmentTest extends TestCase
         $plan = app(Containment::class)->plan();
 
         $this->assertNotNull($plan);
-        $this->assertSame([...app(Containment::class)->derivedProbes($this->manifestId()), '/_/composition'], $plan['probes']);
+        $this->assertSame([...app(Containment::class)->derivedProbes($this->manifestId()), '/_/md/fr/v1/', '/_/composition'], $plan['probes']);
         $this->assertNotSame(200, $this->get('http://'.$this->host.'/_/composition')->getStatusCode());
     }
 

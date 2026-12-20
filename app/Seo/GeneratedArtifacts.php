@@ -10,11 +10,15 @@ namespace App\Seo;
 use App\Access\ComponentCeiling;
 use App\Access\ReaderGate;
 use App\Auth\OrganisationContext;
+use App\Knowledge\KnowledgePages;
+use App\Knowledge\MarkdownAddress;
 use App\Models\DomainMount;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Serving\FileKind;
 use App\Serving\Hreflang;
 use App\Serving\ManifestReader;
+use App\Serving\Resolver;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -56,6 +60,8 @@ final readonly class GeneratedArtifacts
         private GeneratedStore $store,
         private ManifestReader $manifests,
         private ReaderGate $gate,
+        private Resolver $resolver = new Resolver,
+        private KnowledgePages $knowledge = new KnowledgePages,
     ) {}
 
     /**
@@ -105,6 +111,7 @@ final readonly class GeneratedArtifacts
 
         $entries = [];
         $sections = [];
+        $bodies = [];
 
         foreach ($versions as $version) {
             $root = $prefix.'/'.$version->language.'/'.$version->slug.'/';
@@ -116,6 +123,8 @@ final readonly class GeneratedArtifacts
             );
 
             $links = $this->navigationLinks($project, $mount, $version, $origin.$root);
+            [$links, $versionBodies] = $this->withMarkdown($version, $links, $origin, $origin.$root);
+            $bodies += $versionBodies;
 
             if ($links !== []) {
                 $sections[] = [
@@ -164,18 +173,17 @@ final readonly class GeneratedArtifacts
         $this->store->put((string) $mount->id, $revision, 'llms.txt', LlmsTxt::index($title, $summary, $sections));
 
         /*
-         * 🛑 `llms-full.txt` with no bodies is the index again, and that is
-         * correct rather than lazy. §8.11.7 permits only the `.md` siblings
-         * "**that a generator already emitted**" — so a project whose
-         * generator emits none has nothing to include, and §4.2 forbids
-         * manufacturing it. The file exists, lists everything, and includes
-         * what there is.
+         * 🛑 §8.24.16: `llms-full.txt` carries each listed page's knowledge
+         * Markdown, up to 10 MiB, read from the database (§8.24.6). Only the
+         * pages listed above, which the anonymous reader these files are
+         * written for may read (§8.12.21): a body is never included for a
+         * page the index withheld.
          */
         $this->store->put(
             (string) $mount->id,
             $revision,
             'llms-full.txt',
-            LlmsTxt::full($title, $summary, $sections, $this->markdownBodies($versions, $origin, $prefix)),
+            LlmsTxt::full($title, $summary, $sections, $bodies),
         );
 
         /*
@@ -333,24 +341,107 @@ final readonly class GeneratedArtifacts
     }
 
     /**
-     * The `.md` siblings a generator emitted, keyed by the URL they belong
-     * to.
+     * Each link's Markdown address, and the pages' knowledge Markdown.
      *
-     * 🛑 Empty for now, and visibly so rather than quietly. Reading them
-     * means reading build bytes, which the generator's file manifest
-     * already lists — but §8.11.7's `.md` siblings are served from the
-     * build tree by the edge, and assembling them into one file here would
-     * be the first thing in this application to read documentation bytes
-     * through PHP (§4.3/2). That trade is worth making deliberately rather
-     * than in passing, so `llms-full.txt` currently lists everything and
-     * includes nothing, and the build log records it as owed.
+     * Each link is resolved as the page it lands on is served: through the
+     * one {@see Resolver}, to a component build and a file in it. A generator's
+     * own `.md` sibling of that file wins the address (§8.24.16); otherwise a
+     * page with knowledge sections gets its `/_/md/` address. The bodies are
+     * read a build at a time, never page by page.
      *
-     * @param  list<ProjectVersion>  $versions
-     * @return array<string, string>
+     * @param  list<array{title: string, url: string, description?: string}>  $links  already authorised
+     * @param  string  $root  the version's root URL, origin included
+     * @return array{0: list<array{title: string, url: string, description?: string, markdown?: string}>, 1: array<string, string>}
+     *                                                                                                                              the links, and page URL → Markdown
      */
-    private function markdownBodies(array $versions, string $origin, string $prefix): array
+    private function withMarkdown(ProjectVersion $version, array $links, string $origin, string $root): array
     {
-        return [];
+        if ($links === [] || $version->published_manifest_id === null) {
+            return [$links, []];
+        }
+
+        $mounts = $this->manifests->mounts((string) $version->published_manifest_id);
+
+        /** @var array<string, array<string, list<string>>> $wanted build → path → page URLs */
+        $wanted = [];
+
+        foreach ($links as $index => $link) {
+            $page = explode('#', $link['url'], 2)[0];
+
+            if (! str_starts_with($page, $root)) {
+                continue;
+            }
+
+            $file = $this->fileFor($mounts, substr($page, strlen($root)));
+
+            if ($file === null) {
+                continue;
+            }
+
+            [$buildId, $key, $mountPath] = $file;
+            $files = $this->manifests->files($buildId);
+
+            foreach ([(string) preg_replace('/\.html?$/', '.md', $key), $key.'.md'] as $sibling) {
+                if ($sibling !== $key && isset($files[$sibling])) {
+                    $links[$index]['markdown'] = $root.($mountPath === '' ? '' : trim($mountPath, '/').'/').substr($sibling, strlen('html/'));
+
+                    break;
+                }
+            }
+
+            $wanted[$buildId][substr($key, strlen('html/'))][] = $page;
+        }
+
+        $bodies = [];
+        $addresses = [];
+
+        foreach ($wanted as $buildId => $paths) {
+            foreach ($this->knowledge->pages($buildId, array_map('strval', array_keys($paths))) as $path => $markdown) {
+                foreach ($paths[$path] ?? [] as $page) {
+                    $bodies[$page] = $markdown;
+                    $addresses[$page] = $origin.MarkdownAddress::for((string) parse_url($page, PHP_URL_PATH));
+                }
+            }
+        }
+
+        foreach ($links as $index => $link) {
+            $page = explode('#', $link['url'], 2)[0];
+
+            if (! isset($link['markdown']) && isset($addresses[$page])) {
+                $links[$index]['markdown'] = $addresses[$page];
+            }
+        }
+
+        return [$links, $bodies];
+    }
+
+    /**
+     * The build and file a path inside a version is served from, or null.
+     *
+     * @param  list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string, notfound_root_absolute?: bool|null}>  $mounts
+     * @return array{0: string, 1: string, 2: string}|null build id, manifest key, mount path
+     */
+    private function fileFor(array $mounts, string $within): ?array
+    {
+        foreach ([$within, rtrim($within, '/').'/'] as $candidate) {
+            $match = $this->resolver->resolveMount($mounts, $candidate);
+
+            if ($match === null || $match->buildId === null) {
+                return null;
+            }
+
+            $file = $this->resolver->resolveFile($this->manifests->files($match->buildId), $match);
+
+            if ($file->kind === FileKind::File && $file->key !== null && str_starts_with($file->key, 'html/')) {
+                return [$match->buildId, $file->key, $match->mountPath];
+            }
+
+            if ($file->kind !== FileKind::Directory) {
+                return null;
+            }
+        }
+
+        return null;
     }
 
     /**
