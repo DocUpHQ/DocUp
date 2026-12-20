@@ -119,24 +119,24 @@ final class ScannerStackTest extends TestCase
     }
 
     /**
-     * 🛑 The stack runs per change only for what it guards (§9.4;
-     * CI-04).
+     * 🛑 The stack runs on every release, and on no other pull request
+     * (§9.4 and §15.6, as amended; RM-374).
      *
      * §9.4 keeps it off the per-change path, and the reason stands: a
      * twenty-minute whole-program taint analysis on every commit is one
      * developers learn to ignore, and an ignored scanner's green tick is
-     * believed. But until CI-04 that meant no pull request ran it at all,
-     * so none of its jobs had ever executed and a broken scanner, a stale
-     * baseline or a vulnerable base image reached `main` unproven.
+     * believed. Until CI-04 no pull request ran it at all, so a broken
+     * scanner, a stale baseline or a vulnerable base image reached `main`
+     * unproven; from CI-04 to RM-374 a pull request ran it when it changed
+     * the stack's own inputs.
      *
-     * So a pull request runs it when it changes the stack's own configuration
-     * or a supply-chain input only this stack reads, and no other pull request
-     * does. Application code stays off the list. The file also says that a
-     * path-filtered workflow can never be a required check, because the next
-     * person to want one would otherwise find out from a merge that waits
-     * forever.
+     * In Gitflow nothing reaches `main` but a release branch, so the pull
+     * request into `main` is the one that sees everything about to ship, the
+     * stack's inputs among it. It runs there with no path filter, so the
+     * `main` ruleset can require it, and on no pull request into anything
+     * else.
      */
-    public function test_the_stack_runs_per_change_only_for_what_it_guards(): void
+    public function test_the_stack_runs_on_every_release_and_no_other_pull_request(): void
     {
         /** @var array{on: array<string, mixed>} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
@@ -150,8 +150,6 @@ final class ScannerStackTest extends TestCase
          */
         $triggers = $workflow['on'];
 
-        $this->assertNotSame([], $triggers, 'the workflow has no triggers at all');
-
         $this->assertArrayHasKey('schedule', $triggers);
         $this->assertArrayHasKey('workflow_dispatch', $triggers);
 
@@ -159,62 +157,12 @@ final class ScannerStackTest extends TestCase
          * A `push` trigger is permitted for TAGS only. A branch push trigger
          * would make this the per-change stack §9.4 says it must not be.
          */
-        if (array_key_exists('push', $triggers)) {
-            /** @var array{tags?: list<string>, branches?: list<string>} $push */
-            $push = $triggers['push'];
+        $this->assertSame(['tags' => ['v*']], $triggers['push'] ?? null, 'the scanner stack runs on a push other than a release tag');
 
-            $this->assertArrayNotHasKey(
-                'branches',
-                $push,
-                'the scanner stack now runs on a branch push, which makes it the per-change '
-                .'stack §9.4 says it must not be',
-            );
-
-            $this->assertSame(['v*'], $push['tags'] ?? null);
-        }
-
-        $this->assertArrayHasKey(
-            'pull_request',
-            $triggers,
-            'no pull request runs the scanner stack, so a change to a scanner, a baseline or a base '
-            .'image reaches main without the stack ever having run on it (CI-04)',
-        );
-
-        /** @var array{paths?: list<string>, paths-ignore?: list<string>} $pullRequest */
-        $pullRequest = (array) $triggers['pull_request'];
-
-        $paths = $pullRequest['paths'] ?? [];
-
-        $this->assertNotSame([], $paths, 'the pull request trigger has no path filter, so every pull request runs the whole stack (§9.4)');
-        $this->assertArrayNotHasKey('paths-ignore', $pullRequest, 'a paths-ignore list admits every path nobody thought to exclude');
-
-        foreach ([
-            '.github/workflows/**',
-            '.trivyignore.yaml',
-            'composer.lock',
-            'deploy/**',
-            'package-lock.json',
-            'psalm-baseline.xml',
-            'psalm.xml',
-        ] as $guarded) {
-            $this->assertContains($guarded, $paths, '`'.$guarded.'` is read by the stack and nothing else, and a change to it no longer runs the stack');
-        }
-
-        foreach ($paths as $path) {
-            $this->assertDoesNotMatchRegularExpression(
-                '#^(\*|app/|bootstrap/|config/|database/|lang/|public/|resources/|routes/|tests/)#',
-                $path,
-                '`'.$path.'` puts application code on the per-change path, which §9.4 keeps the '
-                .'whole-program analyses off',
-            );
-        }
-
-        $source = (string) file_get_contents(self::WORKFLOW);
-
-        $this->assertStringContainsString(
-            'A path-filtered workflow can never be a REQUIRED status check',
-            $source,
-            'the trigger no longer says why none of these jobs can be made a required check',
+        $this->assertSame(
+            ['branches' => ['main']],
+            $triggers['pull_request'] ?? null,
+            'the scanner stack no longer runs on every release pull request into main, and only there',
         );
     }
 

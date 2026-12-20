@@ -1,12 +1,14 @@
 # SPDX-FileCopyrightText: 2026 The DocUp contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# The SPEC 9.4 baseline gate. Every phase passes this.
+# The SPEC 9.4 gate, whole. Every release passes this; checks.yml is the fast
+# tier every other pull request passes, and its jobs are this file's (RM-374).
 #
 # 🛑 Phase 01's exit criteria require that CI goes RED on each of: a planted
 # Larastan violation, a planted second AUTO_INCREMENT, an unclassified column,
 # and a lowered gate threshold. The jobs below are arranged so each of those is
-# caught by a named step rather than incidentally.
+# caught by a named step rather than incidentally, and checks.yml runs all four
+# of those steps on every pull request too.
 #
 # ADR 0001: both edge drivers run as a CI matrix leg, not one as a documented
 # alternative, because five load-bearing serving assumptions were unverified and
@@ -29,10 +31,22 @@ name: gate
 # the build-network isolation self-test, the suite. The `v*` trigger is gone
 # from here deliberately. A tag would otherwise run this twice in one
 # concurrency group, and the run cancelled could be the release's.
+#
+# 🛑 At release, and not on every change (RM-374; the maintainer's decision,
+# 2026-12-20). The repository works in Gitflow (SPEC 15.6, as amended): work
+# reaches `main` only through a pull request from a `release/*` branch, and
+# this gate runs on that pull request, on every push to it, against `main`.
+# A pull request into `development`, a `project/*` or a `release/*` branch
+# runs the fast tier in checks.yml instead, about five minutes against this
+# one's thirty. What this finds at release is fixed on a `bugfix/*` branch
+# off the release branch.
+#
+# No `push` to `main` either. The release pull request ran this on the
+# merge of the two, and the tag runs it again on the commit it names, so a
+# third run between them proved nothing the other two did not.
 on:
-  push:
-    branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
   workflow_call:
 

@@ -25,8 +25,11 @@ use Symfony\Component\Yaml\Yaml;
  *   `continue-on-error`, `|| true`, `set +e`, an early `exit 0`, a shell
  *   without `-e`, a condition on the step, or a condition or `needs` on the
  *   job, because a skipped required check reads as a passing one;
- * - the gate runs on every pull request and every push to `main`, with no
- *   path filter, and holds read access only;
+ * - the gate runs on every pull request into `main`, on demand and when a
+ *   release calls it, with no path filter, and holds read access only. In
+ *   Gitflow only a release branch merges into `main`, so that is every
+ *   release; every other pull request runs checks.yml, whose jobs are this
+ *   file's and which FastChecksTest holds to them (RM-374);
  * - the baseline runs on the PHP floor and on the PHP the images ship
  *   (CI-19);
  * - the `thresholds` job runs `gate-scope.php`'s comparison, against the
@@ -400,17 +403,22 @@ final class GateIntegrityTest extends TestCase
         }
     }
 
-    /** 🛑 The gate runs on every change, with no path filter, and holds read access only. */
-    public function test_the_gate_runs_on_every_change_with_read_access_only(): void
+    /**
+     * 🛑 The gate runs on every pull request into `main`, with no path
+     * filter, and holds read access only. In Gitflow that is every release
+     * (SPEC 15.6, as amended; RM-374), and the tag runs it again through
+     * `workflow_call` on the commit it names. No `push` to `main`: the
+     * release pull request ran it on the same merge.
+     */
+    public function test_the_gate_runs_on_every_release_with_read_access_only(): void
     {
         $workflow = self::workflow();
 
         $this->assertSame([
-            'push' => ['branches' => ['main']],
-            'pull_request' => null,
+            'pull_request' => ['branches' => ['main']],
             'workflow_dispatch' => null,
             'workflow_call' => null,
-        ], $workflow['on'] ?? null, 'the gate no longer runs on every pull request and every push to `main`');
+        ], $workflow['on'] ?? null, 'the gate no longer runs on every pull request into `main`');
 
         $this->assertSame(['contents' => 'read'], $workflow['permissions'] ?? null);
 

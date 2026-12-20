@@ -10,13 +10,11 @@
 # a scanner people ignore is worse than one that does not run, because its
 # green tick is believed.
 #
-# So: weekly, on a tag, on demand, and on a pull request that changes the
-# stack itself or the supply chain it reads (CI-04; the trigger says
-# which paths, and why application code is not one of them). The things that
-# genuinely must run per change are in `gate.yml` - Pint, Larastan, the
-# suites, the architecture tests, the abuse corpus, the sandbox suite, the
-# ASVS matrix and `composer audit`. Those are fast and they guard the
-# catastrophic class.
+# So: weekly, on a tag, on demand, and on the release pull request into
+# `main` (RM-374; the trigger says why). The things that genuinely must run
+# per change are in `checks.yml` - Pint, Larastan, the suite, the
+# architecture tests, the abuse corpus, both self-tests, the ASVS matrix and
+# `composer audit`. Those are fast and they guard the catastrophic class.
 #
 # 🛑 WHAT THIS STACK CAN AND CANNOT SEE, stated here because believing
 # otherwise is the failure mode:
@@ -80,32 +78,20 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
-  # 🛑 A pull request that changes the stack, or the supply chain only this
-  # stack reads, and no other pull request (CI-04).
+  # 🛑 The release pull request into `main`, every one of them, whatever it
+  # changes (RM-374; SPEC 9.4 and 15.6, as amended). In Gitflow nothing else
+  # reaches `main`, so this is where the stack sees what is about to ship, and
+  # with no `paths:` filter it reports on every release pull request, so the
+  # `main` ruleset can require it.
   #
-  # Until CI-04 nothing ran this workflow but a schedule that had not yet
-  # fired, so none of its jobs had ever executed: a broken scanner, a stale
-  # baseline or a vulnerable base image reached `main` unproven. Each path is
-  # either the stack's own configuration or an input it is the only reader
-  # of - the images and their Dockerfiles, the lock files, the workflows.
-  # Application code is deliberately absent: SPEC 9.4 keeps the whole-program
-  # analyses off the per-change path, and the weekly run is what sees an
-  # application change.
-  #
-  # 🛑 A path-filtered workflow can never be a REQUIRED status check. A pull
-  # request that touches none of these paths never starts it, and a required
-  # check that never starts waits as "Expected" until somebody overrides it.
-  # These jobs report on the pull requests they run for; making one of them
-  # binding is a ruleset decision, and it would need this filter removed.
+  # Until RM-374 this ran on a pull request that changed the stack or what
+  # it reads (CI-04): before that, nothing but a schedule ran this workflow,
+  # so a broken scanner or a stale baseline reached `main` unproven. Every
+  # change now reaches `main` through a release, and the release runs the
+  # whole stack, so a change to the stack is proven there, with the rest.
+  # Application code reaches a scanner per release rather than once a week.
   pull_request:
-    paths:
-      - .github/workflows/**
-      - .trivyignore.yaml
-      - psalm.xml
-      - psalm-baseline.xml
-      - deploy/**
-      - composer.lock
-      - package-lock.json
+    branches: [main]
 
 # 🛑 Least privilege by default (SPEC 9.3.6), widened per job and no further.
 # `security-events: write` is what SARIF upload needs and it is granted only to

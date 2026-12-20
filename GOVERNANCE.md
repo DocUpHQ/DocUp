@@ -36,17 +36,31 @@ this is the same guarantee at the legal layer.
 | Release identifier | the `RELEASE` file at the root of the tree: the release's number in the tagged commit, `unreleased` in every other. The release workflow refuses a tag the file does not match, and `docup:upgrade` reads its stamp from it. |
 | Minor cadence | roughly every 8 weeks, when there is something worth shipping |
 | Patch cadence | as needed; a security patch does not wait for a cadence |
-| `main` | always releasable |
-| Tags | signed by a key listed in `.github/allowed_signers` on `main`; the release workflow refuses any other tag before it builds anything, and verifies the signature it makes over the assets |
+| Branches | Gitflow: work lands on `development`, and reaches `main` only through a `release/MAJOR.MINOR.PATCH` branch ([CONTRIBUTING.md](CONTRIBUTING.md), section 7) |
+| `main` | production, and always releasable |
+| Tags | `vMAJOR.MINOR.PATCH` on a commit on `main`, signed by a key listed in `.github/allowed_signers` on `main`; the release workflow refuses any other tag before it builds anything, and verifies the signature it makes over the assets |
 | Release assets | the source archive, two SBOMs (CycloneDX and SPDX) each attested against it, a signature over all three, and `VERIFYING.md`; published only after the gate passes on the tagged commit |
 
 "Roughly every 8 weeks" is deliberately not a promise of a release every 8
 weeks. A project that ships on a calendar ships what is ready on the day; the
 cadence is the *upper* bound on how long a merged fix waits.
 
-To cut a release, commit `RELEASE` as the release's number and tag that
-commit. The next commit sets it back to `unreleased`. A number left in place
-would make every later development tree claim to be that release.
+To cut a release:
+
+1. Branch `release/MAJOR.MINOR.PATCH` from `development`, commit `RELEASE` as
+   that number, and open its pull request into `main` straight away. That
+   pull request is where the whole gate, the scanner stack and the
+   performance budgets run, again on every push to it.
+2. Fix what they find on `bugfix/` branches off the release branch, each in a
+   pull request into it. Nothing else goes into a release.
+3. When everything passes, merge the pull request into `main` with a merge
+   commit, and tag that commit `vMAJOR.MINOR.PATCH`, signed. The tag starts
+   the release workflow, which runs the gate once more on the tagged commit
+   before it publishes anything.
+4. Bring the release back: branch `bugfix/MAJOR.MINOR.PATCH-back` from `main`,
+   set `RELEASE` back to `unreleased`, and open it into `development`. A
+   number left in place would make every later development tree claim to be
+   that release.
 
 ### Supported versions
 
