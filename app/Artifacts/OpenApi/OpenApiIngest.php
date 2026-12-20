@@ -249,8 +249,11 @@ final readonly class OpenApiIngest
         );
     }
 
-    /** `info.title` on one line and at most 200 characters, or the reference's name. */
-    private static function title(\stdClass $document, string $name): string
+    /**
+     * `info.title` on one line and at most 200 characters, or the reference's
+     * name. Public because search reads the same title from the stored bundle.
+     */
+    public static function title(\stdClass $document, string $name): string
     {
         $info = $document->info ?? null;
         $title = $info instanceof \stdClass ? ($info->title ?? null) : null;

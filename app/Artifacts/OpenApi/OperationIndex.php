@@ -26,8 +26,9 @@ namespace App\Artifacts\OpenApi;
  *
  * - Operations are taken in document order: paths as written, then each
  *   path item's methods as written.
- * - An `operationId` is percent-encoded as `rawurlencode()` does, so an
- *   address is always a safe fragment.
+ * - An address is `op/` and the `operationId` as written. It becomes a URL
+ *   fragment only through {@see self::fragment()}, which percent-encodes it
+ *   and keeps `/`; encoding it here as well would encode it twice.
  * - Without one, the method and the path, lower-cased, with every run of
  *   anything but `a-z0-9` made one hyphen.
  * - A second operation with the same address gets `-2`, then `-3`.
@@ -74,7 +75,7 @@ final class OperationIndex
                 }
 
                 $id = is_string($operation->operationId ?? null) && $operation->operationId !== '' ? $operation->operationId : null;
-                $base = 'op/'.($id !== null ? rawurlencode($id) : $method.'-'.self::slug($path));
+                $base = 'op/'.($id ?? $method.'-'.self::slug($path));
                 $address = $base;
 
                 for ($suffix = 2; isset($seen[$address]); $suffix++) {
@@ -125,7 +126,7 @@ final class OperationIndex
         foreach ($withOperations ? $this->operations : [] as $operation) {
             $node = [
                 'label' => $operation['summary'] !== '' ? $operation['summary'] : strtoupper($operation['method']).' '.$operation['path'],
-                'href' => $base.'#'.$operation['address'],
+                'href' => $base.'#'.self::fragment($operation['address']),
             ];
 
             if ($operation['tags'] === []) {
@@ -146,18 +147,26 @@ final class OperationIndex
                 continue;
             }
 
-            $children[] = ['label' => $tag['name'], 'href' => $base.'#'.$tag['address'], 'children' => $byTag[$tag['name']] ?? []];
+            $children[] = ['label' => $tag['name'], 'href' => $base.'#'.self::fragment($tag['address']), 'children' => $byTag[$tag['name']] ?? []];
         }
 
         return [['label' => $title, 'href' => $base, 'children' => [...$children, ...$untagged]]];
     }
 
-    /**
-     * A tag's address: `tag/<name>`, encoded as an operation id is.
-     */
+    /** A tag's address: `tag/` and the tag's name as written. */
     public static function tagAddress(string $name): string
     {
-        return 'tag/'.rawurlencode($name);
+        return 'tag/'.$name;
+    }
+
+    /**
+     * An address as a URL fragment, without the `#`: percent-encoded as
+     * `rawurlencode()` does, with `/` kept, which RFC 3986 allows in a
+     * fragment. Search builds its links the same way (`SearchUrls`).
+     */
+    public static function fragment(string $address): string
+    {
+        return str_replace('%2F', '/', rawurlencode($address));
     }
 
     /** §8.23.8's slug: lower case, every run of anything but `a-z0-9` one hyphen. */

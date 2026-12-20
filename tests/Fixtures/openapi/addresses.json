@@ -1,24 +1,69 @@
 {
-  "$comment": "SPEC 8.23.8's operation and tag addresses. OperationIndexTest (PHP) and openapi-loader.test.js (the reader's browser) both hold their implementation to these vectors; neither is the contract.",
+  "$comment": "SPEC 8.23.8's operation and tag addresses, and the URL fragment each becomes. OperationIndexTest (PHP) and openapi-loader.test.js (the reader's browser) both hold their implementation to these vectors; neither is the contract.",
   "document": {
     "openapi": "3.1.0",
-    "info": {"title": "Addresses", "version": "1"},
-    "tags": [{"name": "pets", "description": "Everything about *pets*"}, {"name": "store front"}],
+    "info": {
+      "title": "Addresses",
+      "version": "1"
+    },
+    "tags": [
+      {
+        "name": "pets",
+        "description": "Everything about *pets*"
+      },
+      {
+        "name": "store front"
+      }
+    ],
     "paths": {
-      "/": {"get": {"summary": "Root", "responses": {}}},
+      "/": {
+        "get": {
+          "summary": "Root",
+          "responses": {}
+        }
+      },
       "/pets": {
-        "get": {"operationId": "listPets", "tags": ["pets"], "responses": {}},
-        "post": {"operationId": "createPets", "tags": ["pets"], "responses": {}}
+        "get": {
+          "operationId": "listPets",
+          "tags": [
+            "pets"
+          ],
+          "responses": {}
+        },
+        "post": {
+          "operationId": "createPets",
+          "tags": [
+            "pets"
+          ],
+          "responses": {}
+        }
       },
       "/pets/{petId}/photos": {
-        "get": {"tags": ["pets"], "responses": {}},
-        "delete": {"operationId": "listPets", "responses": {}}
+        "get": {
+          "tags": [
+            "pets"
+          ],
+          "responses": {}
+        },
+        "delete": {
+          "operationId": "listPets",
+          "responses": {}
+        }
       },
       "/store/inventory": {
-        "get": {"operationId": "get store/{id}!", "tags": ["store front", "orders"], "responses": {}}
+        "get": {
+          "operationId": "get store/{id}!",
+          "tags": [
+            "store front",
+            "orders"
+          ],
+          "responses": {}
+        }
       },
       "/PETS/{petId}/Photos": {
-        "get": {"responses": {}}
+        "get": {
+          "responses": {}
+        }
       }
     }
   },
@@ -28,12 +73,17 @@
     "op/createPets",
     "op/get-pets-petid-photos",
     "op/listPets-2",
-    "op/get%20store%2F%7Bid%7D%21",
+    "op/get store/{id}!",
     "op/get-pets-petid-photos-2"
   ],
   "tags": [
     "tag/pets",
-    "tag/store%20front",
+    "tag/store front",
     "tag/orders"
-  ]
+  ],
+  "fragments": {
+    "op/get store/{id}!": "op/get%20store/%7Bid%7D%21",
+    "tag/store front": "tag/store%20front",
+    "op/listPets": "op/listPets"
+  }
 }

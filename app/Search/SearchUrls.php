@@ -266,7 +266,9 @@ final readonly class SearchUrls
         $href = '/'.self::encoded($root).'/'.$remainder;
 
         if ($anchor !== null && $anchor !== '') {
-            $href .= '#'.rawurlencode($anchor);
+            // `/` kept, which RFC 3986 allows in a fragment, so §8.23.8's
+            // `op/<operationId>` reads as itself in the address bar.
+            $href .= '#'.str_replace('%2F', '/', rawurlencode($anchor));
         }
 
         return $href;

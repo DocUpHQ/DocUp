@@ -27,6 +27,10 @@ final class OperationIndexTest extends TestCase
 
         $this->assertSame($vectors->operations, array_column($index->operations, 'address'));
         $this->assertSame($vectors->tags, array_column($index->tags, 'address'));
+
+        foreach (get_object_vars($vectors->fragments) as $address => $fragment) {
+            $this->assertSame($fragment, OperationIndex::fragment((string) $address));
+        }
     }
 
     public function test_an_operation_carries_what_search_and_navigation_read(): void

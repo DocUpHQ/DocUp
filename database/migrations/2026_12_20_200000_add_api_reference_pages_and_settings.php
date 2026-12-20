@@ -28,11 +28,21 @@ use Illuminate\Support\Facades\Schema;
  *   `<component id>/<reference name>` overrides it for one reference.
  *   `scope_key` exists because MySQL lets a unique index hold any number of
  *   NULLs, so a nullable component column could not keep the default unique.
+ * - `search_documents.extracted_from` gains `openapi`: §8.23.9's sections
+ *   come from the bundle, because a rendered reference holds no text until a
+ *   script runs. Appended, so MySQL applies it `INSTANT` on the table §8.16
+ *   sized.
  */
 return new class extends Migration
 {
     public function up(): void
     {
+        DB::statement(<<<'SQL'
+            ALTER TABLE `search_documents`
+              MODIFY `extracted_from` ENUM('html', 'material', 'sphinx', 'openapi') NOT NULL,
+              ALGORITHM=INSTANT
+            SQL);
+
         Schema::table('api_references', function (Blueprint $table): void {
             $table->json('nav_json')->nullable();
         });
@@ -105,5 +115,11 @@ return new class extends Migration
         Schema::table('api_references', function (Blueprint $table): void {
             $table->dropColumn('nav_json');
         });
+
+        DB::statement("DELETE FROM `search_documents` WHERE `extracted_from` = 'openapi'");
+        DB::statement(<<<'SQL'
+            ALTER TABLE `search_documents`
+              MODIFY `extracted_from` ENUM('html', 'material', 'sphinx') NOT NULL
+            SQL);
     }
 };
