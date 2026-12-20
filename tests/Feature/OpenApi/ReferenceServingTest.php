@@ -110,7 +110,9 @@ final class ReferenceServingTest extends TestCase
             $payload = $this->payloadFor('/en/v1/openapi/petstore/');
             $this->assertSame('/_/openapi/redoc/0123456789abcdef0123.js', $payload['openapi']['renderers']['redoc']['script'] ?? null);
         } finally {
-            array_map('unlink', (array) glob($directory.'/redoc/*'));
+            foreach (glob($directory.'/redoc/*') ?: [] as $file) {
+                @unlink($file);
+            }
             @unlink($directory.'/renderers.json');
             @rmdir($directory.'/redoc');
             @rmdir($directory);
