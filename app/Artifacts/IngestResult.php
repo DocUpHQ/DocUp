@@ -59,6 +59,12 @@ final class IngestResult
          * @var list<BundledReference>
          */
         public readonly array $apiReferences = [],
+        /**
+         * Whether `html/index.html` is DocUp's own list of references
+         * (§8.23.3) rather than the artifact's. A re-ingest leaves it out
+         * and lets ingest write it again.
+         */
+        public readonly bool $openApiIndexGenerated = false,
     ) {}
 
     /**

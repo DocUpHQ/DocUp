@@ -9,6 +9,7 @@ namespace App\Artifacts;
 
 use App\Artifacts\Exceptions\IngestRejected;
 use App\Artifacts\OpenApi\OpenApiIngest;
+use App\Artifacts\OpenApi\ReferencePages;
 use App\Composition\Navigation\NavFragment;
 use App\Serving\Resolver;
 use App\Support\Uuid;
@@ -591,6 +592,7 @@ final class ArtifactIngestor
          * memory this read takes.
          */
         $apiReferences = $this->openApi->ingest($this->openApiSources($reader, $paths));
+        $indexGenerated = false;
 
         $manifest = new FileManifest;
         $coverage = new InjectionCoverage;
@@ -659,21 +661,47 @@ final class ArtifactIngestor
             /*
              * §8.23.2: "Each reference is stored as one bundled JSON document
              * beside its sources", at the path the reference page fetches it
-             * from (§8.23.3). Under `html/`, so it is served — and authorised
-             * — exactly as the page is (§8.23.11).
+             * from, and §8.23.3's page beside it. Under `html/`, so both are
+             * served — and authorised — exactly as any page is (§8.23.11).
+             * The pages are injected like any other (§8.15.1).
              */
+            $generated = [];
+
             foreach ($apiReferences as $reference) {
-                $actualTotal += $reference->bytes();
+                $generated[$reference->bundlePath()] = $reference->bundle;
+                $generated[$reference->pagePath()] = $this->injectGenerated(
+                    ReferencePages::page($reference),
+                    $reference->pagePath(),
+                    $buildIdText,
+                    $coverage,
+                );
+            }
+
+            // §8.23.3: "An artifact with references and no `html/index.html`
+            // MUST be accepted", and DocUp writes the version's root page.
+            if ($apiReferences !== [] && ! isset($paths['html/index.html'])) {
+                $generated['html/index.html'] = $this->injectGenerated(
+                    ReferencePages::root($apiReferences),
+                    'html/index.html',
+                    $buildIdText,
+                    $coverage,
+                );
+                $indexGenerated = true;
+            }
+
+            foreach ($generated as $path => $bytes) {
+                $digest = hash('sha256', $bytes);
+                $actualTotal += strlen($bytes);
                 $this->assertTotalWithin($actualTotal, 'stored');
 
-                $manifest->add($reference->bundlePath(), $reference->digest(), $reference->bytes());
+                $manifest->add($path, $digest, strlen($bytes));
 
                 $perFormat['html'] ??= ['files' => 0, 'bytes' => 0, 'digests' => []];
                 $perFormat['html']['files']++;
-                $perFormat['html']['bytes'] += $reference->bytes();
-                $perFormat['html']['digests'][] = $reference->bundlePath().':'.$reference->digest();
+                $perFormat['html']['bytes'] += strlen($bytes);
+                $perFormat['html']['digests'][] = $path.':'.$digest;
 
-                $this->store->put($this->keyFor($buildId, $reference->bundlePath()), $reference->bundle);
+                $this->store->put($this->keyFor($buildId, $path), $bytes);
             }
         } catch (IngestRejected $rejected) {
             /*
@@ -720,7 +748,17 @@ final class ArtifactIngestor
             references: $references,
             notFoundRootAbsolute: $notFoundRootAbsolute,
             apiReferences: $apiReferences,
+            openApiIndexGenerated: $indexGenerated,
         );
+    }
+
+    /** §8.15.1's injection, on a page DocUp wrote rather than one the archive held. */
+    private function injectGenerated(string $html, string $path, string $buildIdText, InjectionCoverage $coverage): string
+    {
+        $injection = $this->chrome->inject($html, $buildIdText);
+        $coverage->record($path, $injection->outcome);
+
+        return $injection->bytes;
     }
 
     /**

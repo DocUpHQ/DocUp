@@ -33,10 +33,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $bundle_sha256
  * @property int $bundle_bytes
  * @property list<string>|null $advisory_findings
+ * @property list<array<string, mixed>>|null $nav_json
  */
 #[Tenancy(TenancyPosture::OrganisationScoped)]
 #[Fillable([
-    'name', 'openapi_version', 'title', 'operation_count', 'bundle_sha256', 'bundle_bytes', 'advisory_findings',
+    'name', 'openapi_version', 'title', 'operation_count', 'bundle_sha256', 'bundle_bytes', 'advisory_findings', 'nav_json',
 ])]
 final class ApiReference extends Model
 {
@@ -50,6 +51,7 @@ final class ApiReference extends Model
             'operation_count' => 'integer',
             'bundle_bytes' => 'integer',
             'advisory_findings' => 'array',
+            'nav_json' => 'array',
             'created_at' => 'datetime:Y-m-d H:i:s.v',
             'updated_at' => 'datetime:Y-m-d H:i:s.v',
         ];
