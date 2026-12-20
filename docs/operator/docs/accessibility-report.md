@@ -90,7 +90,7 @@ browser; DocUp's command line; and this guide.
 | 1.2.5 Audio description (prerecorded) | Not applicable | No video. |
 | 1.3.4 Orientation | Supports | Works in both orientations. |
 | 1.3.5 Identify input purpose | Supports | Name, e-mail, password and one-time-code fields say what they are for. |
-| 1.4.3 Contrast (minimum) | Partially supports | DocUp's own pages and default theme meet 4.5:1 in light and dark, measured in a browser. An organisation can set its own colours: DocUp warns below 4.5:1, and refuses below 3:1 unless an administrator overrides it, so a theme that does not meet this criterion can be published. |
+| 1.4.3 Contrast (minimum) | Partially supports | DocUp's own pages and default theme meet 4.5:1 in light and dark, measured in a browser. An organisation can set its own colours: DocUp warns below 4.5:1, and refuses below 3:1 unless an administrator overrides it, so a theme that does not meet this criterion can be published. API reference pages drawn by ReDoc 3.3.0 have muted labels and secondary text below 4.5:1 in ReDoc's own styles, measured with axe on the petstore reference. |
 | 1.4.4 Resize text | Supports | Text enlarges to 200% without loss. |
 | 1.4.5 Images of text | Supports | None, apart from logos. |
 | 1.4.10 Reflow | Supports | No sideways scrolling at 320 pixels. Wide tables scroll by themselves. |
@@ -116,7 +116,7 @@ browser; DocUp's command line; and this guide.
 - **1.4.3 Contrast (minimum)**
 - **3.2.1 On focus**
 
-Both are an organisation's choice: its own theme colours (1.4.3), and letting DocUp take over its search box (3.2.1).
+Both are mostly an organisation's choice: its own theme colours (1.4.3), and letting DocUp take over its search box (3.2.1). The exception is ReDoc's own muted text on API reference pages (1.4.3), which DocUp does not restyle.
 
 ## EN 301 549
 
@@ -142,7 +142,7 @@ Every other clause in 9.1 to 9.4 is supported or does not apply. Clause 9.6, WCA
 
 | Clause | Remarks |
 |---|---|
-| 9.1.4.3 Contrast (minimum) | DocUp's own pages and default theme meet 4.5:1 in light and dark, measured in a browser. An organisation can set its own colours: DocUp warns below 4.5:1, and refuses below 3:1 unless an administrator overrides it, so a theme that does not meet this criterion can be published. |
+| 9.1.4.3 Contrast (minimum) | DocUp's own pages and default theme meet 4.5:1 in light and dark, measured in a browser. An organisation can set its own colours: DocUp warns below 4.5:1, and refuses below 3:1 unless an administrator overrides it, so a theme that does not meet this criterion can be published. API reference pages drawn by ReDoc 3.3.0 have muted labels and secondary text below 4.5:1 in ReDoc's own styles. |
 | 9.3.2.1 On focus | On the dashboard, the focus changes nothing. If a project lets DocUp take over the documentation's own search box, focusing that box opens DocUp's search. |
 
 EN 301 549 also lists 9.4.1.1, Parsing. WCAG 2.2 removed that criterion and it was not assessed.
