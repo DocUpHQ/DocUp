@@ -33,6 +33,13 @@ enum ExtractedFrom: string
     /** §8.16.4: Sphinx's `-b json` output. */
     case Sphinx = 'sphinx';
 
+    /**
+     * §8.23.9: an API reference's bundled document. A rendered reference
+     * holds no text until a script runs, so its sections are read from the
+     * document rather than from the page.
+     */
+    case OpenApi = 'openapi';
+
     /** What the sections were extracted from, in the operator's words. */
     public function label(): string
     {
@@ -40,6 +47,7 @@ enum ExtractedFrom: string
             self::Html => 'built HTML',
             self::Material => 'Material for MkDocs search index',
             self::Sphinx => 'Sphinx JSON build',
+            self::OpenApi => 'OpenAPI document',
         };
     }
 }

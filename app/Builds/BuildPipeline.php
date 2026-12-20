@@ -42,6 +42,7 @@ use App\Config\YamlGate;
 use App\Credentials\SecretRedactor;
 use App\Logging\RequestId;
 use App\Metrics\BuildDurations;
+use App\Models\ApiReference;
 use App\Models\Build;
 use App\Models\BuildRequest;
 use App\Models\BuildSource;
@@ -532,6 +533,7 @@ final class BuildPipeline
          */
         $recorder->succeed($steps[Stage::Publish->value]);
         $this->narrate('publish: ok');
+        $this->narrateApiReferences($build);
 
         // §8.16's index is built after this build, by the search indexer.
         $recorder->skip($steps[Stage::Index->value], 'skipped.search_index_phase_29');
@@ -1146,6 +1148,30 @@ final class BuildPipeline
      * What a publish did, in the words an operator reading the build log
      * needs: each refusal by its own reason and remedy (RM-228).
      */
+    /**
+     * §8.23.2: each API reference the build carries, and the advisory
+     * check's findings, which "go to the ingest report and the build log and
+     * never block publishing".
+     */
+    private function narrateApiReferences(Build $build): void
+    {
+        $references = ApiReference::query()->where('build_id', $build->id)->orderBy('name')->get();
+
+        foreach ($references as $reference) {
+            $this->narrate(sprintf(
+                'openapi: %s — %s %s, %d operation(s) (§8.23)',
+                $reference->name,
+                str_starts_with($reference->openapi_version, '2.') ? 'Swagger' : 'OpenAPI',
+                $reference->openapi_version,
+                $reference->operation_count,
+            ));
+
+            foreach ($reference->advisory_findings ?? [] as $finding) {
+                $this->narrate('openapi: '.$reference->name.': advisory — '.$finding);
+            }
+        }
+    }
+
     private static function publishNarration(PublishOutcome $outcome): string
     {
         return match ($outcome->refusal()) {

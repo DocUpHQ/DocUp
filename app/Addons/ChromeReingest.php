@@ -10,6 +10,7 @@ namespace App\Addons;
 use App\Artifacts\ArtifactIngestor;
 use App\Artifacts\ArtifactStore;
 use App\Artifacts\ChromeInjector;
+use App\Artifacts\OpenApi\OpenApiIngest;
 use App\Artifacts\Publisher;
 use App\Artifacts\TarArchiveWriter;
 use App\Auth\OrganisationContext;
@@ -69,8 +70,13 @@ final readonly class ChromeReingest
      * failure mode of a missing format is a published version losing its PDF,
      * and the failure mode of copying metadata is caught by the ingest, which
      * refuses a directory it does not recognise.
+     *
+     * 🛑 `html/openapi/` is DocUp's own output too: the bundles and pages
+     * ingest writes from `openapi/` (§8.23.3), which it reserves and refuses
+     * from an upload. Copying them would get the re-ingest refused; leaving
+     * them out lets the ingest write them again from the sources it copies.
      */
-    private const array EXCLUDED_PREFIXES = ['manifest/', 'provenance/'];
+    private const array EXCLUDED_PREFIXES = ['manifest/', 'provenance/', OpenApiIngest::RESERVED];
 
     /**
      * @param  ArtifactStore  $store  where artifact trees are kept
@@ -142,6 +148,12 @@ final readonly class ChromeReingest
             $relative = ltrim(substr($key, strlen($prefix)), '/');
 
             if ($relative === '' || $this->isExcluded($relative)) {
+                continue;
+            }
+
+            // §8.23.3: a root page DocUp wrote from the references is written
+            // again from them; copied, it would be read as the artifact's own.
+            if ($relative === 'html/index.html' && $build->openapi_index_generated === true) {
                 continue;
             }
 

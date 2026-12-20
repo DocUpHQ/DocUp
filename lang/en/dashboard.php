@@ -168,6 +168,10 @@ return [
         'details_label' => 'Technical details for :check',
         'unexplained' => 'A check on how this server is set up.',
         'explain' => [
+            'api_reference_renderers' => [
+                'about' => 'Which versions of the API reference viewers, ReDoc and Swagger UI, this release ships.',
+                'fix' => 'A missing viewer comes with a DocUp release. Until then, references set to it show their download link.',
+            ],
             'analytics' => [
                 'about' => 'Whether reader analytics are switched on and set up safely.',
                 'fix' => 'Review the analytics settings in the operator guide, or switch analytics off until they are set up.',
@@ -494,6 +498,33 @@ return [
     ],
 
     /*
+    | A project's API references and the viewer that draws each (§8.23.4).
+    */
+    'api_references' => [
+        'title' => 'API references',
+        'intro' => 'Choose the viewer that draws this project\'s API references. The next page load uses it, and nothing is rebuilt.',
+        'default_heading' => 'Viewer for every reference',
+        'default_label' => 'Viewer',
+        'save' => 'Save',
+        'saved' => 'Saved.',
+        'references_heading' => 'References',
+        'references_empty' => 'No published version has an API reference yet. Add an OpenAPI document to an upload or a build, under openapi/.',
+        'column_reference' => 'Reference',
+        'column_component' => 'Component',
+        'column_versions' => 'Versions',
+        'column_viewer' => 'Viewer',
+        'inherit' => 'Project default (:renderer)',
+        'renderer_redoc' => 'ReDoc',
+        'renderer_swagger_ui' => 'Swagger UI',
+        'column_try_it_out' => 'Try it out',
+        'try_it_out_label' => 'Addresses Try it out may call',
+        'try_it_out_help' => 'Swagger UI only. One https:// address per line, at most 10. Requests go from the reader\'s browser to these addresses, and the API\'s own CORS settings decide whether they work. Leave empty to turn Try it out off.',
+        'try_it_out_save' => 'Save addresses',
+        'suggestions' => 'From the document:',
+        'suggestion_add' => 'Add :origin',
+    ],
+
+    /*
     | A project's analytics (RM-71, §9.5.2).
     */
     'analytics' => [
@@ -685,6 +716,7 @@ return [
         'nav_search' => 'Search',
         'nav_policy_simulator' => 'Policy simulator',
         'nav_analytics' => 'Analytics',
+        'nav_api_references' => 'API references',
         'nav_theme' => 'Theme',
         'nav_reader_chrome' => 'Reader chrome',
         'visibility' => 'Visibility',

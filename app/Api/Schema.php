@@ -583,6 +583,17 @@ final class Schema
             'records' => 'array',
             'alternatives' => 'array',
         ],
+
+        /*
+         * §8.23.4's renderer setting: the project's default, the renderers
+         * there are, and each reference the published versions serve with
+         * its own choice (null inherits) and the renderer that draws it.
+         */
+        'apiReferenceSettings' => [
+            'default_renderer' => 'string',
+            'renderers' => 'array',
+            'references' => 'array',
+        ],
     ];
 
     /**
@@ -610,6 +621,10 @@ final class Schema
         'api.v3.audit-events.index' => 'auditEvent[]',
         'api.v3.branding-tokens.index' => 'brandingToken[]',
         'api.v3.projects.analytics.show' => 'analyticsReport',
+        'api.v3.projects.api-references' => 'apiReferenceSettings',
+        'api.v3.projects.api-references.reference' => 'apiReferenceSettings',
+        'api.v3.projects.api-references.renderer' => 'apiReferenceSettings',
+        'api.v3.projects.api-references.try-it-out' => 'apiReferenceSettings',
         'api.v3.projects.bindings.destroy' => '-',
         'api.v3.projects.bindings.index' => 'binding[]',
         'api.v3.projects.bindings.probe' => 'binding',

@@ -23,7 +23,13 @@ DocUp partly meets level AA of the Web Content Accessibility Guidelines (WCAG)
 - If an organisation lets DocUp replace its own search box, moving to that box
   opens DocUp's search.
 - An organisation can choose theme colours with too little contrast. DocUp warns
-  it, and refuses the worst unless an administrator overrides that.
+  it, and refuses the worst unless an administrator overrides that. API
+  reference pages, drawn by ReDoc or Swagger UI, also have muted labels and
+  secondary text below the guideline, in the viewer's own styles.
+- On API reference pages drawn by Swagger UI, the links to each operation are
+  smaller than 24 by 24 pixels.
+- On API reference pages drawn by Swagger UI, each operation's expand button
+  has a link inside it, which some screen readers announce oddly.
 
 The [accessibility conformance report](accessibility-report.md) goes through
 every criterion.

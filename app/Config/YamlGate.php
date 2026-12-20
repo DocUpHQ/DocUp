@@ -44,12 +44,31 @@ final class YamlGate
      */
     public static function admit(string $yaml): string
     {
+        return self::admitWithin($yaml, ConfigRejection::MAX_BYTES, ConfigRejection::MAX_DEPTH);
+    }
+
+    /**
+     * {@see self::admit()} with other ceilings.
+     *
+     * 🛑 §8.23.2 holds an OpenAPI document to this same scan, "as §8.4.9 does
+     * for configuration", with its own limits: 16 MiB and depth 128 rather
+     * than 256 KiB and 32. One scanner, so a fix to its reading of YAML
+     * reaches both. The refusals are still {@see ConfigRefused}; the OpenAPI
+     * ingest translates them into its own stable identifiers.
+     *
+     * @param  int  $maxBytes  the most bytes the document may hold
+     * @param  int  $maxDepth  the deepest the document may nest
+     *
+     * @throws ConfigRefused
+     */
+    public static function admitWithin(string $yaml, int $maxBytes, int $maxDepth): string
+    {
         // 1. Size. First because it is the only check whose cost does not
         //    depend on the size of the input.
-        if (strlen($yaml) > ConfigRejection::MAX_BYTES) {
+        if (strlen($yaml) > $maxBytes) {
             throw ConfigRefused::of(
                 ConfigRejection::TooLarge,
-                strlen($yaml).' bytes, limit '.ConfigRejection::MAX_BYTES,
+                strlen($yaml).' bytes, limit '.$maxBytes,
             );
         }
 
@@ -57,7 +76,7 @@ final class YamlGate
         //    Separate methods would mean three passes over the same bytes for
         //    no gain in clarity; the state machine has to track quoting for
         //    all three anyway.
-        self::scan($yaml);
+        self::scan($yaml, $maxDepth);
 
         return $yaml;
     }
@@ -67,7 +86,7 @@ final class YamlGate
      *
      * @throws ConfigRefused
      */
-    private static function scan(string $yaml): void
+    private static function scan(string $yaml, int $maxDepth): void
     {
         $lines = preg_split('/\R/', $yaml);
 
@@ -77,7 +96,7 @@ final class YamlGate
 
         $documents = 0;
         $indents = [];          // the monotonic stack of block indent levels
-        $maxDepth = 0;
+        $deepest = 0;
         $blockScalarIndent = null;   // inside a `|` or `>` literal, and at what indent
 
         foreach ($lines as $number => $line) {
@@ -135,12 +154,12 @@ final class YamlGate
 
             $inspection = self::inspectLine($content, $number + 1);
 
-            $maxDepth = max($maxDepth, count($indents) + $inspection['flow'] + $inspection['inline']);
+            $deepest = max($deepest, count($indents) + $inspection['flow'] + $inspection['inline']);
 
-            if ($maxDepth > ConfigRejection::MAX_DEPTH) {
+            if ($deepest > $maxDepth) {
                 throw ConfigRefused::of(
                     ConfigRejection::TooDeep,
-                    'depth '.$maxDepth.' at line '.($number + 1).', limit '.ConfigRejection::MAX_DEPTH,
+                    'depth '.$deepest.' at line '.($number + 1).', limit '.$maxDepth,
                 );
             }
 

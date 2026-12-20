@@ -8,6 +8,7 @@ declare(strict_types=1);
 use App\Addons\AddonsContract;
 use App\Analytics\AnalyticsContract;
 use App\Artifacts\ChromeInjector;
+use App\Artifacts\OpenApi\ReferencePages;
 use App\Http\Controllers\Installation\DisallowCrawlingController;
 use App\Http\Controllers\Installation\IndexController;
 use App\Http\Controllers\Installation\IndexRobotsController;
@@ -24,6 +25,8 @@ use App\Http\Controllers\Serving\CrossReferenceController;
 use App\Http\Controllers\Serving\DocumentController;
 use App\Http\Controllers\Serving\DownloadController;
 use App\Http\Controllers\Serving\GeneratedFileController;
+use App\Http\Controllers\Serving\OpenApiLoaderController;
+use App\Http\Controllers\Serving\OpenApiRendererController;
 use App\Http\Controllers\Serving\ProvenanceController;
 use App\Http\Controllers\Serving\SearchController;
 use App\Http\Middleware\ConvertShareLink;
@@ -187,6 +190,23 @@ $readerRoutes = static function (string $suffix, bool $labelled): void {
         AddonsContract::PATH,
         AddonsController::class,
     )->name('docs.addons'.$suffix));
+
+    /*
+     * 🛑 §8.23.4's reference loader and §8.23.5's renderer files, on all three
+     * host shapes for the chrome loader's reason: every reference page names
+     * `/_/openapi/loader.js` origin-relative, so an endpoint missing from one
+     * shape would be a reference that never draws on it. Before the
+     * catch-all, like every `/_/` route (§7.3).
+     */
+    $constrain(Route::get(
+        ReferencePages::LOADER_PATH,
+        OpenApiLoaderController::class,
+    )->name('docs.openapi.loader'.$suffix));
+
+    $constrain(Route::get(
+        '/_/openapi/{renderer}/{file}',
+        OpenApiRendererController::class,
+    )->where(['renderer' => '[a-z_]{1,32}', 'file' => '[a-f0-9]{16,64}\.(?:js|css)'])->name('docs.openapi.renderer'.$suffix));
 
     /*
      * 🛑 §8.16.10's reader search, on all three host shapes for the reason the

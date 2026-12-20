@@ -17,6 +17,13 @@ generated from the lock files cannot.
 What the SBOM does not say is where a licence's obligations stop. That is
 below, generated from the same lock files.
 
+This product includes Swagger UI (https://github.com/swagger-api/swagger-ui),
+licensed under the Apache License, Version 2.0, which DocUp ships as one of
+its API reference viewers. Its NOTICE reads:
+
+    swagger-ui
+    Copyright 2020-2021 SmartBear Software Inc.
+
 <!-- BEGIN GENERATED: licence-boundaries -->
 
 Licence boundaries

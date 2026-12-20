@@ -914,6 +914,26 @@ const PAGES = {
       },
     },
   },
+  'Projects/ApiReferences': {
+    t,
+    project,
+    nav: projectNav,
+    renderers: ['redoc', 'swagger_ui'],
+    default_renderer: 'redoc',
+    references: [
+      {
+        component: 'c-1',
+        component_key: 'guide',
+        name: 'petstore',
+        title: 'Petstore',
+        versions: ['latest'],
+        renderer: null,
+        effective_renderer: 'redoc',
+        try_it_out_origins: ['https://api.example.com'],
+        servers: ['https://api.example.com'],
+      },
+    ],
+  },
   'Projects/ReaderChrome': {
     t,
     project,

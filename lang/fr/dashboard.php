@@ -160,6 +160,10 @@ return [
         'details_label' => 'Détails techniques pour :check',
         'unexplained' => 'Une vérification de la configuration de ce serveur.',
         'explain' => [
+            'api_reference_renderers' => [
+                'about' => 'Les versions des visionneuses de référence d’API, ReDoc et Swagger UI, fournies avec cette version.',
+                'fix' => 'Une visionneuse manquante arrive avec une version de DocUp. D’ici là, les références qui l’utilisent affichent leur lien de téléchargement.',
+            ],
             'analytics' => [
                 'about' => 'Si les statistiques de lecture sont activées et configurées de façon sûre.',
                 'fix' => 'Vérifiez les réglages des statistiques dans le guide de l’opérateur, ou désactivez-les en attendant.',
@@ -485,6 +489,33 @@ return [
     ],
 
     /*
+    | Les références d'API d'un projet et la visionneuse de chacune (§8.23.4).
+    */
+    'api_references' => [
+        'title' => 'Références d’API',
+        'intro' => 'Choisissez la visionneuse qui affiche les références d’API de ce projet. Le prochain chargement de page l’utilise, sans aucune reconstruction.',
+        'default_heading' => 'Visionneuse de toutes les références',
+        'default_label' => 'Visionneuse',
+        'save' => 'Enregistrer',
+        'saved' => 'Enregistré.',
+        'references_heading' => 'Références',
+        'references_empty' => 'Aucune version publiée n’a encore de référence d’API. Ajoutez un document OpenAPI à un envoi ou à une construction, dans openapi/.',
+        'column_reference' => 'Référence',
+        'column_component' => 'Composant',
+        'column_versions' => 'Versions',
+        'column_viewer' => 'Visionneuse',
+        'inherit' => 'Par défaut du projet (:renderer)',
+        'renderer_redoc' => 'ReDoc',
+        'renderer_swagger_ui' => 'Swagger UI',
+        'column_try_it_out' => 'Essayer',
+        'try_it_out_label' => 'Adresses que « Essayer » peut appeler',
+        'try_it_out_help' => 'Swagger UI seulement. Une adresse https:// par ligne, 10 au plus. Les requêtes partent du navigateur du lecteur vers ces adresses, et les réglages CORS de l’API décident si elles aboutissent. Laissez vide pour désactiver « Essayer ».',
+        'try_it_out_save' => 'Enregistrer les adresses',
+        'suggestions' => 'Dans le document :',
+        'suggestion_add' => 'Ajouter :origin',
+    ],
+
+    /*
     | Les statistiques d'un projet (RM-71, §9.5.2).
     */
     'analytics' => [
@@ -673,6 +704,7 @@ return [
         'nav_search' => 'Recherche',
         'nav_policy_simulator' => 'Simulateur de politique',
         'nav_analytics' => 'Statistiques',
+        'nav_api_references' => 'Références d’API',
         'nav_theme' => 'Thème',
         'nav_reader_chrome' => 'Habillage lecteur',
         'visibility' => 'Visibilité',

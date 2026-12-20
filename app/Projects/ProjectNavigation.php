@@ -43,6 +43,7 @@ final class ProjectNavigation
         'analytics' => ['analytics', 'nav_analytics', Capability::ProjectUpdate],
         'theme' => ['theme', 'nav_theme', Capability::ProjectUpdate],
         'reader-chrome' => ['reader-chrome', 'nav_reader_chrome', Capability::ProjectUpdate],
+        'api-references' => ['api-references', 'nav_api_references', Capability::ProjectUpdate],
     ];
 
     /**

@@ -167,6 +167,35 @@ final class ConfigContractTest extends TestCase
         $this->assertRefusedQuickly($yaml, ConfigRejection::TooDeep);
     }
 
+    /**
+     * §8.23.2 holds an OpenAPI document to this same scan with its own
+     * ceilings. The configuration's stay where they were: a limit passed for
+     * one caller must not leak into the other.
+     */
+    public function test_the_scan_takes_other_ceilings_without_changing_the_configuration_ones(): void
+    {
+        $forty = "openapi: 3.1.0\ndeep: ".str_repeat('[', 40).str_repeat(']', 40)."\n";
+
+        $this->assertSame($forty, YamlGate::admitWithin($forty, 16 * 1024 * 1024, 128));
+
+        try {
+            YamlGate::admitWithin($forty, 16 * 1024 * 1024, 39);
+            $this->fail('A lowered depth was not applied.');
+        } catch (ConfigRefused $refused) {
+            $this->assertSame(ConfigRejection::TooDeep, $refused->rejection);
+            $this->assertStringContainsString('limit 39', $refused->detail);
+        }
+
+        try {
+            YamlGate::admitWithin("a: 1\n# ".str_repeat('x', 300), 256, 128);
+            $this->fail('A lowered size was not applied.');
+        } catch (ConfigRefused $refused) {
+            $this->assertSame(ConfigRejection::TooLarge, $refused->rejection);
+        }
+
+        $this->assertRefusedQuickly("version: 2\ndeep: ".str_repeat('[', 40).str_repeat(']', 40)."\n", ConfigRejection::TooDeep);
+    }
+
     public function test_a_second_document_is_refused(): void
     {
         $this->assertRefusedQuickly(

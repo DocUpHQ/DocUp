@@ -99,6 +99,8 @@ final class Indexer
      * @param  OrganisationContext  $context  reads across organisations, and then within the one in
      *                                        question
      * @param  SearchBuildIndex  $builds  which index generation of each build is live
+     * @param  OpenApiSections|null  $openApi  §8.23.9's reader of API references;
+     *                                         the configured one when null
      */
     public function __construct(
         private readonly SearchEngine $engine,
@@ -108,6 +110,7 @@ final class Indexer
         private readonly ArtifactStore $store,
         private readonly OrganisationContext $context,
         private readonly SearchBuildIndex $builds,
+        private readonly ?OpenApiSections $openApi = null,
     ) {}
 
     /**
@@ -430,23 +433,35 @@ final class Indexer
 
         $this->builds->begin($buildId, $generation, SectionExtractor::VERSION);
 
+        /*
+         * §8.23.9: an API reference's sections come from its bundle, beside
+         * whichever route reads the rest of the build. Its page is left out of
+         * the HTML route, which would find only a title in it.
+         */
+        $openApi = $this->openApi ?? OpenApiSections::fromConfig();
+        $referencePages = array_flip($openApi->pages($files));
+        [$apiSections, $apiSkipped] = $referencePages === [] ? [[], 0] : $openApi->read($files, $ranking);
+        $apiWritten = $this->writeInBatches($buildId, $generation, $language, ExtractedFrom::OpenApi, $apiSections);
+        $apiDocuments = $this->distinctPaths($apiSections);
+        unset($apiSections);
+
         $structured = $this->structured->read($files, $ranking);
 
         if ($structured !== null) {
             [$from, $sections] = $structured;
 
-            $written = $this->writeInBatches($buildId, $generation, $language, $from, $sections);
+            $written = $this->writeInBatches($buildId, $generation, $language, $from, $sections) + $apiWritten;
 
             $this->builds->finish(
                 buildIdText: $buildId,
                 generation: $generation,
                 extractedFrom: $from,
                 sections: $written,
-                documents: $this->distinctPaths($sections),
-                skipped: 0,
+                documents: $this->distinctPaths($sections) + $apiDocuments,
+                skipped: $apiSkipped,
             );
 
-            return new BuildIndexReport(reused: false, generation: $generation, sections: $written, skipped: 0);
+            return new BuildIndexReport(reused: false, generation: $generation, sections: $written, skipped: $apiSkipped);
         }
 
         /*
@@ -456,12 +471,12 @@ final class Indexer
          * the build has, which is §9.2's requirement.
          */
         $batch = [];
-        $written = 0;
-        $skipped = 0;
-        $documents = 0;
+        $written = $apiWritten;
+        $skipped = $apiSkipped;
+        $documents = $apiDocuments;
 
         foreach ($files->documents() as $path) {
-            if ($ranking->ignores($path)) {
+            if ($ranking->ignores($path) || isset($referencePages[$path])) {
                 continue;
             }
 
