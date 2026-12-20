@@ -210,6 +210,90 @@ enum RejectionCode: string
     /** §8.8.10: a storage or count quota would be breached. */
     case QuotaExceeded = 'contract.quota_exceeded';
 
+    // -------------------------------------------------- OpenAPI documents (§8.23)
+
+    /*
+     * 🛑 §8.23.2: "Every refusal carries a stable identifier and names the file
+     * and JSON pointer." On the `contract` class with the rest, because an
+     * OpenAPI document is part of §8.4.5's output contract (§8.23.1) and its
+     * refusal reaches the same build log, problem document and upload result.
+     * The entry is the file; the detail names the JSON pointer.
+     */
+
+    /**
+     * A file directly under `openapi/` whose name is not `<name>.json`,
+     * `<name>.yaml` or `<name>.yml` with `<name>` matching
+     * `[a-z0-9][a-z0-9-]{0,62}` (§8.23.1). The name becomes a URL segment
+     * and a setting's key, so it is refused rather than altered.
+     */
+    case OpenApiInvalidName = 'contract.openapi_invalid_name';
+
+    /** Two documents with one `<name>`, such as `api.json` beside `api.yaml`. */
+    case OpenApiDuplicateName = 'contract.openapi_duplicate_name';
+
+    /** One file under `openapi/` past the per-file cap (16 MiB). */
+    case OpenApiFileTooLarge = 'contract.openapi_file_too_large';
+
+    /** More files under `openapi/` than the cap (200). */
+    case OpenApiTooManyFiles = 'contract.openapi_too_many_files';
+
+    /** The files under `openapi/` together past the cap (64 MiB). */
+    case OpenApiTotalTooLarge = 'contract.openapi_total_too_large';
+
+    /** A document nested past the cap (depth 128). */
+    case OpenApiTooDeep = 'contract.openapi_too_deep';
+
+    /**
+     * A YAML anchor or alias. Refused on sight, before any parser, because
+     * an alias is how a kilobyte becomes a gigabyte (§8.4.9's reason).
+     */
+    case OpenApiYamlAlias = 'contract.openapi_yaml_alias';
+
+    /** A YAML file holding more than one document. */
+    case OpenApiMultipleDocuments = 'contract.openapi_multiple_documents';
+
+    /** Not valid JSON or YAML, not an object at its root, or not UTF-8. */
+    case OpenApiUnparseable = 'contract.openapi_unparseable';
+
+    /** A `swagger` or `openapi` field naming no version §8.23.1 accepts. */
+    case OpenApiUnsupportedVersion = 'contract.openapi_unsupported_version';
+
+    /**
+     * 🛑 A `$ref` with a scheme or a host: `https:`, `file:`, `urn:`, `//`.
+     * Following one would be server-side request forgery from inside ingest,
+     * which makes no network request at all (§8.23.2).
+     */
+    case OpenApiRefRemote = 'contract.openapi_ref_remote';
+
+    /** 🛑 A `$ref` by absolute path, or a `..` that leaves `openapi/`. */
+    case OpenApiRefEscape = 'contract.openapi_ref_escape';
+
+    /** A `$ref` to a file or a JSON pointer that does not exist. */
+    case OpenApiRefMissing = 'contract.openapi_ref_missing';
+
+    /**
+     * A `$ref` DocUp cannot resolve safely: a fragment that is not a JSON
+     * pointer, or a target that is not a JSON or YAML file.
+     */
+    case OpenApiRefUnsupported = 'contract.openapi_ref_unsupported';
+
+    /** The bundled document would nest or grow past what ingest will build. */
+    case OpenApiBundleTooLarge = 'contract.openapi_bundle_too_large';
+
+    /**
+     * Reading a document would need more memory than the installation gives
+     * the OpenAPI ingest (`DOCUP_OPENAPI_MEMORY_MB`). Its own identifier,
+     * because the remedy is the operator's rather than the author's.
+     */
+    case OpenApiMemoryExceeded = 'contract.openapi_memory_exceeded';
+
+    /**
+     * 🛑 A generator wrote under `html/openapi/`, which §8.23.3 reserves for
+     * the pages DocUp writes. Accepting it would let a build supply a page
+     * that looks like DocUp's own reference.
+     */
+    case OpenApiReservedPath = 'contract.openapi_reserved_path';
+
     /**
      * The identifier for "this offline format directory holds more than one
      * file", given the format.
@@ -258,13 +342,13 @@ enum RejectionCode: string
             self::ReservedFilename => 'The tree contains a filename that can alter server behaviour '
                 .'(.htaccess, .user.ini, web.config or a PHP handler extension).',
             self::MissingHtmlIndex => 'The build output has no html/index.html, which the output contract '
-                .'makes mandatory.',
+                .'makes mandatory unless openapi/ holds a document.',
             self::MultiplePdfFiles => 'The pdf output directory must contain exactly one file.',
             self::MultipleEpubFiles => 'The epub output directory must contain exactly one file.',
             self::MultipleHtmlzipFiles => 'The htmlzip output directory must contain exactly one file.',
             self::MultipleNavFiles => 'The nav output directory must contain exactly one file.',
-            self::UnknownOutputDirectory => 'The build output contains an entry outside html/, pdf/, epub/ '
-                .'and htmlzip/.',
+            self::UnknownOutputDirectory => 'The build output contains an entry outside html/, pdf/, epub/, '
+                .'htmlzip/ and openapi/.',
             self::FileCountExceeded => 'The tree contains more files than this installation allows.',
             self::TotalSizeExceeded => 'The uncompressed tree is larger than this installation allows.',
             self::FileSizeExceeded => 'A single file is larger than this installation allows.',
@@ -274,6 +358,29 @@ enum RejectionCode: string
             self::CompressedHtmlRefused => 'A pre-compressed HTML file could not be decompressed, injected and '
                 .'recompressed.',
             self::QuotaExceeded => 'Publishing this tree would exceed a quota for this organisation.',
+            self::OpenApiInvalidName => 'A file directly under openapi/ is not named <name>.json, <name>.yaml or '
+                .'<name>.yml, with a name of lowercase letters, digits and hyphens.',
+            self::OpenApiDuplicateName => 'Two OpenAPI documents under openapi/ have the same name.',
+            self::OpenApiFileTooLarge => 'A file under openapi/ is larger than an OpenAPI document may be.',
+            self::OpenApiTooManyFiles => 'openapi/ holds more files than this installation allows.',
+            self::OpenApiTotalTooLarge => 'The files under openapi/ are larger together than this installation allows.',
+            self::OpenApiTooDeep => 'An OpenAPI document nests deeper than this installation allows.',
+            self::OpenApiYamlAlias => 'An OpenAPI document uses a YAML anchor or alias, which DocUp does not accept.',
+            self::OpenApiMultipleDocuments => 'A YAML file under openapi/ holds more than one document.',
+            self::OpenApiUnparseable => 'An OpenAPI document is not valid JSON or YAML with an object at its root.',
+            self::OpenApiUnsupportedVersion => 'An OpenAPI document is not Swagger 2.0 or OpenAPI 3.0, 3.1 or 3.2.',
+            self::OpenApiRefRemote => 'A $ref points outside the artifact, to a URL or another host. Only '
+                .'references inside openapi/ are followed.',
+            self::OpenApiRefEscape => 'A $ref is an absolute path or leaves openapi/.',
+            self::OpenApiRefMissing => 'A $ref names a file or a JSON pointer that does not exist.',
+            self::OpenApiRefUnsupported => 'A $ref has a fragment that is not a JSON pointer, or names a file that '
+                .'is not JSON or YAML.',
+            self::OpenApiBundleTooLarge => 'Bundling an OpenAPI document would make it larger or deeper than DocUp '
+                .'will build.',
+            self::OpenApiReservedPath => 'The build wrote under html/openapi/, which DocUp reserves for API '
+                .'reference pages.',
+            self::OpenApiMemoryExceeded => 'Reading an OpenAPI document would need more memory than this '
+                .'installation allows.',
         };
     }
 }

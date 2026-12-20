@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Artifacts;
 
+use App\Models\ApiReference;
 use App\Models\Build;
 use App\Models\ProjectVersionManifest;
 use App\Support\Uuid;
@@ -124,6 +125,30 @@ final class PublishOutcome
             'previous_manifest' => $this->previousManifestId === null
                 ? null
                 : Uuid::toText($this->previousManifestId),
+            // §8.23.2: the ingest report. An upload has no build log, so the
+            // advisory findings reach its author here.
+            'api_references' => $build === null ? [] : self::apiReferences($build),
         ];
+    }
+
+    /**
+     * The build's API references, as the upload's caller sees them.
+     *
+     * @return list<array{name: string, openapi_version: string, title: string, operations: int, advisory_findings: list<string>}>
+     */
+    private static function apiReferences(Build $build): array
+    {
+        return array_values(ApiReference::query()
+            ->where('build_id', $build->id)
+            ->orderBy('name')
+            ->get()
+            ->map(static fn (ApiReference $reference): array => [
+                'name' => $reference->name,
+                'openapi_version' => $reference->openapi_version,
+                'title' => $reference->title,
+                'operations' => $reference->operation_count,
+                'advisory_findings' => $reference->advisory_findings ?? [],
+            ])
+            ->all());
     }
 }
