@@ -5,20 +5,25 @@
 #
 # A report, not a gate. Nothing here is a required check, and codecov.yml
 # makes Codecov's own statuses informational, so a drop in coverage is shown
-# on the pull request and never blocks it. A minimum would be a gate, and a
+# and never blocks anything. A minimum would be a gate, and a
 # gate belongs in SPEC 9.4 with its threshold committed beside the others,
 # not set from a dashboard.
 #
 # Why a workflow of its own and not a step in checks.yml: a coverage driver
 # slows every test, and the fast tier's five minutes is the point of it
-# (RM-374). This runs beside it and holds nothing up. FastChecksTest also
-# holds checks.yml's jobs identical to gate.yml's, and a coverage step in
-# one would be a difference between them.
+# (RM-374). FastChecksTest also holds checks.yml's jobs identical to
+# gate.yml's, and a coverage step in one would be a difference between them.
 #
-# Why `push` to development as well as pull requests: Codecov compares a
-# pull request with the coverage of the commit it branched from, and that
-# commit is a merge on `development`. Without a report there, every pull
-# request would have nothing to compare with.
+# 🛑 Why it never runs on a feature pull request (RM-378, the maintainer's
+# decision, 2026-12-20): it ran beside the fast tier on every pull request
+# into `development`, and a merge waited for its four slower PHP shards
+# after the fast tier had passed. Delaying a feature merge is not
+# acceptable. So it runs after the merge instead, on `push` to
+# `development`, where it delays nothing and keeps the branch's figure
+# current, and on the release pull request into `main`, where it finishes
+# well inside the whole gate's run. The cost: a feature pull request gets
+# no Codecov comment or status. Do not add a `pull_request` trigger for
+# `development` back to get them.
 #
 # Why no upload token: the upload proves itself with GitHub's OIDC token,
 # which lives for the job and names this repository, so no long-lived
@@ -33,10 +38,10 @@
 name: coverage
 
 on:
-  pull_request:
-    branches: [development]
   push:
     branches: [development]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:

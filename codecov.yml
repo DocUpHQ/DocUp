@@ -7,7 +7,9 @@
 
 codecov:
   # Work lands on `development`; `main` moves only at a release (RM-374), so
-  # its coverage would be weeks old. Pull requests are compared with this.
+  # its coverage would be weeks old. Coverage is measured after each merge
+  # here, not on feature pull requests (coverage.yml says why); the release
+  # pull request into `main` is compared with this branch's figure.
   branch: development
 
 coverage:
