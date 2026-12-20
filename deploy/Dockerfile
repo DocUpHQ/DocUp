@@ -105,7 +105,7 @@ RUN apt-mark showauto > /tmp/base-auto \
         pcov=krakjoe/pcov/tar.gz/e16c08e14da0a74fd19e2e14960382bc8f28292d \
     ; do \
         mkdir -p "/usr/src/php/ext/${source%%=*}" \
-        && curl -fsSL --retry 5 -o /tmp/source.tar.gz "https://codeload.github.com/${source#*=}" \
+        && curl -fsSL --proto '=https' --retry 5 -o /tmp/source.tar.gz "https://codeload.github.com/${source#*=}" \
         && tar -xzf /tmp/source.tar.gz --strip-components=1 -C "/usr/src/php/ext/${source%%=*}" \
         || exit 1; \
     done \
@@ -343,7 +343,7 @@ FROM base AS docker-client
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
  && install -m 0755 -d /etc/apt/keyrings \
- && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
+ && curl -fsSL --proto '=https' https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
  && GNUPGHOME="$(mktemp -d)" \
  && export GNUPGHOME \
  && fingerprint=9DC858229FC7DD38854AE2D88D81803C0EBFCD88 \
@@ -383,8 +383,11 @@ COPY .npmrc package.json package-lock.json ./
 # Swagger UI depends on @scarf/scarf, whose install script reports the
 # install to Scarf. package.json's scarfSettings already turns it off; this
 # says so to the script directly as well (SPEC 8.23.5's "no third party").
+# And --ignore-scripts runs no package's install script at all (RM-380): only
+# Scarf's and fsevents' (macOS only) exist in the lock, and the build needs
+# neither.
 ENV SCARF_ANALYTICS=false
-RUN npm ci --no-audit --no-fund
+RUN npm ci --ignore-scripts --no-audit --no-fund
 
 # Tailwind reads class names out of the templates, so it needs `resources`
 # whole, and nothing else of the tree.

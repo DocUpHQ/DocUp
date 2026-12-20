@@ -24,6 +24,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\ViewErrorBag;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia;
 use Symfony\Component\HttpFoundation\Response;
@@ -308,6 +309,40 @@ final class ThemeJourneyTest extends TestCase
         $this->actingAs($this->administrator())->get($this->screen())
             ->assertInertia(static fn (AssertableInertia $page): AssertableInertia => $page
                 ->where('assets.0.content_hash', $hash));
+    }
+
+    /**
+     * RM-380: an upload over its kind's cap is refused from its size, before
+     * anything reads it, on both surfaces.
+     *
+     * PHP accepts a 1 GB body because a documentation archive needs one, and
+     * both controllers read the upload into memory before the intake measured
+     * it. The fake reports 2 MB and holds no bytes, so only a refusal made
+     * from the size says `asset_too_large`: one made after reading would see
+     * an empty file.
+     */
+    public function test_an_oversized_upload_is_refused_before_it_is_read(): void
+    {
+        $token = $this->tokenFor($this->administrator());
+        $base = $this->appOrigin().'/api/v3/projects/'.Uuid::toText($this->project->id);
+
+        $this->withToken($token)->post($base.'/theme-assets', [
+            'file' => UploadedFile::fake()->create('logo.png', 2048),
+            'kind' => 'logo',
+            'label' => 'Too big',
+        ], ['Accept' => 'application/json'])
+            ->assertStatus(422)
+            ->assertSee('asset_too_large');
+
+        $this->actingAs($this->administrator())->from($this->screen())->post($this->screen().'/assets', [
+            'file' => UploadedFile::fake()->create('logo.png', 2048),
+            'kind' => 'logo',
+            'label' => 'Too big',
+        ])->assertSessionHasErrors('file');
+
+        $errors = session('errors');
+        $this->assertInstanceOf(ViewErrorBag::class, $errors);
+        $this->assertStringStartsWith('asset_too_large', $errors->first('file'));
     }
 
     // ------------------------------------------------------------------ helpers

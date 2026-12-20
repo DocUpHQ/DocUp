@@ -157,7 +157,7 @@ jobs:
 
       - name: Build the front end
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
 
       # RM-163 (Q-16): the front end's linter, formatter and component
@@ -359,7 +359,7 @@ jobs:
 
       - name: Build the front end
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
 
       - name: Prepare the application

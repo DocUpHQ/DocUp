@@ -420,6 +420,36 @@ final class ReaderProviderTest extends TestCase
     }
 
     /**
+     * 🛑 A share link's redirect never leaves this host (RM-380).
+     *
+     * The clean URL is the request's own path, and a path that starts `//` or
+     * `/\` is, as a `Location`, a protocol-relative URL to another host. Two
+     * layers stop it, and each is held here: the documentation origin refuses
+     * such a path with a 400 before the conversion runs (§8.9.6), and the
+     * conversion itself still returns a path on this host when called alone.
+     * A backslash is not tried: Symfony refuses to build a request whose URI
+     * holds one, and RejectNonCanonicalPath refuses it on the raw request
+     * line (`path.backslash`).
+     */
+    public function test_a_share_link_redirect_stays_on_this_host(): void
+    {
+        foreach (['//evil.example/x', '///evil.example/x'] as $path) {
+            $response = $this->fetch(
+                "https://{$this->host}{$path}?".ConvertShareLink::PARAMETER.'=docup_link_notarealsecretatall',
+            );
+
+            $response->assertStatus(400);
+            $this->assertNull($response->headers->get('Location'), $path);
+
+            $request = Request::create(
+                "https://{$this->host}{$path}?highlight=foo&".ConvertShareLink::PARAMETER.'=docup_link_x',
+            );
+
+            $this->assertSame('/evil.example/x?highlight=foo', ConvertShareLink::withoutShareParameter($request), $path);
+        }
+    }
+
+    /**
      * 🛑 "the query value appears in no log", and the reason is the log
      * redaction every DocUp token already gets.
      *
