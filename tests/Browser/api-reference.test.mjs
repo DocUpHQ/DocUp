@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 /*
- * 🛑 SPEC 8.23.5 and 8.23.6, in a real browser, through the edge.
+ * 🛑 SPEC 8.23.5 and SPEC 8.23.6, in a real browser, through the edge.
  *
  * "A reference page MUST make no request to any origin but its own
  * documentation origin … A browser test MUST assert zero third-party requests
