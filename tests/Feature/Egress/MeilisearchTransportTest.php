@@ -10,6 +10,7 @@ namespace Tests\Feature\Egress;
 use App\Egress\MeilisearchTransport;
 use App\Search\SearchRefused;
 use App\Search\SearchRejection;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\Support\LoopbackHttpServer;
 use Tests\TestCase;
 
@@ -307,6 +308,7 @@ final class MeilisearchTransportTest extends TestCase
      * The engine answers after two seconds, so a refusal well before then is
      * the one-second clock and not a slower one that happened to lose.
      */
+    #[Group('timing')]
     public function test_a_timeout_of_zero_is_clamped_to_one_second(): void
     {
         $this->serve();

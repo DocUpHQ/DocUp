@@ -56,6 +56,68 @@ final class CoverageWorkflowTest extends TestCase
         $this->assertSame('development', $config['codecov']['branch'] ?? null);
     }
 
+    /**
+     * 🛑 Every test that asserts on wall-clock time is in the `timing` group,
+     * the coverage run leaves that group out, and the runs that judge the
+     * suite do not. Under a coverage driver a stopwatch measures the driver:
+     * the 10 ms redirect test failed the first run after the merge (RM-378).
+     *
+     * It reads stopwatches written in the test method itself. One kept in a
+     * shared helper (ConfigContractTest's one-second refusal check) is not
+     * seen; those limits are generous and passed under the driver.
+     */
+    public function test_stopwatch_tests_run_everywhere_but_under_the_coverage_driver(): void
+    {
+        $tagged = 0;
+
+        foreach (self::featureSources() as $path => $source) {
+            // Each test method, from its attributes to the next method.
+            preg_match_all('/((?:^    #\[[^\n]*\]\n)*)^    public function (test_\w+)\(.*?(?=^    (?:#\[|\/\*\*|public|private|protected)|\z)/ms', $source, $methods, PREG_SET_ORDER);
+
+            foreach ($methods as [$body, $attributes, $name]) {
+                $timed = preg_match('/\b(?:hrtime|microtime)\s*\(\s*true\s*\)/', $body) === 1
+                    && preg_match('/assertLessThan(?:OrEqual)?\s*\(/', $body) === 1;
+
+                if ($timed) {
+                    $tagged++;
+                    $this->assertStringContainsString(
+                        "#[Group('timing')]",
+                        $attributes,
+                        "{$path}::{$name} asserts on wall-clock time and is not in the `timing` group, so a coverage run will fail it",
+                    );
+                }
+            }
+        }
+
+        // Eleven today. A walk that found none read nothing.
+        $this->assertGreaterThanOrEqual(8, $tagged, 'the walk found almost no stopwatch tests, so it is reading the wrong files');
+
+        $this->assertStringContainsString('--exclude-group=timing', (string) file_get_contents(self::ROOT.'/.github/workflows/coverage.yml'));
+
+        foreach (['checks.yml', 'gate.yml'] as $judge) {
+            $this->assertStringNotContainsString(
+                'exclude-group',
+                (string) file_get_contents(self::ROOT.'/.github/workflows/'.$judge),
+                "{$judge} judges the suite and must run every group",
+            );
+        }
+    }
+
+    /** @return array<string, string> */
+    private static function featureSources(): array
+    {
+        $files = [];
+        $walk = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(self::ROOT.'/tests/Feature', \FilesystemIterator::SKIP_DOTS));
+
+        foreach ($walk as $file) {
+            if ($file instanceof \SplFileInfo && str_ends_with($file->getFilename(), 'Test.php')) {
+                $files[$file->getPathname()] = str_replace("\r\n", "\n", (string) file_get_contents($file->getPathname()));
+            }
+        }
+
+        return $files;
+    }
+
     /** @return array<string, mixed> */
     private static function workflow(): array
     {

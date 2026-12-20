@@ -37,6 +37,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\Support\FakeDnsResolver;
 use Tests\Support\FakeRunner;
 use Tests\Support\FakeTransport;
@@ -223,6 +224,7 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
      *
      * How long the build then takes is the toolchain's, and is not bounded.
      */
+    #[Group('timing')]
     public function test_a_push_starts_a_build_within_five_seconds_and_publishes_it(): void
     {
         $queue = 'push-'.bin2hex(random_bytes(4));

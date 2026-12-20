@@ -32,6 +32,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\FakeDnsResolver;
 use Tests\Support\FakeTransport;
@@ -140,6 +141,7 @@ final class WebhookDeliveryTest extends TestCase
      * what the criterion bounds is the latency the provider sees and the
      * enqueue, not how long Sphinx then takes.
      */
+    #[Group('timing')]
     public function test_a_real_push_is_accepted_and_enqueued_within_five_seconds(): void
     {
         $body = $this->pushBody('refs/heads/main', 'cafebabe'.str_repeat('0', 32));
@@ -174,6 +176,7 @@ final class WebhookDeliveryTest extends TestCase
      * and the push is addressed and signed only with what the provider was
      * sent, as a real one is.
      */
+    #[Group('timing')]
     public function test_a_push_builds_through_a_webhook_docup_set_up_itself(): void
     {
         $this->integration->forceDelete();

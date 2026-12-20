@@ -12,6 +12,7 @@ use App\Config\ConfigParser;
 use App\Config\ConfigRefused;
 use App\Config\ConfigRejection;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\Support\HostileConfigs;
 use Tests\TestCase;
 
@@ -46,6 +47,7 @@ final class ConfigCorpusTest extends TestCase
      * @param  array<string, mixed>  $case
      */
     #[DataProvider('configCases')]
+    #[Group('timing')]
     public function test_a_hostile_configuration_is_refused_with_the_committed_identifier(array $case): void
     {
         $yaml = $this->fixtureFor($case);
