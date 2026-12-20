@@ -1,0 +1,9 @@
+# §17 phases planned and not yet complete, one per line.
+# A 🛑 requirement owned ONLY by phases listed here is not yet required to be
+# named by a test: StopRequirementsNamedTest skips it, and lists it, until its
+# phase is complete. Delete a phase's line in the commit that completes the
+# phase, so its gate is where the check starts to bite.
+# 🛑 Never add a phase that has been built, and never add one to make a test
+# pass: the test fails on a line that names no phase owning a requirement.
+P49
+P50
