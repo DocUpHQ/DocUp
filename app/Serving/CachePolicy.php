@@ -385,6 +385,20 @@ final class CachePolicy
     }
 
     /**
+     * §8.23.5's renderer files: public for a year and immutable, like a
+     * branding asset, and for the same reason. Each is addressed by its own
+     * content hash, so a new release's renderer has a new URL and no cached
+     * copy is ever stale. 🛑 The second exception to §7.3's "Nothing under
+     * `/_/` is publicly cacheable" that §20.2 records: the bytes are DocUp's
+     * own release, identical for every reader and every project, and carry
+     * nothing of any documentation.
+     */
+    public static function forOpenApiRenderer(): CacheDirectives
+    {
+        return self::forImmutableBrandingAsset();
+    }
+
+    /**
      * 🛑 §8.15.2's addons payload: `Vary: Cookie`, never a shared cache entry.
      *
      * §8.15.2 asks for `Vary: Cookie` by name, and §7.3's "Nothing under `/_/`

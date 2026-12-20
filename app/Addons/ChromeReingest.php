@@ -151,6 +151,12 @@ final readonly class ChromeReingest
                 continue;
             }
 
+            // §8.23.3: a root page DocUp wrote from the references is written
+            // again from them; copied, it would be read as the artifact's own.
+            if ($relative === 'html/index.html' && $build->openapi_index_generated === true) {
+                continue;
+            }
+
             $contents = $this->store->get($key);
 
             if ($contents !== null) {

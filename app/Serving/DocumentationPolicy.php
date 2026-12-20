@@ -130,6 +130,49 @@ final readonly class DocumentationPolicy
     }
 
     /**
+     * 🛑 §8.23.5's policy for an API reference page, which is not the
+     * permissive documentation default.
+     *
+     * > "The page is served with its own Content-Security-Policy, not
+     * > §8.14.15's permissive documentation default: `default-src 'self'`,
+     * > `connect-src 'self'` plus §8.23.7's allowlist, `object-src 'none'`,
+     * > `base-uri 'none'`, the documentation's `frame-ancestors`, and only the
+     * > `style-src` and `script-src` relaxations the pinned renderers are
+     * > measured to need (§18.29)."
+     *
+     * §8.14.15's argument against a strict default does not reach here: DocUp
+     * wrote this page, so there is no Sphinx inline script or MathJax on it to
+     * break. What runs is the loader, the renderer and the chrome, all from
+     * this origin. `style-src 'unsafe-inline'` is the chrome's own need — it
+     * writes `<style>` into its shadow root — and is recorded with the
+     * renderers' measurements under §18.29. `img-src` and `font-src` admit the
+     * theme's asset host (§8.14.11), as strict mode does. No `script-src`
+     * relaxation is made here; a renderer that is measured to need one adds it
+     * through `$renderer`.
+     *
+     * @param  string  $frameAncestors  the resolved token, as the snapshot carries it
+     * @param  list<string>  $connect  §8.23.7's "Try it out" origins, already validated
+     * @param  list<string>  $script  measured `script-src` additions for the renderer
+     */
+    public static function forApiReference(string $frameAncestors, array $connect = [], array $script = []): string
+    {
+        $asset = ThemeAssets::assetOrigin();
+
+        return implode('; ', [
+            "default-src 'self'",
+            trim("script-src 'self' ".implode(' ', $script)),
+            "style-src 'self' 'unsafe-inline'",
+            trim("img-src 'self' data: ".$asset),
+            trim("font-src 'self' ".$asset),
+            trim("connect-src 'self' ".implode(' ', $connect)),
+            "object-src 'none'",
+            "base-uri 'none'",
+            "form-action 'self'",
+            'frame-ancestors '.self::safeFrameAncestors($frameAncestors),
+        ]);
+    }
+
+    /**
      * Whether §8.14.10's strict set is switched on for this installation.
      *
      * 🛑 Off unless an operator says otherwise, which is §8.14.15 in terms:

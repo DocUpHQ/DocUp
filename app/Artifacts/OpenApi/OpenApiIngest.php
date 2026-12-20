@@ -35,9 +35,6 @@ final readonly class OpenApiIngest
      */
     public const string RESERVED = 'html/openapi/';
 
-    /** The methods a path item holds operations under; `query` is OpenAPI 3.2's. */
-    private const array METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace', 'query'];
-
     /** Every flag {@see json_encode()} is given, for a stable and inert bundle. */
     private const int JSON_FLAGS = JSON_UNESCAPED_SLASHES
         | JSON_UNESCAPED_UNICODE
@@ -204,14 +201,18 @@ final readonly class OpenApiIngest
             );
         }
 
+        $index = OperationIndex::of($bundled);
+        $title = self::title($bundled, $name);
+
         return new BundledReference(
             name: $name,
             source: $entry,
             version: $version,
-            title: self::title($bundled, $name),
-            operations: self::operations($bundled),
+            title: $title,
+            operations: count($index->operations),
             bundle: $bytes,
             findings: $this->validator->findings($bytes, $version),
+            nav: $index->nav($name, $title),
         );
     }
 
@@ -248,8 +249,11 @@ final readonly class OpenApiIngest
         );
     }
 
-    /** `info.title` on one line and at most 200 characters, or the reference's name. */
-    private static function title(\stdClass $document, string $name): string
+    /**
+     * `info.title` on one line and at most 200 characters, or the reference's
+     * name. Public because search reads the same title from the stored bundle.
+     */
+    public static function title(\stdClass $document, string $name): string
     {
         $info = $document->info ?? null;
         $title = $info instanceof \stdClass ? ($info->title ?? null) : null;
@@ -261,39 +265,5 @@ final readonly class OpenApiIngest
         $title = trim((string) preg_replace('/\s+/u', ' ', $title));
 
         return $title === '' ? $name : mb_substr($title, 0, 200);
-    }
-
-    /** Operations under `paths`, following a path item's local `$ref` once. */
-    private static function operations(\stdClass $document): int
-    {
-        $paths = $document->paths ?? null;
-
-        if (! $paths instanceof \stdClass) {
-            return 0;
-        }
-
-        $count = 0;
-
-        foreach (get_object_vars($paths) as $item) {
-            if ($item instanceof \stdClass && is_string($item->{'$ref'} ?? null) && str_starts_with($item->{'$ref'}, '#')) {
-                try {
-                    $item = JsonPointer::get($document, JsonPointer::parse(rawurldecode(substr($item->{'$ref'}, 1))));
-                } catch (\InvalidArgumentException|\OutOfBoundsException) {
-                    continue;
-                }
-            }
-
-            if (! $item instanceof \stdClass) {
-                continue;
-            }
-
-            foreach (self::METHODS as $method) {
-                if (($item->{$method} ?? null) instanceof \stdClass) {
-                    $count++;
-                }
-            }
-        }
-
-        return $count;
     }
 }

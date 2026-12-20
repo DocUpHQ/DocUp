@@ -177,6 +177,40 @@ final class OpenApiPublishTest extends TestCase
         );
     }
 
+    /** §8.23.10: the reference composes into the version's navigation like any generator's fragment. */
+    public function test_the_reference_appears_in_the_published_navigation(): void
+    {
+        $outcome = $this->publish([
+            'openapi/petstore.yaml' => self::fixture('petstore/petstore.yaml'),
+            'openapi/paths/pets.yaml' => self::fixture('petstore/paths/pets.yaml'),
+            'openapi/schemas/pet.yaml' => self::fixture('petstore/schemas/pet.yaml'),
+        ]);
+
+        $nav = (string) json_encode($outcome->manifest?->nav_json, JSON_UNESCAPED_SLASHES);
+
+        $this->assertStringContainsString('"label":"Petstore"', $nav);
+        $this->assertStringContainsString('openapi/petstore/#op/listPets', $nav);
+        $this->assertStringContainsString('"label":"List all pets"', $nav);
+    }
+
+    /** A root page DocUp wrote is written again by a re-ingest, never copied as the artifact's own. */
+    public function test_a_generated_root_page_is_regenerated_by_the_chrome_reingest(): void
+    {
+        $outcome = $this->publish(['openapi/api.json' => self::fixture('swagger-2.0.json')]);
+        $this->assertInstanceOf(Build::class, $outcome->build);
+        $this->assertTrue($outcome->build->refresh()->openapi_index_generated);
+
+        DB::table('builds')->where('id', $outcome->build->id)->update(['injector_version' => ChromeInjector::VERSION - 1]);
+
+        $newBuildId = app(ChromeReingest::class)->reingest($this->version, $this->fixtures);
+
+        $this->assertIsString($newBuildId);
+        $this->assertTrue(
+            (bool) DB::table('builds')->where('id', Uuid::toBytes($newBuildId))->value('openapi_index_generated'),
+            'still DocUp\'s own page after the re-ingest',
+        );
+    }
+
     /** @param  array<string, string>  $files */
     private function publish(array $files): PublishOutcome
     {

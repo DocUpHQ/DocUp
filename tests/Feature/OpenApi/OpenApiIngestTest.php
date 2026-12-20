@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\OpenApi;
 
 use App\Artifacts\ArtifactIngestor;
+use App\Artifacts\ChromeInjector;
 use App\Artifacts\Exceptions\IngestRejected;
 use App\Artifacts\IngestResult;
 use App\Artifacts\LocalArtifactStore;
@@ -15,6 +16,7 @@ use App\Artifacts\OpenApi\MemoryBudget;
 use App\Artifacts\OpenApi\OpenApiCaps;
 use App\Artifacts\OpenApi\OpenApiIngest;
 use App\Artifacts\RejectionCode;
+use App\Composition\Navigation\NavFragment;
 use App\Egress\HardenedEgressClient;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\Http;
@@ -87,8 +89,10 @@ final class OpenApiIngestTest extends TestCase
         $first = $this->ingestor()->ingest(Uuid::v7(), $this->tar('once', self::petstore()));
         $second = $this->ingestor()->ingest(Uuid::v7(), $this->tar('twice', self::petstore()));
 
+        // The bundle, not the html/ output: the pages are injected with their
+        // build's id (§8.15.1), so two builds' pages differ by design.
         $this->assertSame($first->apiReferences[0]->digest(), $second->apiReferences[0]->digest());
-        $this->assertSame($first->output('html')?->contentSha256, $second->output('html')?->contentSha256);
+        $this->assertSame($first->apiReferences[0]->nav, $second->apiReferences[0]->nav);
     }
 
     /** @return iterable<string, array{0: string, 1: string, 2: string, 3: int}> */
@@ -370,6 +374,74 @@ final class OpenApiIngestTest extends TestCase
 
         $rejected = $this->refusal($this->ingestor(), $this->tar('neither', ['html/guide.html' => '<p>x</p>']));
         $this->assertSame(RejectionCode::MissingHtmlIndex, $rejected->rejection);
+    }
+
+    /**
+     * 🛑 §8.23.3: "The template MUST NOT inline the document or any value
+     * from it but the escaped title." Read from the stored page, so what is
+     * asserted is what a reader's browser receives.
+     */
+    public function test_a_page_carries_the_escaped_title_and_nothing_else_from_the_document(): void
+    {
+        $this->ingestor()->ingest($this->buildId, $this->tar('page', [
+            'html/index.html' => '<!doctype html><html><head></head><body><p>Guide</p></body></html>',
+            'openapi/api.yaml' => "openapi: 3.1.0\ninfo:\n  title: '</title><script>alert(1)</script>'\n  version: '1'\n"
+                ."  description: UNIQUE-DESCRIPTION-TEXT\npaths:\n  /a:\n    get:\n      operationId: UNIQUE-OPERATION-ID\n"
+                ."      summary: '<img src=x onerror=alert(2)>'\n      responses: {}\n",
+        ]));
+
+        $page = $this->stored($this->buildId, 'html/openapi/api/index.html');
+
+        $this->assertStringContainsString('<title>&lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title>', $page);
+        $this->assertStringNotContainsString('<script>alert', $page);
+        $this->assertStringNotContainsString('onerror', $page);
+        $this->assertStringNotContainsString('UNIQUE-DESCRIPTION-TEXT', $page);
+        $this->assertStringNotContainsString('UNIQUE-OPERATION-ID', $page);
+        $this->assertStringContainsString('src="/_/openapi/loader.js"', $page, 'renderer-neutral: the loader, never a renderer');
+        $this->assertStringContainsString('data-document="openapi.json"', $page);
+        $this->assertStringContainsString(ChromeInjector::LOADER_PATH, $page, 'the chrome is injected as on any page (§8.15.1)');
+
+        $this->assertStringContainsString('Guide', $this->stored($this->buildId, 'html/index.html'), "the artifact's own root page is kept");
+    }
+
+    /** §8.23.3: "With one reference, its page is written at `html/index.html`; with several, `html/index.html` lists them." */
+    public function test_a_references_only_artifact_gets_a_root_page(): void
+    {
+        $one = $this->ingestor()->ingest($this->buildId, $this->tar('one', ['openapi/api.json' => self::fixture('swagger-2.0.json')]));
+        $root = $this->stored($this->buildId, 'html/index.html');
+
+        $this->assertTrue($one->openApiIndexGenerated);
+        $this->assertStringContainsString('data-document="openapi/api/openapi.json"', $root);
+        $this->assertStringContainsString('Swagger 2.0 fixture', $root);
+
+        $buildId = Uuid::v7();
+        $two = $this->ingestor()->ingest($buildId, $this->tar('two', [
+            'openapi/legacy.json' => self::fixture('swagger-2.0.json'),
+            'openapi/orders.yaml' => self::fixture('openapi-3.0.yaml'),
+        ]));
+        $list = $this->stored($buildId, 'html/index.html');
+
+        $this->assertTrue($two->openApiIndexGenerated);
+        $this->assertStringContainsString('<a href="openapi/legacy/">Swagger 2.0 fixture</a>', $list);
+        $this->assertStringContainsString('<a href="openapi/orders/">OpenAPI 3.0 fixture</a>', $list);
+        $this->assertStringNotContainsString('loader.js', $list, 'a list renders nothing');
+    }
+
+    /** §8.23.10: tags, then operations by summary, each linking to its address. */
+    public function test_each_reference_carries_its_nav_fragment(): void
+    {
+        $result = $this->ingestor()->ingest($this->buildId, $this->tar('nav', self::petstore()));
+
+        $nav = NavFragment::normalise($result->apiReferences[0]->nav)->toArray()['nodes'];
+
+        $this->assertSame('Petstore', $nav[0]['label']);
+        $this->assertSame('openapi/petstore/', $nav[0]['href']);
+        $this->assertSame('pets', $nav[0]['children'][0]['label']);
+        $this->assertSame(
+            ['List all pets', 'Create a pet', 'Info for a specific pet'],
+            array_column($nav[0]['children'][0]['children'], 'label'),
+        );
+        $this->assertSame('openapi/petstore/#op/listPets', $nav[0]['children'][0]['children'][0]['href']);
     }
 
     public function test_a_refusal_names_its_identifier_in_the_message(): void

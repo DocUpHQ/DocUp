@@ -913,6 +913,10 @@ final class Publisher
                 // §8.11.5: what the ingestor saw in the build's own 404.html.
                 'notfound_root_absolute' => $result->notFoundRootAbsolute,
 
+                // §8.23.3: html/index.html is DocUp's list of references, so a
+                // re-ingest leaves it out and lets ingest write it again.
+                'openapi_index_generated' => $result->openApiIndexGenerated ? true : null,
+
                 'chrome_documents' => $result->coverage->documents(),
                 'chrome_injected' => $result->coverage->injected(),
                 'chrome_coverage' => $result->coverage->toArray(),
@@ -972,6 +976,7 @@ final class Publisher
                     'bundle_sha256' => $reference->digest(),
                     'bundle_bytes' => $reference->bytes(),
                     'advisory_findings' => $reference->findings === [] ? null : $reference->findings,
+                    'nav_json' => $reference->nav === [] ? null : $reference->nav,
                 ])->save();
             }
 

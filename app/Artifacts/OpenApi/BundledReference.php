@@ -24,6 +24,8 @@ final readonly class BundledReference
      * @param  int  $operations  operations under `paths`
      * @param  string  $bundle  the bundled document's JSON bytes
      * @param  list<string>  $findings  the advisory check's findings (§8.23.2)
+     * @param  list<array<string, mixed>>  $nav  §8.23.10's nav fragment, in
+     *                                           `NavFragment::normalise()`'s loose shape
      */
     public function __construct(
         public string $name,
@@ -33,7 +35,14 @@ final readonly class BundledReference
         public int $operations,
         public string $bundle,
         public array $findings = [],
+        public array $nav = [],
     ) {}
+
+    /** The reference's page, relative to the build: `html/openapi/<name>/index.html` (§8.23.3). */
+    public function pagePath(): string
+    {
+        return 'html/openapi/'.$this->name.'/index.html';
+    }
 
     /** The bundle's stored path, relative to the build: `html/openapi/<name>/openapi.json`. */
     public function bundlePath(): string

@@ -1027,13 +1027,18 @@ final class ArchitectureTest extends TestCase
              * because the controllers are where a response is assembled.
              * ChromeLoaderController serves DocUp's own loader script, a
              * file from the release and not documentation, so it is allowed
-             * by path. The allowance cannot be claimed by wording.
+             * by path; OpenApiLoaderController serves §8.23.4's reference
+             * loader for the same reason. The allowance cannot be claimed by
+             * wording.
              */
             if (! str_starts_with($relative, 'app/Serving/') && ! str_starts_with($relative, 'app/Http/Controllers/Serving/')) {
                 continue;
             }
 
-            if ($relative === 'app/Http/Controllers/Serving/ChromeLoaderController.php') {
+            if (in_array($relative, [
+                'app/Http/Controllers/Serving/ChromeLoaderController.php',
+                'app/Http/Controllers/Serving/OpenApiLoaderController.php',
+            ], true)) {
                 continue;
             }
 
