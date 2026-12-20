@@ -111,7 +111,7 @@ export function scrubEvent(event, page) {
  * @param {import('vue').App} app the dashboard's Vue app
  * @param {{component: string, props: {errorReporting?: {dsn: string, environment: string, release: string|null}}}} initialPage Inertia's first page
  * @param {{on: Function}} router Inertia's router, to follow the page being shown
- * @param {() => Promise<object>} load how `@sentry/vue` is fetched; a test passes its own
+ * @param {() => Promise<Record<string, Function>>} load how `@sentry/vue` is fetched; a test passes its own
  * @returns {Promise<boolean>} whether reporting started
  */
 export async function startErrorReporting(

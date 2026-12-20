@@ -368,6 +368,14 @@ return [
                 'about' => 'Si DocUp recherche les avis de sécurité concernant votre version.',
                 'fix' => 'Vérifiez le réglage des avis de sécurité.',
             ],
+            'error_reporting' => [
+                'about' => 'Si DocUp envoie ses erreurs à Sentry, et si Sentry est joignable.',
+                'fix' => 'Vérifiez le réglage Sentry, et que ce serveur peut joindre Sentry.',
+            ],
+            'browser_error_reporting' => [
+                'about' => 'Si le tableau de bord envoie à Sentry les erreurs survenues dans les navigateurs.',
+                'fix' => 'Vérifiez le réglage Sentry du navigateur.',
+            ],
             'third_party_drivers' => [
                 'about' => 'Si des modules de connexion externes à DocUp sont installés, et lesquels sont autorisés.',
                 'fix' => 'Retirez les modules inutilisés et n’autorisez que ceux en qui vous avez confiance.',
