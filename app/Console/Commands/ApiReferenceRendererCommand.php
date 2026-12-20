@@ -32,7 +32,8 @@ final class ApiReferenceRendererCommand extends Command
         {project : The project, as organisation/project or UUID}
         {renderer? : redoc, swagger_ui, or inherit to clear a reference\'s own choice}
         {--reference= : One reference, as <component key>/<name>; without it, the project\'s default}
-        {--as= : The e-mail of the person making the change (required to change it)}';
+        {--as= : The e-mail of the person making the change (required to change it)}
+        {--json : With no renderer, print the listing as JSON}';
 
     protected $description = 'List or choose the viewer that draws a project\'s API references';
 
@@ -49,6 +50,12 @@ final class ApiReferenceRendererCommand extends Command
         $renderer = $this->argument('renderer');
 
         if (! is_string($renderer) || $renderer === '') {
+            if ($this->option('json') === true) {
+                $this->line((string) json_encode($settings->describe($project), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+
+                return self::SUCCESS;
+            }
+
             $this->table(
                 ['Reference', 'Component', 'Versions', 'Viewer'],
                 array_map(static fn (array $row): array => [

@@ -879,9 +879,8 @@ arch()
 | request." RefResolver refuses every scheme, which is the first defence;
 | this is the second. Nothing in the namespace may so much as name a way to
 | reach the network or open a path, so a future change that "helpfully"
-| follows a remote $ref fails here before it can run. The namespace reads two
-| files, both DocUp's own release: AdvisoryValidator the schemas it vendors,
-| and Renderers the manifest of the renderers the release ships.
+| follows a remote $ref fails here before it can run. The one file read the
+| namespace makes is AdvisoryValidator's, of the schemas DocUp vendors.
 */
 arch('§8.23.2: nothing in App\Artifacts\OpenApi can reach the network')
     ->expect('App\Artifacts\OpenApi')
@@ -901,7 +900,7 @@ arch('§8.23.2: nothing in App\Artifacts\OpenApi can reach the network')
         'stream_context_create',
     ]);
 
-arch('§8.23.2: App\Artifacts\OpenApi reads no file but its own release\'s')
+arch('§8.23.2: App\Artifacts\OpenApi reads no file but the schemas it vendors')
     ->expect('App\Artifacts\OpenApi')
     ->not->toUse(['file_get_contents', 'file', 'readfile'])
-    ->ignoring(['App\Artifacts\OpenApi\AdvisoryValidator', 'App\Artifacts\OpenApi\Renderers']);
+    ->ignoring('App\Artifacts\OpenApi\AdvisoryValidator');

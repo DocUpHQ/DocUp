@@ -7,7 +7,7 @@ declare(strict_types=1);
 
 namespace App\Console\Doctor\Checks;
 
-use App\Artifacts\OpenApi\Renderers;
+use App\Artifacts\OpenApiRenderers;
 use App\Console\Doctor\DoctorCheck;
 use App\Console\Doctor\DoctorReport;
 use App\Projects\ApiReferenceSettings;
@@ -26,7 +26,7 @@ final class OpenApiRenderersCheck implements DoctorCheck
 {
     public function run(DoctorReport $report): void
     {
-        $installed = Renderers::installed();
+        $installed = OpenApiRenderers::installed();
         $missing = array_values(array_diff(ApiReferenceSettings::RENDERERS, array_keys($installed)));
 
         $versions = implode(', ', array_map(

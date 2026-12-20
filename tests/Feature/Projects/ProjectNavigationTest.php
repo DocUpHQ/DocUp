@@ -60,7 +60,7 @@ final class ProjectNavigationTest extends TestCase
         $this->assertSame(
             // RM-319: what a project holds (its versions, builds and addresses)
             // comes before how it is configured.
-            ['project', 'versions', 'builds', 'domains', 'access', 'search', 'policy-simulator', 'analytics', 'theme', 'reader-chrome'],
+            ['project', 'versions', 'builds', 'domains', 'access', 'search', 'policy-simulator', 'analytics', 'theme', 'reader-chrome', 'api-references'],
             array_column($links, 'key'),
         );
         // RM-323: the first tab is the project's overview. Its name is in the

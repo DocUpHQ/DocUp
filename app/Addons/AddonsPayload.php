@@ -14,7 +14,7 @@ use App\Analytics\AnalyticsContract;
 use App\Analytics\AnalyticsGate;
 use App\Artifacts\ChromeInjector;
 use App\Artifacts\InjectionCoverage;
-use App\Artifacts\OpenApi\Renderers;
+use App\Artifacts\OpenApiRenderers;
 use App\Branding\ApiOnlyChrome;
 use App\Branding\DeliveredTheme;
 use App\Branding\ThemeDelivery;
@@ -271,7 +271,7 @@ final readonly class AddonsPayload
             $references[$name] = $settings->resolve($context->project->id, $build['component_id'], $name);
         }
 
-        return ['references' => $references, 'renderers' => Renderers::installed()];
+        return ['references' => $references, 'renderers' => OpenApiRenderers::installed()];
     }
 
     /**

@@ -146,7 +146,7 @@ hold them. All three are safe to run twice.
 docker compose exec app php artisan docup:doctor
 ```
 
-Forty-eight checks (48). It is meant to be read, not merely to exit zero: it
+Forty-nine checks (49). It is meant to be read, not merely to exit zero: it
 finds a missing DNS wildcard, weak Argon2 parameters, an exposed phpMyAdmin, a
 non-TLS database link, debug mode left on in production, a serving domain with
 no HSTS policy, a shared-origin hostname nobody acknowledged, an unsandboxed build runtime, a missing next-month partition, a

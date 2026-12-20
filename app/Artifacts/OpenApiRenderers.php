@@ -5,10 +5,14 @@
 
 declare(strict_types=1);
 
-namespace App\Artifacts\OpenApi;
+namespace App\Artifacts;
 
 /**
  * The renderers this release ships, as the reference loader fetches them.
+ *
+ * Outside `App\Artifacts\OpenApi` on purpose: that namespace is the ingest,
+ * and reads no file but the schemas it vendors (PresetsTest). This reads the
+ * release's own renderer manifest, which is serving's business, not ingest's.
  *
  * > §8.23.5: "Renderers are vendored at pinned versions, built into DocUp's
  * > release and served content-addressed under `/_/openapi/` (§20.2)."
@@ -20,7 +24,7 @@ namespace App\Artifacts\OpenApi;
  * absent from it is not installed, and a reference set to it falls back to
  * the page's own download link, never to a renderer from somewhere else.
  */
-final class Renderers
+final class OpenApiRenderers
 {
     /** Written by the release build, beside the files it names. */
     public const string MANIFEST = 'resources/openapi/renderers/renderers.json';

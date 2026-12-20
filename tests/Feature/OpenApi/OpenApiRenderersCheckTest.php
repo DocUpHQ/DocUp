@@ -7,7 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\OpenApi;
 
-use App\Artifacts\OpenApi\Renderers;
+use App\Artifacts\OpenApiRenderers;
 use App\Console\Doctor\Checks\OpenApiRenderersCheck;
 use App\Console\Doctor\Doctor;
 use App\Console\Doctor\DoctorReport;
@@ -28,7 +28,7 @@ final class OpenApiRenderersCheckTest extends TestCase
         (new OpenApiRenderersCheck)->run($report);
         $result = $report->results()[0];
 
-        $installed = Renderers::installed();
+        $installed = OpenApiRenderers::installed();
 
         if (count($installed) === 2) {
             $this->assertSame('pass', $result['status']);
