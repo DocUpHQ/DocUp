@@ -101,6 +101,29 @@ return [
 
     /*
     |---------------------------------------------------------------------------
+    | OpenAPI document caps (SPEC 8.23.2)
+    |---------------------------------------------------------------------------
+    |
+    | Applied to the bytes of `openapi/` before any parser runs. An operator
+    | may lower each and never raise it: the defaults are what ingest's memory
+    | was measured against, so App\Artifacts\OpenApi\OpenApiCaps clamps a
+    | larger value back to its default.
+    |
+    */
+    'openapi' => [
+        'file_bytes' => (int) env('DOCUP_OPENAPI_MAX_FILE_BYTES', 16 * 1024 * 1024),
+        'total_bytes' => (int) env('DOCUP_OPENAPI_MAX_TOTAL_BYTES', 64 * 1024 * 1024),
+        'files' => (int) env('DOCUP_OPENAPI_MAX_FILES', 200),
+        'depth' => (int) env('DOCUP_OPENAPI_MAX_DEPTH', 128),
+
+        // The memory the OpenAPI ingest may use, in MiB. Not a cap on input,
+        // so it may be raised: a parsed document is many times its size, and
+        // App\Artifacts\OpenApi\MemoryBudget holds the measurements.
+        'memory_mb' => (int) env('DOCUP_OPENAPI_MEMORY_MB', 384),
+    ],
+
+    /*
+    |---------------------------------------------------------------------------
     | Soft-landing window (SPEC 8.8.6)
     |---------------------------------------------------------------------------
     | How long the previous manifest stays resolvable after a pointer flip, so a

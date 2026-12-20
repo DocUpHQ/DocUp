@@ -378,6 +378,47 @@ final class HostileArchives
             ->toTarGz($stem.'.tar.gz');
     }
 
+    // ------------------------------------------------- OpenAPI documents (§8.23)
+
+    /** A path item fetched from the cloud metadata service, if anything followed it. */
+    public static function buildOpenapiRefRemote(string $stem): string
+    {
+        return (new ArchiveWriter)
+            ->add('openapi/api.yaml', "openapi: 3.1.0\ninfo: {title: Remote, version: '1'}\npaths:\n"
+                ."  /a:\n    \$ref: 'http://169.254.169.254/latest/meta-data/'\n")
+            ->toTarGz($stem.'.tar.gz');
+    }
+
+    /** A `$ref` that climbs out of `openapi/` into the rest of the artifact. */
+    public static function buildOpenapiRefEscape(string $stem): string
+    {
+        return (new ArchiveWriter)
+            ->add('html/index.html', self::HTML)
+            ->add('openapi/api.yaml', "openapi: 3.1.0\ninfo: {title: Escape, version: '1'}\npaths:\n"
+                ."  /a:\n    \$ref: paths/a.yaml\n")
+            ->add('openapi/paths/a.yaml', "\$ref: ../../html/index.html\n")
+            ->toTarGz($stem.'.tar.gz');
+    }
+
+    /**
+     * Billion laughs: nine levels of nine aliases, a few hundred bytes that a
+     * parser resolving aliases would expand to 9^9 strings.
+     */
+    public static function buildOpenapiYamlAliasBomb(string $stem): string
+    {
+        $yaml = "openapi: 3.1.0\ninfo: {title: Laughs, version: '1'}\nx-a: &a [\"lol\",\"lol\",\"lol\",\"lol\",\"lol\",\"lol\",\"lol\",\"lol\",\"lol\"]\n";
+
+        $names = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'];
+
+        for ($level = 1; $level < count($names); $level++) {
+            $yaml .= "x-{$names[$level]}: &{$names[$level]} [".implode(',', array_fill(0, 9, '*'.$names[$level - 1]))."]\n";
+        }
+
+        return (new ArchiveWriter)
+            ->add('openapi/api.yaml', $yaml)
+            ->toTarGz($stem.'.tar.gz');
+    }
+
     /** Rewrite one member's declared size in place, checksum included. */
     private static function declareSize(string $path, string $member, int $declared): void
     {

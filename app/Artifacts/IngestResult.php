@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Artifacts;
 
+use App\Artifacts\OpenApi\BundledReference;
+
 /**
  * What one successful ingest produced.
  *
@@ -50,6 +52,13 @@ final class IngestResult
          * too large to read; the serving path reads null as true.
          */
         public readonly ?bool $notFoundRootAbsolute = null,
+        /**
+         * §8.23.1's references, bundled, in name order. Empty when the
+         * artifact carries no OpenAPI document.
+         *
+         * @var list<BundledReference>
+         */
+        public readonly array $apiReferences = [],
     ) {}
 
     /**

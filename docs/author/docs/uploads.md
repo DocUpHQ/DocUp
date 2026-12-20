@@ -39,16 +39,17 @@ select **Upload** in the version's row.
 An upload must be a **zip, a tar, or a gzipped tar** file. DocUp accepts no
 other format.
 
-Inside the archive, DocUp publishes these five directories and nothing
+Inside the archive, DocUp publishes these six directories and nothing
 else:
 
 | Directory | What it holds |
 |---|---|
-| `html/` | The documentation site. It must have an `index.html` at its top. |
+| `html/` | The documentation site. It must have an `index.html` at its top, unless `openapi/` holds an API document. |
 | `pdf/` | Exactly one PDF file. |
 | `epub/` | Exactly one EPUB file. |
 | `htmlzip/` | Exactly one zip file, for reading offline. |
 | `nav/` | The navigation data that the theme reads. |
+| `openapi/` | OpenAPI documents, each published as an API reference. See [API documents](#api-documents). |
 
 Each single-file directory holds one file. Two PDF files are refused as
 `contract.multiple_pdf_files`, rather than DocUp choosing one for you.
@@ -92,6 +93,64 @@ These are not limits, and no setting allows them:
 - **HTML that is already compressed**, such as `page.html.gz`:
   `contract.compressed_html_refused`. The web server compresses pages itself,
   for readers whose browsers ask for it.
+
+## API documents
+
+Each file directly under `openapi/` named `<name>.json`, `<name>.yaml` or
+`<name>.yml` is one API reference. Files in folders below it, such as
+`openapi/schemas/pet.yaml`, are only there for a document to point at with
+`$ref`.
+
+- **The name** is lowercase letters, digits and hyphens, starting with a
+  letter or a digit, at most 63 characters. It becomes part of the
+  reference's address. Anything else directly under `openapi/` is refused as
+  `contract.openapi_invalid_name`, and two documents with one name, such as
+  `api.json` and `api.yaml`, as `contract.openapi_duplicate_name`.
+- **The version** is Swagger 2.0, or OpenAPI 3.0, 3.1 or 3.2, read from the
+  document's `swagger` or `openapi` field. Any other is refused as
+  `contract.openapi_unsupported_version`.
+- **A `$ref`** may point into the same document, or to another file under
+  `openapi/` by a relative path, such as `../schemas/pet.yaml#/Pet`. DocUp
+  combines them into one document when it publishes.
+
+DocUp checks each document against the OpenAPI schema for its version, and
+reports what it finds in the build log and in the upload's result. What it
+finds never stops a document being published.
+
+| Limit | Default | Setting | Refusal |
+|---|---|---|---|
+| One file under `openapi/` | 16 MiB | `DOCUP_OPENAPI_MAX_FILE_BYTES` | `contract.openapi_file_too_large` |
+| All of `openapi/` | 64 MiB | `DOCUP_OPENAPI_MAX_TOTAL_BYTES` | `contract.openapi_total_too_large` |
+| Files under `openapi/` | 200 | `DOCUP_OPENAPI_MAX_FILES` | `contract.openapi_too_many_files` |
+| How deep a document nests | 128 levels | `DOCUP_OPENAPI_MAX_DEPTH` | `contract.openapi_too_deep` |
+
+These four limits can be lowered and never raised.
+
+A document is many times its size once DocUp has read it, about fifteen
+times. If reading one would need more memory than the installation allows,
+it is refused as `contract.openapi_memory_exceeded`. The operator sets that
+memory with `DOCUP_OPENAPI_MEMORY_MB`, 384 by default, which is enough for one
+document at the 16 MiB limit. Unlike the four limits above, it can be raised.
+
+🛑 **DocUp never fetches anything a document points at.** It refuses:
+
+- a `$ref` to a URL or another host, such as `https://…` or `file:…`:
+  `contract.openapi_ref_remote`;
+- a `$ref` by absolute path, or one that leaves `openapi/` through `../`:
+  `contract.openapi_ref_escape`;
+- a `$ref` to a file or a place in it that does not exist:
+  `contract.openapi_ref_missing`;
+- a `$ref` that is not a JSON pointer, or names a file that is not JSON or
+  YAML: `contract.openapi_ref_unsupported`.
+
+It also refuses a YAML anchor or alias (`contract.openapi_yaml_alias`), more
+than one YAML document in a file (`contract.openapi_multiple_documents`), a
+file that is not valid JSON or YAML (`contract.openapi_unparseable`), and a
+document that would grow too large once combined
+(`contract.openapi_bundle_too_large`).
+
+`html/openapi/` belongs to DocUp, which writes each reference there. A site
+that has files there is refused as `contract.openapi_reserved_path`.
 
 ## Raise a limit
 
