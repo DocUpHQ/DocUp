@@ -97,8 +97,12 @@ certificates.
 | `DOCUP_METRICS_TOKEN` | The token Prometheus must present to read `/metrics`. Unset, `/metrics` answers 404. | Empty |
 | `DOCUP_MAINTENANCE_WINDOW` | A weekly time when DocUp may run table maintenance that locks tables, such as `sun 04:00`, in UTC. | Unset |
 | `DOCUP_MAINTENANCE_WINDOW_MINUTES` | How long that window lasts. | Unset |
+| `DOCUP_SENTRY_DSN` | The Sentry project DocUp's server errors are sent to. Empty, nothing is sent. | Empty |
+| `DOCUP_SENTRY_ENVIRONMENT` | The environment name those errors carry in Sentry, such as `production`. Empty means `APP_ENV`. | Empty |
+| `DOCUP_SENTRY_BROWSER_DSN` | The Sentry project the dashboard's browser errors are sent to. Empty, the dashboard loads no Sentry code. | Empty |
 
-[Monitoring](monitoring.md) and [Running DocUp](operations.md) explain these.
+[Monitoring](monitoring.md), [Report errors to Sentry](error-reporting.md) and
+[Running DocUp](operations.md) explain these.
 Retention periods have their own settings: [Storage, quotas and
 retention](storage.md) lists them.
 
@@ -242,6 +246,9 @@ setting that does not exist.
 | `DOCUP_SEARCH_QUERY_RETENTION_DAYS` | `90` (commented out) | `config/retention.php` |
 | `DOCUP_SECURITY_EVENT_RETENTION_DAYS` | `7` (commented out) | `config/retention.php` |
 | `DOCUP_SELF_TEST_URL` | `https://pypi.org/simple/` (commented out) | `config/builds.php` |
+| `DOCUP_SENTRY_BROWSER_DSN` | *empty* | `config/docup.php` |
+| `DOCUP_SENTRY_DSN` | *empty* | `config/sentry.php` |
+| `DOCUP_SENTRY_ENVIRONMENT` | *empty* | `config/sentry.php` |
 | `DOCUP_SOFT_LANDING_SECONDS` | `300` (commented out) | `config/artifacts.php` |
 | `DOCUP_TELEMETRY` | `false` | `config/docup.php` |
 | `DOCUP_TELEMETRY_ENDPOINT` | *empty* | `config/docup.php` |

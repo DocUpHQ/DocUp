@@ -27,6 +27,7 @@ use App\Console\Commands\ContainmentCommand;
 use App\Console\Commands\DeliverWebhooksCommand;
 use App\Console\Commands\DevelopmentServicesCommand;
 use App\Console\Commands\DoctorCommand;
+use App\Console\Commands\ErrorReportingTestCommand;
 use App\Console\Commands\GeneratedFilesCommand;
 use App\Console\Commands\NotificationDigestCommand;
 use App\Console\Commands\PerfMeasureCommand;
@@ -183,6 +184,7 @@ final class AuditCoverageTest extends TestCase
         AuthListCommand::class => 'lists authentication bindings (§8.12.2)',
         ClassifyCommand::class => 'checks that every column carries a data classification, and reports (§8.22.7)',
         DoctorCommand::class => 'checks the installation for misconfiguration, and reports (§8.1.9)',
+        ErrorReportingTestCommand::class => 'sends one test event to the Sentry project the operator configured, and reports (§15.1); nothing in the installation changes',
         PerfMeasureCommand::class => "measures §9.2's budgets against seeded data, and reports",
         PolicyShowCommand::class => "shows a project's reader policy and rules (§8.12.9)",
         RetentionReportCommand::class => 'reports the retention table in force (§20.3)',

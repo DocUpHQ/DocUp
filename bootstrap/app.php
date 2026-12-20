@@ -35,6 +35,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Route;
+use Sentry\Laravel\Integration;
 use Symfony\Component\HttpFoundation\Response;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -373,6 +374,14 @@ return Application::configure(basePath: dirname(__DIR__))
          */
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        /*
+         * SPEC 15.1, RM-375: an unhandled exception is also reported to
+         * Sentry. With no DOCUP_SENTRY_DSN the SDK has no destination and
+         * this sends nothing; with one, the event is cleaned by
+         * App\Logging\SentryEvents and sent by App\Egress\SentryTransport.
+         */
+        Integration::handles($exceptions);
+
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );

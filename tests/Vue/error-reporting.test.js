@@ -1,0 +1,169 @@
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it, vi } from 'vitest'
+import {
+  EMAIL,
+  REDACTED,
+  scrubEvent,
+  scrubText,
+  startErrorReporting,
+} from '../../resources/js/error-reporting.js'
+
+/*
+ * RM-376 (SPEC 15.1): the dashboard's errors, from the browser to Sentry.
+ * What starts it, what it is configured to collect, and what an event may
+ * carry when it leaves.
+ */
+
+/** A stand-in for `@sentry/vue`, recording how it was started. */
+function fakeSentry() {
+  const integration = (name) => vi.fn((options) => ({ name, options }))
+
+  return {
+    init: vi.fn(),
+    vueIntegration: integration('Vue'),
+    globalHandlersIntegration: integration('GlobalHandlers'),
+    linkedErrorsIntegration: integration('LinkedErrors'),
+    dedupeIntegration: integration('Dedupe'),
+  }
+}
+
+function fakeRouter() {
+  const listeners = {}
+
+  return {
+    on: (name, listener) => (listeners[name] = listener),
+    navigate: (component) => listeners.navigate?.({ detail: { page: { component } } }),
+  }
+}
+
+const settings = {
+  dsn: 'https://publickey@o1.ingest.sentry.io/42',
+  environment: 'production',
+  release: '1.0.0',
+}
+
+describe('error reporting: starting', () => {
+  it('loads nothing and starts nothing without a DSN', async () => {
+    const load = vi.fn()
+
+    expect(
+      await startErrorReporting({}, { component: 'Home', props: {} }, fakeRouter(), load),
+    ).toBe(false)
+    expect(
+      await startErrorReporting(
+        {},
+        { component: 'Home', props: { errorReporting: null } },
+        fakeRouter(),
+        load,
+      ),
+    ).toBe(false)
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('starts with errors only: no PII, props, breadcrumbs, tracing or replay', async () => {
+    const Sentry = fakeSentry()
+    const app = { name: 'dashboard' }
+
+    await startErrorReporting(
+      app,
+      { component: 'Home', props: { errorReporting: settings } },
+      fakeRouter(),
+      async () => Sentry,
+    )
+
+    const options = Sentry.init.mock.calls[0][0]
+    expect(options).toMatchObject({
+      app,
+      dsn: settings.dsn,
+      environment: 'production',
+      release: '1.0.0',
+      sendDefaultPii: false,
+      attachProps: false,
+      defaultIntegrations: false,
+    })
+    expect(options.dataCollection).toMatchObject({
+      userInfo: false,
+      cookies: false,
+      httpHeaders: false,
+      httpBodies: [],
+      urlQueryParams: false,
+      stackFrameVariables: false,
+    })
+    expect(options.tracesSampleRate).toBeUndefined()
+    expect(options.replaysSessionSampleRate).toBeUndefined()
+    expect(options.integrations.map((integration) => integration.name)).toEqual([
+      'Vue',
+      'GlobalHandlers',
+      'LinkedErrors',
+      'Dedupe',
+    ])
+    expect(options.integrations[0].options).toEqual({ app, attachProps: false })
+    expect(options.beforeBreadcrumb({ category: 'ui.click' })).toBeNull()
+  })
+
+  it('names the page by the component on screen, following navigation', async () => {
+    const Sentry = fakeSentry()
+    const router = fakeRouter()
+
+    await startErrorReporting(
+      {},
+      { component: 'Home', props: { errorReporting: settings } },
+      router,
+      async () => Sentry,
+    )
+    const { beforeSend } = Sentry.init.mock.calls[0][0]
+
+    expect(beforeSend({}).tags.page).toBe('Home')
+    router.navigate('Organisations/Members')
+    expect(beforeSend({}).tags.page).toBe('Organisations/Members')
+  })
+})
+
+describe('error reporting: what an event may carry', () => {
+  it('sends no address, user or breadcrumbs', () => {
+    const event = scrubEvent(
+      {
+        request: {
+          url: 'https://docup.example/invitations/abc123?x=1',
+          headers: { 'User-Agent': 'x' },
+        },
+        user: { ip_address: '203.0.113.9', email: 'a@example.com' },
+        breadcrumbs: [{ category: 'navigation', data: { to: '/invitations/abc123' } }],
+      },
+      'Invitations/Accept',
+    )
+
+    expect(event.request).toBeUndefined()
+    expect(event.user).toBeUndefined()
+    expect(event.breadcrumbs).toEqual([])
+    expect(event.tags).toEqual({ page: 'Invitations/Accept' })
+  })
+
+  it('redacts emails, token shapes, bearer credentials and query strings in error text', () => {
+    const token = 'ghp_' + 'a'.repeat(36)
+    const event = scrubEvent(
+      {
+        message: 'could not reach https://docup.example/s/page?share=abc123 for bob@example.org',
+        exception: {
+          values: [{ type: 'Error', value: `pushed with ${token}; Bearer abcdefghijklmnop` }],
+        },
+        extra: { nested: { note: 'owner alice@example.com' } },
+      },
+      'Home',
+    )
+
+    expect(event.message).toBe(
+      `could not reach https://docup.example/s/page?${REDACTED} for ${EMAIL}`,
+    )
+    expect(event.exception.values[0].value).toBe(`pushed with ${REDACTED}; ${REDACTED}`)
+    expect(event.extra.nested.note).toBe(`owner ${EMAIL}`)
+  })
+
+  it('leaves ordinary sentences alone', () => {
+    expect(scrubText('Is the list empty? It should not be.')).toBe(
+      'Is the list empty? It should not be.',
+    )
+  })
+})
