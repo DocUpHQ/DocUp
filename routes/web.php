@@ -50,6 +50,8 @@ use App\Http\Controllers\Projects\AccessPolicyController;
 use App\Http\Controllers\Projects\AccessPolicyRuleController;
 use App\Http\Controllers\Projects\AccessShareLinkController;
 use App\Http\Controllers\Projects\AnalyticsController;
+use App\Http\Controllers\Projects\ApiReferenceRendererController;
+use App\Http\Controllers\Projects\ApiReferencesController;
 use App\Http\Controllers\Projects\BuildsController;
 use App\Http\Controllers\Projects\ComponentCeilingController;
 use App\Http\Controllers\Projects\DomainsController;
@@ -624,6 +626,20 @@ Route::middleware(['auth', 'tenant'])
 
         Route::patch('projects/{project}/analytics', [AnalyticsController::class, 'update'])
             ->name('projects.analytics.update');
+
+        /*
+         * 🛑 §8.23.4's renderer, per project and per reference, through the
+         * same service as API v3's routes. `ApiReferencesController` gates
+         * every verb on `project.update`.
+         */
+        Route::get('projects/{project}/api-references', [ApiReferencesController::class, 'show'])
+            ->name('projects.api-references');
+
+        Route::put('projects/{project}/api-references', [ApiReferencesController::class, 'update'])
+            ->name('projects.api-references.update');
+
+        Route::put('projects/{project}/api-references/{component}/{reference}', ApiReferenceRendererController::class)
+            ->name('projects.api-references.reference');
 
         /*
          * 🛑 §8.14.6's draft, preview and publish, and §8.14.11's upload, on

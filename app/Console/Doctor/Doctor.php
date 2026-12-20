@@ -36,6 +36,7 @@ use App\Console\Doctor\Checks\MailCheck;
 use App\Console\Doctor\Checks\MaintenanceWindowCheck;
 use App\Console\Doctor\Checks\MetricsEndpointCheck;
 use App\Console\Doctor\Checks\MetricsStoreCheck;
+use App\Console\Doctor\Checks\OpenApiRenderersCheck;
 use App\Console\Doctor\Checks\OriginsCheck;
 use App\Console\Doctor\Checks\PartitionsCheck;
 use App\Console\Doctor\Checks\SearchCheck;
@@ -106,6 +107,7 @@ final class Doctor
         WildcardCertificateCheck::class,
         AssetHostCheck::class,
         SearchCheck::class,
+        OpenApiRenderersCheck::class,
         AnalyticsCheck::class,
         CompiledAssetsCheck::class,
     ];

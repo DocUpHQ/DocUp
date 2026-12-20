@@ -61,6 +61,7 @@ list of commands, so it cannot miss one.
 | Command | What it does | `--json` |
 |---|---|---|
 | `docup:analytics-retention` | Purge expired analytics rollups and destroy rotated visitor salts | yes |
+| `docup:api-references:renderer` | List or choose the viewer that draws a project's API references | no — writes |
 | `docup:asvs` | Check the ASVS 5.0.0 self-assessment against the standard and the test suite | yes |
 | `docup:audit:anchor` | Write daily signed anchors over the audit chains | yes |
 | `docup:audit:export` | Export the audit log as NDJSON | no — writes |

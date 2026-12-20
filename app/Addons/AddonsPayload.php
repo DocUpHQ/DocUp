@@ -14,17 +14,21 @@ use App\Analytics\AnalyticsContract;
 use App\Analytics\AnalyticsGate;
 use App\Artifacts\ChromeInjector;
 use App\Artifacts\InjectionCoverage;
+use App\Artifacts\OpenApi\Renderers;
 use App\Branding\ApiOnlyChrome;
 use App\Branding\DeliveredTheme;
 use App\Branding\ThemeDelivery;
 use App\Branding\ThemeTarget;
 use App\Models\Build;
+use App\Projects\ApiReferenceSettings;
 use App\Search\SearchContract;
 use App\Search\SearchGenerations;
 use App\Search\SearchState;
+use App\Serving\ApiReferencePages;
 use App\Serving\CanonicalLocations;
 use App\Serving\ManifestReader;
 use App\Serving\OfflineFormat;
+use App\Serving\Resolver;
 use App\Serving\SnapshotVersion;
 use App\Serving\VersionUrl;
 use App\Support\Uuid;
@@ -218,7 +222,56 @@ final readonly class AddonsPayload
 
             // §8.15.2's "analytics opt-in".
             'analytics' => $this->analytics($context),
+
+            // §8.23.4: how the reference loader draws the references on this page.
+            'openapi' => $this->openApi($context),
         ];
+    }
+
+    /**
+     * 🛑 §8.23.4's settings for the API references of the build serving this
+     * path, or null when it has none.
+     *
+     * > "It loads one stable loader, `/_/openapi/loader.js`, which reads the
+     * > reference's renderer and settings from the request-scoped chrome
+     * > payload (§8.15) and loads that renderer."
+     *
+     * The build is the one the request's own path resolves to, through the
+     * same mount match the serving path uses, so a reference in a mounted
+     * component takes that component's settings. Authorised as the rest of the
+     * payload is (§8.15.2): a reader who may not read the page reaches none
+     * of this.
+     *
+     * @return array{references: array<string, array{renderer: string, try_it_out_origins: list<string>}>, renderers: array<string, array{version: string, script: string, style: string|null}>}|null
+     */
+    private function openApi(AddonsContext $context): ?array
+    {
+        $manifestId = $context->version?->publishedManifestId;
+
+        if ($manifestId === null) {
+            return null;
+        }
+
+        $match = app(Resolver::class)->resolveMount($this->manifests->mounts($manifestId), $context->route->remainder);
+
+        if ($match === null || $match->buildId === null) {
+            return null;
+        }
+
+        $build = app(ApiReferencePages::class)->forBuild($match->buildId);
+
+        if ($build['names'] === []) {
+            return null;
+        }
+
+        $settings = app(ApiReferenceSettings::class);
+        $references = [];
+
+        foreach ($build['names'] as $name) {
+            $references[$name] = $settings->resolve($context->project->id, $build['component_id'], $name);
+        }
+
+        return ['references' => $references, 'renderers' => Renderers::installed()];
     }
 
     /**

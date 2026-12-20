@@ -35,6 +35,7 @@ final readonly class OpenApiSections
     /** A bundle's manifest path, with the reference's name. */
     private const string BUNDLE = '#^html/openapi/([a-z0-9][a-z0-9-]{0,62})/openapi\.json$#';
 
+    /** @param  MemoryBudget  $budget  the memory reading a bundle may use, as ingest's is bounded */
     public function __construct(private MemoryBudget $budget = new MemoryBudget) {}
 
     /** With the memory an operator configured. */

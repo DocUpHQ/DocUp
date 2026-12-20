@@ -84,6 +84,7 @@ nav:
       - Builds: author/docs/builds.md
       - Navigation: author/docs/navigation.md
       - What DocUp will accept: author/docs/uploads.md
+      - Publishing an API reference: author/docs/api-references.md
   - Reference:
       - .docup.yaml: reference/docs/index.md
 

@@ -1,0 +1,326 @@
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+/**
+ * §8.23.4's reference loader, served at `/_/openapi/loader.js` by
+ * App\Http\Controllers\Serving\OpenApiLoaderController.
+ *
+ * Every API reference page DocUp writes names this script and nothing else of
+ * its own (App\Artifacts\OpenApi\ReferencePages). It:
+ *
+ * 1. reads the page's reference and document from its `<main>`;
+ * 2. fetches `GET /_/addons?path=<this page>` — the same request-scoped,
+ *    same-origin payload the chrome reads (§8.15.2), so it is authorised
+ *    exactly as the page was;
+ * 3. takes the reference's renderer from it, server-side state that no
+ *    repository can set (§8.23.4), and loads that renderer from this origin;
+ * 4. translates §8.23.8's renderer-independent address in the URL fragment,
+ *    `#op/<operationId>`, into the renderer's own deep link.
+ *
+ * 🛑 Nothing here fetches from another origin. The renderer's files are
+ * DocUp's own, content-addressed under `/_/openapi/` (§8.23.5), and a
+ * renderer the payload does not list is never loaded: the page keeps its
+ * download link instead.
+ *
+ * 🛑 The address functions below are the browser's copy of
+ * App\Artifacts\OpenApi\OperationIndex. Both are held to the vectors in
+ * `tests/Fixtures/openapi/addresses.json`; change one and not the other and
+ * every search result lands in the wrong place.
+ */
+
+export const PAYLOAD_PATH = '/_/addons'
+
+export const METHODS = [
+  'get',
+  'put',
+  'post',
+  'delete',
+  'options',
+  'head',
+  'patch',
+  'trace',
+  'query',
+]
+
+/** §8.23.8's slug: lower case, every run of anything but `a-z0-9` one hyphen. */
+export function slug(path) {
+  const value = String(path)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+
+  return value === '' ? 'root' : value
+}
+
+/**
+ * An address as a URL fragment: percent-encoded as PHP's `rawurlencode()`
+ * does — `encodeURIComponent` leaves `!'()*` alone, so those are encoded by
+ * hand — with `/` kept.
+ */
+export function fragment(address) {
+  return encodeURIComponent(address)
+    .replace(/[!'()*]/g, (character) => '%' + character.charCodeAt(0).toString(16).toUpperCase())
+    .replace(/%2F/g, '/')
+}
+
+/** The address a URL fragment names, or null when it is not one. */
+export function addressFromHash(hash) {
+  const raw = String(hash).replace(/^#/, '')
+
+  if (raw === '') {
+    return null
+  }
+
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return null
+  }
+}
+
+/** A tag's address. */
+export function tagAddress(name) {
+  return 'tag/' + name
+}
+
+function local(document, node) {
+  if (
+    node === null ||
+    typeof node !== 'object' ||
+    typeof node.$ref !== 'string' ||
+    !node.$ref.startsWith('#')
+  ) {
+    return node
+  }
+
+  let target = document
+
+  for (const token of decodeURIComponent(node.$ref.slice(1)).split('/').slice(1)) {
+    const key = token.replace(/~1/g, '/').replace(/~0/g, '~')
+
+    if (
+      target === null ||
+      typeof target !== 'object' ||
+      !Object.prototype.hasOwnProperty.call(target, key)
+    ) {
+      return null
+    }
+
+    target = target[key]
+  }
+
+  return target
+}
+
+/**
+ * Every operation, in document order, with its address and what a renderer
+ * needs to find it: method, path, `operationId` and first tag.
+ */
+export function operations(document) {
+  const list = []
+  const seen = new Set()
+  const paths =
+    document && typeof document.paths === 'object' && document.paths !== null ? document.paths : {}
+
+  for (const [path, rawItem] of Object.entries(paths)) {
+    const item = local(document, rawItem)
+
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      continue
+    }
+
+    for (const [method, operation] of Object.entries(item)) {
+      if (
+        !METHODS.includes(method) ||
+        operation === null ||
+        typeof operation !== 'object' ||
+        Array.isArray(operation)
+      ) {
+        continue
+      }
+
+      const operationId =
+        typeof operation.operationId === 'string' && operation.operationId !== ''
+          ? operation.operationId
+          : null
+      const base = 'op/' + (operationId ?? method + '-' + slug(path))
+      let address = base
+
+      for (let suffix = 2; seen.has(address); suffix++) {
+        address = base + '-' + suffix
+      }
+
+      seen.add(address)
+
+      const tags = Array.isArray(operation.tags)
+        ? operation.tags.filter((tag) => typeof tag === 'string' && tag !== '')
+        : []
+
+      list.push({ address, method, path, operationId, tag: tags[0] ?? null, tags })
+    }
+  }
+
+  return list
+}
+
+/** The document's tags: those it declares, then any an operation names. */
+export function tags(document, list = operations(document)) {
+  const names = []
+
+  for (const tag of Array.isArray(document?.tags) ? document.tags : []) {
+    if (tag && typeof tag.name === 'string' && tag.name !== '' && !names.includes(tag.name)) {
+      names.push(tag.name)
+    }
+  }
+
+  for (const operation of list) {
+    for (const tag of operation.tags) {
+      if (!names.includes(tag)) {
+        names.push(tag)
+      }
+    }
+  }
+
+  return names.map((name) => ({ name, address: tagAddress(name) }))
+}
+
+/**
+ * The renderers this loader knows how to drive, by the name the payload
+ * uses. Each adapter takes the mount element, the document URL, the loaded
+ * renderer's files and the reference's settings, and returns an object with
+ * `navigate(target)`, where target is `{kind: 'operation'|'tag', ...}`.
+ *
+ * Filled in by the renderer tickets; a renderer with no adapter here is
+ * treated as not installed.
+ */
+export const adapters = {}
+
+/** Load a stylesheet from this origin, once. */
+export function loadStyle(href) {
+  if (
+    !href ||
+    document.querySelector('link[data-docup-openapi-style="' + CSS.escape(href) + '"]')
+  ) {
+    return
+  }
+
+  const link = document.createElement('link')
+  link.rel = 'stylesheet'
+  link.href = href
+  link.dataset.docupOpenapiStyle = href
+  document.head.appendChild(link)
+}
+
+/** Load a classic script from this origin and wait for it. */
+export function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = src
+    script.onload = () => resolve()
+    script.onerror = () => reject(new Error('Could not load ' + src))
+    document.head.appendChild(script)
+  })
+}
+
+async function fetchPayload() {
+  const response = await fetch(PAYLOAD_PATH + '?path=' + encodeURIComponent(location.pathname), {
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+  })
+
+  return response.ok ? response.json() : null
+}
+
+function notice(main, text) {
+  const paragraph = document.createElement('p')
+  paragraph.className = 'docup-openapi-notice'
+  paragraph.textContent = text
+  main.appendChild(paragraph)
+}
+
+/** Resolve an address against the document and hand it to the renderer. */
+function navigateTo(instance, index, hash) {
+  const address = addressFromHash(hash)
+
+  if (address === null || typeof instance?.navigate !== 'function') {
+    return
+  }
+
+  const operation = index.operations.find((candidate) => candidate.address === address)
+
+  if (operation) {
+    instance.navigate({ kind: 'operation', ...operation })
+
+    return
+  }
+
+  const tag = index.tags.find((candidate) => candidate.address === address)
+
+  if (tag) {
+    instance.navigate({ kind: 'tag', ...tag })
+  }
+}
+
+export async function boot() {
+  const main = document.getElementById('docup-openapi')
+
+  if (!main) {
+    return
+  }
+
+  const reference = main.dataset.reference
+  const documentUrl = new URL(main.dataset.document ?? 'openapi.json', location.href).href
+
+  // Same origin only: a page is DocUp's own, but nothing here follows a
+  // document URL to anywhere else, whatever the attribute says.
+  if (new URL(documentUrl).origin !== location.origin) {
+    return
+  }
+
+  const payload = await fetchPayload().catch(() => null)
+  const settings = payload?.openapi?.references?.[reference]
+  const renderer = settings?.renderer
+  const files = renderer ? payload?.openapi?.renderers?.[renderer] : null
+  const adapter = renderer ? adapters[renderer] : null
+
+  if (!settings || !files || !adapter) {
+    notice(
+      main,
+      'The API reference viewer is not available. The document above describes every operation.',
+    )
+
+    return
+  }
+
+  const response = await fetch(documentUrl, {
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' },
+  })
+  const spec = response.ok ? await response.json() : null
+
+  if (spec === null) {
+    notice(main, 'The API document could not be loaded.')
+
+    return
+  }
+
+  const index = { operations: operations(spec) }
+  index.tags = tags(spec, index.operations)
+
+  const mount = document.createElement('div')
+  mount.className = 'docup-openapi-mount'
+  main.appendChild(mount)
+
+  const instance = await adapter({ element: mount, documentUrl, spec, files, settings, index })
+
+  navigateTo(instance, index, location.hash)
+  window.addEventListener('hashchange', () => navigateTo(instance, index, location.hash))
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => boot())
+  } else {
+    boot()
+  }
+}

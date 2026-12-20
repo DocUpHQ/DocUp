@@ -161,6 +161,7 @@ final class PayloadContractTest extends TestCase
                 'injector_version',   // §8.15.4
                 'navigation',         // §8.15.2 "merged navigation"
                 'notifications',      // §8.15.2 "notifications" — §8.15.6
+                'openapi',            // §8.23.4: the reference loader's renderer, null without references
                 'project',
                 'search',             // §8.15.2 "search configuration"
                 'strings',            // §9.5.3: the chrome's words in the documentation's language

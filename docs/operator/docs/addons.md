@@ -229,6 +229,34 @@ DocUp never sends CSP `sandbox` on documentation, at any setting. It would give
 the page an opaque origin, which cannot read the cookie a private reader's
 session needs, so it would sign out every reader of every private project.
 
+### API reference pages
+
+An API reference page is DocUp's own page, not a generator's, so it carries a
+stricter policy of its own:
+
+```text
+default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+img-src 'self' data: <asset host>; font-src 'self' <asset host>;
+connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self';
+frame-ancestors <your project's token>
+```
+
+The page and its viewer load nothing from another site. `style-src` allows
+inline styles because the chrome writes its own. A project administrator who
+turns on "Try it out" for a reference adds that API's address to
+`connect-src`, for that reference's page alone.
+
+DocUp reserves two paths for API references:
+
+- `/_/openapi/` on every documentation host serves the reference loader and
+  the viewers DocUp ships. Each viewer file's name is its content's hash, so
+  it is cached for a year.
+- `openapi/` inside a version is where DocUp writes each reference. A build
+  or an upload that writes there itself is refused, as
+  `contract.openapi_reserved_path`.
+
+`docup:doctor` reports the version of each viewer the release ships.
+
 ## Your documentation's CSS cannot restyle the chrome
 
 The chrome draws inside a **closed** shadow root. Your documentation's

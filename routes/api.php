@@ -6,6 +6,8 @@
 declare(strict_types=1);
 
 use App\Auth\Capability;
+use App\Http\Controllers\Api\ApiReferenceRendererController;
+use App\Http\Controllers\Api\ApiReferenceSettingsController;
 use App\Http\Controllers\Api\ApiTokenController;
 use App\Http\Controllers\Api\ApiTokenRotationController;
 use App\Http\Controllers\Api\AuditEventController;
@@ -258,6 +260,23 @@ Route::prefix('api/v3')
         Route::put('projects/{project}/visibility', ProjectVisibilityController::class)
             ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
             ->name('api.v3.projects.visibility');
+
+        /*
+         * 🛑 §8.23.4's renderer, per project and per reference, through the
+         * dashboard's service (§8.19.1's parity). Reads need `project.view`,
+         * writes `project.update`, as the dashboard's page does.
+         */
+        Route::get('projects/{project}/api-references', [ApiReferenceSettingsController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.api-references');
+
+        Route::put('projects/{project}/api-references/renderer', [ApiReferenceSettingsController::class, 'update'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.api-references.renderer');
+
+        Route::put('projects/{project}/api-references/{component}/{reference}/renderer', ApiReferenceRendererController::class)
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.api-references.reference');
 
         /*
          * §8.19.1's access families (RM-2, RM-26): a project's
