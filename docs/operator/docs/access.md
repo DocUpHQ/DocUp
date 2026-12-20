@@ -303,6 +303,40 @@ Signing out also clears every cookie that domain sets, including a share
 link's. A reader who opened a share link on a shared computer, then signed out,
 leaves nothing behind for the next person.
 
+## Emergency read access
+
+An installation owner can give themselves 15 minutes of access to one
+project's documentation, to investigate an incident. It is a named, audited
+override, not a change of role. The dashboard calls it **Emergency read
+access**, and the audit log calls it break-glass access.
+
+To open it, an owner needs all of these:
+
+- **Installation ownership.**
+- **A second factor used in this session**: the code given at sign-in, a
+  recovery code, or the code that confirmed enrolment. An owner who did not use
+  one this session is refused with `break_glass.second_factor_not_proven`, even
+  when enrolled: sign out and sign in again with the second factor.
+- **Their password confirmed in the last five minutes.**
+- **A reason** of at least 40 characters and four words.
+
+Open it from the project's **Overview** page, under **Emergency read access**,
+which only installation owners see. The same section lists open windows, and
+closes them.
+
+- **At most three in an hour** for each person, counted so that two requests at
+  once cannot open a fourth.
+- **Every installation owner is told** when one opens.
+- **Only its holder, or another installation owner, can close it early.**
+  Anyone else is refused with `break_glass.not_the_holder`, and the attempt is
+  recorded. Otherwise it ends after 15 minutes.
+
+Emergency access sees past the project's visibility, and every other access
+setting, because that is what an investigation needs. It cannot see past an
+outage: a degraded sign-in method still answers `503`, and a search index behind
+its policy still returns nothing. It is never publicly cached, and the decision
+header reports it as `allow:break_glass`.
+
 ## How enforcement works
 
 This section describes the machinery behind the rules. You need it to plan a
@@ -381,7 +415,8 @@ reindex catches up with it.
 🛑 One gap, stated rather than hidden: a role granted with an expiry date that
 then lapses keeps working until the reader's grant expires, at most ten
 minutes, because nothing happens at the moment of expiry to move a counter. To
-remove someone at once, revoke their reader sessions.
+remove someone at once, make any change to the project's policy or visibility,
+which moves its change counter and refuses every outstanding grant.
 
 ### Caching
 

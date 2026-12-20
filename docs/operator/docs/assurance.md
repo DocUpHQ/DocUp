@@ -1,30 +1,38 @@
-# Proving who may read it
+# Check your access rules
 
-You can configure access correctly and be wrong about it. The policy language
-is first-match-wins over an ordered list, the lattice has four authoritative
-columns, and a rule points at a binding that lives in another table — so a
-policy that *reads* as a restriction can admit anybody, and a rule you wrote
-last March can stop being reachable because of a rule somebody else wrote this
-week.
+Test your access rules before you rely on them, and find out when they change.
+This page covers the policy simulator, which answers "what would this reader get
+on this address?", the nightly policy linter, which reports when an edit changed
+what a rule can do, and multi-factor sign-in for the people who run DocUp.
 
-This page is about the two tools that close that gap: the **policy simulator**,
-which answers "as this identity, on this URL", and the **nightly linter**,
-which tells you when an edit changed what a rule can do.
+You can set access up carefully and still be wrong about it. The first rule
+that matches decides, four settings carry an access level, and a rule points at
+a sign-in method stored somewhere else. So a policy that reads as a restriction
+can admit anybody, and a rule written last March can stop working because of a
+rule someone else wrote this week.
 
-Neither of them is a second opinion. The simulator asks the same function a
-real request asks, and the linter reads the same rules the same way. That is
-deliberate: a tool that agreed with the product most of the time would be worse
-than no tool, because you would believe it.
+Neither tool is a second opinion. The simulator asks the same decision a real
+request asks, and the linter reads the rules the same way. A tool that agreed
+with DocUp most of the time would be worse than none, because you would believe
+it.
 
-## The policy simulator
+## Test a rule with the policy simulator
 
-On any project you administer, open **Policy simulator** in the project's menu.
+1. Open the project in the dashboard, and select **Policy simulator**.
+2. Enter the **Host** and the **Path** of the page to test.
+3. Under **Identity**, choose **Anonymous (nobody)**, **A documentation reader**
+   or **A dashboard member**. For a reader or a member, choose **Who**.
+4. If an IP allowlist matters, enter a **From address (optional)**.
+5. Choose the **Surface**: the pages, a download, search or the reader chrome.
+6. Select **Simulate**.
 
-You pick an identity and a URL. It answers with the verdict, the rule that
-decided, the binding that satisfied it, and — the part people do not expect to
-need — **how the URL was understood**.
+Run it as **Anonymous (nobody)** first, on every project you believe is private.
+That catches the mistake that matters most.
 
-```
+The result gives the verdict, the rule that decided, the sign-in method that
+met it, and how DocUp understood the address:
+
+```text
 Allowed
 allow:allowed;rule=1;by=binding;binding=Acme employees
 
@@ -39,115 +47,104 @@ Routed by            version.explicit
 
 ### Read the path line first
 
-`Policy saw path` is the one that catches most mistakes. A reader types
-`/en/v1/guide/index.html`; your rules are written **relative to the component
-mount**, so the policy saw `guide/index.html`. A rule written `/en/v1/guide`
-matches nothing at all — silently, with the section you meant to protect
-governed by whatever rule comes next.
+**Policy saw path** catches most mistakes. A reader asks for
+`/en/v1/guide/index.html`, but rules are written from where the component is
+mounted, so the policy saw `guide/index.html`. A rule written as `/en/v1/guide`
+matches nothing, silently, and the section you meant to protect falls to
+whatever rule comes next.
 
-`Routed by` is the routing rule that chose the version and language. If the
-simulator reports a version you did not expect, that line says which rule chose
-it, and the problem is in your versioning scheme rather than your policy.
+**Routed by** names the routing rule that chose the version and language. If the
+simulator reports a version you did not expect, the problem is in the project's
+versioning scheme, not in your policy.
 
-### What "as this identity" can and cannot mean
+### What the simulator can and cannot pretend to be
 
 You can simulate:
 
-- **Anonymous** — nobody. Run this one first, on every project you think is
-  private. It is the question that catches the mistake that matters.
-- **A documentation reader** — a real identity your IdP has vouched for, listed
-  by its display label, with the groups it currently carries.
-- **A dashboard member** — somebody with an account on this installation.
+- **Anonymous**: nobody.
+- **A documentation reader**: a real reader your identity provider has vouched
+  for, listed by name, with the groups they hold now.
+- **A dashboard member**: someone with an account on this installation.
 
-You can also give an address, which is evaluated against any `ip_allowlist`
-binding. It sits beside the identity rather than inside it, because being on a
-network does not make somebody anybody.
+An address sits beside the identity, not inside it, because being on a network
+does not make someone anybody.
 
-You **cannot** simulate "somebody holding a share link" or "somebody with a
-reader token", and the simulator says so rather than guessing:
+You **cannot** simulate someone holding a share link or a reader token, and the
+simulator says so rather than guess:
 
 > A rule matching this URL depends on **bearer**, which no simulation can
 > establish: those credentials are stored hashed, so there is nothing to
 > present. A reader holding one may get a different answer.
 
-That message matters as much as the verdict. Without it, two denials that look
-identical mean opposite things — "your policy refuses this identity" and "this
-identity was never the one that rule is for" — and you would go looking for a
-bug in a rule that is working exactly as written.
+That message matters as much as the verdict. Without it, two identical refusals
+could mean opposite things: "your policy refuses this reader", or "this reader
+was never who that rule is for".
 
-### Things it will tell you that you may not believe
+### Results that surprise people
 
-**"This URL resolves to nothing to authorise."** Not a denial. The URL reached
-no published version, so the policy was never consulted. Editing the policy
-will not help; check the version, the language and the mount.
+- **"This URL resolves to nothing to authorise."** This is not a refusal. The
+  address reached no published version, so the policy was never asked. Check
+  the version, the language and the mount, not the policy.
+- **A member refused by your own identity-provider rule.** The most common
+  surprise. A rule that requires your identity provider on a version matches
+  **everybody**, so it decides. Your own staff, signed in to the dashboard with
+  a `members` role, did not sign in through that provider, so the rule written
+  to keep strangers out refuses them too. The simulator names the rule.
+- **A shadow rule that would have matched.** Shown below the answer. It is
+  recorded and not enforced: it shows what the policy would do if you enforced
+  the rule, which is the cheapest way to test a change.
 
-**A `members` member refused by your own IdP rule.** The commonest surprise. If
-you add a rule requiring your identity provider on a version, that rule matches
-for *everybody* — and first-match-wins means it then decides. Your own staff,
-signed in to the dashboard with a `members` role, do not carry that binding, so
-they are refused by the rule you wrote to protect the page from strangers. The
-simulator names the rule. Nothing else will.
+### What the simulator does not do
 
-**A shadow rule that would have matched.** Shown in blue, below the answer. It
-is recorded and not enforced — it is what the policy would do if you promoted
-it, which is the cheapest way to test a policy change.
-
-### What it does not do
-
-It mints nothing. No session, no grant, no cookie, and no row in the decision
-log — so it is safe to run against production in the middle of an incident,
-which is when you will want it. The only trace is one audit event recording
-that you asked, because "who can read this" is a question worth having a record
-of.
+It creates nothing: no session, no grant, no cookie, and no entry in the
+access-decision log. So it is safe to run against a live installation during an
+incident. The only trace is one audit log entry saying that you asked, because
+"who can read this?" is a question worth having a record of.
 
 ### Who can use it
 
-`project.policy.simulate`, held by installation owners and security admins,
-organisation admins and auditors, project admins and maintainers. Deliberately
-**not** by `project_writer` or `project_reader`: answering the question means
-listing the organisation's reader identities and their groups, which is a
-membership list of everybody who has ever signed in to your documentation.
+People with the `project.policy.simulate` capability: installation owners,
+security administrators and auditors, organisation administrators and auditors,
+and project administrators and maintainers. Writers and readers cannot, because
+answering the question lists every reader who has ever signed in to your
+documentation, with their groups.
 
-## The nightly linter
+## Find rule changes with the nightly linter
 
-`docup:policy:lint` runs at 03:20 UTC. You do not need to configure it.
+`docup:policy:lint` runs every night at 03:20 UTC, with nothing to set up. It
+does two things:
 
-It does two things every night, and they are different:
+1. **Checks every rule again**, against things as they are now.
+2. **Compares every rule with the night before**, and reports what changed, and
+   in which direction.
 
-1. **Re-validates every rule** against the world as it now is.
-2. **Compares every rule to last night** and tells you what changed, and in
-   which direction.
+### Why a rule that saved cleanly can stop working
 
-### Why re-validation finds things your editor cannot
-
-When you save a rule, DocUp refuses a malformed requirement, a regex path
-pattern, a tree satisfiable without any identity, and a binding named as the
-wrong kind. Every one of those checks is still true tomorrow.
-
-What is not a property of your rule is the thing it points at. Delete a binding,
-disable one, move one out of scope, or change its driver type, and the rule is
-still valid, still matches, still takes the first-match slot — and can no longer
-be satisfied by anybody. Your project refuses every reader, and the cause is in
-a different table.
+When you save a rule, DocUp refuses a malformed requirement, a regular
+expression in a path, a requirement that needs no identity, and a sign-in method
+named as the wrong kind. Those checks stay true. What can change is what the rule
+points at. Delete or disable a sign-in method, or change its type, and the rule
+still matches and still decides, but nobody can meet it. Your project then
+refuses every reader, and the cause is somewhere else.
 
 | Finding | What happened | What to do |
 |---|---|---|
-| `binding_missing` | the rule names a binding that is gone or out of scope | re-point the rule, or restore the binding |
-| `binding_not_active` | the binding exists and is not `active` | finish its verification, or re-point the rule |
-| `binding_misclassified` | the binding's driver type changed under the rule | the rule names it as the wrong kind; rewrite the leaf |
-| `requirement_unsatisfiable` | no credential could satisfy the tree at all | the above, usually |
-| `expired` | `not_after` has passed; the rule can never match again | delete it, or extend it |
-| `shadowed` | an earlier rule covers every URL this one selects | reorder, or narrow the earlier rule |
+| `binding_missing` | The rule names a sign-in method that is gone, or out of scope. | Point the rule at another, or restore it. |
+| `binding_not_active` | The sign-in method exists, but is not `active`. | Finish its verification, or point the rule at another. |
+| `binding_misclassified` | The sign-in method's type changed under the rule. | Rewrite the rule's condition for the new type. |
+| `requirement_unsatisfiable` | No credential could meet the rule's requirement. | Usually one of the three above. |
+| `expired` | The rule's `not_after` date has passed, so it never matches again. | Delete it, or extend it. |
+| `shadowed` | An earlier rule covers every address this one does. | Reorder the rules, or narrow the earlier one. |
 
-The first four and `expired` make the command **exit non-zero**, so your
-monitoring sees them without anybody reading mail. `shadowed` does not: shadow
-is often deliberate, and failing a nightly job on a configuration you chose is
-how a nightly job gets switched off.
+The first four, and `expired`, make the command exit with an error, so your
+monitoring sees them without anyone reading email. `shadowed` does not, because
+a shadowed rule is often deliberate, and a nightly job that fails on a choice you
+made is one that gets switched off.
 
-### Direction is the point
+### Which way a change goes
 
-When something changes, the project's owners get one mail, and it leads with
-the widenings:
+When something changes, the project's owners get one email, and it starts with
+the changes that widen access:
 
 > **[handbook] 1 access rule now admits more readers**
 >
@@ -155,70 +152,66 @@ the widenings:
 >
 > • rule 1 (employees read the handbook): widened
 
-The two directions are not symmetric in consequence. A rule narrowed too far
-produces a support ticket within the hour from somebody who cannot read their
-own documentation. A rule widened too far produces **nothing at all** until it
-is found by somebody who was not supposed to find it.
+A rule narrowed too far brings a complaint within the hour from someone who
+cannot read their own documentation. A rule widened too far brings **nothing**,
+until someone who was not supposed to finds it.
 
-Four edits widen access, and three of them change no requirement:
+Four kinds of edit widen access, and three of them change no requirement:
 
-- a rule's **selectors** widened — more versions, more languages, shorter path
-  prefixes
-- a rule's **requirement** weakened — most sharply, an identity leaf replaced by
-  `public`
-- a rule taken **out of shadow**, so it starts being enforced
-- a **deny** rule narrowed, which widens access by shrinking a rule
+- **A rule covers more**: more versions, more languages, or shorter path
+  prefixes.
+- **A rule asks for less**: most sharply, a sign-in condition replaced by
+  `public`.
+- **A shadow rule is enforced.**
+- **A deny rule covers less**, which widens access by shrinking a refusal.
 
-That last one reads backwards and is reported correctly: widening a deny rule's
-selectors **narrows** access, because more URLs are refused.
+The last one reads backwards, and the linter reports it correctly: a deny rule
+that covers more **narrows** access, because more addresses are refused.
 
-Where the direction cannot be established — you repointed a rule from one
-provider to another, say, so a different population can read and neither word is
-true — it says `changed` instead of guessing. An alert with the wrong label is
-read and dismissed; an honest one gets looked at.
+When the direction cannot be known, such as when you point a rule at a different
+identity provider, so a different group of people can read, the linter says
+`changed` rather than guessing.
 
-The project's owners are the default audience of `policy.reachability_changed`,
-and a subscription replaces them, as [Notifications](notifications.md)
-describes. The audit chain records every finding whoever is mailed, and
-`audit.read` reads it.
+The email goes to the project's owners unless someone subscribes to
+`policy.reachability_changed`, as [Notifications](notifications.md) describes.
+The audit log records every finding, whoever is emailed.
 
-### Reordering is an edit
+### Moving a rule is an edit
 
-Under first-match-wins, position **is** semantics. Swap two rules and you have
-changed which one decides without changing either, and the linter reports
-`moved` on both.
+The first rule that matches decides, so a rule's position is part of its
+meaning. Swap two rules and you change which one decides, without changing
+either, and the linter reports `moved` for both.
 
-### The first run says nothing
+### The first night says nothing
 
-A project's first night records a baseline and alerts about none of it.
-Otherwise you would get one mail listing every rule you have, once, and learn to
-filter the linter — and its whole value is the one night the message is
-different.
+A project's first night records where its rules stand, and reports none of it.
+Otherwise you would get one email listing every rule once, and learn to filter
+the linter, whose value is the one night its email is different.
 
-### Running it by hand
+### Run it yourself
 
-```
-php artisan docup:policy:lint --project=<uuid>
-php artisan docup:policy:lint --json
-php artisan docup:policy:lint --quiet-alerts
+```bash
+docker compose exec app php artisan docup:policy:lint --project=<project-id>
+docker compose exec app php artisan docup:policy:lint --json
+docker compose exec app php artisan docup:policy:lint --quiet-alerts
 ```
 
-`--quiet-alerts` analyses and records without mailing anybody, which is what you
-want after a planned change: it moves the baseline forward so tomorrow's mail is
-about tomorrow's edits.
+`--quiet-alerts` checks and records without emailing anyone. Use it after a
+planned change: it moves the comparison point forward, so the next email is
+about the next edit.
 
 ## Multi-factor authentication
 
-MFA is enforceable in two places, and both are needed.
+You can require two-step sign-in in two places, and they work together.
 
-**Per installation**, in the environment:
+**For the whole installation**, in `.env`:
 
-```
+```dotenv
 DOCUP_MFA_REQUIRED=true
 ```
 
-**Per organisation**, by an organisation admin, through the API. There is no
-page for it:
+**For one organisation**, by its administrator, through the API. There is no
+dashboard page for it:
 
 ```bash
 curl -X PATCH https://docs.example.com/api/v3/organisation \
@@ -227,80 +220,69 @@ curl -X PATCH https://docs.example.com/api/v3/organisation \
   -d '{"mfa_required": true}'
 ```
 
-The installation switch **dominates**: an organisation cannot opt out of what
-the installation requires. The reverse ordering would make the per-organisation
-setting a way for a tenant administrator to leave your security posture, which
-is not a setting.
+The installation's setting wins: an organisation cannot opt out of what the
+installation requires. Otherwise an organisation's administrator could leave
+your security policy.
 
-Both default to off. `MUST be enforceable` is not `MUST be enforced`, and an
-upgrade that turned this on would lock out every administrator on the
-installation — including the one who would have to turn it off.
+Both are off by default. An upgrade that turned them on would lock out every
+administrator, including the one who would have to turn it off again.
 
 ### Who it applies to
 
-Everybody holding a role **above `project_writer`**: every installation and
-organisation role, and `project_admin` and `project_maintainer`.
-`project_writer` and `project_reader` are exempt.
+Everyone with a role above `project_writer`: every installation and
+organisation role, and `project_admin` and `project_maintainer`. Writers and
+readers are not affected.
 
-`org_member` is **not** exempt, which surprises people: it carries
-`project.create`, and whoever creates a project administers it. A role that can
-manufacture administrative scope is above a writer however modest its own list
-looks.
+Organisation members are included, which surprises people. A member can create
+projects, and whoever creates a project administers it, so the role can create
+administrative reach however modest it looks.
 
-The requirement attaches to the **role**, not to the page. If you administer one
-organisation and read another, you are an administrator; you do not stop being
-one while you are looking at the other.
+The requirement follows the person's roles, not the page. Someone who
+administers one organisation and only reads another is an administrator
+everywhere.
 
 ### What a blocked person sees
 
-A redirect to **Account → Two-factor authentication**, naming the role that
-requires it. They are authorised; they have not finished setting up — so it is a
-redirect to the page that fixes it rather than a refusal they would have to ask
-you about.
+The dashboard sends them to set up two-step sign-in, naming the role that
+requires it. They are allowed in, but have not finished setting up, so DocUp
+sends them to the page that fixes it rather than refusing them. The setup page,
+the two-step sign-in steps, the password confirmation and signing out all keep
+working while they are blocked. A script gets `403` with
+`"code": "mfa_enrolment_required"` instead.
 
-The enrolment page, the two-factor endpoints, the password confirmation they
-pass through, and logout stay reachable while somebody is blocked. A gate that
-blocked the remedy would have to be removed from the database.
+[Dashboard sign-in](authentication.md#turn-on-two-step-sign-in) has the steps.
 
-A scripted client gets `403` with `"code": "mfa_enrolment_required"` instead,
-because there is nobody there to redirect.
-
-### Enrolment is a confirmed secret
-
-Scanning the QR code is not enrolment. The code has to be entered once and
-verified. Somebody who opens the enrolment page and closes the tab holds a
-secret no authenticator has, and treating that as enrolled would lock them out
-with no way back except an operator clearing a column.
-
-Recovery codes are shown **once**, on confirmation. Save them.
+Scanning the QR code does not finish the setup: the person must enter one code,
+so that DocUp knows their app works. Recovery codes are shown **once**, when the
+setup is confirmed.
 
 ## What is not here
 
-- **Passkeys.** Not shipped. The requirement reads "with passkeys where the
-  library proves production-ready", and that verification has not been done —
-  so TOTP is the only second factor, and enabling an unproven library on the
-  authentication path is not a thing to do quietly.
-- **A way to exempt one person.** There is none, deliberately: the switch is
-  per installation and per organisation and nothing finer. Break-glass
-  (§8.12.20) is not one either. It is itself behind a second factor, and what it
-  opens is a time-limited read window, not an exemption.
-- **Simulating a share link or a reader token.** The secrets are stored hashed.
-  The simulator reports what it cannot establish instead of pretending.
+- **Passkeys.** Not shipped. They wait for an assessment of the library they
+  depend on, so the authenticator app is the only second factor.
+- **A way to exempt one person.** There is none, deliberately: the requirement
+  applies to a whole installation or a whole organisation. Emergency read access
+  is not an exemption either: it needs a second factor itself, and opens a short
+  read-only window, not a way round the requirement.
+- **Simulating a share link or a reader token.** Their secrets are stored hashed,
+  so the simulator reports what it cannot establish instead.
 
-## Where the standards claim lives
+## How DocUp measures itself against a security standard
 
-This page is about proving that *your own configuration* does what you meant.
-The separate question — how DocUp itself measures against a published security
-standard — has its own page, because it has a different audience and a
-different kind of evidence:
+This page helps you prove that your own configuration does what you meant. How
+DocUp itself measures against a published security standard is a separate
+question, for a different reader.
 
-**[The ASVS 5.0.0 self-assessment](asvs.md)** takes the 269 requirements DocUp
-uses as its checklist. It gives each one a named test that CI runs, a
-compensating control stating plainly what is *not* covered, or the words "not
-met". DocUp claims no ASVS level: nobody independent has reviewed the matrix,
-and no independent penetration test has been done. It is generated from the data CI checks,
-so it cannot drift from the product, and it says in its own first paragraphs
-that its compensating controls are a maintainer's attestation rather than an
-independent review.
+[The ASVS 5.0.0 self-assessment](asvs.md) takes the 269 requirements DocUp uses
+as its checklist, and gives each one a named test that CI runs, a compensating
+control that states plainly what is not covered, or the words "not met". DocUp
+claims no ASVS level: nobody independent has reviewed the assessment, and no
+independent penetration test has been done. Its compensating controls are the
+maintainer's own statement, not an independent review.
 
-Read it if you are evaluating DocUp. Read this page if you are running it.
+## Next steps
+
+- [Who can read your documentation](access.md): the rules the simulator and the
+  linter check.
+- [Dashboard sign-in](authentication.md): set up two-step sign-in.
+- [Notifications](notifications.md): choose who hears about rule changes.

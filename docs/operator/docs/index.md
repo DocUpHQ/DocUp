@@ -62,7 +62,8 @@ off.
 - [Connect a SAML provider](saml.md): the same, for a SAML 2.0 identity
   provider.
 - [Directories and edge identity](directories.md): LDAP, client
-  certificates, and sign-in handled by a proxy in front of DocUp.
+  certificates, and sign-in handled by a proxy in front of DocUp. Not available
+  to set up in 1.0.
 - [Check your access rules](assurance.md): the policy simulator, the nightly
   policy linter and multi-factor enforcement.
 
@@ -122,9 +123,9 @@ off.
 
 ## Security and accessibility
 
-- [ASVS 5.0.0 self-assessment](asvs.md): how DocUp meets each requirement of
-  the OWASP Application Security Verification Standard, with the tests that
-  check it.
+- [ASVS 5.0.0 self-assessment](asvs.md): DocUp's own assessment against each
+  requirement of the OWASP Application Security Verification Standard, with the
+  tests that check it.
 - [Accessibility statement](accessibility.md): how accessible DocUp is, and
   how to report a problem.
 - [Accessibility conformance report](accessibility-report.md): each WCAG 2.2

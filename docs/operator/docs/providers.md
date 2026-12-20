@@ -1,241 +1,282 @@
-# Private documentation with no identity provider
+# Private documentation without an identity provider
 
-[Who may read it](access.md) describes the decision. This page describes what a
-reader can *present* to satisfy it, and all of it works on a fresh install with
-no OIDC, no SAML and no directory.
+Keep documentation private without an identity provider: with a password, a
+share link, a reader token or an IP allowlist. All four work on a new
+installation, with no OpenID Connect, no SAML and no directory.
 
-That is deliberate. A small team wanting one private guide should not have to
-stand up an identity provider first, and an installation that only offered
-enterprise single sign-on would push those teams back onto a public bucket with
-a hard-to-guess URL.
+A small team that wants one private guide should not have to set up an
+identity provider first. [Who can read your documentation](access.md)
+explains how DocUp decides; this page covers what a reader presents.
 
-## Bindings
+## Sign-in methods
 
-A **binding** is one configured way of establishing a reader. Every binding has:
+Each way a reader can prove who they are is a **binding**: one configured
+sign-in method. Every binding has:
 
-| Field | What it is |
-|---|---|
-| Scope | `installation`, `organisation` or `project` |
-| Type | the driver — `public`, `portal_session`, `password`, `shared_link`, `reader_token`, `ip_allowlist` |
-| Name | what readers see when it breaks, so make it something they can quote |
-| State | one of five; see below |
-| Shareable | whether share links may be minted against it (default **no**) |
+- **A scope**: the whole installation, one organisation, or one project.
+  DocUp 1.0 creates bindings for one project only.
+- **A type**, such as `password`, `shared_link`, `reader_token`,
+  `ip_allowlist` or `oidc`.
+- **A name**, which readers see when the binding breaks, so choose one they
+  can quote to you.
+- **A state**, from `draft` to `active`, as [Binding states](#binding-states)
+  describes.
+- **Whether it is shareable**: whether share links can be issued on it. The
+  default is no.
 
-Secrets a binding holds — a password hash, a client secret — are
-envelope-encrypted. **No API, no UI and no command returns them**, including
-redacted. `docup:auth:list` prints state, never material.
+A binding's secrets, such as a password's hash or a client secret, are
+encrypted. No API, screen or command ever returns them, even redacted.
 
-### How scope resolves
+### When a project has more than one
 
-A project is governed by the **most specific binding of each type**. An
-installation-wide `portal_session` and a project-level `password` both apply:
-the project gets both.
+A project uses the most specific binding **of each type**. If an installation
+had a sign-in method of its own, it and a project's own password would both
+apply, so the project would get both.
 
-🛑 **Of each type, not overall.** If resolution picked a single most-specific
-binding, a project adding its own password would switch off the installation's
-identity provider for its own documentation — a privilege change made by
-configuring something unrelated. So a project binding only ever shadows another
-binding **of its own type**.
+🛑 **Of each type, not overall.** If DocUp picked one most-specific binding, a
+project that added its own password would switch off the installation's
+identity provider for its documentation, without anyone deciding that. So a
+project's binding only ever replaces another binding of its own type.
 
-## The five states
+## Set up a sign-in method
 
+### In the dashboard
+
+1. Open the project in the dashboard, and select **Access**.
+2. Under **Authentication bindings**, choose a **Type**: **OIDC**,
+   **Share link**, **Reader token** or **Password**.
+3. Enter a **Name**. For a share link or reader token, select
+   **Shareable across the organisation** if other projects should use it.
+4. Select **Create binding**. The binding starts as `draft`, and the dashboard
+   shows **Binding created. It starts as a draft: verify it before readers can
+   use it.**
+5. In the binding's row, select **verifying**, then **Probe**, then
+   **Test login**. When both pass, select **active**.
+
+The dashboard's form has no field for a password, so create a password
+binding from the command line instead.
+
+### From the command line
+
+`docup:auth:create` creates a binding in `draft`. It reads each secret named
+with `--secret` from standard input, never from the command line. This creates
+a password binding for the `handbook` project:
+
+```bash
+printf '%s' "$READER_PASSWORD" | docker compose exec -T app php artisan docup:auth:create handbook password "Handbook password" --secret=password
 ```
+
+Then move the binding to `active`, using the identifier the command printed:
+
+```bash
+docker compose exec app php artisan docup:auth:transition <binding-id> verifying
+docker compose exec app php artisan docup:auth:probe <binding-id>
+printf '%s' "$READER_PASSWORD" | docker compose exec -T app php artisan docup:auth:test-login <binding-id> --as=you@example.com --password
+docker compose exec app php artisan docup:auth:transition <binding-id> active
+```
+
+## Binding states
+
+A binding moves through five states:
+
+```text
 draft → verifying → active → degraded → disabled
 ```
 
-A binding leaves `verifying` only when **both** halves are done:
+A binding leaves `verifying` only when both of these have passed:
 
-1. an automated **probe** passes — `docup:auth:probe <name>`;
-2. a human completes a **test login**.
+1. **A probe**, which checks that the sign-in method could work:
+   `docup:auth:probe`, or **Probe** in the dashboard.
+2. **A test login**, in which a person signs in through it: `docup:auth:test-login`,
+   or **Test login** in the dashboard.
 
-Neither alone is enough, and the probe cannot promote a binding on its own. A
-probe answers "could this provider work"; only a person opening the thing can
-answer "does it admit the right people". A provider configured against the wrong
-directory passes every probe.
+A probe alone is not enough, and it cannot make a binding active by itself. A
+sign-in method set up against the wrong directory passes every probe: only a
+person signing in can show that it admits the right people.
 
-### `degraded` denies, and does not fall back
+### A degraded binding refuses readers
 
-After five consecutive failed probes an `active` binding becomes `degraded`.
-A degraded binding answers readers with a **503 naming the binding**, and:
+After five probes in a row fail, an `active` binding becomes `degraded`. It
+answers readers with a `503` that names the binding, and:
 
-- it does **not** fall back to another provider;
+- it does **not** fall back to another sign-in method;
 - it does **not** fall back to public;
-- it offers the reader no way around — no "continue as guest", no `WWW-Authenticate`;
-- the page is never cached, so the outage cannot outlive itself.
+- it offers the reader no way round, such as "continue as guest";
+- the page is never cached, so the outage ends when the binding recovers.
 
-🛑 This is the behaviour operators most often expect to be different, so it is
-worth being explicit about why. Suppose a project has a working IP allowlist and
-a broken portal. "Graceful degradation" would keep serving to the office
-network — and a reader at home sees a 503 while a reader at a desk sees the
-documentation, which is a privacy posture nobody chose and nobody can
-reason about. A broken guard means the installation cannot currently tell who
-you are, and the honest answer to that is 503.
+🛑 This is the behaviour operators most often expect to be different. Suppose a
+project has a working IP allowlist and a broken password page. Falling back
+would keep serving the office network, so a reader at home gets a `503` while a
+reader in the office gets the documentation: a privacy setting nobody chose. A
+broken sign-in method means DocUp cannot tell who the reader is, and the
+honest answer is a `503`.
 
-A passing probe moves a degraded binding back to `verifying`, **not** to
-`active`. A provider that failed five times and then answered once has not been
-diagnosed.
+A passing probe moves a degraded binding back to `verifying`, not to
+`active`. A sign-in method that failed five times and then answered once has
+not been fixed.
 
-### Recovering one
-
-```bash
-docker compose exec app php artisan docup:auth:probe "the client portal"
-```
-
-Then complete a test login, and transition it to `active`. The state change is
-in the audit chain either way.
+To bring a degraded binding back, probe it, complete a test login, then move
+it to `active`. The audit log records each state change.
 
 ## What a reader can present
 
 ### A password
 
-One password, shared with whoever should read the documentation. Hashed with
-Argon2id at or above the OWASP floor (`m=19456, t=2, p=1`) — asserted by test,
-and `docup:doctor` checks the configuration.
+One password, shared with everyone who should read the documentation. DocUp
+hashes it with Argon2id, at or above the strength OWASP recommends
+(`m=19456, t=2, p=1`), and `docup:doctor` checks the setting.
 
-A reader types it once, on a page the dashboard host serves, and leaves with a
-reader session like any other. The password itself is never stored in the
-browser and never put in a URL. Each sign-in is its own session, so a second
-reader does not sign the first one out.
+A reader enters it once, on a page the dashboard host serves, and gets a reader
+session. The password is never stored in the browser and never put in an
+address. Each sign-in is a separate session, so a second reader does not sign
+the first one out.
 
-🛑 **Changing the password ends every session the old one opened.** You change a
-shared password to shut somebody out, and a session that outlived the change
+🛑 **Changing the password ends every session the old one opened.** You change
+a shared password to shut somebody out, and a session that outlived the change
 would let them stay.
 
-A password grants whatever the rule naming its binding grants — it carries no
-scope of its own.
+A password grants whatever the policy rule that names its binding grants. It
+has no scope of its own.
 
 ### A share link
 
-A secret in a URL, for sending documentation to somebody outside the
-organisation. Share links have:
+A share link is a secret in an address, for sending documentation to someone
+outside your organisation. A share link has:
 
-- a **mandatory expiry**. There is no "never expires", at the application and
-  at the database;
-- optional **version and path scope** — `/guide/` but not `/internal/`;
-- an optional **password** on top of the link;
-- an optional **use count**, enforced atomically, so a one-use link admits
-  exactly one reader even under a race;
-- a **rate limiter**, per credential and per address.
+- **An expiry date, which is required.** There is no "never expires".
+- **An optional scope** of versions and paths, such as `/guide/` and not
+  `/internal/`.
+- **An optional password**, on top of the link.
+- **An optional number of uses**, enforced so that a one-use link admits
+  exactly one reader, even when two open it at once.
+- **A rate limit**, for each link and each address.
 
-A link only works against a binding explicitly marked shareable. A binding
-nobody has considered in those terms does not acquire a credential class by
-default.
+A share link works only on a binding marked shareable, so a binding nobody
+considered in those terms cannot gain a new kind of credential by default.
 
-#### A link in a URL becomes a cookie
+To issue one in the dashboard, open the project's **Access** page. Under
+**Share links and reader tokens**, choose the **Binding**, the **Kind**, a
+**Label**, an **Expires** date and, if you want them, **Maximum uses** and a
+**Password (optional)**, then select **Issue**. Copy the link straight away:
+DocUp shows it once. From the command line, use `docup:share-links:issue`:
 
-A reader opening `https://docs.example.com/en/v1/?docup_share=…` is redirected
-to the clean URL with the secret moved into a cookie, and their own query string
-(`?highlight=…`) survives. The response is `no-store` with `no-referrer`, and
-the secret is redacted from the logs.
+```bash
+docker compose exec app php artisan docup:share-links:issue handbook <binding-id> "Contractor access" --expires="+14 days" --path=/guide/
+```
 
-That conversion happens even when the secret is invalid, because the point is
-to get it out of the URL — it just sets no cookie.
+#### The secret moves from the address into a cookie
 
-Signing out (`POST /_/auth/logout`) expires that cookie with the rest, so a
-share link does not outlive a sign-out on a shared machine. Opening the link
+A reader who opens `https://docs.example.com/en/v1/?docup_share=…` is
+redirected to the same address without the secret, which is moved into a
+cookie. Any query of their own, such as `?highlight=…`, is kept. The response is
+never cached, sends no referrer, and the secret is removed from the logs.
+
+DocUp does this even when the secret is invalid, because the aim is to get it
+out of the address. It then sets no cookie.
+
+Signing out, with `POST /_/auth/logout`, clears that cookie with the rest, so a
+share link does not outlast a sign-out on a shared computer. Opening the link
 again sets it again.
 
-#### An expired link gives a 404, not a 401
+#### An expired link gives a 404 page
 
-A share secret that does not resolve — expired, revoked, used up, or never
-real — produces the project's ordinary refusal with no challenge.
+A share link that does not work, because it expired, was revoked, was used up
+or never existed, gets the project's ordinary refusal, with no sign-in prompt.
 
-🛑 A dead link answered with "authenticate here" would tell whoever now holds it
-that the resource is real and guarded. An expired link **is** your revocation
-taking effect, so that holder is someone you have decided should not have
-access. A stop that still confirms existence is a weaker stop than you asked
-for.
+🛑 A dead link that answered "sign in here" would tell whoever holds it that the
+page is real and protected. An expired link is your revocation taking effect,
+so its holder is someone you decided should not have access.
 
-Present a **live** link with a wrong password and you do get a challenge, so the
-password page can be offered. The line is proof of the link.
+A live link with a wrong password does get a sign-in prompt, so that the
+password page can be shown. The difference is proof of the link.
 
 ### A reader token
 
-`Authorization: Bearer <token>` for a CI job, a link checker or a script.
-Version- and path-scoped like a link, optionally capped by uses, and it
-establishes **no session** — there is nowhere for a CI job to keep a cookie, so
-the token travels on every request.
+`Authorization: Bearer <token>`, for a CI job, a link checker or a script. A
+reader token has a version and path scope, like a share link, and an optional
+number of uses. It creates **no session**: a CI job has nowhere to keep a
+cookie, so the token is sent with every request.
 
-🛑 DocUp reads RFC 6750 `Bearer` only. Read the Docs' `Authorization: Token <T>`
-and the token-as-Basic-username form are **not** supported, and this is a
-documented incompatibility rather than an omission: a parser that accepts
-several shapes is a parser whose shape an attacker chooses. Anything that is not
-exactly one `Bearer` token is nothing at all — not an error.
+Issue one as you would a share link: choose **Reader token** as the **Kind** in
+the dashboard, or add `--reader-token` to `docup:share-links:issue`.
+
+🛑 DocUp accepts the `Bearer` form only. Read the Docs' `Authorization: Token
+<T>` form, and a token sent as a Basic username, are **not** supported. A
+parser that accepts several forms is one whose form an attacker can choose.
+Anything other than exactly one `Bearer` token counts as no token at all.
 
 ### An IP allowlist
 
-CIDR ranges, v4 and v6, compared on packed bytes.
+A list of address ranges, IPv4 and IPv6, in CIDR form.
 
-🛑 **An allowlist is a gate, never an identity.** Satisfying one leaves a reader
-at `public`: it narrows *where* a reader may be, and says nothing about *who*
-they are. A rule that rests on an allowlist alone therefore authenticates
-nobody, and DocUp **refuses to save one** unless the project has explicitly
-enabled network-only access, which is flagged weak and audited.
+🛑 **An allowlist is a gate, never an identity.** It narrows where a reader can
+be, and says nothing about who they are, so a reader who passes it is still
+the public. DocUp refuses a rule that rests on an allowlist alone, unless the
+project has explicitly allowed access by network alone, which is marked as weak
+and recorded in the audit log.
 
-The shape worth watching for is "from the office **or** signed in", which is an
-operator writing what reads as an extra condition and means "from the office".
+Watch for the rule that reads "from the office **or** signed in". It reads as
+an extra condition, and means "from the office".
 
-A v6 address never matches a v4 range and vice versa, including the
-IPv4-mapped form `::ffff:10.0.0.1` — so an allowlist written in dotted quads
-cannot be satisfied from a family you did not enter.
+An IPv6 address never matches an IPv4 range, and the other way round, including
+the IPv4-mapped form `::ffff:10.0.0.1`. An allowlist written in IPv4 cannot be
+met from IPv6.
 
-## Scope is a narrowing, not a grant
+## A credential narrows, never widens
 
-Two bounds apply to every credential, and both have to permit the request:
+Two limits apply to every credential, and both must allow the request:
 
-1. the **rule's** — which versions and paths the policy rule admits;
-2. the **credential's** — which versions and paths this particular link or
-   token carries.
+1. **The rule's**: the versions and paths the policy rule admits.
+2. **The credential's**: the versions and paths this link or token carries.
 
-A link issued for `/guide/` inside a rule admitting every path is still refused
-on `/internal/`. A credential can only ever narrow what a rule already allowed.
+A link issued for `/guide/`, under a rule that admits every path, is still
+refused on `/internal/`. A credential can only narrow what a rule already
+allows.
 
-🛑 And a rule may name a **specific binding**, so a reader holding both a share
-link and a session is judged on the leaf that actually satisfied the rule, not
-on the strongest thing they happen to hold.
+🛑 A rule can also name a particular binding. A reader who holds both a share
+link and a session is judged on the credential that met the rule, not on the
+strongest one they hold.
 
-## Seeing what is configured
+## See what is configured
 
 ```bash
 docker compose exec app php artisan docup:auth:list
 ```
 
-Every binding, its scope, its type, its state, whether its probe passed and
-whether a human has completed a test login. `--project <slug>` narrows to the
-bindings in scope **for** that project, which includes the installation and
-organisation bindings governing it — not only the ones scoped to it.
+`docup:auth:list` shows every binding, with its scope, type and state, whether
+its probe passed, and whether someone has completed a test login. Add
+`--project` with a project's slug to see the bindings that apply to that
+project, including the installation's and the organisation's.
 
-🛑 It also carries two warnings. A project's **Access** page shows both for that
-project; this is where you see them for the whole installation:
+It also shows two warnings. A project's **Access** page shows both for that
+project, and `docup:auth:list` shows them for the whole installation:
 
-- **a degraded binding**, which is answering readers with a 503 right now;
-- **a reader policy with no rules**, which denies every reader. The denial is
-  structural: a policy's default effect is `deny` and cannot be anything else.
+- **A degraded binding**, which is answering readers with a `503` right now.
+- **A reader policy with no rules**, which refuses every reader.
 
-`--check` exits non-zero when either is true, which makes it usable from
-monitoring. `--json` gives the same thing machine-readably.
+`--check` exits with an error when either is true, so you can use it from
+monitoring:
 
 ```bash
 docker compose exec app php artisan docup:auth:list --check
 ```
 
-## Deleting things
+## Delete a sign-in method
 
-A binding a policy rule names **cannot be deleted**. Remove the rule first.
-Disabling the binding is the way to take it out of service while keeping the
-rule, and `disabled` denies exactly like `degraded` without claiming an outage.
+DocUp does not delete a binding that a policy rule names: remove the rule
+first. To take a binding out of service and keep the rule, move it to
+`disabled`, which refuses readers like `degraded` without reporting an outage.
 
-Expired credentials are swept thirty days after they expire, by the scheduled
-`docup:readers:maintain`. The delay is so you can still answer "who had access
-to this, and when did it lapse" — the audit chain holds the issue and the
-revoke, but not the scope.
+The scheduled `docup:readers:maintain` job removes expired credentials 30 days
+after they expire. Until then, you can still answer "who had access to this,
+and when did it end?": the audit log records when a credential was issued and
+revoked, but not its scope.
 
-## What is not here
+## Next steps
 
-Identity providers have their own pages: [Connecting an IdP](oidc.md),
-[Connecting SAML](saml.md) and, for LDAP,
-[Enterprise directories](directories.md). They change nothing on this page: a project with a
-password binding and an installation with an identity provider have both,
-because §8.12.3 resolves the most specific binding **of each type**. A project
-that brings its own `oidc` does not shadow the installation's `password`, and
-nor does the reverse.
+- [Who can read your documentation](access.md): write the policy rules that
+  name these sign-in methods.
+- [Connect an OpenID Connect provider](oidc.md): sign readers in with your
+  organisation's accounts.
+- [Check your access rules](assurance.md): test a rule as a particular reader
+  before you rely on it.
