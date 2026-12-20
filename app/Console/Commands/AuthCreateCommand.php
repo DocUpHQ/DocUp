@@ -43,7 +43,7 @@ final class AuthCreateCommand extends Command
         {--as= : The e-mail of the operator to record as the actor}
         {--json : Machine-readable output}';
 
-    protected $description = 'Create an authentication binding for a project, in draft (§8.12.2)';
+    protected $description = 'Create an authentication binding for a project, in draft';
 
     /** Create an authentication binding for a project, in draft (§8.12.2). */
     public function handle(Bindings $bindings, OrganisationContext $context): int

@@ -42,7 +42,7 @@ final class BrandingReferenceCommand extends Command
     protected $signature = 'docup:branding-reference
         {--check : Fail instead of writing when the committed files are out of date}';
 
-    protected $description = 'Generate §8.14.14’s api_only reference payload and its rendered chrome';
+    protected $description = 'Generate the api_only reference payload and its rendered chrome';
 
     /** Generate §8.14.14's api_only reference payload and its rendered chrome. */
     public function handle(): int

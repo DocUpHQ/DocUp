@@ -38,7 +38,7 @@ final class TokensCreateCommand extends Command
         {--expires= : When it stops working (any date PHP understands)}
         {--json : Machine-readable output}';
 
-    protected $description = 'Mint an API token for a person, printing it once (§8.13.6)';
+    protected $description = 'Mint an API token for a person, printing it once';
 
     /** Mint an API token for a person, printing it once (§8.13.6). */
     public function handle(ApiTokens $tokens, OrganisationContext $context): int

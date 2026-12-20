@@ -69,7 +69,7 @@ final class ImportRtdCommand extends Command
         {--commit : Actually write. Without it nothing is kept}
         {--json : Machine-readable output}';
 
-    protected $description = 'Import a Read the Docs project, keeping its URLs (SPEC 8.21.1)';
+    protected $description = 'Import a Read the Docs project, keeping its URLs';
 
     /** Import a Read the Docs project, keeping its URLs (§8.21.1). */
     public function handle(OrganisationContext $context, RtdImporter $importer): int

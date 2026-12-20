@@ -28,7 +28,7 @@ use Tests\TestCase;
  */
 final class LogInventoryPageTest extends TestCase
 {
-    private const string PAGE = 'docs/operator/docs/operations.md';
+    private const string PAGE = 'docs/operator/docs/monitoring.md';
 
     /**
      * Every store the application writes a log to is in the inventory.

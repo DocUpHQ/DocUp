@@ -37,7 +37,7 @@ final class AnalyticsRetentionCommand extends Command
     protected $signature = 'docup:analytics-retention
         {--json : Machine-readable output}';
 
-    protected $description = 'Purge expired analytics rollups and destroy rotated visitor salts (§8.17.3, §8.17.4)';
+    protected $description = 'Purge expired analytics rollups and destroy rotated visitor salts';
 
     /** Purge expired analytics rollups and destroy rotated visitor salts (§8.17.3, §8.17.4). */
     public function handle(AnalyticsRetention $retention): int
@@ -63,7 +63,7 @@ final class AnalyticsRetentionCommand extends Command
         }
 
         $this->line(sprintf(
-            '  retention %d days%s, UTC day boundary (§8.17.4)',
+            '  retention %d days%s, UTC day boundary',
             $result['retention_days'],
             $result['clamped'] ? ' (CLAMPED — see below)' : '',
         ));
@@ -76,7 +76,7 @@ final class AnalyticsRetentionCommand extends Command
          * omitted when the number is zero.
          */
         $this->line(sprintf(
-            '  %d rotated visitor salt(s) DESTROYED, not archived (§8.17.3)',
+            '  %d rotated visitor salt(s) DESTROYED, not archived',
             $result['salts_destroyed'],
         ));
 
@@ -93,7 +93,7 @@ final class AnalyticsRetentionCommand extends Command
              * the number they will put in a privacy notice.
              */
             $this->components->warn(sprintf(
-                'DOCUP_ANALYTICS_RETENTION_DAYS is outside §20.3 bounds (%d–%d); %d days is in force.',
+                'DOCUP_ANALYTICS_RETENTION_DAYS is outside its bounds (%d–%d); %d days is in force.',
                 AnalyticsRetention::MIN_DAYS,
                 AnalyticsRetention::MAX_DAYS,
                 $result['retention_days'],

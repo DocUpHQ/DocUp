@@ -13,3 +13,10 @@ nav:
 # page URL looks like — and under `use_directory_urls: true` they would not:
 # the declared `installing.html` would name a file MkDocs never wrote.
 use_directory_urls: false
+
+# Notes and warnings are written as `!!!` admonitions, which Python-Markdown
+# renders only with this extension; without it they reach the reader as
+# literal exclamation marks.
+markdown_extensions:
+  - admonition
+  - tables

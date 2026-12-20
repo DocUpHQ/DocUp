@@ -21,7 +21,7 @@ final class DevelopmentServicesCommand extends Command
 {
     protected $signature = 'docup:development-services';
 
-    protected $description = 'Look for MailPit and phpMyAdmin, which production refuses to serve beside (SPEC 8.1.3)';
+    protected $description = 'Look for MailPit and phpMyAdmin, which production refuses to serve beside';
 
     /** Look once, and keep what was found. */
     public function handle(DevelopmentServices $services): int

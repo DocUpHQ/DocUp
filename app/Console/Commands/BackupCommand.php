@@ -35,7 +35,7 @@ final class BackupCommand extends Command
         {--skip-table=* : Omit a table from the dump; every omission is recorded in the manifest}
         {--json : Machine-readable output}';
 
-    protected $description = 'Write the SPEC 15.2 backup set: artifacts, then the database, with a manifest';
+    protected $description = 'Write a backup: artifacts, then the database, with a manifest';
 
     /** Write the §15.2 backup set: artifacts, then the database, with a manifest. */
     public function handle(Backup $backup): int

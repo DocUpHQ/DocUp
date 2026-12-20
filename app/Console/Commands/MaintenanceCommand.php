@@ -27,7 +27,7 @@ final class MaintenanceCommand extends Command
         {--retry-after= : Seconds, sent as the Retry-After header}
         {--json : Machine-readable output}';
 
-    protected $description = 'Take the dashboard down while documentation keeps serving (SPEC 15.3)';
+    protected $description = 'Take the dashboard down while documentation keeps serving';
 
     /** Take the dashboard down while documentation keeps serving (§15.3). */
     public function handle(MaintenanceMode $maintenance): int

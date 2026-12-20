@@ -1,42 +1,90 @@
-# Roles and what they allow
+# Roles and capabilities
 
-This page is the whole map of what each dashboard role may do. It covers
-people who **administer** DocUp. Who may **read** a documentation page is a
-different question, decided by a different function, with its own page:
-[Who may read it](access.md).
+What each dashboard role lets a person do, and how to give someone a role. This
+page is about the people who run DocUp and its projects. Who can **read** a
+page of documentation is decided separately: see [Who can read your
+documentation](access.md).
 
-## How it works
+## How roles work
 
-DocUp has ten fixed roles. Each holds a fixed set of **capabilities**: named
-strings such as `project.version.publish`. You cannot define a new role, and a
-role's capabilities change only with a release of DocUp (§12.2). An API
-token carries capabilities chosen when it is minted, and minting refuses any
-its holder does not have. No token may carry an installation-administrative
-capability at all (§8.13.6).
+DocUp has ten fixed roles. Each role holds a fixed set of **capabilities**:
+named permissions, such as `project.version.publish`. You cannot create a role,
+and a role's capabilities change only with a new release of DocUp.
 
-A role is assigned at one scope: the installation, an organisation or a
-project. A project role reaches only that project. An organisation role
-reaches every project in the organisation, unless a project has opted out of
-inheritance (`project.inheritance.override`).
+- **A role applies at one level**: the installation, an organisation or a
+  project. A project role reaches only that project. An organisation role
+  reaches every project in the organisation, unless a project has stopped
+  inheriting organisation roles.
+- **A person can hold several roles.** Each role gives what it says, and
+  nothing more.
+- **An API token carries capabilities, not roles.** A token gets the
+  capabilities chosen when it is created, and never one its creator does not
+  hold. No token can carry a capability that administers the whole
+  installation.
 
-Two capabilities are deliberately kept out of the installation owner's role:
-`installation.idp.manage` and `installation.audit.export`. The installation
-security admin holds them instead, so that one account cannot both repoint the
-identity provider and export the record of having done so (§8.13.2). On a
-one-person installation the same person holds both roles, which is allowed.
+## The roles
 
-The security admin exports the log from **Audit export**, linked from the
-dashboard's first page. A worker writes the file, and a mail says when it is
-ready to download. The file is deleted after two days
-(`DOCUP_AUDIT_EXPORT_RETENTION_DAYS`). Asking for an export and downloading it
-are both recorded in the log itself.
+Three roles apply to the whole installation:
 
-## The matrix
+| Role | What it is for |
+|---|---|
+| Installation owner (`installation_owner`) | Runs the installation: organisations, settings and health. Can open emergency read access to a project. |
+| Security administrator (`installation_security_admin`) | Manages identity providers and exports the audit log, which the owner cannot do. |
+| Installation auditor (`installation_auditor`) | Looks across the installation without changing it. |
 
-This table is generated from the code that enforces it, by
-`php artisan docup:docs:render`. If it disagrees with what DocUp does, DocUp
-is right and the page is out of date, and the build fails until it is
-rendered again.
+The other seven apply to an organisation or a project:
+
+| Role | What it is for |
+|---|---|
+| Administrator | Runs the organisation: invites and removes people, gives roles, and manages projects, repositories, domains, teams, webhooks and API tokens. Reads the audit log. |
+| Member | Sees the organisation and its projects, and can create new projects. |
+| Auditor | Looks without changing: sees every project, reads the audit log, and can test who can read what. |
+| Project administrator | Runs one project: its settings, who can read it, roles on it, publishing and rolling back versions, and its API tokens. |
+| Maintainer | Looks after one project: changes its settings, publishes versions and rolls them back. |
+| Writer | Publishes new versions of one project. |
+| Reader | Sees one project in the dashboard, and reads it when it is private. |
+
+The dashboard's **Members** page shows the same descriptions: select **What can
+each role do?**
+
+## Give someone a role
+
+To give a role to someone who already has an account in the organisation:
+
+1. In the dashboard's sidebar, select **Members**.
+2. Under **Give somebody a role**, choose the **Person** and the **Role**. For a
+   project role, choose the **Project** too.
+3. Select **Give role**. The dashboard shows **Role given.**
+
+To bring in someone new, use **Invite somebody** on the same page. Enter their
+**Email address**, choose their role, and select **Create invitation**. DocUp
+gives you a link to send them. It works once, for that address, for 14 days,
+and DocUp shows it only once.
+
+To take a role away, select **Remove** beside it. The person loses what the role
+gave them at once. DocUp refuses to remove an organisation's last
+administrator, or the installation's last owner: give the role to someone else
+first.
+
+## The security administrator
+
+Two capabilities are kept out of the installation owner's role:
+`installation.idp.manage` and `installation.audit.export`. The installation's
+security administrator holds them instead, so that one account cannot both
+change the identity provider and export the record of having done so. On an
+installation run by one person, that person can hold both roles.
+
+The security administrator exports the audit log from **Installation** >
+**Audit export** in the dashboard. A background worker writes the file, and
+an email says when it is ready to download, if the installation can send email.
+DocUp deletes the file after two days, or after
+`DOCUP_AUDIT_EXPORT_RETENTION_DAYS`. The audit log records both the request and
+the download. [The audit log](audit.md) explains what it contains.
+
+## Every capability
+
+This table is generated from the code that enforces it, so it cannot disagree
+with what DocUp does.
 
 <!-- BEGIN GENERATED: capability-matrix -->
 
@@ -45,8 +93,8 @@ rendered again.
 | `installation.settings.update` | Change installation-wide settings. | `installation_owner` |
 | `installation.user.manage` | Create, suspend and delete user accounts. | `installation_owner` |
 | `installation.organisation.create` | Create organisations. | `installation_owner` |
-| `installation.idp.manage` | Configure identity providers. Held apart from the owner role (§8.13.2). | `installation_security_admin` |
-| `installation.audit.export` | Export the audit log. Held apart from the owner role (§8.13.2). | `installation_security_admin` |
+| `installation.idp.manage` | Configure identity providers. Held apart from the owner role. | `installation_security_admin` |
+| `installation.audit.export` | Export the audit log. Held apart from the owner role. | `installation_security_admin` |
 | `organisation.view` | View an organisation and its projects. | `installation_owner`, `installation_security_admin`, `installation_auditor`, `org_admin`, `org_member`, `org_auditor` |
 | `organisation.update` | Change organisation settings. | `installation_owner`, `org_admin` |
 | `organisation.delete` | Delete an organisation. | `installation_owner`, `org_admin` |
@@ -54,31 +102,31 @@ rendered again.
 | `organisation.member.remove` | Remove members from an organisation. | `installation_owner`, `org_admin` |
 | `organisation.role.assign` | Assign organisation-scoped roles. | `installation_owner`, `org_admin` |
 | `organisation.team.manage` | Create teams and manage their membership. | `installation_owner`, `org_admin` |
-| `organisation.repository.manage` | Connect and disconnect source repositories (§8.3). | `installation_owner`, `org_admin` |
-| `organisation.component.manage` | Register components, attach their sources and set the §8.7.7 access ceiling. | `installation_owner`, `org_admin` |
-| `organisation.domain.manage` | Add, prove, mount and release custom domains (§8.10). | `installation_owner`, `org_admin` |
-| `organisation.collection.manage` | Create collections and decide which projects they present (§8.2.5, §8.2.6). | `installation_owner`, `org_admin` |
-| `organisation.webhook.manage` | Register outgoing webhook endpoints, rotate their secrets and replay deliveries (§8.19.4). | `installation_owner`, `org_admin` |
+| `organisation.repository.manage` | Connect and disconnect source repositories. | `installation_owner`, `org_admin` |
+| `organisation.component.manage` | Register components, attach their sources and set the minimum access each one requires. | `installation_owner`, `org_admin` |
+| `organisation.domain.manage` | Add, prove, mount and release custom domains. | `installation_owner`, `org_admin` |
+| `organisation.collection.manage` | Create collections and decide which projects they present. | `installation_owner`, `org_admin` |
+| `organisation.webhook.manage` | Register outgoing webhook endpoints, rotate their secrets and replay deliveries. | `installation_owner`, `org_admin` |
 | `project.view` | View a project in the dashboard. | `installation_owner`, `installation_security_admin`, `installation_auditor`, `org_admin`, `org_member`, `org_auditor`, `project_admin`, `project_maintainer`, `project_writer`, `project_reader` |
 | `project.create` | Create projects within an organisation. | `installation_owner`, `org_admin`, `org_member` |
 | `project.update` | Change project settings other than visibility. | `installation_owner`, `org_admin`, `project_admin`, `project_maintainer` |
 | `project.delete` | Delete a project. | `installation_owner`, `org_admin`, `project_admin` |
 | `project.role.assign` | Assign project-scoped roles. | `installation_owner`, `org_admin`, `project_admin` |
-| `project.visibility.update` | Change who may read a project (§8.2.10 kill switch). | `installation_owner`, `org_admin`, `project_admin` |
-| `project.policy.simulate` | Prove what any identity may read, with the policy simulator (§8.12.25). | `installation_owner`, `installation_security_admin`, `installation_auditor`, `org_admin`, `org_auditor`, `project_admin`, `project_maintainer` |
-| `project.inheritance.override` | Opt a project out of organisation role inheritance (§8.2.9). | `installation_owner`, `org_admin` |
+| `project.visibility.update` | Change who can read a project. | `installation_owner`, `org_admin`, `project_admin` |
+| `project.policy.simulate` | Prove what any identity may read, with the policy simulator. | `installation_owner`, `installation_security_admin`, `installation_auditor`, `org_admin`, `org_auditor`, `project_admin`, `project_maintainer` |
+| `project.inheritance.override` | Opt a project out of organisation role inheritance. | `installation_owner`, `org_admin` |
 | `project.version.publish` | Publish an artifact tree to a project version. | `installation_owner`, `org_admin`, `project_admin`, `project_maintainer`, `project_writer` |
-| `project.version.rollback` | Roll a version back to an earlier revision, pinning it (§8.8.5). | `installation_owner`, `org_admin`, `project_admin`, `project_maintainer` |
+| `project.version.rollback` | Roll a version back to an earlier revision, pinning it. | `installation_owner`, `org_admin`, `project_admin`, `project_maintainer` |
 | `audit.read` | Read the audit log. | `installation_owner`, `installation_security_admin`, `installation_auditor`, `org_admin`, `org_auditor`, `project_admin` |
 | `token.mint` | Mint dashboard API tokens. | `installation_owner`, `org_admin`, `project_admin` |
 | `token.revoke` | Revoke dashboard API tokens. | `installation_owner`, `installation_security_admin`, `org_admin`, `project_admin` |
 
 <!-- END GENERATED: capability-matrix -->
 
-## Related
+## Next steps
 
-- [Who may read it](access.md): reader access, decided by one function.
-- [Signing in to the dashboard](authentication.md): how a person proves who
-  they are before any of this applies.
-- [Command line](cli.md): the operator's commands, which run on the host and
-  are not governed by these roles.
+- [Dashboard sign-in](authentication.md): how a person proves who they are.
+- [Check your access rules](assurance.md): require two-step sign-in for
+  administrative roles.
+- [Command line](cli.md): the commands an operator runs on the server, which
+  these roles do not govern.

@@ -53,7 +53,7 @@ final class ReingestChromeCommand extends Command
         {--project= : Limit to one project, by slug or UUID}
         {--limit=0 : Stop after this many versions (0 means no limit)}';
 
-    protected $description = 'Re-apply §8.15.1’s chrome tags to artifacts stamped with an older injector (§8.15.4)';
+    protected $description = 'Re-apply the reader chrome to artifacts stamped with an older injector';
 
     /** Re-apply §8.15.1's chrome tags to artifacts stamped with an older injector (§8.15.4). */
     public function handle(ChromeReingest $reingest): int

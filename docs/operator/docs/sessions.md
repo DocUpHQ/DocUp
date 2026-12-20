@@ -1,159 +1,151 @@
 # Sessions
 
-Two populations, two session systems, and they never mix. §8.12.1 keeps
-`users` and `reader_identities` physically disjoint, so a dashboard session and
-a documentation-reader session share no table, no cookie and no lifetime.
+How long people stay signed in, when DocUp asks for a password again, and how
+a session ends. DocUp keeps two kinds of session completely apart: one for the
+people who use the dashboard, and one for the readers of private
+documentation. They share no table, no cookie and no lifetime.
 
-This page states the figures, because an auditor asking "what is your session
-lifetime?" should be able to read the answer rather than infer it from
-behaviour — and because a figure written down is a figure a test can check
-against the code. Every number here is asserted against the constant that
-enforces it.
+Every figure on this page is checked by a test against the code that enforces
+it.
 
 ## Dashboard sessions
 
-The people who log in to build and configure things.
-
-| | |
+| Setting | Value |
 |---|---|
 | Idle timeout | **15 minutes** |
 | Absolute lifetime | **12 hours** |
-| Cookie | `__Host-` prefixed, `Secure`, `HttpOnly`, `SameSite=Lax` |
-| Identifier | regenerated on authentication and on any privilege change |
-| Permission epoch | compared on **every** request |
-| Re-authentication for sensitive changes | **5 minutes** |
-| Re-authentication otherwise | **15 minutes** |
+| Password again, for a sensitive change | Within **5 minutes** |
+| Password again, otherwise | Within **15 minutes** |
+| Cookie | `__Host-` prefixed, `Secure`, `HttpOnly` and `SameSite=Lax` |
+| Session identifier | Replaced at sign-in, and whenever a person's permissions change |
+| Permission check | On **every** request |
 
-The two limits are separate controls and both are enforced. The idle timeout is
-what an active user renews by working; the absolute lifetime is not renewable,
-so a session a user never signs out of still ends after twelve hours. A stolen
-session cookie therefore has a bounded life even if the thief keeps it warm,
-which is the reason the absolute ceiling exists at all.
+The two limits are separate, and DocUp enforces both. Working renews the idle
+timeout. Nothing renews the absolute lifetime, so a session that nobody signs out
+of still ends after twelve hours. A stolen session cookie therefore stops
+working within twelve hours, even if the thief keeps using it.
 
-Two minutes before the idle limit the dashboard asks whether you are still
-there, and one key press or click keeps you signed in. What you had typed stays
-on the page either way.
+Two minutes before the idle timeout, the dashboard asks whether you are still
+there. One key press or click keeps you signed in, and whatever you had typed
+stays on the page either way.
 
-Ten minutes before the twelve-hour limit the dashboard says so once, with the
-time left, so that work can be saved. Nothing on the page extends that limit;
-signing out and in again starts a new session.
+Ten minutes before the twelve hours are up, the dashboard says so once, so that
+you can save your work. Nothing extends that limit: signing out and in again
+starts a new session.
 
-### Why the idle limit is not the cookie's lifetime
+### Change the idle timeout
 
-Laravel's `session.lifetime` is an idle timeout and every request renews it.
-Setting it to 15 minutes would discard the `authenticated_at` stamp the
-absolute limit is measured from, so DocUp keeps the store's lifetime longer and
-enforces both limits itself. `SESSION_LIFETIME` is therefore not the number to
-change if you want a different idle timeout — it is the store's retention.
+Laravel's `session.lifetime` setting renews with every request. So DocUp
+enforces both limits itself, and keeps the store's own lifetime longer.
+`SESSION_LIFETIME` is how long the store keeps a session, not the idle timeout,
+so changing it does not change when people are signed out.
 
-### Step-up re-authentication
+### When DocUp asks for the password again
 
-§8.13.5 requires a password confirmation within five minutes before changing
-any of six things:
+DocUp asks for your password again, if you have not entered it in the last five
+minutes, before you change any of these six things:
 
-- authentication providers
-- custom domains
-- project or version visibility
-- share grants
-- API token minting
-- audit export
+- identity providers;
+- custom domains;
+- the visibility of a project or a version;
+- share links and other access grants;
+- API tokens, when you create one;
+- audit exports.
 
-Anything else takes the ordinary fifteen minutes. The list is in the code as
-six entries, one per area, and a test enumerates the requirement's six areas
-rather than the code's list — so an area added to the requirement fails a test
-instead of being noticed later.
+Anything else asks again only after fifteen minutes. A test checks the list of
+six against the requirement, so that a new sensitive area cannot be missed.
 
-The API has no step-up and that is deliberate, not an omission: every `/api/v3`
-route is authenticated by a bearer token, and a token has no session to
-re-authenticate. The API's equivalent control is the mint-time capability
-clamp — no token may hold installation-scope administrative capability, checked
-when the token is created.
+The API never asks for a password again: every `/api/v3` request carries a
+token, and a token has no session. The API's equivalent safeguard is that no
+token can hold a capability that administers the whole installation.
 
 ## Reader sessions
 
-The people who read private documentation. A different system, with figures of
-its own.
-
-| | |
+| Setting | Value |
 |---|---|
 | Idle timeout | **8 hours** |
 | Absolute lifetime | **24 hours** |
-| Handoff code | **30 seconds**, single use |
-| Handoff grant | **10 minutes** maximum, single use, single domain |
-| Cross-domain state cookie | **5 minutes** |
+| Sign-in code | **30 seconds**, used once |
+| Grant | At most 10 minutes, used once, for one domain |
+| Cookie that links a domain to the dashboard | **5 minutes** |
 
-A reader signs in once and reads every project they are entitled to, across
-every custom domain, without signing in again — which is why the handoff
-exists. The grant that carries a session from the dashboard origin to a custom
-domain is minted for one domain, expires inside ten minutes, is refused on any
-other domain, and cannot be redeemed twice.
+A reader signs in once, then reads every project they are allowed to, on every
+custom domain, without signing in again. The grant that carries their session
+from the dashboard to a custom domain is made for one domain, lasts at most ten
+minutes, is refused on any other domain, and cannot be used twice. [Who can read
+your documentation](access.md#how-readers-sign-in) describes the steps.
+
+DocUp does not send a reader back to their identity provider on a fixed
+schedule. The reader session's own limits apply, so a reader signs in through
+the provider at least once a day. If your provider requires people to sign in
+more often than that, enforce it at the provider: DocUp does not shorten its
+own sessions to match.
 
 ## How many sessions at once
 
-**Unlimited, deliberately.** DocUp does not cap concurrent sessions for an
-account, and does not sign one device out when another signs in.
+**Unlimited, deliberately.** DocUp does not limit how many sessions one account
+can have, and does not sign one device out when another signs in.
 
-The reason is that the cap would not buy what it appears to buy. A limit on
-parallel sessions is a control against credential sharing, and a documentation
-portal's realistic failure modes are a stolen cookie and a departed employee —
-neither of which a session count prevents, and both of which the controls below
-do address. What a cap would reliably produce is an operator locked out of
-their own installation mid-incident because a forgotten tab holds the last
-slot.
+A limit on sessions guards against sharing a password. The real risks for a
+documentation portal are a stolen cookie and a person who has left, and a
+session count prevents neither. What a limit would cause is an operator
+locked out of their own installation during an incident, because a forgotten
+tab holds the last place.
 
-What matters is that any session can be **ended**, immediately:
+## How a session ends
 
-| To end | Use |
+Any session can be ended. These are the ways DocUp 1.0 offers:
+
+| To end | What to do |
 |---|---|
-| One reader's sessions everywhere | revoke the reader identity |
-| Every reader session on a project | revoke by project |
-| One reader session | sign out, or revoke it |
-| Every session's authorisation | bump the authorisation epoch |
+| A reader's own session | The reader signs out, with `POST /_/auth/logout`. |
+| Every session that a shared password opened | Change the password. |
+| A reader's sessions, when they leave | Remove them at your identity provider. DocUp revokes the reader identity when it next checks the provider. |
+| Every reader's access to a project, at once | Change a policy rule or the project's visibility, to bump the authorisation epoch. |
+| Your own other dashboard sessions | Change your password. |
 
-An epoch bump is the blunt instrument and the fast one: the epoch is compared
-on every request, so raising it stops service on the **next** request for
-everyone it applies to, with no sweep to wait for and no cache to expire. A
-policy write and a visibility change both bump it automatically.
+Bumping the authorisation epoch is the fast way: DocUp checks it on every
+request, so it takes effect on the **next** request for everyone it applies to.
+Changing a policy or a visibility bumps it by itself. The readers it affects
+are not signed out: DocUp decides their access again on their next request.
 
-## Federated sign-in, and what deprovisioning really costs
+DocUp can also revoke the reader identity, or revoke by project, but in 1.0
+those happen only as part of the actions in the table. There is no command or
+page that does either on its own.
 
-When a reader signs in through your identity provider — OIDC, SAML or a
-directory — DocUp holds a session of its own afterwards. That session does not
-disappear the moment you disable the account at the provider, and no product
-that keeps a session can honestly claim otherwise.
+## How fast removing a reader takes effect
 
-The latency is the sum of three things, and it is stated here rather than
-rounded down to "immediately":
+When a reader signs in through an identity provider, DocUp holds a session of its
+own afterwards. That session does not end the moment you disable the account at
+the provider, and no product that keeps a session can honestly say otherwise.
 
-1. **The epoch bump.** Deprovisioning bumps the authorisation epoch, which
-   takes effect on the next request.
-2. **The grant TTL.** A handoff grant already minted stays valid for up to ten
-   minutes.
-3. **The refresh-session ceiling.** A session is re-checked against the
-   provider on its own schedule rather than on every request.
+The delay is the sum of three things:
 
-So the honest worst case is the grant TTL plus the re-check interval, not zero.
-If you need a hard zero, revoke the reader identity in DocUp as part of your
-offboarding, which ends every session it holds at once rather than waiting for
-the provider to be consulted.
+1. **The epoch bump.** Removing a reader bumps the epoch, which takes effect on
+   their next request.
+2. **The grant TTL.** A grant already made stays valid for up to ten minutes.
+3. **The refresh-session ceiling.** DocUp checks a session against the provider
+   on its own schedule, not on every request.
 
-### Re-authentication against the provider
+So the worst case is the grant's lifetime plus the time until DocUp next checks
+the provider, not zero. To end a departing reader's access sooner, also change
+the project's policy so that it no longer admits them.
 
-DocUp does not force a reader back to the identity provider on a fixed
-interval. The session's own 8-hour idle and 24-hour absolute limits apply, so a
-reader returns to the provider at least once a day. Where your provider
-enforces a shorter maximum authentication age, set the reader session limits
-below it rather than relying on the provider to intervene — DocUp will not
-shorten its own session because a provider would have.
+## What DocUp does not offer
 
-## What we have not built
+- **No "sign out everywhere" button for dashboard users.** Changing your
+  password ends your other sessions, each on its next request, without asking
+  first. Otherwise they end at the idle timeout or the absolute lifetime.
+- **No session list in the dashboard.** A person cannot see their own sessions
+  and end one of them. ASVS V7.5.2 asks for this, and DocUp does not have it. The
+  short absolute lifetime and the epoch bump stand in for it, and the [ASVS
+  self-assessment](asvs.md) records it as a gap rather than arguing it away.
 
-- **No "sign out everywhere" button for dashboard users.** The revocation paths
-  above cover reader identities. A dashboard user who changes their password
-  ends their other sessions, each on its next request, and is not asked first.
-  Otherwise those end at the idle or the absolute limit.
-- **No session list in the dashboard.** A user cannot see their own active
-  sessions and terminate a chosen one. ASVS V7.5.2 asks for this and DocUp does
-  not have it; the compensating position is the short absolute lifetime and the
-  epoch bump, and it is recorded as a gap rather than argued away in
-  [the assurance matrix](assurance.md).
+## Next steps
+
+- [Dashboard sign-in](authentication.md): passwords, two-step sign-in and the
+  limits on guessing.
+- [Connect an OpenID Connect provider](oidc.md): how readers sign in through
+  your identity provider.
+- [Who can read your documentation](access.md): what a reader can read once
+  signed in.

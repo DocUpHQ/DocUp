@@ -30,7 +30,7 @@ final class OrganisationsInheritanceApprovalCommand extends Command
         {state : on or off}
         {--as= : The e-mail of the person changing it (required)}';
 
-    protected $description = 'Require a second approver for role-inheritance changes (§8.2.9)';
+    protected $description = 'Require a second approver for role-inheritance changes';
 
     /** Require a second approver for role-inheritance changes (§8.2.9). */
     public function handle(RoleInheritance $inheritance, OrganisationContext $context): int

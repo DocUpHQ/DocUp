@@ -1,203 +1,241 @@
-# Connecting an identity provider
+# Connect an OpenID Connect provider
 
-[Private without an IdP](providers.md) covers passwords, share links and reader
-tokens. This page is the other half: pointing a project — or your whole
-installation — at an OpenID Connect provider.
+Let readers sign in to private documentation with your organisation's
+accounts, through an OpenID Connect identity provider such as Keycloak, Entra
+ID or Okta. You connect a provider to one project at a time: DocUp 1.0 has no
+way to create one for a whole organisation or installation.
 
-DocUp speaks **authorisation code with PKCE**, and nothing else. There is no
-implicit flow, no hybrid flow and no password grant, which is RFC 9700's
-guidance and is not configurable.
+For passwords, share links and reader tokens instead, see [Private
+documentation without an identity provider](providers.md). For SAML, see
+[Connect a SAML provider](saml.md).
 
-## What you need
+## Before you begin
 
-| From your provider | Into DocUp |
+Register DocUp as a client at your identity provider, and collect these:
+
+| From your provider | Where it goes in DocUp |
 |---|---|
-| The issuer URL | `issuer` |
-| A client ID | `client_id` |
-| A client secret, if you have a confidential client | `client_secret` (sealed) |
-| The redirect URI to register | `https://<your dashboard host>/_/auth/oidc/callback` |
+| The issuer URL | **Issuer** |
+| A client ID | **Client ID** |
+| A client secret, for a confidential client | **Client secret**, which DocUp encrypts |
 
-🛑 **One redirect URI, whatever custom domains your projects serve.** You do not
-register one per documentation host, and you should not try — the provider never
-learns which host began the flow, because the originating domain travels in
-`state` and DocUp reads it back from its own database rather than from the
-parameter.
+Register this redirect URI at your provider, with your dashboard's hostname:
 
-This was measured rather than assumed: Keycloak 26.0.8 issued codes for readers
-arriving from two different custom domains against a single registered URI, and
-refused an unregistered per-domain URI as a control. If your provider behaves
-differently, that is worth reporting as a bug in this assumption.
+```text
+https://<your dashboard host>/_/auth/oidc/callback
+```
+
+🛑 **Register one redirect URI, whatever custom domains your projects use.**
+Do not register one for each documentation domain. The provider never learns
+which domain the reader started from: DocUp keeps that itself and reads it back
+from its own database. This was tested with Keycloak 26.0.8, which issued codes
+for readers arriving from two different custom domains against one registered
+URI.
 
 ### The issuer must be exact
 
-```
+```text
 ✅ https://idp.example.com/realms/engineering
 ❌ https://idp.example.com/realms/engineering/
 ❌ https://idp.example.com/realms/engineering?x=1
 ❌ http://idp.example.com/realms/engineering
 ```
 
-DocUp compares the `iss` claim byte-for-byte against this value, and builds the
-discovery URL from it. A trailing slash is refused rather than trimmed, so that
-what you typed and what DocUp compares are the same string.
+DocUp compares the `iss` claim byte for byte with this value, and builds the
+discovery address from it. DocUp refuses a trailing slash rather than trimming
+it, so that what you typed and what DocUp compares are the same string.
 
-## What DocUp enforces, and will not let you turn off
+## Connect a provider
 
-These are not settings. There is no flag for any of them, because a protocol
-check that can be switched off is one that eventually is.
+### In the dashboard
+
+1. Open the project in the dashboard, and select **Access**.
+2. Under **Authentication bindings**, choose **OIDC** as the **Type**, and
+   enter a **Name** that readers will recognise.
+3. Enter the **Issuer**, the **Client ID** and, for a confidential client, the
+   **Client secret**.
+4. Under **Provisioning**, choose **Create readers on first sign-in**.
+5. Select **Create binding**. The binding starts as `draft`.
+6. In the binding's row, select **verifying**, then **Probe**.
+7. Select **Test login**, and sign in through your provider yourself.
+8. When the probe and the test login have both passed, select **active**.
+
+### From the command line
+
+`docup:auth:create` takes every setting, including the provisioning modes the
+dashboard does not offer. It reads the client secret from standard input:
+
+```bash
+printf '%s' "$CLIENT_SECRET" | docker compose exec -T app php artisan docup:auth:create handbook oidc "Engineering sign-in" \
+    --config=issuer=https://idp.example.com/realms/engineering --config=client_id=docup \
+    --config=provisioning=create_reader_and_map_groups --secret=client_secret
+```
+
+Then probe it, complete a test login, and make it active:
+
+```bash
+docker compose exec app php artisan docup:auth:probe "Engineering sign-in"
+docker compose exec app php artisan docup:auth:test-login <binding-id> --as=you@example.com
+```
+
+`docup:auth:test-login` prints the address to open. After you sign in there,
+move the binding on with `docup:auth:transition`, first to `verifying`, then to
+`active`.
+
+### What the probe tells you
+
+The probe fetches your provider's discovery document and key set, so a failure
+is a setting you can fix before any reader sees it. It also says whether DocUp
+sees a confidential or a public client. If you set a client secret and the
+probe says "public client", the secret did not arrive.
+
+Neither the probe nor the test login is enough alone. A provider set up against
+the wrong directory passes every probe: only a person signing in shows that it
+admits the right people.
+
+## Readers and groups
+
+### What DocUp asks your provider for
+
+DocUp asks for the `openid profile` scopes, and one more of your choosing if
+your provider needs it to release group claims.
+
+🛑 **DocUp does not ask for `email`, on purpose.** DocUp identifies readers by
+`sub`, never by email address. A project administrator controls their own
+directory, so matching readers by email would let them claim any address they
+liked. An email address DocUp does not need is also personal data it should
+not hold. So DocUp shows readers by a display name or a short identifier,
+never by email. Your directory knows who each reader is.
+
+| Setting | What it sets | Default |
+|---|---|---|
+| `groups_claim` | The claim your provider puts group names in | `groups` |
+| `groups_scope` | A scope to ask for, so that the provider releases groups | None |
+
+Keycloak sends `groups`. Entra ID sends `roles`. Okta sends whatever your
+administrator named it.
+
+### Provisioning
+
+Provisioning decides what happens when someone signs in for the first time:
+
+| Mode | What happens |
+|---|---|
+| `disabled` | The sign-in is refused, and recorded in the audit log. |
+| `create_reader` | DocUp creates a reader for them, and ignores their groups. |
+| `create_reader_and_map_groups` | DocUp creates a reader, and applies your group mappings. |
+
+🛑 **`disabled` is the default for a binding created from the command line or
+the API.** It admits only readers you created by hand, and the audit log
+records every refusal, so you find out that someone who should have access
+does not before they tell you.
+
+### Group mappings follow your provider
+
+With `create_reader_and_map_groups`, each sign-in compares the groups your
+provider sends with the ones DocUp has recorded, and **adds and removes**
+groups to match.
+
+🛑 A reader removed from a group at your provider loses it at their next
+sign-in, not only "stops gaining it". For most organisations, removing someone
+from a group at the identity provider is the whole of offboarding.
+
+The change takes effect on the reader's next **request**: DocUp moves the
+project's change counter, so any short-lived grant the reader holds stops
+working at once.
+
+### Dashboard roles are never mapped from a project's provider
+
+Only a binding for the whole installation or an organisation could map a group
+to one of DocUp's dashboard roles, and DocUp 1.0 creates bindings for projects
+only. A binding for a **project** can never map a dashboard role, and no
+setting changes that.
+
+🛑 A project administrator sets up a project's binding against a directory they
+control. If that binding could map a group to `installation_owner`, they would
+only have to add themselves to a group in their own directory. DocUp refuses
+such a mapping when you save it, in the database, and again at sign-in. For the
+same reason, an organisation's binding cannot map an installation role.
+
+## What DocUp always checks
+
+DocUp uses the authorisation code flow with PKCE, and nothing else: no implicit
+flow, no hybrid flow and no password grant, as RFC 9700 advises. None of these
+checks is a setting, because a protocol check that can be switched off is one
+that eventually is:
 
 | Check | What it stops |
 |---|---|
-| **PKCE S256, always** | An intercepted authorisation code being redeemable by whoever intercepted it |
-| **Exact `iss`** | A provider claiming to be another provider; the suffix trick (`…example.com.attacker.test`) |
-| **Exact `aud`, plus `azp`** | A token minted for another client at the same provider — valid, signed, and not for you |
-| **Single-use `nonce`** | An id_token from an earlier login being injected into a later one |
-| **`at_hash`** | An id_token and an access token being assembled from two different exchanges |
-| **Signing-algorithm allowlist** | `alg: none`, and `HS256` signed with your own published public key |
-| **JWKS pinned by `kid`** | A token choosing which key verifies it, or getting as many attempts as you have keys |
-| **No implicit flow** | A token arriving in a URL, where it reaches browser history and every proxy log |
+| **PKCE S256, always** | Someone who intercepts an authorisation code from using it |
+| **Exact `iss`** | One provider claiming to be another, or a lookalike such as `…example.com.attacker.test` |
+| **Exact `aud`, and `azp`** | A token made for another client at the same provider |
+| **Single-use `nonce`** | An ID token from an earlier sign-in being used again in a later one |
+| **`at_hash`** | An ID token and an access token from two different exchanges being combined |
+| **Allowed signing algorithms only** | `alg: none`, and `HS256` signed with your own published public key |
+| **Keys chosen by `kid`** | A token choosing which key checks it |
+| **No implicit flow** | A token in an address, where browser history and proxy logs keep it |
 
-🛑 **The allowlist is asymmetric algorithms only** — `RS256`/`384`/`512` and
-`ES256`/`384`/`512`. No `HS*`, because a symmetric id_token signature makes the
-verification key a shared secret, and a key you publish in a JWKS is not a
-secret. If your provider only offers `HS256`, DocUp cannot use it, and the probe
-will tell you so rather than failing at a reader's first login.
-
-A symmetric key published in your JWKS is ignored for the same reason, even if
-you have marked it for signing.
+🛑 **DocUp allows asymmetric algorithms only**: `RS256`, `RS384`, `RS512`,
+`ES256`, `ES384` and `ES512`. A symmetric signature makes the checking key a
+shared secret, and a key published in a key set is not a secret. If your
+provider offers only `HS256`, DocUp cannot use it, and the probe says so before
+any reader tries to sign in. DocUp also ignores a symmetric key published in
+your key set, even one marked for signing.
 
 ### Key rotation needs nothing from you
 
-DocUp caches your key set for an hour and re-fetches when a token names a `kid`
-it has not seen. That re-fetch is **rate-limited to once a minute per binding**,
-which matters for a reason worth knowing: without the limit, anybody who can
-reach your documentation could mint tokens with random `kid`s and make DocUp
-hammer your provider — breaking real logins and spending your rate limit.
+DocUp keeps your provider's key set for an hour, and fetches it again when a
+token names a key it has not seen. It does that at most once a minute for each
+binding. Without that limit, anyone who could reach your documentation could
+send tokens naming random keys, and make DocUp flood your provider.
 
-Rotation still works automatically. Publish the new key before you sign with it,
-as every major provider does, and the first token signed with it arrives long
-after DocUp could have fetched it.
+Rotation still works by itself. Publish a new key before you sign with it, as
+every major provider does, and DocUp has fetched it long before the first token
+signed with it arrives.
 
-## Scope and claims
+## When a sign-in fails
 
-DocUp requests `openid profile`, and adds one scope of your choosing if your
-provider needs one to release group claims.
+🛑 **The reader is told nothing.** A failed sign-in gets the project's ordinary
+refusal, with no detail about your setup. The reason goes to the audit log,
+where you can see it and a stranger cannot.
 
-🛑 **`email` is not requested**, and this is deliberate rather than an
-oversight. Reader identities are keyed on `sub`, never on an email address — a
-project administrator controls their own directory, so an installation that
-matched readers by email would let them claim any address they liked. A scope
-DocUp does not need is also personal data DocUp should not be holding.
-
-The consequence you will notice: DocUp shows readers by a display name or a
-short identifier, never by email. If you need to know who a reader is, your
-directory is the place that knows.
-
-| Setting | What it is | Default |
-|---|---|---|
-| `groups_claim` | The claim your provider puts group names in | `groups` |
-| `groups_scope` | A scope to request so it is released | none |
-
-Keycloak sends `groups`. Entra sends `roles`. Okta sends whatever your
-administrator called it.
-
-## Provisioning, and the three modes
-
-| Mode | What happens on a login by somebody new |
-|---|---|
-| `disabled` *(default)* | Refused, and audited |
-| `create_reader` | A reader identity is created; groups ignored |
-| `create_reader_and_map_groups` | …and your group mappings are applied |
-
-🛑 **`disabled` is the default** because it is the behaviour you would want
-before you had thought about provisioning. A binding whose mode nobody set
-admits only readers you created by hand, and the refusal is audited — which is
-how you find out somebody who should have access does not, rather than from
-them.
-
-### Group mappings are reconciled, both ways
-
-With `create_reader_and_map_groups`, every login compares what your provider
-asserts against what DocUp has recorded and **adds and removes** accordingly.
-
-🛑 A reader removed from a group at your provider loses it on their next login —
-not merely "stops gaining it". This is the half that is easy to get wrong, and
-the reason it matters is that removing somebody from a group at the identity
-provider is, for most organisations, the whole of offboarding.
-
-The change takes effect on the next **request**, not the next login after that:
-DocUp bumps the project's identity epoch, so any short-lived grant the reader is
-holding stops being honoured immediately.
-
-### Mapping a dashboard role
-
-An **installation**- or **organisation**-scoped binding may map a group to one
-of DocUp's ten dashboard roles. A **project**-scoped binding may not, at all,
-and no flag changes it.
-
-🛑 The reason is arithmetic, not policy. A project administrator configures a
-binding against a directory they control. If a project-scoped binding could map
-a group to `installation_owner`, they would only have to add themselves to a
-group in their own directory. DocUp refuses such a mapping when you save it,
-again in the database schema, and again at login for any row that predates
-both.
-
-An organisation-scoped binding likewise cannot map an *installation*-scope role,
-which is the same escalation one level up.
-
-## Setting one up
-
-1. **Register the client** at your provider with the one redirect URI above.
-2. **Create the binding** — it starts in `draft`.
-3. **Probe it**:
-
-   ```bash
-   docker compose exec app php artisan docup:auth:probe "the engineering realm"
-   ```
-
-   The probe fetches your discovery document and your key set, so a failure here
-   is a configuration you can fix before any reader sees it. It reports whether
-   DocUp sees a confidential or a public client, which is worth reading: if you
-   configured a secret and it says "public client", the secret did not arrive.
-4. **Complete a test login** yourself.
-5. **Transition it to `active`.** Neither the probe nor the test login is enough
-   alone — a provider configured against the wrong directory passes every probe.
-
-## When something goes wrong
-
-🛑 **A reader is told nothing.** A failed login is the project's ordinary
-refusal, with no detail and no hint about your configuration. The reason goes to
-the audit chain instead, where you can see it and a stranger cannot.
-
-Each failure has **its own** audit action, so you can tell a misconfiguration
-from an attack:
+Each kind of failure has its own audit action, so you can tell a mistake in
+your setup from an attack:
 
 | Audit action | What it usually means |
 |---|---|
-| `oidc.issuer_mismatch.refused` | The issuer in DocUp and at the provider disagree |
-| `oidc.audience_mismatch.refused` | Wrong `client_id`, or a token for a different client |
-| `oidc.at_hash_invalid.refused` | Your provider is not sending `at_hash` |
-| `oidc.key_not_pinned.refused` | A rotation DocUp has not caught up with, or a forged token |
-| `oidc.algorithm_not_allowed.refused` | Your provider signs with something DocUp refuses |
-| `oidc.nonce_replayed.refused`, `oidc.state_expired.refused` | A reader took too long, retried, or somebody is replaying |
-| `oidc.provisioning_disabled.refused` | Somebody signed in who has no reader identity |
-| `oidc.implicit_flow_refused.refused` | A token arrived in a callback query; DocUp never asks for one |
+| `oidc.issuer_mismatch.refused` | The issuer in DocUp and at the provider differ. |
+| `oidc.audience_mismatch.refused` | A wrong client ID, or a token for a different client. |
+| `oidc.at_hash_invalid.refused` | Your provider does not send `at_hash`. |
+| `oidc.key_not_pinned.refused` | A key rotation DocUp has not caught up with yet, or a forged token. |
+| `oidc.algorithm_not_allowed.refused` | Your provider signs with an algorithm DocUp refuses. |
+| `oidc.nonce_replayed.refused`, `oidc.state_expired.refused` | A reader took too long or tried again, or someone is replaying a sign-in. |
+| `oidc.provisioning_disabled.refused` | Someone signed in who has no reader in DocUp. |
+| `oidc.implicit_flow_refused.refused` | A token arrived in the callback's query, which DocUp never asks for. |
+
+To find them in the audit log:
 
 ```bash
 docker compose exec -T app php artisan docup:audit:export | grep '"action":"oidc\.'
 ```
 
-If the binding has gone `degraded`, readers are getting a 503 naming it and
-DocUp will **not** fall back to another provider or to public —
-[Private without an IdP](providers.md) explains why, and how to recover it.
+If the binding has become `degraded`, readers get a `503` that names it, and
+DocUp does **not** fall back to another sign-in method or to public. [Private
+documentation without an identity provider](providers.md#a-degraded-binding-refuses-readers)
+explains why, and how to bring it back.
 
-## What is not here
+## Limits
 
-[SAML](saml.md) is the other protocol, on its own page. The groups and
-provisioning half of this page applies to it unchanged, because it is the same
-code. LDAP is a separate driver, on [Enterprise directories](directories.md).
+- **SCIM is not in this release.** Group membership is what your provider sends
+  at sign-in, so a change at your provider reaches DocUp when the reader next
+  signs in.
+- **LDAP is a separate sign-in method**, on [Directories and edge
+  identity](directories.md).
 
-SCIM is not in this release: it is P2 (§8.12.26). Group membership is whatever
-your provider asserts at login, reconciled then, which means a change at the
-provider reaches DocUp when the reader next signs in rather than when you make
-it.
+## Next steps
+
+- [Who can read your documentation](access.md#add-a-rule): write the rule that
+  admits readers who sign in through this binding.
+- [Sessions](sessions.md): how long a reader stays signed in, and how signing
+  out reaches every device.
+- [Check your access rules](assurance.md): test the rule as a particular reader.

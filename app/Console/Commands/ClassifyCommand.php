@@ -31,7 +31,7 @@ final class ClassifyCommand extends Command
         {--check : Exit non-zero if any column is unclassified}
         {--json : Machine-readable output}';
 
-    protected $description = 'Check that every database column carries a data classification (SPEC 8.22.7)';
+    protected $description = 'Check that every database column carries a data classification';
 
     /**
      * Tables the register does not govern.

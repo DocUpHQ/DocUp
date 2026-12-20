@@ -1,194 +1,209 @@
-# Who may read your documentation
+# Who can read your documentation
 
-DocUp decides every reader request with **one function**. Not one function per
-surface, not one per feature — one, for the page proxy, the PDF download, the
-search index and the addons payload alike. This page is what that function
-decides and in what order, so that when a reader sees a 404 you can say why.
+DocUp decides every request with one set of rules: a page, a PDF download, a
+search and the reader chrome are all decided the same way. This page explains
+the access levels, where each one is set, reader policy rules, and what a
+refused reader sees. It ends with the reference material you need when a
+reader is refused and you want to know why.
 
-## The access lattice — four values, four columns
+To let readers sign in, see [Private documentation without an identity
+provider](providers.md), [Connect an OpenID Connect provider](oidc.md) or
+[Connect a SAML provider](saml.md).
 
-Four things carry an access level, and they all draw from the **same** ordered
-scale:
+## Access levels
 
-| Level | Order | Means |
-|---|---|---|
-| `public` | 0 (weakest) | any reader, no credential |
-| `authenticated` | 1 | any reader who satisfied any identity leaf of any binding in scope |
-| `members` | 2 | a reader whose identity maps to a role assignment or group on this organisation |
-| `restricted` | 3 (strongest) | only a reader satisfying an explicit allow rule **naming** this component or version |
+Every access setting in DocUp uses the same four levels, from the weakest to
+the strongest:
 
-The four columns are `projects.visibility`, `project_versions.visibility`,
-`domain_mounts.mount_exposure` and `components.min_access`. One scale rather
-than four means "permits", "stricter" and "narrows" are one relation, so there
-is nothing to translate between them and nothing to get backwards.
+| Level | Who can read |
+|---|---|
+| `public` | Anyone, without a credential. |
+| `authenticated` | Any reader who has signed in, through any sign-in method the project offers. |
+| `members` | A reader who holds a role, or is in a group, in this organisation. |
+| `restricted` | Only a reader that a policy rule names, for this version or path. |
 
-**All four are authoritative.** None is derived from another at read time, and
-the effective requirement is the **strongest** of them. That is what "access is
-never widened" means in practice: adding a column can only tighten the answer.
+### `restricted` is more than "very private"
 
-`mount_exposure` additionally has an `inherit` value, which is the default and
-means "take the project's". A mount may narrow access for one domain and
-**never** widen it — a write that would is refused when you save it, not
-ignored later.
-
-### `restricted` is not just "very private"
-
-The fourth level has a specific meaning worth knowing before you pick it: a
-reader reaches a `restricted` resource only through a rule that **names the
-version or the path**. A rule written with a wildcard version selector will not
-admit anybody to a `restricted` version, however strong their identity.
-
-Use it for the one directory that must be listed explicitly. Use `members` for
+A reader reaches a `restricted` version only through an allow rule that
+**names that version or path**. A rule that matches every version does not let
+anybody into a `restricted` one, however strong their sign-in. Use
+`restricted` for the one area that must be granted by name. Use `members` for
 "our people only".
+
+## Where access is set
+
+Four settings carry an access level, and the strongest of them applies:
+
+| Setting | Where to change it |
+|---|---|
+| **The project's visibility** | Chosen when you create the project. To change it later, use `PUT /api/v3/projects/{project}/visibility`. |
+| **Each version's visibility** | The project's **Versions** page: select **⋯**, then **Change who can read it**. |
+| **A domain's exposure** | A mount on one domain can narrow access for that domain. Its default, `inherit`, takes the project's level. |
+| **A component's minimum access** | The least access a reader needs to see one component's pages, for projects built from several repositories. |
+
+None of the four is worked out from another, and the strongest wins, so a
+setting can only tighten what a reader gets. A domain's exposure can narrow
+access and never widen it: DocUp refuses a change that would widen it when you
+save it.
+
+A new version starts at `restricted`, whatever the project's visibility, so
+nothing is public before someone has checked it.
 
 ### Pages that stay locked
 
-A component keeps its own level. An upload creates a component with the level
-its project has at that moment, and it does not follow the project afterwards.
-So if you publish while a project is private and then make the project and its
-version public, readers are still refused.
+A component keeps its own level. An upload creates its component at the level
+the project has at that moment, and the component does not follow the project
+afterwards. So if you publish while a project is private, then make the project
+and its version public, readers are still refused.
 
 DocUp tells you when that happens:
 
-- The project's page lists each component that still refuses readers the
-  project admits, with a button that opens it.
-- `PUT /api/v3/projects/{project}/visibility` and
-  `PUT /api/v3/projects/{project}/versions/{version}/visibility` answer with
+- **The project's Overview page** lists each component that still refuses
+  readers the project admits, with a button that opens it.
+- **The API** answers `PUT /api/v3/projects/{project}/visibility` and
+  `PUT /api/v3/projects/{project}/versions/{version}/visibility` with
   `locked_components`, which is empty when there are none. Each entry names the
-  component, its level (`min_access`), and the level that would open it
-  (`opens_to`). `PUT /api/v3/components/{component}/min-access` makes the change.
+  component, its level (`min_access`) and the level that would open it
+  (`opens_to`). `PUT /api/v3/components/{component}/min-access` makes the
+  change.
 
-🛑 **Opening a component takes down every version it would open up**, in every
-project that shows it, until a person publishes that version again. That is
-deliberate: pages nobody outside could read should not appear because of a
+🛑 **Opening a component takes down every version it would open**, in every
+project that shows it, until someone publishes that version again. That is
+deliberate: pages nobody outside could read must not appear because of a
 change made somewhere else.
 
-## The decision, in order
+## How DocUp decides
 
-```
-DENY unless ALL of:
-  1. the project's visibility permits
-  2. the first matching reader-policy rule says allow, and the reader
-     satisfies its requirement
-  3. the version's visibility permits
-  4. the domain mount's exposure permits
-  5. the component's min_access permits  — re-checked after the mount matched
-  6. a share link's or bearer token's scope covers this path, if that is
-     what let the reader in
-```
+DocUp refuses a request unless all six of these allow it:
 
-The order does not change whether a request is allowed — all six must hold
-either way. What it decides is **which refusal is reported**, which is what you
-read when you are debugging.
+1. The project's visibility.
+2. The first reader-policy rule that matches, which must allow the request,
+   and whose requirement the reader must meet.
+3. The version's visibility.
+4. The domain's exposure.
+5. The component's `min_access`, checked again after the mount is matched.
+6. The scope of a share link or reader token, if that is what let the reader
+   in.
 
-Three things are checked before all of it:
+All six must allow the request, so their order does not change the answer. It
+decides which refusal is reported, which is what you read when you look for
+the cause.
 
-- In **single-origin mode** (`DOCUP_UNSAFE_SINGLE_ORIGIN`), every request is decided as
-  the public's: the reader, and any session, credential, share link or break-glass
-  window it carries, is set aside. What the public may read is served to everyone;
-  anything else is refused as `single_origin`, with the project's usual deny status.
-  A degraded binding still reports itself.
-- A **degraded identity binding** denies with `503`, naming the binding. It
-  never falls back to another provider and never falls back to public. If your
-  IdP is down, your private documentation is unavailable — which is the correct
-  answer and not a reason to make it public.
-- **Search is disabled** while its index generation lags your policy
-  generation. A freshly tightened policy is in force for a page request
-  immediately and is *not yet* in force for the index, so search returns
-  nothing rather than returning documents the new policy refuses.
+Three things are checked before any of the six:
+
+- **Single-origin mode.** With `DOCUP_UNSAFE_SINGLE_ORIGIN` set, every request
+  is decided as the public's. The reader's session, credentials, share links
+  and emergency access are all set aside. What the public can read is served
+  to everyone, and everything else is refused as `single_origin`.
+- **A degraded sign-in method.** If the identity provider a project uses is
+  degraded, DocUp refuses with `503` and names it. It never falls back to
+  another provider, and never to public. If your identity provider is down,
+  your private documentation is unavailable, which is the correct answer.
+- **A search index behind the policy.** When you tighten a policy, the next
+  page request obeys it at once, but the search index takes longer to catch
+  up. Until its generation catches up with the policy's, search returns
+  nothing, rather than results the new policy refuses.
 
 ## Reader policy rules
 
-A policy is an **ordered, first-match-wins** list, capped at 50 rules per
-project, with a default effect of **deny**.
+A **reader policy** is an ordered list of rules for one project, up to 50
+rules long, that decides who can read what. The first rule that matches a
+request decides it, and a request no rule matches is refused.
 
-🛑 **A project with no policy is decided by the other five checks alone.** The
-default deny belongs to a policy, so it is in force from the moment the project
-has one and not before. Until then check 2 has no rule to consult and is
-skipped. The project's and the version's visibility, the mount's exposure, the
-component's `min_access` and a credential's scope decide, as they did before
-reader policies existed. That is deliberate: a public project stays public
-without anybody writing an "allow everyone" rule, and a project created before
-policies existed serves exactly as it did. To put the default deny in force,
-create the policy. A policy with no rules then refuses as `policy_empty` until
-you write one.
+A project with no policy is decided by the other five checks alone. The
+policy's "refuse by default" starts only when the project has a policy. So a
+public project stays public without anyone writing an "allow everyone" rule.
+Once you create a policy, it refuses everyone as `policy_empty` until you add a
+rule.
 
-🛑 **First-match-wins means evaluation stops at the first rule whose selectors
-match.** If that rule is a deny, a later allow does not rescue the request.
-This is deliberate — it is what makes a deny rule something you can rely on —
-and it is the opposite of how a list of allows reads.
+### Add a rule
 
-A rule matches on a version selector and an optional list of path prefixes,
-expressed **relative to a component mount**. Path matching is on **segment
-boundaries and literal prefixes only**: `/internal` covers `/internal` and
-`/internal/runbook.html` and does **not** cover `/internal-notes/`.
+You need to be able to change the project's visibility.
 
-🛑 **There is no regex path matching, and there will not be.** A regex either
-destroys the edge fast path or becomes an enumeration oracle. A pattern
-containing regex metacharacters is refused when you save it rather than
-silently stored as a literal that matches nothing.
+1. Open the project in the dashboard, and select **Access**.
+2. Under **Reader policy**, select **Create a policy** if the project has
+   none. It refuses every reader until you add a rule.
+3. Under the rule form, enter a **Label** that says what the rule is for, and
+   choose its **Effect**: **Allow** or **Deny**.
+4. Under **Who**, choose **Everyone (public)**, or one of the project's sign-in
+   methods. **Requirement (JSON)** fills in to match. Edit it only to combine
+   conditions, as [Requirements](#requirements) describes.
+5. To limit the rule, enter **Versions** and **Paths**, separated by commas.
+   Leave both empty to cover the whole project.
+6. Select **Add rule**. The dashboard shows **Rule added.**
 
-🛑 **Moving a mount asks about the rules that point at it.** A prefix is
-relative to where components are mounted, so attaching a component where a
-rule points, or detaching one a rule points into, changes what the rule
-protects without anybody editing the rule. Such a change is refused with
-`composition.path_rules_need_reconfirmation` and the ids of the rules it would
-re-scope, until the request names every one of them in `confirm_path_rules`.
-A rule over the whole version (`/`), and a rule for another version or
-language, are not affected and are not asked about. The audit log records
-which rules each change re-confirmed.
+New rules go to the end of the list, so check where an allow rule sits before
+you rely on it.
+
+### How rules match
+
+🛑 **The first rule whose versions and paths match decides.** If that rule
+denies, a later allow does not help. That is what makes a deny rule something
+you can rely on, and it is the opposite of how a list of allows reads.
+
+- **Paths match whole segments, as literal prefixes.** A path is written from
+  where the component is mounted. `/internal` covers `/internal` and
+  `/internal/runbook.html`, and not `/internal-notes/`.
+- **There is no regular-expression matching, and there will not be.** A
+  pattern with regular-expression characters is refused when you save it,
+  rather than stored as a literal that matches nothing.
+- **Moving a mount asks about the rules it affects.** A path is written from
+  where components are mounted, so mounting a component where a rule points,
+  or removing one, changes what the rule protects. DocUp refuses such a change
+  with `composition.path_rules_need_reconfirmation`, naming the rules, until
+  the request names each of them in `confirm_path_rules`. The audit log
+  records which rules each change confirmed.
 
 ### What a path rule hides, and what it cannot
 
 A path rule protects pages, and DocUp names pages in more places than the page
-itself. Each of these places decides **link by link**, at the path the link
-lands on, with the same rules, the same reader and the same component ceiling
-as a request for that page:
+itself. Each of these places checks every link against the same rules, for the
+same reader, as a request for that page would:
 
-- **Search.** A result for a page the reader may not open is left out — its
-  title, its excerpt and its URL.
+- **Search.** A result for a page the reader cannot open is left out, with its
+  title, its excerpt and its address.
 - **`sitemap.xml`, `llms.txt` and `llms-full.txt`.** They are written for an
-  anonymous visitor, so a page an anonymous visitor may not open is not listed.
-- **The addons payload.** The navigation tree loses every page the reader may
-  not open, and a section left empty goes with it. The flyout links "this page,
-  in that version" only where the reader may open it there; otherwise it links
-  that version's root, as it does for a page the version does not have.
+  anonymous visitor, so they leave out every page an anonymous visitor cannot
+  open.
+- **The reader chrome.** The navigation tree loses every page the reader
+  cannot open, and a section left empty goes too. The flyout version menu
+  links to "this page, in that version" only where the reader can open it, and
+  to that version's front page otherwise.
 
-A link is judged where a browser lands, not as it is spelled:
-`guide/%2e%2e/internal/` is judged as `internal/`, and a link that leaves the
-version is not listed at all.
+DocUp judges a link where a browser would land:
+`guide/%2e%2e/internal/` is judged as `internal/`.
 
 🛑 **Path rules are best-effort, and this is where the effort stops.** DocUp
-filters the lists it builds. It never rewrites your documentation, so whatever
-your generator wrote **into the pages themselves** is served to anybody who may
-read the page it is in: a cross-reference from a public page to
-`/internal/runbook/`, an anchor, a title in a rendered sidebar or a "next page"
-link, or the build's own client-side search index (`searchindex.js`,
-`search_index.json`). If the existence or the title of a page is itself the
-secret, a path rule is the wrong tool. **For a hard boundary, put those pages in
-another version or another project.**
+filters the lists it builds. It never changes your documentation. So whatever
+your generator wrote into the pages themselves reaches anyone who can read that
+page. That includes a cross-reference from a public page to
+`/internal/runbook/`, a title in a rendered sidebar, a "next page" link, and the
+build's own search index, such as `searchindex.js`. If a page's existence or title is itself the
+secret, a path rule is the wrong tool. **For a hard boundary, put those pages
+in another version or another project.**
 
-Two consequences to expect:
+Expect two side effects:
 
-- A search may return **fewer results than it asked for** when some of its
-  matches were withheld. Asking for more does not reveal them.
-- `sitemap.xml` and the `llms` files are rebuilt when a version publishes and
-  whenever who may read the project changes: a rule written, the project's or a
-  version's visibility changed. Until that rebuild finishes, the copy built
-  before the change is not served — those three files answer 404, and
-  `robots.txt` falls back to its default.
+- **A search can return fewer results than it asked for**, when some matches
+  were withheld. Asking for more does not reveal them.
+- **The crawler files are rewritten after a change**, as [Redirects, 404 pages
+  and crawlers](redirects.md#files-for-crawlers-and-agents) describes.
 
 ### Requirements
 
-Each rule carries a two-level boolean tree over five leaf kinds:
+A rule's requirement says what a reader must present. It is a tree of up to two
+levels, built from five kinds of condition:
 
-| Leaf | Produced by | Bears an identity? |
+| Condition | Met by | Proves who the reader is? |
 |---|---|---|
-| `binding` | `portal_session`, `password`, `oidc`, `saml`, `ldap`, `mtls`, `header_trust` | yes |
-| `share` | `shared_link` | yes |
-| `bearer` | `reader_token` | yes |
-| `gate` | `ip_allowlist` | **no** |
-| `public` | the public terminal | **no** |
+| `binding` | Signing in: `portal_session`, `password`, `oidc`, `saml`, `ldap`, `mtls` or `header_trust` | Yes |
+| `share` | A share link | Yes |
+| `bearer` | A reader token | Yes |
+| `gate` | An IP allowlist | **No** |
+| `public` | Nothing: anyone | **No** |
+
+This requirement admits a reader from the office network who has also signed
+in, or who holds a reader token:
 
 ```json
 {"all": [
@@ -200,257 +215,345 @@ Each rule carries a two-level boolean tree over five leaf kinds:
 ]}
 ```
 
-🛑 **A requirement that an IP allowlist alone satisfies is refused when you
-save it.** An IP address is a network fact, never a principal. The refusal
-catches the shape that reads as safe and is not:
+DocUp refuses three shapes when you save them:
 
-```json
-{"any": [{"leaf": "gate"}, {"leaf": "binding"}]}
-```
+- **🛑 A requirement that an IP allowlist alone meets.** An IP address is a
+  fact about a network, never about a person. `{"any": [{"leaf": "gate"},
+  {"leaf": "binding"}]}` reads as "from the office or signed in", which means
+  "from the office". Write `all`, not `any`. If you really want access by
+  network alone, a project setting allows it, marked as weak in the dashboard,
+  recorded in the audit log, and off by default.
+- **🛑 An empty group.** `{"all": []}` reads as the strictest possible rule,
+  but in logic an empty "all" is true, so it would admit everybody.
+- **🛑 A `binding` condition that names an IP allowlist.** An IP allowlist is a
+  gate, not a sign-in. Without the refusal, the rule would read as "signed in
+  through the office allowlist" and admit nobody.
 
-"From the office **or** signed in" is "from the office". Write `all`, not
-`any`, and the rule means what you intended.
-
-If you genuinely want network-only access, a per-project flag enables it. It is
-flagged weak in the interface, it is audited, and it is off by default.
-
-🛑 **An empty group is refused too.** `{"all": []}` reads as the strictest rule
-anybody could write and, in logic, an empty conjunction is **true** — so it
-would admit everybody. It is refused when you save it and evaluates false
-anyway.
-
-🛑 **And a leaf naming a binding must agree with that binding's driver.**
-`{"leaf": "binding", "binding_id": "…"}` pointing at an `ip_allowlist` is
-refused when you save it, because §8.12.17 classifies the allowlist as a gate.
-Without the refusal the rule would read as "signed in through the office
-allowlist" and in fact admit nobody — a denial you would discover from readers
-reporting a 404.
-
-Which binding produces each leaf, what a reader presents to satisfy it, and
-what happens when a provider breaks are all in
-[Private without an IdP](providers.md).
+[Private documentation without an identity provider](providers.md) explains
+each sign-in method, and what happens when one breaks.
 
 ### Shadow rules
 
-A rule marked `shadow` is evaluated and recorded and **never enforced**. It
-does not consume the first-match slot, so it cannot deny anything behind it.
-Use it to see what a rule *would* do before it does it.
+A rule marked `shadow` is checked and recorded, and never enforced. It does not
+take the first-match place, so it cannot refuse anything behind it. Use one to
+see what a rule would do before you enforce it.
 
-## What a refused reader actually receives
+## What a refused reader sees
 
-**404 is the default**, for everything unauthorised or unresolvable. A refusal
-is meant to be indistinguishable from absence.
+**A 404 page is the default** for every request a reader cannot read, so that
+a refusal looks the same as a page that does not exist.
 
-A per-project `deny_status` of `403` is available — for **authenticated
-principals only**. An anonymous reader always gets 404, whatever you configure,
-because a 403 to an anonymous request confirms the resource exists.
+A project can answer `403` instead, but only to a reader who has signed in. An
+anonymous reader always gets a 404 page, whatever the setting, because a
+`403` would tell them the page exists.
 
-The reader chrome's payload endpoint, `/_/addons`, answers the same way as a
-page. A private project's host, a private version's slug and a private
-language look exactly like ones that do not exist.
+The reader chrome's own endpoint, `/_/addons`, answers the same way. A private
+project's host, a private version and a private language look exactly like
+ones that do not exist.
 
-A `401` challenge happens in exactly two cases:
+DocUp asks a reader to sign in, with a `401`, in exactly two cases:
 
-1. A credential was presented and rejected — expired, revoked, or out of scope.
-2. The resource's **existence** is already public, because the project appears
-   in the public index, and only its content needs authentication.
+1. **A credential was presented and rejected**, because it expired, was
+   revoked, or does not cover this page.
+2. **The project is already public knowledge**, because it is in the public
+   project index, and only its content needs a credential.
 
-In every other case the response is your `deny_status` with **no**
-`WWW-Authenticate` header. The header is itself a disclosure: it tells a
-crawler there is something here to authenticate for.
+Every other refusal uses the project's refusal status, with no
+`WWW-Authenticate` header. That header would itself tell a crawler there is
+something here to sign in for.
 
-## Caching
+## How readers sign in
 
-A private response is never publicly cacheable, on either axis, and carries no
-cache tag. A rule may declare itself publicly cacheable only when its
-requirement is literally the public terminal — anything else is refused when
-you save it, because a rule that demanded a credential and declared itself
-publicly cacheable would put a private response into a shared cache.
+A browser cookie cannot cover two registrable domains. That is what makes it
+safe to let any repository publish, and it is why the dashboard and the
+documentation are on separate domains. So a reader's session on one
+documentation domain is never a session on another.
 
-🛑 **There is no public fast path.** A public project takes exactly the same
-decision path as a private one. A cached "this is public" flag read stale in the
-unsafe direction would serve private bytes with no decision at all, which is a
-worse failure than a stale allow for a reader who was already authorised.
+Each documentation domain signs its readers in through the dashboard:
 
-## How a reader signs in
+1. A reader asks for a page they cannot read, and gets a **401 page with a
+   link to sign in**, not a redirect. A script or a crawler asking for the same
+   address gets the same status, with a different page body.
+2. The link goes to `/_/auth/start` on that domain. It stores a one-use secret
+   in a cookie on that domain, and sends the reader to the dashboard.
+3. The dashboard, where the reader is signed in or signs in now, creates a
+   code that lasts **30 seconds**, and sends the reader back.
+4. The documentation domain exchanges the code for a session, using the secret
+   only it holds.
 
-Cookies cannot span registrable domains. That is not a limitation to work
-around — it is the thing that makes "any repository may publish here" safe, and
-it is why DocUp separates the dashboard from the documentation apex in the first
-place. The consequence is that **a reader's session on one documentation origin
-is not a session on another**, and never can be.
+🛑 **The address the reader returns to comes from the verified domain, never
+from the request.** Whatever `return` address a link asks for, the dashboard
+sends the reader only to a domain DocUp has verified, or answers with a 404
+page. That stops the one endpoint that crosses domains from being an open
+redirect with the dashboard's authority.
 
-So each origin establishes its own, by a code exchange against the dashboard:
-
-1. A reader asks for a page they may not read and gets a **401 page with a
-   link to sign in** (§8.12.23), not a redirect: a script or a crawler asking
-   the same URL gets the same status, and only the representation differs.
-   The link goes to `/_/auth/start` on that origin, which stores a one-use
-   secret in a cookie **on that origin** and redirects to the dashboard.
-2. The dashboard — where they are signed in, or where they sign in now — mints a
-   handoff code that lives for **30 seconds**, and sends them back.
-3. The origin exchanges the code for a session, using the secret only it holds.
-
-🛑 **The return address comes from the verified domain row, never from the
-request.** You can pass any `return` you like to the dashboard's handoff
-endpoint; what you get back is a redirect to the host in the `domains` table, or
-a 404. That is what keeps the one endpoint in DocUp that crosses registrable
-domains from being an open redirect with the dashboard's authority behind it.
-
-🛑 **And the last step is a page, not a redirect.** It sets the cookie and then
-navigates, which costs one extra paint per origin per sign-in and buys two
-things: a browser that silently discards the cookie — strict tracking
-protection, blocked site data, private browsing — produces a page that *says
-so* rather than an infinite bounce between two origins, and the retry is
-bounded rather than endless.
+The last step is a page, not a redirect: it sets the cookie, then moves on. If
+the browser silently refuses the cookie, because of strict tracking protection,
+blocked site data or private browsing, the page says so, rather than bouncing
+between two domains for ever.
 
 ### Signing out
 
-There is no global reader sign-out, for the same reason there is no shared
-cookie: `POST /_/auth/logout` ends the session on **that** origin. Signing out
-of one project's documentation leaves another project's signed in. The session
-row is revoked server-side, so the credential in the reader's browser stops
-working on its next request, not when it expires.
+There is no sign-out for every domain at once, for the same reason there is no
+shared cookie. `POST /_/auth/logout` ends the session on that domain only.
+DocUp revokes the session on the server, so the reader's cookie stops working
+on its next request, not when it would have expired.
 
-Signing out also expires every cookie that origin sets, the share link's
-included. A reader who opened a share link and then signed out on a shared
-machine leaves nothing behind for the next person at the keyboard; if they still
-hold the link, opening it again sets the cookie again.
+Signing out also clears every cookie that domain sets, including a share
+link's. A reader who opened a share link on a shared computer, then signed out,
+leaves nothing behind for the next person.
 
-## Grants, and why the edge can verify but never mint
+## Emergency read access
 
-Once a reader has a session, every request carries a short-lived **grant**: an
-Ed25519 token holding one authorisation decision, audience-bound to one
-documentation origin, valid for at most ten minutes. Its public keys are at
+An installation owner can give themselves 15 minutes of access to one
+project's documentation, to investigate an incident. It is a named, audited
+override, not a change of role. The dashboard calls it **Emergency read
+access**, and the audit log calls it break-glass access.
+
+To open it, an owner needs all of these:
+
+- **Installation ownership.**
+- **A second factor used in this session**: the code given at sign-in, a
+  recovery code, or the code that confirmed enrolment. An owner who did not use
+  one this session is refused with `break_glass.second_factor_not_proven`, even
+  when enrolled: sign out and sign in again with the second factor.
+- **Their password confirmed in the last five minutes.**
+- **A reason** of at least 40 characters and four words.
+
+Open it from the project's **Overview** page, under **Emergency read access**,
+which only installation owners see. The same section lists open windows, and
+closes them.
+
+- **At most three in an hour** for each person, counted so that two requests at
+  once cannot open a fourth.
+- **Every installation owner is told** when one opens.
+- **Only its holder, or another installation owner, can close it early.**
+  Anyone else is refused with `break_glass.not_the_holder`, and the attempt is
+  recorded. Otherwise it ends after 15 minutes.
+
+Emergency access sees past the project's visibility, and every other access
+setting, because that is what an investigation needs. It cannot see past an
+outage: a degraded sign-in method still answers `503`, and a search index behind
+its policy still returns nothing. It is never publicly cached, and the decision
+header reports it as `allow:break_glass`.
+
+## How enforcement works
+
+This section describes the machinery behind the rules. You need it to plan a
+key rotation or a deployment with an edge proxy in front of DocUp.
+
+### Grants
+
+Each request from a signed-in reader carries a short-lived **grant**: a token,
+signed with Ed25519, that holds one access decision for one documentation
+domain and lasts at most ten minutes. The public keys are at
 `/.well-known/docup-grant-jwks.json`.
 
-The asymmetry is the whole design. A shared secret at the edge would make
-**every proxy a minter**, so compromising one would forge access to every
-private project on the installation. With a signature, the edge can check a
-grant and cannot create one.
+The edge can check a grant but cannot create one. With a shared secret instead,
+every proxy could create grants, and taking over one proxy would give access to
+every private project on the installation. A grant names its project, version,
+surface, the reader's level and the current change counter, so a grant for one
+domain is refused on another, and a grant for reading a page does not allow a
+search.
 
-A grant carries the project, the version, the surface, the reader's established
-level and the combined policy-and-identity epoch. Every one of those is checked,
-so a grant minted for one domain is refused on another, and a grant minted for
-reading a page is not a grant for searching.
+### Rotate the grant keys
 
-### Key rotation has four states, and all four are necessary
+A grant key moves through four states:
 
-| State | In the JWKS | Signs |
+| State | Published | Signs grants |
 |---|---|---|
-| `pending` | yes | no |
-| `active` | yes | **yes** — exactly one key, ever |
-| `retiring` | yes | no |
-| `retired` | no | no |
+| `pending` | Yes | No |
+| `active` | Yes | **Yes**: exactly one key at a time |
+| `retiring` | Yes | No |
+| `retired` | No | No |
 
-A key is published *before* it signs, so a verifier holding a cached JWKS has it
-before the first grant under it arrives; and it stays published *after* it stops,
-so a rotation does not strand grants that are still inside their ten minutes.
-Collapse either state and rotation becomes an outage that only happens during a
-rotation.
+A key is published before it signs, so a verifier with a cached key list has it
+before the first grant arrives. It stays published after it stops signing, so
+grants that are still within their ten minutes keep working.
 
-Run `docup:readers:rotate` twice, with a minute between: the first call
-publishes, the second promotes. Retirement is automatic — the scheduler's
-`docup:readers:maintain` does it, because it is the only thing a clock can do.
+To rotate, run `docup:readers:rotate` twice, a minute apart. The first run
+publishes the new key, and the second makes it the active one. The scheduler's
+`docup:readers:maintain` job retires the old key when its time is up.
 
-🛑 Back up the keypair. It is on the list in **Running it**, and losing it
-invalidates every outstanding grant on the installation.
+🛑 Back up the key pair. It is in the database, sealed with `APP_KEY`, so a
+backup of both covers it. Losing it invalidates every grant on the
+installation, so every reader signs in again.
 
-## The two enforcement topologies
+### Where access is enforced
 
-Set `DOCUP_ENFORCEMENT_TIER`; `docup:doctor` reports which one you are on.
+Set `DOCUP_ENFORCEMENT_TIER`. `docup:doctor` reports which one is in use.
 
-| Tier | What authorises | When to use it |
+| Tier | What decides each request | When to use it |
 |---|---|---|
-| `a` | every request, in the application | the default, and the shipped compose file |
-| `c` | the edge, from the grant alone | only with the condition below |
+| `a` | DocUp itself | The default, and the one the shipped Compose file uses |
+| `c` | The edge, from the grant alone | Only with the condition below |
 
-🛑 **Tier C has a mandatory condition and `doctor` fails without it.** The edge
-must poll `/.well-known/docup-epochs` at least every five seconds and refuse any
-grant below the current epoch. Without that feed, a project you flip from public
-to private **keeps serving to anonymous readers** until every outstanding grant
-expires. That is the largest exposure window any design in this area produces,
-and it is why the condition is not advice.
+🛑 **Tier `c` has a condition, and `docup:doctor` fails without it.** The edge
+must read `/.well-known/docup-epochs` at least every five seconds and refuse
+any grant below the current counter. Without that, a project you change from
+public to private keeps serving anonymous readers until every grant expires.
 
-Tier A has no such window: the decision is made against the current epoch on
-every request.
+Tier `a` has no such delay, because DocUp decides every request against the
+current state.
 
-## When a change takes effect
+### When a change takes effect
 
-Editing a policy, a rule or a visibility bumps the project's `authz_epoch`;
-revoking a session or deprovisioning a reader bumps its `identity_epoch`;
-granting or revoking somebody's **dashboard role** bumps its `permission_epoch`.
-The grant carries the **sum** of the three, so any one moving refuses every
-outstanding grant for that project on its **next request**, and the reader's
-level is decided again from their session. Nothing is purged and there is
-nothing to fail.
+Each project has three change counters. Editing a policy, a rule or a
+visibility moves one. Revoking a session or removing a reader moves another.
+Granting or removing a dashboard role moves the third. A grant carries their
+sum, so any change refuses every outstanding grant for that project on its next
+request, and DocUp decides the reader's level again.
 
-A role change reaches as far as the role does: a project role bumps that
-project, an organisation role every project in the organisation, an
-installation role every project you host. Switching a project's inheritance of
-organisation roles bumps that project. The person whose role changed is also
-issued a new dashboard session identifier on their next request, and so is
-anybody added to a team or removed from one.
+A role change reaches as far as the role: a project role affects that project,
+an organisation role every project in the organisation, and an installation role
+every project. The person whose role changed also gets a new dashboard session
+on their next request.
 
-A policy write also bumps `policy_generation`. A reindex records the policy
-generation it started under as `search_policy_generation`, and search stays
-disabled while that lags `policy_generation`, so a policy written during a
-reindex leaves search off until the next one finishes.
+A policy change also moves the policy generation, and search stays off until a
+reindex catches up with it.
 
-🛑 One gap, stated rather than buried: a role granted **with an expiry** that
-then lapses is bounded by the grant's remaining lifetime — at most ten minutes —
-rather than by one request, because nothing happens at the moment of expiry to
-move an epoch. If you need somebody out *now*, revoke their reader sessions,
-which is immediate.
+🛑 One gap, stated rather than hidden: a role granted with an expiry date that
+then lapses keeps working until the reader's grant expires, at most ten
+minutes, because nothing happens at the moment of expiry to move a counter. To
+remove someone at once, make any change to the project's policy or visibility,
+which moves its change counter and refuses every outstanding grant.
 
-## Proving containment
+### Caching
 
-DocUp ships a check that fetches a known-private asset through your real edge
-with no credentials and fails on any 200:
+DocUp never lets a shared cache keep a private response. A rule can declare
+itself publicly cacheable only when its requirement is the `public` condition,
+and DocUp refuses any other rule that tries.
 
-```
+🛑 **There is no fast path for public projects.** A public project goes through
+exactly the same decision as a private one. A cached "this project is public"
+flag read out of date would serve private pages with no decision at all.
+
+## Check that private pages stay private
+
+DocUp ships a check that fetches a known-private file through your real edge,
+with no credentials, and fails if it gets a `200`:
+
+```bash
 deploy/containment-self-test.sh
 ```
 
-The stack runs it on every start: `compose.yaml`'s one-shot `containment`
-service waits for the edge (up to `DOCUP_CONTAINMENT_WAIT` seconds, 180 by
-default), probes it once and exits. A failure is loud three ways: the
-container exits non-zero (`docker compose ps -a containment`, and
-`docker compose logs containment` for the probe's lines), `/_/health/self-test`
-reports the verdict as `private_asset_containment` with a 503, and
-`docup:doctor` fails. `docker compose up containment` runs it again. Run the
-script in your pipeline too, against your real edge. `docup:doctor` also
-**fails** when an installation that publishes private documentation has never
-run it — a control nobody has exercised is indistinguishable from one that
-fails.
+The stack runs it every time it starts. The one-shot `containment` service
+waits for the edge, for up to `DOCUP_CONTAINMENT_WAIT` seconds (180 by
+default), checks once and exits. A failure shows in three places:
 
-🛑 An edge that does not answer is a failure, not a pass. No response at all,
-or a `502` or `504` from an edge with nothing behind it yet, never reached the
-application's decision, so it proves nothing about containment and is recorded
-as failed. A `503` is different: it is the refusal a degraded reader binding
-sends on purpose.
+- **The container exits with an error.** `docker compose ps -a containment`
+  shows it, and `docker compose logs containment` shows the check's output.
+- **`/_/health/self-test`** reports `private_asset_containment` with a `503`.
+- **`docup:doctor`** fails. It also fails when an installation that publishes
+  private documentation has never run the check.
 
-🛑 It has two halves and the second is the one that matters. A refusal alone
-proves nothing: an installation whose documentation host is misconfigured
-refuses *everything*, and a one-sided check passes on it for ever. So the CI
-version also fetches the same asset **with** a reader session and requires a
-200. That is what makes the refusal evidence of a decision rather than of an
-outage.
+`docker compose up containment` runs the check again. Run the script in your
+deployment pipeline too, against your real edge.
+
+🛑 An edge that does not answer is a failure, not a pass. No response, or a
+`502` or `504` from an edge with nothing behind it, never reached DocUp's
+decision, so it proves nothing. A `503` counts as a refusal, because it is what
+a degraded sign-in method sends on purpose.
+
+🛑 The check has two halves, and the second one matters. An installation whose
+documentation host is broken refuses everything, so a check that only looks
+for a refusal would always pass on it. DocUp's own CI fetches the same file
+**with** a reader session as well, and requires a `200`.
+
+## Find out why a reader was refused
+
+Documentation responses carry an `X-DocUp-Decision` header that names the
+outcome, the reason code, the position of the rule that decided, and the
+condition that let the reader in:
+
+```text
+X-DocUp-Decision: allow:allowed;rule=3;by=binding
+X-DocUp-Decision: deny:version_visibility
+X-DocUp-Decision: challenge:credential_rejected
+```
+
+Reason codes name **which check refused**, never what exists:
+`project_visibility` is true of every path on a protected project,
+including the thousands that do not exist.
+
+🛑 **An anonymous 404 carries no decision header at all.** An unknown hostname,
+an unknown version, and a refused private project all get the same 404 page,
+with the same headers, the same caching and `X-DocUp-Resolver: notfound`. If
+the refusal named a reason where an unknown hostname names none, the
+difference would tell anyone which hostnames and versions exist.
+
+To find out why such a request was refused, use one of these:
+
+- **The policy simulator**, on the project's **Policy simulator** page, which
+  asks the same rules on a reader's behalf. [Check your access
+  rules](assurance.md) explains it.
+- **The access-decision log**, which [Monitoring](monitoring.md#follow-one-request-through-docup)
+  shows how to query by request identifier.
+- **The application log at `debug` level**, where the entry is
+  `docup.serving.concealed`, with the response's `X-Request-Id`.
+
+A `401` and a `403` still carry the decision header, and a refusal inside a
+public version still names its reason in `X-DocUp-Resolver`.
+
+### Reason codes
+
+There are 16 codes, and this is all of them. A test checks the list against the
+codes DocUp uses, so a code missing from this table is a fault in this page.
+
+| Code | What refused, and what to do about it |
+|---|---|
+| `allowed` | Nothing refused. The header also names the rule position and the leaf that satisfied it. |
+| `break_glass` | The read override admitted this request and **no policy rule did**. Its own code on purpose: every use of the override is distinguishable afterwards, and a response admitted this way can never be publicly cached. |
+| `project_visibility` | The project's own visibility refused it, before any rule was consulted. A project at `members` serves nothing publicly however permissive a version or a rule is. |
+| `policy_empty` | Reader authentication is on and **nobody has written a rule yet**. Denies loudly rather than falling back to the project's visibility. Write a rule. |
+| `policy_default_deny` | Rules exist and **none matched**. Different from the above because the fix is different: your selectors are wrong, not missing. |
+| `rule_denied` | The first matching rule's effect was `deny`. First-match-wins, so a later allow rule cannot rescue it — check the order. |
+| `requirement_unsatisfied` | A matching allow rule, but the reader did not satisfy its requirement tree. The simulator will tell you which leaf was missing. |
+| `version_visibility` | The version's visibility refused it. A private version on a public project is the common case. |
+| `mount_exposure` | The domain mount's exposure refused it. Exposure narrows and never widens, so this cannot be the code that let somebody in. |
+| `component_min_access` | A composed component's `min_access` ceiling refused it, re-checked after the mount matched. |
+| `scope_mismatch` | A share link or bearer token got the reader in, and its scope does not cover this project, version or path. |
+| `credential_rejected` | A credential was presented and rejected. One of exactly two cases where DocUp answers `401`. |
+| `authentication_required` | The resource's **existence is already public** and only its content needs a credential, so a challenge discloses nothing. The other `401` case. |
+| `binding_degraded` | The identity binding is degraded: `503`, naming the binding, never falling back to another provider and never to public. If your IdP is down, private documentation is unavailable. |
+| `search_generation_stale` | Search is disabled while its index generation lags your policy generation. Transient; it clears when the index catches up. |
+| `single_origin` | `DOCUP_UNSAFE_SINGLE_ORIGIN` is set, so the request was decided as the public's, and the public may not read this. A member is refused their own private project too: on a shared origin no reader credential can be trusted. Never a `401`, because signing in cannot help. Turn the flag off and give documentation its own domain, or make the content public. |
+
+Two more things decide a refusal without having codes of their own, because
+they are part of who the reader is:
+
+- **The IP allowlist.** A requirement can name a network, and DocUp checks it
+  per request against the address the edge reports. So a session that worked
+  this morning is refused from another network this afternoon, with
+  `requirement_unsatisfied`. 🛑 DocUp refuses a requirement that an IP
+  allowlist alone meets, because an address is not an identity.
+- **Time.** Grants, share links and emergency access all expire, and DocUp
+  reads the clock at request time, not at sign-in. An expired share link is
+  `scope_mismatch`. An expired grant removes the condition the reader met.
+
+DocUp records every refusal and challenge separately in the access-decision
+log, for 90 days. It counts allowed requests instead, as one row per session,
+version, hour and surface, because a page with 60 files is 60 decisions.
+
+Each refusal row names the reason, the rule, the policy generation and the
+sign-in method the reader came through. It keeps the `X-Request-Id` the reader
+was shown, so a reader who quotes it can be matched to the decision. It
+records the client as a browser family, such as `chrome`, `script` or
+`crawler`, and its address only as a hash keyed with the day's salt, never as
+the address itself.
 
 ## The decision table
 
-The test suite drives every combination of the decision's inputs through the
-decision function and checks each answer against what the six checks above
-require. The tables below are generated from the same source the test reads,
-so they cannot drift from what the code does.
+DocUp's tests run every combination of the decision's inputs through the
+decision, and check each answer. This table is generated from the same cases.
 
-Some inputs are held constant, because none of them is one of the six checks.
-Single-origin mode, a degraded identity binding and a lagging search index are
-each decided before the checks begin. The project's deny status, and whether
-its existence is public, shape a refusal only after it has been made. Each has
-tests of its own. The time, the language and the path decide which policy rule
-matches, so the policy axis holds one policy for each outcome of matching
-instead.
+Some inputs are fixed in the table, because they are not among the six checks.
+Single-origin mode, a degraded sign-in method and a search index behind the
+policy are each decided before the checks start. The project's refusal status,
+and whether its existence is public, change only how a refusal is reported.
+Each has tests of its own. The time, the language and the path decide which
+policy rule matches, so the table has one policy for each way matching can
+turn out instead.
 
 <!-- BEGIN GENERATED: decision-table -->
 
@@ -522,94 +625,11 @@ The 48 cases below are a public project with no reader policy, no mount override
 
 <!-- END GENERATED: decision-table -->
 
-## Reading the decision from outside
+## Next steps
 
-Documentation responses carry `X-DocUp-Decision`, naming the outcome, the
-reason code, the rule position that decided it and the leaf that satisfied it:
-
-```
-X-DocUp-Decision: allow:allowed;rule=3;by=binding
-X-DocUp-Decision: deny:version_visibility
-X-DocUp-Decision: challenge:credential_rejected
-```
-
-The reason codes are a fixed vocabulary, one per conjunct of the decision. They
-name **which check refused** and never what exists — `project_visibility` is
-true of every path on a guarded project, including the thousands that do not
-exist.
-
-Whether the header is *sent* is another matter, so **an anonymous 404 carries no
-decision header at all.** An unknown hostname, an unknown version or language,
-and a refusal of a private project or version all get one identical 404 — same
-headers, same cache class (`private, no-store`), same body — with
-`X-DocUp-Resolver: notfound`. If the refusal said `deny:project_visibility`
-where an unknown hostname says nothing, the difference would tell anyone which
-hostnames and version slugs exist. To find out why such a request was refused,
-use the policy simulator, read the access-decision log, or raise the log level
-to `debug` and look for `docup.serving.concealed` under the response's
-`X-Request-Id`. A 401 challenge and a 403 still carry the header, and a refusal
-inside a public version still names its reason in `X-DocUp-Resolver`.
-
-### The whole vocabulary
-
-There are 16 codes, and this is all of them. If you read one that is not here, the
-page is out of date and that is a bug — the list is asserted against the
-enumeration the application decides with, so it cannot drift silently.
-
-| Code | What refused, and what to do about it |
-|---|---|
-| `allowed` | Nothing refused. The header also names the rule position and the leaf that satisfied it. |
-| `break_glass` | The read override admitted this request and **no policy rule did**. Its own code on purpose: every use of the override is distinguishable afterwards, and a response admitted this way can never be publicly cached. |
-| `project_visibility` | The project's own visibility refused it, before any rule was consulted. A project at `members` serves nothing publicly however permissive a version or a rule is. |
-| `policy_empty` | Reader authentication is on and **nobody has written a rule yet**. Denies loudly rather than falling back to the project's visibility. Write a rule. |
-| `policy_default_deny` | Rules exist and **none matched**. Different from the above because the fix is different: your selectors are wrong, not missing. |
-| `rule_denied` | The first matching rule's effect was `deny`. First-match-wins, so a later allow rule cannot rescue it — check the order. |
-| `requirement_unsatisfied` | A matching allow rule, but the reader did not satisfy its requirement tree. The simulator will tell you which leaf was missing. |
-| `version_visibility` | The version's visibility refused it. A private version on a public project is the common case. |
-| `mount_exposure` | The domain mount's exposure refused it. Exposure narrows and never widens, so this cannot be the code that let somebody in. |
-| `component_min_access` | A composed component's `min_access` ceiling refused it, re-checked after the mount matched. |
-| `scope_mismatch` | A share link or bearer token got the reader in, and its scope does not cover this project, version or path. |
-| `credential_rejected` | A credential was presented and rejected. One of exactly two cases where DocUp answers `401`. |
-| `authentication_required` | The resource's **existence is already public** and only its content needs a credential, so a challenge discloses nothing. The other `401` case. |
-| `binding_degraded` | The identity binding is degraded: `503`, naming the binding, never falling back to another provider and never to public. If your IdP is down, private documentation is unavailable. |
-| `search_generation_stale` | Search is disabled while its index generation lags your policy generation. Transient; it clears when the index catches up. |
-| `single_origin` | `DOCUP_UNSAFE_SINGLE_ORIGIN` is set, so the request was decided as the public's, and the public may not read this. A member is refused their own private project too: on a shared origin no reader credential can be trusted. Never a `401`, because signing in cannot help. Turn the flag off and give documentation its own domain, or make the content public. |
-
-Two inputs are not codes of their own, because they are part of the reader's
-identity rather than a separate check, and both are worth knowing about when a
-refusal surprises you:
-
-- **The reader IP allowlist.** A requirement can name a network, and it is
-  evaluated per request against the IP the edge reports — so a session that
-  worked this morning is refused from a different network this afternoon, with
-  `requirement_unsatisfied`. 🛑 A requirement that an IP allowlist *alone*
-  satisfies is refused when you save it: an address is not an identity.
-- **Time.** A grant, a share link and a break-glass window all expire, and the
-  decision reads the clock at request time rather than at sign-in. An expired
-  share link is `scope_mismatch`; an expired grant removes the leaf that
-  satisfied the requirement.
-
-Denials and challenges are also recorded individually in `access_decisions`,
-kept for 90 days. Allows are aggregated to one row per session, version, hour
-and surface, because a reader opening a page with sixty assets authorises sixty
-times and sixty rows per page view is the shape that makes an access log
-unaffordable and then switched off.
-
-Each denial and challenge row names the reason, the rule, the policy generation
-it was evaluated under and the identity provider binding the reader came
-through. It also keeps the `X-Request-Id` the reader was shown, so a reader who
-quotes it can be matched to the decision. The client is recorded as a browser
-family (`chrome`, `script`, `crawler` and so on) and as its address keyed with
-the day's salt, never as the address itself. The query is in the operations
-guide, under "Following one request through three processes".
-
-## Then check that you were right
-
-Everything on this page is what DocUp decides. Whether it decides what you
-*meant* is a different question, and [Proving who may read
-it](assurance.md) is how you answer it: the policy simulator asks this same
-function "as this identity, on this URL" and reports the rule that decided, and
-the nightly linter tells you when an edit changed what a rule can do.
-
-Read it before you trust a policy. First-match-wins is not what anybody writes
-by accident, and a rule that reads as a restriction can admit anybody.
+- [Check your access rules](assurance.md): test a policy against a reader
+  before you rely on it.
+- [Private documentation without an identity provider](providers.md):
+  passwords, share links, reader tokens and IP allowlists.
+- [Connect an OpenID Connect provider](oidc.md): let readers sign in with your
+  organisation's accounts.

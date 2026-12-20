@@ -25,7 +25,7 @@ final class PolicyShowCommand extends Command
         {project : The project, as its UUID, organisation/project or slug}
         {--json : Machine-readable output}';
 
-    protected $description = 'Show a project\'s reader policy and rules (§8.12.9)';
+    protected $description = 'Show a project\'s reader policy and rules';
 
     /** Show a project's reader policy and rules (§8.12.9). */
     public function handle(ReaderPolicies $policies, OrganisationContext $context): int

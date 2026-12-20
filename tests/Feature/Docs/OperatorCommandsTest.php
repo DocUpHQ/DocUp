@@ -35,7 +35,7 @@ final class OperatorCommandsTest extends TestCase
     {
         $page = $this->read('docs/operator/docs/upgrading.md');
 
-        $order = substr($page, (int) strpos($page, '## What is not here'));
+        $order = substr($page, (int) strpos($page, '## Upgrade, step by step'));
         $at = array_map(static fn (string $step): int|false => strpos($order, $step), [
             '`docup:backup`', 'git checkout v', 'docker compose up -d', '`docup:upgrade --confirm`',
         ]);

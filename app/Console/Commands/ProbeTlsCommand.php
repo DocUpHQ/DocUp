@@ -34,7 +34,7 @@ final class ProbeTlsCommand extends Command
         {--host= : Probe one hostname instead of every active domain}
         {--json : Machine-readable output}';
 
-    protected $description = 'Handshake with every serving domain and record expiry, issuer and error (§8.10.17)';
+    protected $description = 'Handshake with every serving domain and record expiry, issuer and error';
 
     /** Handshake with every serving domain and record expiry, issuer and error (§8.10.17). */
     public function handle(TlsProber $prober, WildcardExpiry $wildcards): int

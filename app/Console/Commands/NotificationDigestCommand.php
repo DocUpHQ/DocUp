@@ -46,7 +46,7 @@ final class NotificationDigestCommand extends Command
         {--limit=5000 : How many held items to drain on this tick}
         {--json : Machine-readable output}';
 
-    protected $description = 'Send the SPEC 8.18.4 notification digests that are due';
+    protected $description = 'Send the notification digests that are due';
 
     /** Send the §8.18.4 notification digests that are due. */
     public function handle(OrganisationContext $context, Notifications $notifications): int

@@ -38,7 +38,7 @@ final class DsarExportCommand extends Command
         {--output= : Write the bundle to this file instead of standard output}
         {--json : Machine-readable output (the default when --output is given)}';
 
-    protected $description = 'Export every personal-data column held about one subject (SPEC 8.22.7)';
+    protected $description = 'Export every personal-data column held about one subject';
 
     /** Export every personal-data column held about one subject (§8.22.7). */
     public function handle(SubjectLookup $lookup, DsarExport $export): int

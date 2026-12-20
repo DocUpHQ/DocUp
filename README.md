@@ -130,7 +130,7 @@ last line gives the maintenance account the password you made in step 1, in
 place of the one the script ships with. The application genuinely cannot do any
 of it for itself: it takes privileges it must never hold. `docup:doctor` fails
 until all three have run.
-[The reasoning is here](docs/operator/docs/installing.md#the-one-manual-step).
+[The reasoning is here](docs/operator/docs/audit.md#why-the-append-only-step-is-manual).
 
 🛑 From then on the application's account cannot migrate, so upgrades and
 restores run as the database's owner:

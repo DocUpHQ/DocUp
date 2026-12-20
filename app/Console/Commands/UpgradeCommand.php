@@ -41,7 +41,7 @@ final class UpgradeCommand extends Command
         {--lock-wait=30 : Seconds a migration may wait for a metadata lock}
         {--json : Machine-readable output}';
 
-    protected $description = 'Check and run a release upgrade (SPEC 15.3)';
+    protected $description = 'Check and run a release upgrade';
 
     /** Check and run a release upgrade (§15.3). */
     public function handle(MaintenanceMode $maintenance): int

@@ -5,35 +5,40 @@ mkdocs:
   fail_on_warning: true
 nav:
   - Operating DocUp: index.html
-  - Installing: installing.html
-  - Your first project: first-project.html
-  - Connecting repositories: repositories.html
-  - TLS and certificates: tls.html
+  - Install DocUp: installing.html
+  - Publish your first project: first-project.html
+  - Connect repositories: repositories.html
   - Composition modes: composition.html
-  - Redirects and crawlers: redirects.html
-  - Who may read it: access.html
-  - Signing in to the dashboard: authentication.html
-  - Roles and what they allow: roles.html
-  - Private without an IdP: providers.html
-  - Connecting an IdP: oidc.html
-  - Sessions and their limits: sessions.html
-  - Connecting SAML: saml.html
+  - Redirects, 404 pages and crawlers: redirects.html
+  - The public project index: project-index.html
+  - Domains and certificates: tls.html
+  - Migrate to and from DocUp: migrating.html
+  - Who can read your documentation: access.html
+  - Private documentation without an identity provider: providers.html
+  - Connect an OpenID Connect provider: oidc.html
+  - Connect a SAML provider: saml.html
   - Directories and edge identity: directories.html
-  - Proving who may read it: assurance.html
-  - The ASVS 5.0.0 self-assessment: asvs.html
+  - Check your access rules: assurance.html
+  - Dashboard sign-in: authentication.html
+  - Roles and capabilities: roles.html
+  - Sessions: sessions.html
   - Branding and themes: branding.html
   - Reader chrome: addons.html
   - Search: search.html
-  - Analytics and feedback: analytics.html
+  - Analytics and page feedback: analytics.html
   - Webhooks: webhooks.html
   - Notifications: notifications.html
-  - Migrating in and leaving: migrating.html
-  - Data protection and retention: data-protection.html
-  - Command line: cli.html
-  - Backup and restore: backup.html
+  - Running DocUp: operations.html
+  - Monitoring: monitoring.html
+  - Storage, quotas and retention: storage.html
+  - The audit log: audit.html
+  - Back up and restore: backup.html
   - Keys, escrow and rotation: keys.html
-  - Upgrading: upgrading.html
-  - Running it: operations.html
+  - Upgrade DocUp: upgrading.html
   - Incident runbooks: incidents.html
+  - Data protection and retention: data-protection.html
+  - Configuration reference: configuration.html
+  - Command line: cli.html
+  - The ASVS 5.0.0 self-assessment: asvs.html
   - Accessibility statement: accessibility.html
   - Accessibility conformance report: accessibility-report.html

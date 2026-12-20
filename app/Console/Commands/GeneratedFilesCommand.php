@@ -36,7 +36,7 @@ final class GeneratedFilesCommand extends Command
     protected $signature = 'docup:generated-files
         {--project= : Limit to one project, by slug or UUID}';
 
-    protected $description = 'Rebuild robots.txt, sitemap.xml, llms.txt and llms-full.txt for every domain mount (§8.11.6)';
+    protected $description = 'Rebuild robots.txt, sitemap.xml, llms.txt and llms-full.txt for every domain mount';
 
     /**
      * Rebuild each matching project's files and report the mounts written.

@@ -32,7 +32,7 @@ final class AuthTransitionCommand extends Command
         {state : draft, verifying, active, degraded or disabled}
         {--as= : The e-mail of the operator to record as the actor}';
 
-    protected $description = 'Move an authentication binding to another state (§8.12.6)';
+    protected $description = 'Move an authentication binding to another state';
 
     /** Move an authentication binding to another state (§8.12.6). */
     public function handle(Bindings $bindings, OrganisationContext $context): int

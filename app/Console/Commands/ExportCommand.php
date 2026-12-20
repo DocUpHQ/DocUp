@@ -48,7 +48,7 @@ final class ExportCommand extends Command
         {--include-private : 🛑 Include non-public versions in a static tree, which enforces nothing}
         {--json : Machine-readable output}';
 
-    protected $description = 'Export a portable bundle or a static HTML tree (SPEC 8.21.3, SPEC 8.21.4)';
+    protected $description = 'Export a portable bundle or a static HTML tree';
 
     /** Export a portable bundle or a static HTML tree (§8.21.3, §8.21.4). */
     public function handle(

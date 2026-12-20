@@ -26,7 +26,7 @@ final class ShareLinkRevokeCommand extends Command
         {credential : The share link or reader token UUID}
         {--as= : The e-mail of the operator to record as the actor}';
 
-    protected $description = 'Revoke a share link or reader token (§8.12.16)';
+    protected $description = 'Revoke a share link or reader token';
 
     /** Revoke a share link or reader token (§8.12.16). */
     public function handle(ReaderCredentials $credentials, OrganisationContext $context): int

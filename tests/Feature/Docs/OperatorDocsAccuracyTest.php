@@ -106,7 +106,7 @@ final class OperatorDocsAccuracyTest extends TestCase
 
         $guide = (string) preg_replace('/\s+/', ' ', (string) file_get_contents(base_path('docs/operator/docs/access.md')));
 
-        $this->assertStringContainsString('gets a **401 page with a link to sign in** (§8.12.23), not a redirect', $guide);
+        $this->assertStringContainsString('gets a **401 page with a link to sign in**, not a redirect', $guide);
         $this->assertStringNotContainsString('may not read and is sent to', $guide);
     }
 

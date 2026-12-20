@@ -1,6 +1,28 @@
 # Writing for DocUp
 
-You add one file to your repository:
+This guide is for the person who writes documentation in a repository and
+publishes it with DocUp. It covers the one file your repository needs,
+`.docup.yaml`, and how DocUp builds and serves what you write.
+
+If you run a DocUp installation, see *Operating DocUp* in the navigation.
+Every key of `.docup.yaml` is described in the *`.docup.yaml` reference*,
+also in the navigation.
+
+## Two ways to publish
+
+How you publish depends on whether your installation builds documentation:
+
+- **DocUp builds it.** Your repository holds a `.docup.yaml` file, and each
+  push to the repository starts a build. Building is off on a new
+  installation, so ask your operator whether it is on.
+- **Your CI builds it, and uploads the result.** DocUp serves the site your
+  own pipeline made. This works on every installation.
+  [What DocUp will accept](uploads.md) describes the archive to upload.
+
+## Add `.docup.yaml` to your repository
+
+Put a file called `.docup.yaml` at the root of your repository. This is a
+complete one, for a site built with MkDocs:
 
 ```yaml
 version: 2
@@ -9,48 +31,64 @@ mkdocs:
   configuration: mkdocs.yml
 ```
 
-That is a complete `.docup.yaml`. Every key is documented in the
-**`.docup.yaml` reference**, beside this guide in the navigation; this guide
-is about the parts that are easy to get wrong.
+- **`version: 2`** names the version of the file format. It is required.
+- **`toolchain`** names the generator that builds your site.
+- **`mkdocs.configuration`** is the path to your MkDocs configuration, from
+  the repository's root.
 
-## It is a superset of `.readthedocs.yaml`
+## Choose a toolchain
 
-Every key and every accepted value of Read the Docs' v2 configuration is
-accepted here unchanged, including the ones that are only there for
-compatibility: `ubuntu-20.04` after its upstream removal, `htmldir` as a
-retired spelling of `dirhtml`, the literal `all` for `formats`. A repository
-migrating should not have to edit a file to be accepted.
+DocUp has seven toolchains: `sphinx`, `mkdocs`, `docusaurus`, `antora`,
+`mdbook`, `vitepress` and `starlight`. Name one with `toolchain:`.
 
-There are deliberate incompatibilities, and each one is a behaviour change you
-would rather find here than in a build log:
+If you leave `toolchain:` out, DocUp works it out the way Read the Docs does:
+from a `sphinx` key, then a `mkdocs` key, then `build.commands`. That works
+for Sphinx and MkDocs only, so name the toolchain for any other generator.
+
+A test checks that each toolchain builds a real site from 12 lines of
+configuration or fewer.
+
+## Coming from Read the Docs
+
+DocUp accepts every key and value of Read the Docs' version 2 configuration
+file, so you can copy `.readthedocs.yaml` to `.docup.yaml` and DocUp reads it
+unchanged. That includes values Read the Docs keeps only for compatibility,
+such as `ubuntu-20.04`, `htmldir` and `formats: all`.
+
+Five differences are deliberate, and each one can make a build behave
+differently:
 
 | Difference | Why |
 |---|---|
-| build commands run under `set -euo pipefail` | an unset variable or a failed pipe stage silently producing an empty site is the most common broken build there is |
-| `conda` is parsed and refused | accepted by the schema so the refusal can say what is wrong, rather than `unknown key: conda` |
-| translations are versions, not sibling projects | one project, one domain set, one policy, one brand, and a real language switcher |
+| Build commands run under `set -euo pipefail`. | A command that fails part-way stops the build, instead of publishing an empty site. |
+| `build.apt_packages` is read, and the packages are not installed. | Build images are fixed, and a build cannot run a package manager. The build log lists what it skipped. |
+| `build.os` and `build.tools` are read, then ignored. | Each toolchain builds in its own fixed image, which decides the system and the runtime versions. |
+| `conda` is read, then refused. | The build's error can then say what is wrong, instead of `unknown key: conda`. |
+| Translations are versions of one project, not projects of their own. | One project has one set of domains, one access policy, one brand and a real language menu. |
 
-## What the file may not say
+[Builds](builds.md) explains the first difference, which is the one most
+likely to affect your first build.
 
-🛑 No key in `.docup.yaml` names a project, a mount path, a domain, an
-authentication policy, a visibility level, a version channel or a retention
-policy — and the schema sets `additionalProperties: false` everywhere, so one
-cannot be added by accident.
+## What `.docup.yaml` cannot set
 
-The reason is that the same repository is mounted by different projects at
-different paths. A repository that could name its own mount path would be
-deciding something that is not its to decide, and in a multi-tenant
-installation that is a privilege escalation with a YAML syntax.
+No key in `.docup.yaml` names a project, an address, a domain, an access
+policy, a visibility level, a version or a retention period. DocUp refuses
+any key it does not know, so a key like that cannot be added by mistake.
 
-The single exception is `suggested_mount_path`, and it is advisory: read once
-when a component is attached, and never read again.
+🛑 The same repository can be part of several projects, at a different
+address in each. If a repository could choose its own address or its own
+readers, it would decide something that belongs to each project's
+administrators.
 
-## Picking a toolchain
+The one exception is `suggested_mount_path`, and it is only a suggestion.
+DocUp reads it once, when the repository is first added to a project, and
+never again.
 
-Seven presets ship, each a data file rather than code: `sphinx`, `mkdocs`,
-`docusaurus`, `antora`, `mdbook`, `vitepress`, `starlight`. Name one with
-`toolchain:` and you are done — omit it and DocUp infers it the Read the Docs
-way, which works for exactly two generators.
+## Next steps
 
-Each preset builds a real site from twelve lines of configuration or fewer,
-and that budget is asserted in CI rather than claimed.
+- [Builds](builds.md): what happens during a build, and how to add your own
+  steps.
+- [Navigation](navigation.md): how your site's menu fits into a project made
+  from several repositories.
+- [What DocUp will accept](uploads.md): the formats and size limits for a
+  built site.

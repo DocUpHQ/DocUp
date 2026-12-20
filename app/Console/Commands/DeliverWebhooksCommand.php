@@ -39,7 +39,7 @@ final class DeliverWebhooksCommand extends Command
         {--limit=250 : How many due deliveries to dispatch on this tick}
         {--json : Machine-readable output}';
 
-    protected $description = 'Dispatch the SPEC 8.19.4 webhook deliveries that are due';
+    protected $description = 'Dispatch the webhook deliveries that are due';
 
     /** Dispatch the §8.19.4 webhook deliveries that are due. */
     public function handle(

@@ -46,7 +46,7 @@ final class AuditVerifyCommand extends Command
         {--organisation= : Verify one chain only, by organisation UUID}
         {--json : Machine-readable output}';
 
-    protected $description = 'Verify the audit hash chains and daily anchors (SPEC 8.22.1)';
+    protected $description = 'Verify the audit hash chains and daily anchors';
 
     /** @var list<array{chain: string, event: string|null, sequence: int|null, kind: string, detail: string}> */
     private array $failures = [];

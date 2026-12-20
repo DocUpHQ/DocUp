@@ -41,7 +41,7 @@ final class RolesAssignCommand extends Command
         {--as= : The e-mail of the person granting it (required)}
         {--json : Machine-readable output}';
 
-    protected $description = 'Grant a role to an existing account (§8.13.1)';
+    protected $description = 'Grant a role to an existing account';
 
     /** Grant a role to an existing account (§8.13.1). */
     public function handle(RoleGrants $grants, SeparationOfDuty $duty, OrganisationContext $context): int

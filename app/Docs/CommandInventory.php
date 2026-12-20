@@ -243,26 +243,6 @@ final class CommandInventory
         return self::MINIMUM_SET;
     }
 
-    /** §8.19.7's minimum set against what is registered, for the same page. */
-    public static function minimumSetToMarkdown(): string
-    {
-        $out = "| §8.19.7 asks for | Provided by | Note |\n";
-        $out .= "|---|---|---|\n";
-
-        foreach (self::minimumSet() as $asked => $entry) {
-            $provided = $entry['command'] === null
-                ? '— *not built yet*'
-                : '`php artisan '.$entry['command'].'`';
-
-            $out .= '| `'.$asked.'`'
-                .' | '.$provided
-                .' | '.self::cell($entry['note'])
-                ." |\n";
-        }
-
-        return $out;
-    }
-
     /**
      * Every registered first-party command, keyed by name and sorted.
      *

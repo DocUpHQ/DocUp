@@ -27,7 +27,7 @@ final class PolicyRuleRemoveCommand extends Command
         {rule : The rule UUID}
         {--as= : The e-mail of the operator to record as the actor}';
 
-    protected $description = 'Remove a rule from a project\'s reader policy (§8.12.9)';
+    protected $description = 'Remove a rule from a project\'s reader policy';
 
     /** Remove a rule from a project's reader policy (§8.12.9). */
     public function handle(ReaderPolicies $policies, OrganisationContext $context): int

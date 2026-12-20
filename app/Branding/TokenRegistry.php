@@ -252,10 +252,10 @@ final class TokenRegistry
         }
 
         $lines[] = sprintf(
-            '**%d tokens.** §8.14.1 budgets "roughly 45", and `BrandingArchitectureTest` asserts the count — '
-            .'so a forty-sixth is a decision somebody makes rather than one that happens. Every token '
-            .'is a row in this table, a value the contrast gate may have to reason about, and a '
-            .'property a migrating theme has to find a counterpart for.',
+            // §8.14.1 budgets "roughly 45", and `BrandingArchitectureTest` asserts the count.
+            '**%d tokens.** A test holds the count, so adding one is a deliberate decision. Every token '
+            .'is a row in this table, a value the contrast check may have to judge, and a property a '
+            .'theme moved from elsewhere has to find a match for.',
             count(self::all()),
         );
 
@@ -353,7 +353,7 @@ final class TokenRegistry
                 type: TokenType::Asset,
                 group: 'Identity',
                 default: '',
-                purpose: 'The light-scheme logo. Rendered via `<img src>` from the asset host (§8.14.11).',
+                purpose: 'The light-scheme logo. Rendered via `<img src>` from the asset host.',
                 assetKind: 'logo',
             ),
             new BrandingToken(
@@ -377,7 +377,7 @@ final class TokenRegistry
                 type: TokenType::Asset,
                 group: 'Identity',
                 default: '',
-                purpose: 'The Open Graph and social card image (§8.14.7).',
+                purpose: 'The Open Graph and social card image.',
                 assetKind: 'social_card',
             ),
         ];
@@ -446,7 +446,7 @@ final class TokenRegistry
                 group: 'Surfaces',
                 default: '#0b5cd5',
                 dark: '#79b8ff',
-                purpose: '🛑 The focus indicator. §9.5’s WCAG 2.2 AA posture makes this a requirement, not a preference.',
+                purpose: '🛑 The focus indicator. DocUp meets WCAG 2.2 AA, so a visible focus indicator is a requirement, not a preference.',
             ),
         ];
     }
@@ -595,7 +595,7 @@ final class TokenRegistry
                 type: TokenType::FontStack,
                 group: 'Typography',
                 default: 'system-ui, sans-serif',
-                purpose: 'Body text. 🛑 Catalogue names or `asset:<id>` only — DocUp never fetches a remote font (§8.14.2).',
+                purpose: 'Body text. 🛑 Catalogue names or `asset:<id>` only — DocUp never fetches a remote font.',
             ),
             new BrandingToken(
                 name: 'font.heading',
@@ -736,7 +736,7 @@ final class TokenRegistry
                 type: TokenType::Option,
                 group: 'Layout and chrome',
                 default: 'start',
-                purpose: '🛑 `start`/`end`, not left/right, because §9.5 requires RTL and the sides swap.',
+                purpose: '🛑 `start` or `end`, not left or right, because the sides swap in a right-to-left language.',
                 options: ['start', 'end', 'none'],
             ),
             new BrandingToken(
@@ -744,7 +744,7 @@ final class TokenRegistry
                 type: TokenType::Option,
                 group: 'Layout and chrome',
                 default: 'bordered',
-                purpose: 'How the footer separates from the page (§8.14.7).',
+                purpose: 'How the footer separates from the page.',
                 options: ['solid', 'bordered', 'minimal'],
             ),
             /*
@@ -775,7 +775,7 @@ final class TokenRegistry
                 group: 'Scheme and behaviour',
                 default: 'system',
                 deepest: CascadeLevel::Version,
-                purpose: '🛑 One of the two things §8.14.1 lets a **version** set. Reconciled with `prefers-color-scheme` per §8.15.8.',
+                purpose: '🛑 One of the two tokens a **version** can set. DocUp reconciles it with the reader’s `prefers-color-scheme` setting.',
                 options: ['light', 'dark', 'system'],
             ),
             new BrandingToken(
@@ -790,7 +790,7 @@ final class TokenRegistry
                 type: TokenType::Flag,
                 group: 'Scheme and behaviour',
                 default: 'true',
-                purpose: 'False suppresses chrome animation for every reader. `prefers-reduced-motion` is honoured regardless (§8.15.8).',
+                purpose: 'False suppresses chrome animation for every reader. `prefers-reduced-motion` is honoured regardless.',
             ),
             new BrandingToken(
                 name: 'banner.text',
@@ -798,7 +798,7 @@ final class TokenRegistry
                 group: 'Scheme and behaviour',
                 default: '',
                 deepest: CascadeLevel::Version,
-                purpose: '🛑 The other thing §8.14.1 lets a version set. Plain text; §8.14.3’s inline allowlist is for the announcement, not here.',
+                purpose: '🛑 The other token a version can set. Plain text: the formatting an announcement allows does not apply here.',
                 maxLength: 160,
             ),
             new BrandingToken(
@@ -840,8 +840,8 @@ final class TokenRegistry
                  * (§9.2). `DocumentationPolicyTest` proves the chain, and
                  * `OperatorDocsAccuracyTest` holds this text to the enforcing code.
                  */
-                purpose: '🛑 §8.14.16: per project, an explicit allowlist, never a wildcard. '
-                    .'**Enforced** as the `frame-ancestors` directive of §8.14.15’s documentation '
+                purpose: '🛑 Per project, an explicit allowlist, never a wildcard. '
+                    .'**Enforced** as the `frame-ancestors` directive of the documentation '
                     .'Content-Security-Policy, on every file the project serves, HTML or not. '
                     .'A published change takes effect on the next request, with no rebuild.',
             ),

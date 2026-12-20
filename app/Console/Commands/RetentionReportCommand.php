@@ -37,7 +37,7 @@ final class RetentionReportCommand extends Command
     protected $signature = 'docup:retention:report
         {--json : Machine-readable output}';
 
-    protected $description = 'Report the SPEC 20.3 retention table: what is in force, who enforces it, and what it may be set to';
+    protected $description = 'Report the retention table: what is in force, who enforces it, and what it may be set to';
 
     /**
      * Report the §20.3 retention table: what is in force, who enforces it, and what it may be set

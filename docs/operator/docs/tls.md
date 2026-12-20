@@ -1,63 +1,140 @@
-# TLS and certificates
+# Domains and certificates
 
-Every serving host needs a certificate, and DocUp will not serve one without.
-There is no "disable TLS" switch for documentation hosts: the reader handoff in
-[who may read it](access.md) sets a cookie on a second registrable domain, and
-a cookie that crosses origins in clear text is not a boundary.
+Serve a project on its own domain, and give every domain a certificate. This
+page covers adding a custom domain, the three ways to provide certificates,
+and how to check them.
 
-What you configure depends on who holds the private key. Three answers, and most
-installations pick the first by doing nothing.
+Every host that serves documentation needs a certificate, and there is no
+setting that turns TLS off. Signing a reader in sets a cookie on a second
+domain, and a cookie sent across domains in clear text protects nothing.
 
-## 1. The proxy obtains them on demand (the default)
+## Before you begin
 
-Nothing to configure. When a handshake arrives for a hostname the proxy has no
-certificate for, it asks DocUp two questions before going to a CA:
+Two things are yours to set up before any project can be served:
+
+- **A wildcard DNS record** under the documentation apex, such as
+  `*.docs.example.net`, pointing at this installation. Without it, no
+  project's own address resolves, whatever its certificate.
+  [Install DocUp](installing.md#the-dns-wildcard) shows how `docup:doctor`
+  checks it.
+- **A wildcard certificate** for `*.docs.example.net`, and certificates for
+  the preview apex, the dashboard and the asset host. One certificate can
+  cover them all. DocUp does not obtain these, because that would mean giving
+  DocUp a credential that can change your DNS.
+
+DocUp obtains certificates for custom domains itself, as
+[the three ways to provide certificates](#provide-certificates) describe.
+
+## Add a custom domain to a project
+
+A **custom domain** is a hostname you control, such as `docs.example.com`,
+that serves a project in addition to the address DocUp gives it. You need to
+be able to add a DNS record for it, and to manage your organisation's domains.
+
+1. Open the project in the dashboard, and select **Domains**.
+2. Under **Add a domain**, enter the **Domain**, such as `docs.example.com`,
+   then select **Add domain**. The domain appears as **Waiting for DNS**.
+3. In the domain's row, select **DNS records**. Add the record DocUp shows at
+   your DNS provider.
+4. Select **Check DNS now**.
+
+When DocUp finds the record, the domain's state changes to **Live**, and the
+dashboard shows **docs.example.com is proved and live.** A DNS change can take
+from a few minutes to a day or two to reach every DNS server, so if the check
+fails, wait and check again.
+
+If you cannot add the record DocUp asks for, the **DNS records** window also
+shows a record that proves the domain is yours in its place. You then point
+the domain at this installation yourself.
+
+The organisation's own **Domains** page, in the sidebar, lists every domain
+the organisation holds and which projects each one serves.
+
+### Domain states
+
+| State | What it means | What to do |
+|---|---|---|
+| **Waiting for DNS** | DocUp has not found the domain's DNS record, so nothing is served there. | Add the record, then select **Check DNS now**. |
+| **Proved** | DocUp found the record, so the domain is proved to be yours. | Nothing. |
+| **Live** | The domain is proved, and the project is served there. | Nothing. Keep the record in place. |
+| **DNS check failing** | DocUp checks every live domain each day, and the last checks could not find the record. The domain keeps working for seven days from the first failed check. | Put the record back, then select **Check DNS now**. |
+| **Suspended** | The record was missing for more than seven days, so DocUp stopped serving there. | Put the record back, then select **Check DNS now**. |
+
+### Hostnames DocUp refuses
+
+DocUp refuses a hostname that an address bar would show as a different name,
+as `domain.host_confusable`:
+
+- **Mixed scripts in one label**, such as `dоcs.example.com` with a Cyrillic
+  `о`.
+- **A label that reads as ASCII.** `аррӏе.com` is entirely Cyrillic, yet reads
+  as `apple`. DocUp refuses a label when every non-ASCII character in it looks
+  like an ASCII letter or digit, as Unicode's confusables data (UTS 39) defines
+  them.
+
+A label with even one character that has no ASCII look-alike is accepted, so
+Russian, Greek, German, Korean, Hebrew and Japanese names work as they should.
+The `xn--` spelling of a name gets the same answer as the name itself.
+
+### Remove or give up a domain
+
+To stop serving a project at a domain, select **Remove** in the domain's row
+on the project's **Domains** page. The domain stays with your organisation.
+
+To give a domain up entirely, select **Give up** on the organisation's
+**Domains** page. Every project served there stops being served there. For 90
+days, only your organisation can take the domain back, so nobody else can take
+over the readers' links.
+
+## Provide certificates
+
+What you set up depends on who holds the certificate's private key. Most
+installations use the first way, which needs no setup.
+
+### 1. The edge obtains them on demand (the default)
+
+When a reader connects to a custom domain the edge has no certificate for, the
+edge asks DocUp two questions before it asks a certificate authority:
 
 | Endpoint | Question |
 |---|---|
-| `DOCUP_TLS_PERMISSION_ENDPOINT` | may this hostname have a certificate at all? |
-| `DOCUP_TLS_CERTIFICATE_ENDPOINT` | do you already hold one for it? |
+| `DOCUP_TLS_PERMISSION_ENDPOINT` | Can this hostname have a certificate at all? |
+| `DOCUP_TLS_CERTIFICATE_ENDPOINT` | Does DocUp already hold one for it? |
 
-The permission endpoint is the whole of the issuance policy, and it answers no
-for a hostname that is not a verified mount of a live project. That is what
-stops a stranger pointing `docs.their-domain.example` at your installation and
-spending your rate budget.
+DocUp says no for any hostname that is not a verified domain of a live
+project. That stops a stranger from pointing their own domain at your
+installation and spending your certificate budget.
 
-🛑 It **fails closed on everything** — an unparseable hostname, a resolver that
-will not answer, a cache returning nonsense. If you see denials you did not
-expect, look for a broken dependency before you look for a policy mistake: a
-permission endpoint that failed open would hand your budget to whoever found
-the failure.
+The permission check fails closed: an unreadable hostname, a DNS server that
+does not answer, or a broken cache all mean no. If you see refusals you did
+not expect, look for a broken dependency before you look for a policy mistake.
+DocUp checks the cheapest things first, so a made-up hostname is refused
+before any database read or DNS lookup.
 
-Its checks run cheapest-first, and the order is about abuse rather than
-speed: an attacker opens handshakes with invented SNI values and every one
-reaches this code, so an invented hostname is refused from a shared cache entry
-before any database read or DNS lookup happens. Nothing in your configuration
-changes that order; it is mentioned so that an unexpectedly *fast* denial does
-not look like a bug.
+!!! warning "Two settings that stop certificates from being issued"
 
-🛑 **Both endpoints must be `http` on the loopback, not `https` on a hostname
-you serve.** That configuration is an unrecoverable startup deadlock — the
-proxy cannot reach the endpoint without a certificate and cannot get a
-certificate without the endpoint. DocUp refuses to boot on it rather than
-discovering it at the first handshake, where nothing would be logged.
+    🛑 **Both endpoints must be `http` on the loopback, not `https` on a
+    hostname you serve.** Otherwise the edge cannot reach the endpoint without
+    a certificate, and cannot get a certificate without the endpoint: a
+    deadlock that no restart fixes. DocUp refuses to boot with that setting,
+    rather than fail at the first connection with nothing logged.
 
-🛑 **Port 80 must stay published.** An ACME `http-01` validation reaches a
-hostname that has no certificate yet. Close 80 and every public issuance fails
-at the CA with nothing logged on this side — the most confusing failure in this
-whole area, because the installation looks healthy and new domains simply never
-work.
+    🛑 **Keep port 80 published.** A certificate authority checks a new
+    hostname with an `http-01` challenge on port 80. With port 80 closed, every
+    new certificate fails at the authority, with nothing logged on this side.
+    The installation looks healthy, and new domains never work.
 
 ```dotenv
 DOCUP_HTTP_PORT=80
 DOCUP_HTTPS_PORT=443
 ```
 
-## 2. DocUp holds the ACME account
+### 2. DocUp holds the ACME account
 
-Set a directory URL and DocUp obtains and renews certificates itself, sealing
-the account key with `APP_KEY`. This is the answer for an internal CA
-(`step-ca`, Vault) or an air-gapped installation.
+Set an ACME directory, and DocUp obtains and renews certificates itself. It
+seals the account key with `APP_KEY`. Use this for an internal certificate
+authority, such as `step-ca` or Vault, or an installation with no internet
+access.
 
 ```dotenv
 DOCUP_ACME_DIRECTORY=https://acme-v02.api.letsencrypt.org/directory
@@ -65,173 +142,146 @@ DOCUP_ACME_CONTACT=ops@example.com
 DOCUP_ACME_KIND=public
 ```
 
+Then create the account:
+
 ```bash
 docker compose exec app php artisan docup:tls:account
 ```
 
-🛑 **Nothing is auto-registered.** An ACME account is an agreement to a CA's
-terms and a rate budget that is yours to spend, so it is yours to create. The
-command is explicit for that reason, not because registration is hard.
+DocUp never creates an account by itself. An ACME account means agreeing to a
+certificate authority's terms, and a rate budget that is yours to spend, so
+the decision is yours.
 
-### The rate budget, and why a retry loop is the real danger
+#### The rate budget
 
-Issuance is paced by a token bucket per registrable domain: **50 permits**,
-refilling one every 202 minutes, warning below 10. The figures come from the
-public CA rate limits, and the bucket exists so a bulk onboarding cannot
-exhaust them and lock out **renewals** — the failure that takes a working
-installation offline one certificate at a time.
+DocUp paces new certificates for each registered domain: 50 permits, with one
+more every 202 minutes, and a warning below 10. The figures follow the public
+certificate authorities' rate limits. The pacing stops a large migration from
+using up the budget that **renewals** need. Without it, a working installation
+goes offline one certificate at a time.
 
-🛑 DocUp does not bundle the Public Suffix List — a stale copy is a silently
-wrong rate limiter — and groups by the last two labels instead. That
-**over**-groups a multi-label suffix such as `co.uk`, so DocUp blocks *earlier*
-than the CA would. Wrong in the safe direction. Name the suffixes you serve
-under to get the CA's own bucketing back:
+DocUp groups hostnames by their last two labels, because it does not bundle
+the Public Suffix List: a stale copy would make a wrong rate limiter. That
+groups too much for a suffix like `co.uk`, so DocUp holds back earlier than the
+authority would, which is the safe direction. To get the authority's own
+grouping, name the suffixes you serve under:
 
 ```dotenv
 DOCUP_PUBLIC_SUFFIXES=co.uk,com.au
 ```
 
-A per-host breaker trips after repeated failures and backs off. Leave it
-tripped. The danger in this area is never a slow issuance; it is a retry loop
-that exhausts a weekly budget in an afternoon and takes every *other* domain on
-the same registered domain down with it.
-[What to do when issuance has stopped](incidents.md#certificates-have-stopped-issuing).
+After repeated failures for one hostname, DocUp backs off from it. Leave it
+backed off. The danger here is never a slow certificate. It is a retry loop
+that uses up a week's budget in an afternoon, and takes every other domain
+under the same registered domain down with it. [Incident
+runbooks](incidents.md#certificates-have-stopped-issuing) says what to do when
+certificates have stopped.
 
-## 3. You bring the certificate
+### 3. You bring the certificate
 
-Import one and DocUp serves it from the database like any other:
+Import a certificate, and DocUp serves it from the database like one it
+obtained:
 
 ```bash
 docker compose exec app php artisan docup:tls:certificate
 ```
 
-Or terminate TLS in front of DocUp entirely and pass through. Then the
-certificate is your proxy's business and DocUp's issuance path is never
-consulted — but [the trusted-proxy settings](incidents.md#a-flood-docup-cannot-cache-its-way-out-of)
-become load-bearing, because every reader IP and every `X-Forwarded-Proto` now
-arrives from your terminator.
+Or end TLS in front of DocUp, at your own proxy, load balancer or tunnel. The
+certificate is then your proxy's job, and DocUp's certificate path is never
+used. The trusted-proxy settings then decide every reader's address, as the
+next section describes.
 
-### A terminator, load balancer or tunnel in front
+#### A proxy, load balancer or tunnel in front
 
-Your terminator holds the certificates and sends plain HTTP to the `app`
-container's port 80. Three things make that work:
+Your proxy holds the certificates and sends plain HTTP to the `app`
+container's port 80. Three settings make that work:
 
-1. Set `DOCUP_TRUSTED_PROXIES` to the terminator's address or network, as a
-   CIDR. DocUp refuses `*` and `private` at boot.
-2. Have the terminator send `X-Forwarded-Proto: https` and the reader's
-   address in `X-Forwarded-For`. Cloudflare's tunnel does both.
-3. Keep the `Host` header the reader sent. DocUp picks the project from it and
-   never from `X-Forwarded-Host`.
+1. Set `DOCUP_TRUSTED_PROXIES` to the proxy's address or network, as CIDR.
+   DocUp refuses `*` and `private` at boot.
+2. Have the proxy send `X-Forwarded-Proto: https`, and the reader's address
+   in `X-Forwarded-For`. Cloudflare's tunnel does both.
+3. Keep the `Host` header the reader sent. DocUp picks the project from it,
+   and never from `X-Forwarded-Host`.
 
-A plaintext request that carries `X-Forwarded-Proto` is decided by DocUp
-rather than redirected by the edge. It is served only when it comes from a
-trusted address that says the reader used HTTPS. A request from anywhere else
-is redirected to HTTPS, whatever the header says, so the header cannot switch
-the redirect off.
+DocUp serves a plain-HTTP request that carries `X-Forwarded-Proto` only when
+it comes from a trusted address that says the reader used HTTPS. A request
+from anywhere else is redirected to HTTPS, whatever the header says.
 
-If every page answers with a redirect to itself, the terminator's address is
-not in `DOCUP_TRUSTED_PROXIES`.
+If every page redirects to itself, the proxy's address is not in
+`DOCUP_TRUSTED_PROXIES`.
 
 ## The nginx edge terminates no TLS
 
-The nginx edge (`compose.nginx.yaml`, `deploy/nginx.conf`) is an equal
-alternative for **serving**: the same handoff, the same re-emitted headers, and
-its own leg of the CI matrix. It is not one for **certificates**. It listens on
-port 80 only, and none of the three answers above reaches it as written:
+The nginx edge (`compose.nginx.yaml` and `deploy/nginx.conf`) serves
+documentation exactly as the default Caddy edge does, but it cannot provide
+certificates. It listens on port 80 only:
 
-- Answers 1 and 2, and the import in 3, are delivered at the handshake by
-  Caddy. Before issuing it asks `/_/edge/tls-permission` whether the hostname
-  is one of yours, and for each handshake it fetches the certificate from
-  `/_/edge/certificate`, which reads it from the database. nginx has no hook
-  that calls out during a handshake, so neither endpoint is ever consulted.
-- So the nginx edge needs a TLS terminator in front of it, and that is the
-  "terminate in front" case above. Its certificates are yours to obtain and
-  renew. DocUp's issuance path, its rate budget and the `docup:tls:*` commands
-  play no part, and the trusted-proxy settings become load-bearing.
+- **The first two ways, and the import in the third, need Caddy.** Caddy asks
+  `/_/edge/tls-permission` before it requests a certificate, and fetches each
+  certificate from `/_/edge/certificate` when a reader connects. nginx has no
+  way to call out while a connection starts, so it never asks either one.
+- **So the nginx edge needs a TLS proxy in front of it.** That is the
+  "proxy in front" case. Its certificates are yours to obtain and renew, and
+  DocUp's rate budget and `docup:tls:*` commands play no part.
 
-Choosing the edge is therefore also choosing who manages certificates: Caddy
-if you want DocUp to, nginx if you already run a terminator you trust.
+Choosing the edge is choosing who manages certificates: Caddy if you want
+DocUp to, nginx if you already run a TLS proxy you trust.
 
-## Telling your readers where to point DNS
+## Tell your authors where to point DNS
 
 ```dotenv
 DOCUP_INGRESS_ADDRESSES=203.0.113.10,2001:db8::10
 ```
 
-Empty by default, and that is honest: DocUp cannot discover its own public
-address, and guessing it from a request would print whatever the last proxy hop
-happened to be. Where it is unset, custom-domain instructions resolve the
-documentation apex instead — which is what every `CNAME` points at anyway.
+This setting is empty by default, because DocUp cannot find out its own
+public address. Without it, custom-domain instructions point at the
+documentation apex, which is what every `CNAME` record points at anyway. With
+it, DocUp also gives **A-record** instructions, for an apex domain whose DNS
+provider does not allow a `CNAME` record.
 
-Set it and your authors also get **A-record** instructions, which lets them put
-documentation on an apex domain their DNS provider will not `CNAME`.
+**If readers reach DocUp on a private network, you must set it.** DocUp counts
+a DNS answer only if it is a public address, or one listed here. Without it,
+on an internal installation, no hostname counts as pointing at DocUp, so none
+gets a certificate. `docup:doctor` then warns that the wildcard "answers only
+with private, link-local or reserved addresses".
 
-**If your ingress is on a private network, you must set it.** DocUp counts a
-DNS answer only if it is a public address or one you declared here. Private,
-link-local and reserved answers are refused (§8.10.6). Left unset on an
-internal installation, the documentation apex resolves to a private address
-that is not counted. No hostname then reads as pointed at DocUp, so none is
-certified, and `docup:doctor` warns that the wildcard "answers only with
-private, link-local or reserved addresses".
-
-## Hostnames that look like other hostnames
-
-A custom domain is refused as `domain.host_confusable` when an address bar would
-show it as a different name:
-
-- **Mixed scripts in one label.** `dоcs.example.com` with a Cyrillic `о`.
-- **A label that reads as ASCII.** `аррӏе.com` is wholly Cyrillic, yet it reads as
-  `apple`. It is refused when every non-ASCII character in the label is a
-  look-alike of an ASCII letter or digit, as Unicode's confusables data (UTS 39)
-  defines them.
-
-A label with even one character that has no ASCII double stands, so Russian,
-Greek, German, Korean, Hebrew and Japanese names work as they should. The
-`xn--` spelling of a name gets the same answer as the name itself.
-
-## Checking it
+## Check certificates
 
 ```bash
 docker compose exec app php artisan docup:tls:probe
 ```
 
-Handshakes with every serving domain and records expiry, issuer and error
-per host. Run it from cron and alert on it: a certificate that will expire in
-six days is invisible from inside the application, because nothing in a request
-path reads an expiry date.
+`docup:tls:probe` connects to every serving domain and records each
+certificate's expiry date, issuer and any error. Run it from cron, and alert
+on it. From inside the application, a certificate that expires in six days is
+invisible, because nothing in a request reads an expiry date.
+`docup:doctor` checks the configuration, and the probe checks what readers
+actually get. You need both.
 
-`docup:doctor` reports the configuration — the deadlock above, port 80, the
-account — and the probe reports reality. Both, not either.
+### When the wildcard certificate is about to expire
 
-## The wildcard, before any of this
+Every six hours, DocUp reads the certificate that each of your apexes, the
+dashboard and the asset host is serving. It emails the installation's owners:
 
-`*.docs.example.net` must resolve to this installation, or per-project
-subdomains are unreachable whatever their certificates say.
-[How to check it](installing.md#the-dns-wildcard).
+- 30, 14 and 7 days before it expires;
+- then every day, until a new certificate is being served. It does not stop
+  on the day the certificate expires.
 
-The certificate for `*.docs.example.net` is **yours to obtain and renew**. So
-are the ones for the preview zone, the dashboard and the asset host; one
-certificate can cover them all. DocUp does not issue it: that would mean giving
-DocUp a credential that can rewrite your DNS.
+Each message names the addresses and the date. After you renew, reload
+whatever ends TLS. DocUp reads what is served, not the file, so the messages
+continue if the new file was never loaded. `docup:doctor` shows the same dates
+at any time, one row per address.
 
-### When it is about to expire
+🛑 DocUp must be able to reach its own addresses from the `app` container. If
+it cannot, `docup:doctor` says `cannot read what is served` for that address,
+and **no warning is ever sent**. Put the date in your own calendar until that
+row passes. An address on your private network works. One that resolves to the
+container itself, `127.0.0.1`, does not.
 
-DocUp reads the certificate each of those addresses is really serving, every
-six hours. It mails the installation's owners:
+## Next steps
 
-- at 30 days, 14 days and 7 days before it expires;
-- then every day, until a new one is being served. It does not stop on the day
-  the certificate expires.
-
-The message names the addresses and the date. Once you have renewed, reload
-whatever terminates TLS: DocUp reads what is served, not the file, so the
-messages carry on if the new file was never loaded.
-
-`docup:doctor` shows the same dates at any time, one row per address.
-
-🛑 DocUp has to be able to reach its own addresses from the app container. If it
-cannot, doctor says `cannot read what is served` for that address and **no
-warning is ever sent**. Put the date in your own calendar until that row is
-green. An address on your private network works; one that resolves to the
-container itself (`127.0.0.1`) does not.
-
+- [The public project index](project-index.md): why a project whose domain is
+  not yet live is missing from the index.
+- [Incident runbooks](incidents.md#certificates-have-stopped-issuing): what to
+  do when certificates stop being issued.
+- [Monitoring](monitoring.md): the certificate metrics to alert on.

@@ -61,7 +61,7 @@ final class AsvsCommand extends Command
         {--publish : Regenerate the published page from the matrix}
         {--evidence= : A directory of JUnit reports; every cited test must have passed in one and failed in none}';
 
-    protected $description = 'Check the ASVS 5.0.0 self-assessment against the standard and the test suite (SPEC 9.3.1)';
+    protected $description = 'Check the ASVS 5.0.0 self-assessment against the standard and the test suite';
 
     /**
      * The published standard's own requirement index.
@@ -580,38 +580,42 @@ final class AsvsCommand extends Command
         $out[] = '     The source is `resources/assurance/asvs-matrix.yaml`; this page is';
         $out[] = '     generated from it so the two cannot disagree, and a test asserts it. -->';
         $out[] = '';
-        $out[] = '**DocUp does not claim ASVS Level 2.** This page is the project\'s own assessment.';
-        $out[] = 'Nobody independent has reviewed it, and no independent penetration test has been';
-        $out[] = 'done.';
+        $out[] = "DocUp's own assessment of its security against the OWASP Application Security";
+        $out[] = 'Verification Standard (ASVS), requirement by requirement. Use it to decide';
+        $out[] = "whether DocUp's controls meet your needs.";
         $out[] = '';
-        $out[] = 'The checklist is **OWASP ASVS '.(string) ($matrix['version'] ?? '5.0.0').' Level 2**, with Level 3 on';
-        $out[] = 'file handling, authorisation, sandboxing and security logging. In 5.0.0 a';
-        $out[] = "requirement's level is the *lowest* level at which it applies, so Level 2 means";
-        $out[] = 'every Level 1 and Level 2 requirement — '.count($target).' of the standard\'s 345 in all,';
-        $out[] = 'once the Level 3 areas are added.';
+        $out[] = '**DocUp does not claim ASVS Level 2.** Nobody independent has reviewed this';
+        $out[] = 'assessment, and no independent penetration test has been done.';
         $out[] = '';
-        $out[] = 'Every one of them has a row below. Each row is one of four things:';
+        $out[] = 'The checklist is **OWASP ASVS '.(string) ($matrix['version'] ?? '5.0.0').' Level 2**, with Level 3 on file handling,';
+        $out[] = "authorisation, sandboxing and security logging. In 5.0.0, a requirement's level";
+        $out[] = 'is the *lowest* level at which it applies, so Level 2 means every Level 1 and';
+        $out[] = 'Level 2 requirement: '.count($target).' of the standard\'s 345 in all, once the Level 3 areas';
+        $out[] = 'are added.';
         $out[] = '';
-        $out[] = '| | What it means |';
+        $out[] = 'Every one of them has an entry below, and each entry has one of four results:';
+        $out[] = '';
+        $out[] = '| Result | What it means |';
         $out[] = '|---|---|';
-        $out[] = '| **Tested** | One or more named tests prove it. They exist, CI runs them, and a renamed test fails the matrix check rather than silently becoming a fiction. |';
-        $out[] = '| **Compensating** | **Not met as written.** The control DocUp has instead is stated in full, with what it does *not* cover, and the date it was accepted. |';
-        $out[] = '| **Not met** | DocUp does not do this. The row says what is missing, what limits the effect, and the date that was accepted. |';
-        $out[] = '| **Not applicable** | The requirement addresses a surface DocUp does not have, with the argument for why. |';
+        $out[] = '| **Tested** | Named tests prove it. CI runs them, and renaming a test fails the matrix check, so an entry cannot quietly become fiction. |';
+        $out[] = '| **Compensating** | **Not met as written.** The entry states the control DocUp has instead, what it does *not* cover, and the date it was accepted. |';
+        $out[] = '| **Not met** | DocUp does not do this. The entry says what is missing, what limits the effect, and the date that was accepted. |';
+        $out[] = '| **Not applicable** | The requirement concerns something DocUp does not have, and the entry says why. |';
         $out[] = '';
-        $out[] = '## Read this before you read a compensating control';
+        $out[] = '## Before you rely on a compensating control';
         $out[] = '';
-        $out[] = 'Every control here was authored during the build and accepted by the sign-off on';
-        $out[] = 'its own commit. **That is a maintainer\'s attestation, not an independent';
-        $out[] = 'review.** DocUp makes an operator\'s compliance possible; it does not confer it.';
+        $out[] = "Each control here was written during DocUp's development, and accepted by the";
+        $out[] = 'sign-off on its own commit. **That is a maintainer\'s attestation, not an';
+        $out[] = 'independent review.** DocUp makes your own compliance possible; it does not';
+        $out[] = 'confer it.';
         $out[] = '';
-        $out[] = 'So read the control text and decide whether *you* accept it. The value of a row';
-        $out[] = 'is its reasoning — written out in full for exactly that purpose — not the fact';
-        $out[] = 'that somebody accepted it.';
+        $out[] = 'So read each control, and decide whether *you* accept it. An entry\'s value is its';
+        $out[] = 'reasoning, written out in full for that purpose, not the fact that someone';
+        $out[] = 'accepted it.';
         $out[] = '';
-        $out[] = 'Requirement text is not reproduced here. Read it in the';
-        $out[] = '[published standard](https://github.com/OWASP/ASVS); each row carries its own';
-        $out[] = "one-line claim in DocUp's words instead, which is what makes it reviewable.";
+        $out[] = 'Requirement text is not reproduced here: read it in the [published';
+        $out[] = "standard](https://github.com/OWASP/ASVS). Each entry states its claim in DocUp's";
+        $out[] = 'own words instead, so you can check it.';
         $out[] = '';
 
         return $out;

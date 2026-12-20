@@ -1,39 +1,53 @@
 site_name: Operating DocUp
 docs_dir: docs
 nav:
-  - Operating DocUp: index.md
-  - Installing: installing.md
-  - Your first project: first-project.md
-  - Connecting repositories: repositories.md
-  - TLS and certificates: tls.md
-  - Composition modes: composition.md
-  - Redirects and crawlers: redirects.md
-  - Who may read it: access.md
-  - Signing in to the dashboard: authentication.md
-  - Roles and what they allow: roles.md
-  - Private without an IdP: providers.md
-  - Connecting an IdP: oidc.md
-  - Sessions and their limits: sessions.md
-  - Connecting SAML: saml.md
-  - Directories and edge identity: directories.md
-  - Proving who may read it: assurance.md
-  - The ASVS 5.0.0 self-assessment: asvs.md
-  - Branding and themes: branding.md
-  - Reader chrome: addons.md
-  - Search: search.md
-  - Analytics and feedback: analytics.md
-  - Webhooks: webhooks.md
-  - Notifications: notifications.md
-  - Migrating in and leaving: migrating.md
-  - Data protection and retention: data-protection.md
-  - Command line: cli.md
-  - Backup and restore: backup.md
-  - Keys, escrow and rotation: keys.md
-  - Upgrading: upgrading.md
-  - Running it: operations.md
-  - Incident runbooks: incidents.md
-  - Accessibility statement: accessibility.md
-  - Accessibility conformance report: accessibility-report.md
+  - Get started:
+      - Overview: index.md
+      - Install DocUp: installing.md
+      - Publish your first project: first-project.md
+  - Publish and serve:
+      - Connect repositories: repositories.md
+      - Composition modes: composition.md
+      - Redirects, 404 pages and crawlers: redirects.md
+      - The public project index: project-index.md
+      - Domains and certificates: tls.md
+      - Migrate to and from DocUp: migrating.md
+  - Control who can read it:
+      - Who can read your documentation: access.md
+      - Private documentation without an identity provider: providers.md
+      - Connect an OpenID Connect provider: oidc.md
+      - Connect a SAML provider: saml.md
+      - Directories and edge identity: directories.md
+      - Check your access rules: assurance.md
+  - Dashboard accounts:
+      - Dashboard sign-in: authentication.md
+      - Roles and capabilities: roles.md
+      - Sessions: sessions.md
+  - What readers see:
+      - Branding and themes: branding.md
+      - Reader chrome: addons.md
+      - Search: search.md
+      - Analytics and page feedback: analytics.md
+  - Connect other systems:
+      - Webhooks: webhooks.md
+      - Notifications: notifications.md
+  - Run and maintain:
+      - Running DocUp: operations.md
+      - Monitoring: monitoring.md
+      - Storage, quotas and retention: storage.md
+      - The audit log: audit.md
+      - Back up and restore: backup.md
+      - Keys, escrow and rotation: keys.md
+      - Upgrade DocUp: upgrading.md
+      - Incident runbooks: incidents.md
+      - Data protection and retention: data-protection.md
+  - Reference:
+      - Configuration reference: configuration.md
+      - Command line: cli.md
+  - Security and accessibility:
+      - The ASVS 5.0.0 self-assessment: asvs.md
+      - Accessibility statement: accessibility.md
+      - Accessibility conformance report: accessibility-report.md
 
 # 🛑 This manual's page list is declared in four places: here, `.docup.yaml`,
 # the root `mkdocs.yml` and `DogfoodPlan::guides()`. `DogfoodManualTest` ties
@@ -52,3 +66,10 @@ nav:
 # page URL looks like — and under `use_directory_urls: true` they would not:
 # the declared `installing.html` would name a file MkDocs never wrote.
 use_directory_urls: false
+
+# Notes and warnings are written as `!!!` admonitions, which Python-Markdown
+# renders only with this extension; without it they reach the reader as
+# literal exclamation marks.
+markdown_extensions:
+  - admonition
+  - tables

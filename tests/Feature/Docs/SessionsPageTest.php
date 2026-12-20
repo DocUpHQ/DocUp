@@ -151,7 +151,7 @@ final class SessionsPageTest extends TestCase
     {
         $page = $this->page();
 
-        $this->assertStringContainsString('## What we have not built', $page);
+        $this->assertStringContainsString('## What DocUp does not offer', $page);
         $this->assertStringContainsString('No session list in the dashboard', $page);
         $this->assertStringContainsString('V7.5.2', $page);
     }

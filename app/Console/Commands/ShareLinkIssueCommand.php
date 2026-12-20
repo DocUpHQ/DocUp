@@ -42,7 +42,7 @@ final class ShareLinkIssueCommand extends Command
         {--as= : The e-mail of the operator to record as the actor}
         {--json : Machine-readable output}';
 
-    protected $description = 'Issue a share link or reader token, printing its secret once (§8.12.16)';
+    protected $description = 'Issue a share link or reader token, printing its secret once';
 
     /** Issue a share link or reader token, printing its secret once (§8.12.16). */
     public function handle(ReaderCredentials $credentials, DefaultSubdomain $subdomains, OrganisationContext $context): int

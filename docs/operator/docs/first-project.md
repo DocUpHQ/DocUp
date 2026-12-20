@@ -1,55 +1,126 @@
-# Your first project
+# Publish your first project
 
-From a fresh installation to a page a browser can read, in six commands. The
-dashboard lists and configures projects but has no form that creates one, so
-this goes through the API, from the host the stack runs on, with `curl` and
-`jq`.
+In this guide, you create a project, upload a one-page site to it, and read
+the page in a browser. You need no repository and no build: DocUp serves a
+site that is already built.
 
-Every command below is run exactly as written by a test
-(`FirstProjectWalkthroughTest`), against the real routes and capabilities. If
-a step stops working, CI fails before this page goes stale.
+The steps use the dashboard. [Publish from a script](#publish-from-a-script)
+does the same through the API, for automation.
 
-The examples use the shipped local hostnames, `docup.localhost` and
-`docup-docs.localhost` on port 8080, and the administrator account
-`docup:install` created. Substitute your own.
+## Before you start
 
-## 1. An organisation
+- **A running installation.** [Install DocUp](installing.md) covers it.
+- **The installation owner's account**, which `docup:install` created.
 
-Everything belongs to an organisation, and a fresh installation has none. The
-installation owner creates the first one and becomes its administrator:
+The examples use the trial hostnames, `docup.localhost` and
+`docup-docs.localhost` on port 8080. Use your own hostnames if you have them.
+
+## Step 1: Create an organisation
+
+Every project belongs to an organisation, and a new installation has none.
+
+1. Sign in to the dashboard as the installation owner.
+2. In the sidebar, under **Installation**, select **Organisations**.
+3. Select **New organisation**.
+4. Enter a **Name**, such as `Acme`, and an **Address**, such as `acme`. The
+   address appears in the dashboard's links as `/o/acme`.
+5. Select **Create organisation**.
+
+You become the organisation's administrator, and the dashboard shows
+**Created Acme. You are its administrator.**
+
+To do the same from the host, run this command:
 
 ```bash
 docker compose exec -T app php artisan docup:organisations:create acme "Acme" --as=you@example.com
 ```
 
-Or, signed in to the dashboard as the owner, open **Installation →
-Organisations** and fill in the form. Both do the same thing: the organisation
-is created and the person creating it becomes its administrator, in one step
-that either happens completely or not at all. The same page lists every
-organisation on the installation.
+## Step 2: Make a site to publish
 
-## 2. A token
+DocUp takes a built site as an archive, with the pages in a folder called
+`html` and an `index.html` at the top of that folder. This command makes the
+smallest such archive, `site.tar.gz`, in the current directory:
 
-The token carries exactly what this walk needs and nothing else. It is
-printed once:
+```bash
+mkdir -p site/html && printf '<h1>Hello from DocUp</h1>\n' > site/html/index.html && tar -czf site.tar.gz -C site html
+```
+
+For a real site, the formats and size limits are on *What DocUp will
+accept*, in the author guide.
+
+## Step 3: Create the project
+
+1. In the sidebar, select **Projects**, then **New project**.
+2. Enter a **Name**, such as `Handbook`, and a **Short name**, such as
+   `handbook`. Under the short name, **Its address will be** shows the
+   project's address: `handbook.docup-docs.localhost`.
+3. Under **Who can read it**, choose **Public**, so that anyone can read the
+   page without signing in.
+4. Leave **How a page's address is built** as **Language, then version**.
+5. Select **Create project**.
+
+The project's **Overview** page opens. The project has an address, but
+nothing is published at it yet.
+
+## Step 4: Add a version and upload the site
+
+A **version** is one published copy of the documentation, such as `latest`
+or `v2.1`. Each upload is published to a version.
+
+1. On the project's page, select **Versions**, then **Add a version**.
+2. Enter `latest` as the **Name**. Leave **Kind** as **Channel** and
+   **Language** as `en`.
+3. Select **Add version**. The version appears in the list as
+   **Nothing published**.
+4. In the `latest` row, select **Upload**.
+5. Choose `site.tar.gz` as the **Archive**, then select
+   **Upload and publish**.
+
+The dashboard shows **The build was uploaded and published to “latest”.**
+
+## Step 5: Open the version to readers
+
+A new version can be read by nobody but the people you name, whatever the
+project's visibility. That way, nothing is public before someone has checked
+it.
+
+1. In the `latest` row, select the **⋯** button, **Actions for latest**,
+   then **Change who can read it**.
+2. Choose **Public**, then select **Save**.
+3. Select **⋯** again, then **Make it the default**.
+
+The default version is where the project's own address sends readers. The
+version's row now shows **Default**.
+
+## Step 6: Read it
+
+Open <http://handbook.docup-docs.localhost:8080/en/latest/>.
+
+The page reads **Hello from DocUp**. In the address, `en` is the version's
+language and `latest` is its name. The project's own address,
+`http://handbook.docup-docs.localhost:8080/`, sends you to the same page,
+because `latest` is the default version.
+
+## Publish from a script
+
+The same steps run through the API, from the host the stack runs on, with
+`curl` and `jq`. A test runs every command in this section exactly as written,
+so they work as shown. Run step 1 and step 2 first.
+
+Create an API token for the organisation. It carries exactly the
+capabilities these steps need, and is printed once:
 
 ```bash
 TOKEN=$(docker compose exec -T app php artisan docup:tokens:create you@example.com acme --name=first-project --capability=project.create --capability=project.update --capability=project.visibility.update --capability=project.version.publish --json | jq -r .token)
 ```
 
-## 3. The project
-
-`public`, so the page at the end can be read without signing in. A project
-gets its address, `handbook.docup-docs.localhost`, the moment it exists.
+Create the project, as public:
 
 ```bash
 PROJECT=$(curl -s -X POST http://docup.localhost:8080/api/v3/projects -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"slug":"handbook","name":"Handbook","visibility":"public"}' | jq -r .data.id)
 ```
 
-## 4. A version, opened
-
-A version starts **restricted**, whatever the project's visibility, because
-the safe default for something nobody has looked at yet is closed. Open it:
+Add the `latest` version, make it public, and make it the default:
 
 ```bash
 VERSION=$(curl -s -X POST http://docup.localhost:8080/api/v3/projects/$PROJECT/versions -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"slug":"latest"}' | jq -r .data.id)
@@ -59,52 +130,45 @@ VERSION=$(curl -s -X POST http://docup.localhost:8080/api/v3/projects/$PROJECT/v
 curl -s -X PUT http://docup.localhost:8080/api/v3/projects/$PROJECT/versions/$VERSION/visibility -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"visibility":"public"}'
 ```
 
-Make it the project's default, so the project's own address,
-`handbook.docup-docs.localhost`, sends readers to it. A project that builds
-from a repository gets a default from its `latest` or `stable` version; one
-that only takes uploads needs telling:
-
 ```bash
 curl -s -X PUT http://docup.localhost:8080/api/v3/projects/$PROJECT/versions/$VERSION/default -H "Authorization: Bearer $TOKEN"
 ```
 
-## 5. Something to publish
-
-The upload path takes a built site, so the first page needs no repository and
-no build. An `html/` directory with an `index.html` at its root is all that is
-required. The author guide's *What DocUp will accept* page has the rest:
-
-```bash
-mkdir -p site/html && printf '<h1>Hello from DocUp</h1>\n' > site/html/index.html && tar -czf site.tar.gz -C site html
-```
+Upload the archive. The version publishes it straight away:
 
 ```bash
 curl -s -X POST http://docup.localhost:8080/api/v3/projects/$PROJECT/versions/$VERSION/uploads -H "Authorization: Bearer $TOKEN" -F archive=@site.tar.gz
 ```
 
-## 6. Read it
+`/api/v3/openapi.json`, on the dashboard host, describes every request and
+response.
 
-Open <http://handbook.docup-docs.localhost:8080/en/latest/>.
+## Build from a repository instead
 
-`en` is the version's language, the default, and `latest` is its slug.
+An upload publishes a site that your own CI built. DocUp can build from a
+repository instead, once you [turn building on](installing.md#building-from-repositories).
+Building gives DocUp control of the host, so read what it allows first.
 
-## Then: building from a repository
+To build through the API, the token also needs `organisation.repository.manage`
+and `organisation.component.manage`. Then:
 
-An upload is a publish without a build, and it is all a new installation does.
-DocUp can build from a repository instead, once you have [turned building
-on](installing.md#building-from-repositories). That gives DocUp control of the
-host, so read what it allows first. For a build,
-the token also needs `organisation.repository.manage` and
-`organisation.component.manage`. Then:
-
-1. `POST /api/v3/repositories` registers the repository. For a private one,
-   [connect an account](repositories.md) first.
-2. `POST /api/v3/components` creates the component.
+1. `POST /api/v3/repositories` registers the repository. For a private
+   repository, [connect an account](repositories.md) first.
+2. `POST /api/v3/components` creates a component: the part of a project that
+   one repository builds.
 3. `POST /api/v3/components/{component}/sources` points the component at the
    repository.
-4. `POST /api/v3/projects/{project}/versions/{version}/mounts` mounts the
+4. `POST /api/v3/projects/{project}/versions/{version}/mounts` places the
    component in the version.
 
-There is no "build now" endpoint. A build starts when the repository's push
-webhook arrives, or on a schedule (`POST /api/v3/projects/{project}/schedules`).
-`/api/v3/openapi.json` describes every request body.
+There is no "build now" button or endpoint. A build starts when the
+repository's push webhook arrives, or on a schedule that you create with
+`POST /api/v3/projects/{project}/schedules`.
+
+## Next steps
+
+- [Who can read your documentation](access.md): make a project private, or
+  readable by some people only.
+- [Connect repositories](repositories.md): publish on every push, once
+  building is on.
+- [Domains and certificates](tls.md): serve the project on your own domain.

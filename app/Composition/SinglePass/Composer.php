@@ -61,15 +61,16 @@ final readonly class Composer
 
             'mkdocs' => 'Not supported. `mkdocs-monorepo-plugin` composes through `!include`, which reads '
                 .'a path out of the included file — so a contributing repository would be able to name a '
-                .'fourth source from inside its own `mkdocs.yml`, which §8.7.12 forbids. Composing MkDocs '
+                .'fourth source from inside its own `mkdocs.yml`, and only the project may choose its sources. Composing MkDocs '
                 .'safely means DocUp generating a file per source and discarding each repository\'s own, '
                 .'and that is a different feature from including theirs.',
 
-            'sphinx' => 'Not supported. §8.7.12 names `sphinx-multiproject`, but that extension selects '
-                .'**one** docset per build through a `PROJECT` environment variable — it is a '
-                .'one-repository-many-docsets tool, not a many-repositories-one-site one. Sphinx\'s actual '
-                .'answer to this shape is intersphinx, which is `mount` mode plus §8.7.16. Recorded as a '
-                .'proposed amendment to §8.7.12.',
+            // §8.7.12 names `sphinx-multiproject`; this is why it is not used,
+            // recorded as a proposed amendment to §8.7.12.
+            'sphinx' => 'Not supported. `sphinx-multiproject` selects **one** docset per build through a '
+                .'`PROJECT` environment variable: it builds many docsets from one repository, not one site '
+                .'from many repositories. Sphinx\'s answer to this shape is intersphinx, which is `mount` '
+                .'mode and its cross-references.',
 
             'mdbook' => 'Not supported. mdBook has one `SUMMARY.md` and one source root by design.',
             'docusaurus' => 'Not supported. Multi-instance plugins compose docsets inside one repository, '

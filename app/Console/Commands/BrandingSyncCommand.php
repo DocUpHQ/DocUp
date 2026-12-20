@@ -46,7 +46,7 @@ final class BrandingSyncCommand extends Command
     protected $signature = 'docup:branding-sync
         {--check : Exit non-zero if the table disagrees with the registry}';
 
-    protected $description = 'Record §8.14.1’s token registry in token_definitions (§10.7)';
+    protected $description = 'Record the theme token registry in token_definitions';
 
     /** Record §8.14.1's token registry in token_definitions (§10.7). */
     public function handle(): int

@@ -34,7 +34,7 @@ final class TelemetryCommand extends Command
         {--advisories : Run the security-advisory check instead}
         {--json : Machine-readable output}';
 
-    protected $description = 'Show, or send, the SPEC 8.22.12 telemetry payload';
+    protected $description = 'Show, or send, the telemetry payload';
 
     /** Show, or send, the §8.22.12 telemetry payload. */
     public function handle(Telemetry $telemetry): int

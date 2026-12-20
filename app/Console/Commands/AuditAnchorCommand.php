@@ -40,7 +40,7 @@ final class AuditAnchorCommand extends Command
         {--date= : The day to anchor (YYYY-MM-DD, UTC). Defaults to yesterday.}
         {--json : Machine-readable output}';
 
-    protected $description = 'Write daily signed anchors over the audit chains (SPEC 8.22.1)';
+    protected $description = 'Write daily signed anchors over the audit chains';
 
     /** Write daily signed anchors over the audit chains (§8.22.1). */
     public function handle(AnchorDigest $digest): int

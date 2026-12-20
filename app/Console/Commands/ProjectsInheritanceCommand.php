@@ -34,7 +34,7 @@ final class ProjectsInheritanceCommand extends Command
         {--approve= : Approve a pending request, by the id the request printed}
         {--as= : The e-mail of the person making or approving the change (required)}';
 
-    protected $description = 'Opt a project out of organisation role inheritance, or back in (§8.2.9)';
+    protected $description = 'Opt a project out of organisation role inheritance, or back in';
 
     /** Opt a project out of organisation role inheritance, or back in (§8.2.9). */
     public function handle(RoleInheritance $inheritance, OrganisationContext $context): int

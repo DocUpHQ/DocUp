@@ -307,12 +307,9 @@ final class CliInventoryTest extends TestCase
     public function test_the_page_and_the_registry_agree_in_both_directions(): void
     {
         /*
-         * 🛑 The inventory block, not the whole page. The minimum-set table
-         * below it names commands that do **not** exist yet — `docup:backup`,
-         * `docup:erase` — which is the one place on this page where naming an
-         * absent command is the correct thing to do. Comparing the whole page
-         * would make that table impossible to write, and the fix somebody
-         * would reach for is deleting the notes.
+         * 🛑 The inventory block, not the whole page. The page's prose may
+         * name a command for another reason, such as `schedule:run`, which
+         * is Laravel's and not registered here.
          */
         $page = $this->block('command-inventory');
 

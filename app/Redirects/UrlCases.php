@@ -162,7 +162,7 @@ final class UrlCases
                 'status' => 302,
                 'location' => '/en/v2/proposals/42/',
                 'rule' => 'regex#6',
-                'note' => 'A back-reference in the target. Contained by all six of §8.11.4\'s controls.',
+                'note' => 'A back-reference in the target. Contained by all six limits on regular expressions.',
             ],
             [
                 'case' => 11,
@@ -188,12 +188,15 @@ final class UrlCases
     /** The table, as the operator guide renders it. */
     public static function toMarkdown(): string
     {
-        $out = "| # | Clause | Request | Status | `Location` | Rule | Why |\n";
+        // The clause keeps its section number for the tests and maintainers;
+        // the manual shows the kind of case, because the specification it
+        // numbers is not published (RM-349).
+        $out = "| # | Case | Request | Status | `Location` | Rule | Why |\n";
         $out .= "|---|---|---|---|---|---|---|\n";
 
         foreach (self::cases() as $case) {
             $out .= '| '.$case['case']
-                .' | '.$case['clause']
+                .' | '.ucfirst((string) preg_replace('/^§[\d.]+ /', '', $case['clause']))
                 .' | `'.$case['path'].'`'
                 .' | '.($case['status'] ?? '404')
                 .' | '.($case['location'] === null ? '—' : '`'.$case['location'].'`')

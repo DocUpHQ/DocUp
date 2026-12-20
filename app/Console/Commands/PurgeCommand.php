@@ -75,7 +75,7 @@ final class PurgeCommand extends Command
         {--dry-run : Report what would be destroyed without destroying it}
         {--json : Machine-readable output}';
 
-    protected $description = 'Hard-purge rows past the SPEC 8.22.6 recovery window, and sweep the SPEC 20.3 classes this job owns';
+    protected $description = 'Hard-purge deleted rows past their recovery window, and sweep the retention classes this job owns';
 
     /**
      * Hard-purge rows past the §8.22.6 recovery window, and sweep the §20.3 classes this job owns.
@@ -347,7 +347,7 @@ final class PurgeCommand extends Command
 
         $this->newLine();
         $this->line(sprintf(
-            '  <options=bold>tables swept here</> <fg=gray>(%d of §20.3’s %d classes)</>',
+            '  <options=bold>tables swept here</> <fg=gray>(%d of %d retention classes)</>',
             count($owned),
             count(RetentionClass::cases()),
         ));
@@ -375,7 +375,7 @@ final class PurgeCommand extends Command
 
         if ($unswept !== []) {
             $this->newLine();
-            $this->line('  <fg=yellow>🛑 §20.3 publishes a period for these and nothing sweeps them:</>');
+            $this->line('  <fg=yellow>🛑 These have a retention period and nothing sweeps them:</>');
 
             foreach ($unswept as $class) {
                 $this->line('        '.$class);
@@ -404,10 +404,10 @@ final class PurgeCommand extends Command
     private function renderCollection(array $collected): void
     {
         $this->newLine();
-        $this->line('  <options=bold>artifact collection</> <fg=gray>(§8.8.9, two-phase with quarantine)</>');
+        $this->line('  <options=bold>artifact collection</> <fg=gray>(two-phase, with quarantine)</>');
 
         $lines = [
-            'failed discarded' => ['discarded', 'bytes', 'exempt from the floor and the quarantine (§8.8.9)'],
+            'failed discarded' => ['discarded', 'bytes', 'exempt from the floor and the quarantine'],
             'quarantine expired' => ['deleted', 'bytes', 'grace elapsed; destroyed'],
             'marked' => ['marked', null, 'phase one: observed unreferenced'],
             'swept' => ['swept', 'bytes', 'phase two: moved to quarantine'],

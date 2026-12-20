@@ -39,7 +39,7 @@ final class AuthListCommand extends Command
         {--json : Machine-readable output}
         {--check : Exit non-zero if any binding is degraded or any policy has no rules}';
 
-    protected $description = 'List every authentication binding, its state and its warnings (§8.12.2)';
+    protected $description = 'List every authentication binding, its state and its warnings';
 
     /** List every authentication binding, its state and its warnings (§8.12.2). */
     public function handle(OrganisationContext $context, ReaderPolicies $policies): int

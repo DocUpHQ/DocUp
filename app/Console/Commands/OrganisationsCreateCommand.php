@@ -47,7 +47,7 @@ final class OrganisationsCreateCommand extends Command
         {--as= : The e-mail of the person creating it (required; needs installation.organisation.create)}
         {--json : Machine-readable output}';
 
-    protected $description = 'Create an organisation and its first administrator (§8.2.1)';
+    protected $description = 'Create an organisation and its first administrator';
 
     /** Create an organisation and its first administrator (§8.2.1). */
     public function handle(OrganisationFounding $founding): int
