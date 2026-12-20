@@ -120,6 +120,10 @@ return [
         // so it may be raised: a parsed document is many times its size, and
         // App\Artifacts\OpenApi\MemoryBudget holds the measurements.
         'memory_mb' => (int) env('DOCUP_OPENAPI_MEMORY_MB', 384),
+
+        // Where the release's API reference viewers are, as `npm run build`
+        // writes them. Not an operator setting: tests point it elsewhere.
+        'renderers_directory' => 'public/build/openapi',
     ],
 
     /*

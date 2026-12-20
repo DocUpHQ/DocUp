@@ -195,6 +195,127 @@ export function tags(document, list = operations(document)) {
  */
 export const adapters = {}
 
+/**
+ * The project's branding tokens (§8.14) for one colour scheme, read from the
+ * payload's theme: `color.brand.primary` and the rest, by path.
+ */
+export function token(payload, path, scheme = 'light') {
+  let node = payload?.branding?.theme?.tokens
+
+  for (const key of path.split('.')) {
+    node = node?.[key]
+  }
+
+  const value = node?.[scheme]
+
+  // §8.14.2's grammar already refuses url(), var() and the rest; a value is
+  // still only taken when it is plainly a colour or a font list.
+  return typeof value === 'string' && /^[#a-zA-Z0-9 ,.()%'"-]+$/.test(value) ? value : null
+}
+
+/** ReDoc 3's own CSS custom properties, from the project's tokens. */
+export function redocVariables(payload) {
+  const map = {
+    '--color-primary-base': 'color.brand.primary',
+    '--link-color-primary': 'color.text.link',
+    '--text-color-primary': 'color.text.primary',
+    '--text-color-secondary': 'color.text.secondary',
+    '--bg-color': 'color.surface.page',
+    '--bg-color-raised': 'color.surface.raised',
+    '--border-color-primary': 'color.border.subtle',
+    '--font-family-base': 'font.body',
+    '--heading-font-family': 'font.heading',
+    '--font-family-monospaced': 'font.mono',
+    '--code-font-family': 'font.mono',
+  }
+  const variables = {}
+
+  for (const [property, path] of Object.entries(map)) {
+    const value = token(payload, path)
+
+    if (value !== null) {
+      variables[property] = value
+    }
+  }
+
+  return variables
+}
+
+/**
+ * ReDoc (Redoc CE 3, MIT): its standalone ES module's `init(spec, options,
+ * element)`, given the document already fetched from this origin.
+ *
+ * - `disableTelemetry`: ReDoc otherwise reports usage to Redocly (§8.23.5).
+ * - `sanitize`: the document's Markdown is the author's, and untrusted
+ *   (§8.23.6). ReDoc strips script and event handlers from it when this is on.
+ * - `downloadUrls`: the download button names the page's own `openapi.json`,
+ *   authorised as the page is (§8.23.11).
+ */
+adapters.redoc = async ({ element, documentUrl, spec, files, payload }) => {
+  loadStyle(files.style)
+
+  for (const [property, value] of Object.entries(redocVariables(payload))) {
+    element.style.setProperty(property, value)
+  }
+
+  const module = await import(files.script)
+
+  module.init(
+    spec,
+    {
+      disableTelemetry: true,
+      sanitize: true,
+      router: 'hash',
+      hideDownloadButtons: false,
+      downloadUrls: [{ title: 'openapi.json', url: documentUrl }],
+    },
+    element,
+  )
+
+  return {
+    /*
+     * ReDoc 3's hash router names an operation `#/<tag>/<operation id>`,
+     * both lower-cased with every run of anything else made a hyphen, and a
+     * tag `#/<tag>` (measured on 3.3.0). The link is looked up among the ones
+     * ReDoc rendered rather than built blind, so a change in its slugs fails
+     * to a no-op, never to a wrong place, and it waits while ReDoc renders.
+     */
+    navigate(target) {
+      const slug = (value) =>
+        String(value)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+      const leaf =
+        target.kind === 'tag' ? null : slug(target.operationId ?? target.method + '-' + target.path)
+      const wanted =
+        target.kind === 'tag'
+          ? '#/' + slug(target.name)
+          : '#/' + slug(target.tag ?? '') + '/' + leaf
+
+      let tries = 0
+      const follow = () => {
+        const hrefs = [...element.querySelectorAll('a[href^="#/"]')].map((link) =>
+          link.getAttribute('href'),
+        )
+        const hash = hrefs.includes(wanted)
+          ? wanted
+          : leaf === null
+            ? null
+            : hrefs.find((href) => href.endsWith('/' + leaf))
+
+        if (hash) {
+          location.hash = hash
+        } else if (tries++ < 50) {
+          setTimeout(follow, 100)
+        }
+      }
+
+      follow()
+    },
+  }
+}
+
 /** Load a stylesheet from this origin, once. */
 export function loadStyle(href) {
   if (
@@ -311,9 +432,35 @@ export async function boot() {
   mount.className = 'docup-openapi-mount'
   main.appendChild(mount)
 
-  const instance = await adapter({ element: mount, documentUrl, spec, files, settings, index })
+  // A renderer with a hash router reads `#op/…` as a route of its own and
+  // starts somewhere else (measured on ReDoc 3.3.0). So an address is taken
+  // out of the URL before the renderer starts, and followed once it has.
+  const arrivedAt = location.hash
+  const isAddress = (() => {
+    const address = addressFromHash(arrivedAt)
 
-  navigateTo(instance, index, location.hash)
+    return (
+      address !== null &&
+      (index.operations.some((operation) => operation.address === address) ||
+        index.tags.some((tag) => tag.address === address))
+    )
+  })()
+
+  if (isAddress) {
+    history.replaceState(history.state, '', location.pathname + location.search)
+  }
+
+  const instance = await adapter({
+    element: mount,
+    documentUrl,
+    spec,
+    files,
+    settings,
+    index,
+    payload,
+  })
+
+  navigateTo(instance, index, isAddress ? arrivedAt : location.hash)
   window.addEventListener('hashchange', () => navigateTo(instance, index, location.hash))
 }
 

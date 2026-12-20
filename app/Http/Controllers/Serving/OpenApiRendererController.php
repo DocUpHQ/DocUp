@@ -9,6 +9,7 @@ namespace App\Http\Controllers\Serving;
 
 use App\Artifacts\OpenApiRenderers;
 use App\Serving\CachePolicy;
+use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -25,10 +26,20 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class OpenApiRendererController
 {
-    /** One content-addressed renderer file. */
-    public function __invoke(string $renderer, string $file): Response
+    /**
+     * One content-addressed renderer file.
+     *
+     * 🛑 The parameters are read by name. On a default subdomain the route
+     * also captures the host's label, and Laravel hands an invokable
+     * controller its route parameters by position, so a signature naming
+     * `$renderer` received the label: every renderer file answered 404.
+     */
+    public function __invoke(Request $request): Response
     {
-        $path = OpenApiRenderers::file($renderer, $file);
+        $renderer = $request->route('renderer');
+        $file = $request->route('file');
+
+        $path = is_string($renderer) && is_string($file) ? OpenApiRenderers::file($renderer, $file) : null;
 
         if ($path === null) {
             return new Response('', 404, ['Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff']);

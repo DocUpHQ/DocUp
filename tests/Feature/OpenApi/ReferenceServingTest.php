@@ -81,6 +81,44 @@ final class ReferenceServingTest extends TestCase
         $this->read('/en/v1/openapi/petstore/openapi.json')->assertOk();
     }
 
+    /**
+     * §8.23.5: renderers "served content-addressed under `/_/openapi/`". Only
+     * a file the release's manifest lists is served, and it may be cached
+     * for ever, because a new release's file has a new name.
+     */
+    public function test_a_listed_renderer_file_is_served_immutable_and_nothing_else_is(): void
+    {
+        $directory = sys_get_temp_dir().'/docup-renderers-'.bin2hex(random_bytes(4));
+        mkdir($directory.'/redoc', 0o755, true);
+        file_put_contents($directory.'/redoc/0123456789abcdef0123.js', 'export function init() {}');
+        file_put_contents($directory.'/redoc/fedcba9876543210fedc.js', 'unlisted');
+        file_put_contents($directory.'/renderers.json', (string) json_encode([
+            'redoc' => ['version' => '3.3.0', 'script' => '0123456789abcdef0123.js', 'style' => null],
+        ]));
+        config(['artifacts.openapi.renderers_directory' => $directory]);
+
+        try {
+            $listed = $this->read('/_/openapi/redoc/0123456789abcdef0123.js');
+            $listed->assertOk();
+            $this->assertStringStartsWith('text/javascript', (string) $listed->headers->get('Content-Type'));
+            $this->assertStringContainsString('immutable', (string) $listed->headers->get('Cache-Control'));
+            $this->assertStringContainsString('public', (string) $listed->headers->get('Cache-Control'));
+
+            $this->read('/_/openapi/redoc/fedcba9876543210fedc.js')->assertNotFound();
+            $this->read('/_/openapi/swagger_ui/0123456789abcdef0123.js')->assertNotFound();
+
+            $payload = $this->payloadFor('/en/v1/openapi/petstore/');
+            $this->assertSame('/_/openapi/redoc/0123456789abcdef0123.js', $payload['openapi']['renderers']['redoc']['script'] ?? null);
+        } finally {
+            foreach (glob($directory.'/redoc/*') ?: [] as $file) {
+                @unlink($file);
+            }
+            @unlink($directory.'/renderers.json');
+            @rmdir($directory.'/redoc');
+            @rmdir($directory);
+        }
+    }
+
     public function test_the_loader_is_served_at_its_stable_path(): void
     {
         $loader = $this->read('/_/openapi/loader.js');

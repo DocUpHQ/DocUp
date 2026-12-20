@@ -26,11 +26,16 @@ namespace App\Artifacts;
  */
 final class OpenApiRenderers
 {
-    /** Written by the release build, beside the files it names. */
-    public const string MANIFEST = 'resources/openapi/renderers/renderers.json';
+    /**
+     * Where `npm run build` (`resources/js/openapi/build-renderers.mjs`)
+     * writes the files and their `renderers.json`, with the rest of the
+     * release's assets. Configurable only so a test can serve a file of its
+     * own; an installation has no reason to move it.
+     */
+    public const string DIRECTORY = 'public/build/openapi';
 
-    /** Where the content-addressed files live. */
-    public const string DIRECTORY = 'resources/openapi/renderers';
+    /** The manifest's name in {@see self::DIRECTORY}. */
+    public const string MANIFEST = 'renderers.json';
 
     /** The URL prefix they are served under (§20.2). */
     public const string URL_PREFIX = '/_/openapi/';
@@ -68,9 +73,20 @@ final class OpenApiRenderers
             return null;
         }
 
-        $path = base_path(self::DIRECTORY.'/'.$renderer.'/'.$name);
+        $path = self::directory().'/'.$renderer.'/'.$name;
 
         return is_file($path) ? $path : null;
+    }
+
+    /** The directory, from configuration, relative to the application or absolute. */
+    private static function directory(): string
+    {
+        $configured = config('artifacts.openapi.renderers_directory');
+        $directory = is_string($configured) && $configured !== '' ? $configured : self::DIRECTORY;
+
+        return str_starts_with($directory, '/') || preg_match('#^[A-Za-z]:[\\\\/]#', $directory) === 1
+            ? rtrim($directory, '/\\')
+            : base_path($directory);
     }
 
     /**
@@ -78,7 +94,7 @@ final class OpenApiRenderers
      */
     private static function manifest(): array
     {
-        $path = base_path(self::MANIFEST);
+        $path = self::directory().'/'.self::MANIFEST;
 
         if (! is_file($path)) {
             return [];
