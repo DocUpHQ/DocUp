@@ -1,77 +1,91 @@
 # Webhooks
 
-DocUp speaks webhooks in both directions, and the two have almost nothing in
-common beyond the word.
+DocUp uses webhooks in two directions, and they have little in common but the
+name:
 
 | Direction | What it is | What the signature proves |
 |---|---|---|
-| **Incoming** | A provider — GitHub, GitLab, Bitbucket, Gitea, Forgejo — telling DocUp that a repository changed | That the delivery came from the provider, so it may trigger a build |
-| **Outgoing** | DocUp telling *your* systems that something happened | That the body was written by DocUp and has not been altered |
+| **Incoming** | A git provider, such as GitHub, GitLab, Bitbucket, Gitea or Forgejo, telling DocUp that a repository changed. | That the provider sent it, so it may start a build. |
+| **Outgoing** | DocUp telling **your** systems that something happened, such as a failed build. | That DocUp wrote the body, and nobody changed it. |
 
-They are separate tables with separate secrets, because a row in one is the
-authority to start a build and a row in the other is a destination for your
-events. Incoming webhooks are set up on the **Repositories** page
-([Connecting repositories](repositories.md)); outgoing ones have no page, and
-are managed through the API as described here. Nothing lets one become the other.
+The two are kept apart, with separate secrets, because an incoming webhook can
+start a build, and an outgoing one is only somewhere to send your events.
+[Connect repositories](repositories.md) covers incoming webhooks. This page
+covers outgoing ones, and ends with how DocUp protects incoming ones against
+replay.
 
-## Outgoing: registering a destination
+## Send events to your systems
+
+You need the organisation's webhook permission,
+`organisation.webhook.manage`.
+
+1. In the dashboard's sidebar, select **Webhooks**.
+2. Under **Add an endpoint**, enter the **Address** that receives the events.
+   It must start with `https`.
+3. Enter a **Name** that you will recognise.
+4. Choose the **Format**: **DocUp JSON, signed**, **Slack message** or
+   **Microsoft Teams message**.
+5. To send events about one project only, choose the **Project**. Leave it
+   empty for every project.
+6. Under **Send when**, choose the events to send.
+7. Select **Add endpoint**, then copy the signing secret. DocUp shows it once.
+
+The endpoint appears in the list as **Sending**.
+
+To do the same through the API:
 
 ```bash
-curl -X POST https://docs.example.com/api/v3/webhook-endpoints \
+curl -X POST https://docup.example.com/api/v3/webhook-endpoints \
   -H "Authorization: Bearer $DOCUP_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{
-        "url": "https://hooks.example.com/docup",
-        "label": "Platform alerts",
-        "events": ["build.failed", "project.auto_disabled"]
-      }'
+  -d '{"url": "https://hooks.example.com/docup", "label": "Platform alerts", "events": ["build.failed", "project.auto_disabled"]}'
 ```
 
-The response carries the signing secret **once**. There is no second way to
-obtain it: a lost secret is rotated, not recovered, and no read endpoint in
-the API will ever return it.
+The response carries the signing secret, once. `GET /api/v3/webhook-endpoints`
+lists your endpoints, and every event you can subscribe to, with a line about
+each.
 
-`GET /api/v3/webhook-endpoints` lists your destinations and, beside them, the
-events you may subscribe to with a line of description for each — so a script
-does not need this page to discover them.
+Four rules apply to every endpoint:
 
-Three things are worth knowing before you choose the event list.
+- **You list the events.** There is no "everything". An endpoint that received
+  every event would start receiving events added in later releases without
+  anyone deciding it should, which matters when it forwards to a chat channel.
+- **The address must be `https`.** A signature is not encryption: over `http`,
+  anyone watching reads the body, and a valid signature for it. DocUp refuses an
+  `http` address when you save it.
+- **Some events are never sent to a webhook.** An invitation and a password
+  reset each carry a credential, and a webhook is an address someone typed, not
+  a mailbox its owner controls. Choosing either is refused with
+  `webhook.endpoint_event_not_deliverable`.
+- **An endpoint for one project gets that project's events only**, and never an
+  event that is not about a project, such as a certificate failure.
 
-**The list is explicit and an empty list is not a wildcard.** A destination
-that received "everything" would start receiving events added in a later
-release without anybody deciding it should, which for a sink that forwards
-into a chat channel is a disclosure decision made by a release note.
+### Slack and Microsoft Teams
 
-**`https` only.** Signing is not encryption: over `http` an observer reads the
-payload *and* gets a valid signature for it. The refusal is at the write, so
-you find out while you are looking at the terminal rather than when the event
-that mattered did not arrive.
+**Slack message** sends Slack's `{"text": "..."}` format, and **Microsoft Teams
+message** sends a Teams message card. Use the incoming-webhook address that
+Slack or Teams gives you as the endpoint's address. These deliveries are signed
+too, and Slack and Teams ignore the signature.
 
-**Some events never leave over a webhook.** An invitation carries a join token
-and a password reset carries a reset token; both are bearer credentials, and a
-webhook destination is a URL somebody typed rather than a mailbox its subject
-owns. Subscribing to either is refused with
-`webhook.endpoint_event_not_deliverable`.
+🛑 A Slack or Teams incoming-webhook address **is** the password for its
+channel: anyone who has it can post there. So DocUp shows the full address only
+to people with the webhook permission, as [Who sees an endpoint's
+address](#who-sees-an-endpoints-address) describes.
 
-**Scope it to a project if you want to.** An endpoint with no project receives
-every event the organisation emits; one naming a project receives only that
-project's — and never an event that is not about a project at all, because
-there is no project to attribute a certificate failure or an erasure to.
+## Verify a delivery
 
-## Outgoing: verifying a delivery
+Every delivery in DocUp's own format carries three headers:
 
-Every delivery carries three headers:
-
-| Header | What it is |
+| Header | What it holds |
 |---|---|
-| `X-DocUp-Signature` | One or more `v1=<hex>` values, comma-separated |
-| `X-DocUp-Event` | The event name, for routing before you parse |
-| `X-DocUp-Delivery` | The delivery identifier |
+| `X-DocUp-Signature` | One or more `v1=<hex>` values, separated by commas. |
+| `X-DocUp-Event` | The event's name, for routing before you parse the body. |
+| `X-DocUp-Delivery` | The delivery's identifier. |
 
-The signature is **HMAC-SHA256 over the raw request body** and nothing else —
-no timestamp prefix, no canonicalisation, no signing string to assemble. If
-your framework gives you the parsed body, get the raw bytes instead: a
-re-serialised body is a different body.
+The signature is an **HMAC-SHA256 of the raw request body** and nothing else:
+no timestamp, no reformatting, nothing to assemble. Check it against the raw
+bytes you received. If your framework parses the body first, get the raw bytes
+instead, because a body serialised again is a different body.
 
 ```python
 import hmac, hashlib
@@ -85,22 +99,21 @@ def verify(raw_body: bytes, header: str, secret: str) -> bool:
     return False
 ```
 
-🛑 **Accept any value the header lists, not the first one.** During a secret
-rotation the header carries two, so that a receiver which has not been updated
-yet still verifies. A receiver that pins to the first works by accident and
-breaks on the next rotation.
+🛑 **Accept any value the header lists, not only the first.** While you replace
+the secret, the header carries two values, so that a receiver you have not
+updated yet still verifies. A receiver that checks only the first works by luck,
+and breaks at the next replacement.
 
-🛑 **Deduplicate on `id`; do not reject on age.** The body carries `id` and
-`occurred_at`, both inside the signed bytes, and the delivery identifier is
-stable across every attempt of one delivery — that is what makes it an
-idempotency key. DocUp retries on exponential backoff over about eight hours,
-so a perfectly legitimate attempt can arrive long after the event. A
-five-minute freshness window would reject exactly those retries. The
-`X-DocUp-Delivery` and `X-DocUp-Event` headers are a convenience for routing
-before you parse; they are **outside** the signature, so do not make a trust
-decision on them.
+🛑 **Ignore repeats by `id`, and do not reject a delivery for its age.** The body
+carries `id` and `occurred_at`, inside the signed bytes, and `id` is the same for
+every attempt at one delivery, so use it to ignore a repeat. DocUp retries for
+about eight hours, so a genuine attempt can arrive long after the event, and a
+five-minute freshness check would reject exactly those retries.
 
-The body:
+The `X-DocUp-Delivery` and `X-DocUp-Event` headers are **outside** the
+signature, so never base a decision about trust on them.
+
+The body looks like this:
 
 ```json
 {
@@ -119,92 +132,96 @@ The body:
 }
 ```
 
-It carries identifiers, slugs and stable failure identifiers, never a
-credential and never a log excerpt — because it leaves your installation for a
-URL you typed and may be archived at the far end for ever.
+It holds identifiers, short names and failure codes, never a credential and
+never part of a log, because it leaves your installation for an address someone
+typed, and might be kept at the other end for ever.
 
-## Outgoing: rotating the secret
+## Replace the signing secret
 
-```bash
-curl -X POST .../api/v3/webhook-endpoints/<id>/rotate \
-  -H "Authorization: Bearer $DOCUP_TOKEN"
-```
-
-For **24 hours** afterwards DocUp signs with both secrets and your receiver
-verifies with either, so you can rotate now and update the far end during your
-working day. The endpoint's `secret_overlap_until` is the deadline. After it
-the old secret stops verifying — the window closes by the clock, not by a
-cleanup job having run, so a rotation cannot be left half-finished.
-
-## Outgoing: retries, the dead-letter queue and replay
-
-A delivery that fails is retried five times, at **30 seconds, 2 minutes, 10
-minutes, 1 hour and 6 hours**. A delivery that exhausts them is
-**dead-lettered**: a terminal state in the same delivery log, keeping its
-attempt count, its last response status and its failure identifier.
+On the endpoint's page in the dashboard, select **Make a new secret**, and copy
+the new secret. Through the API:
 
 ```bash
-# the dead-letter queue for one destination
-curl .../api/v3/webhook-endpoints/<id>/deliveries?state=dead \
-  -H "Authorization: Bearer $DOCUP_TOKEN"
-
-# send it again, once the receiver is fixed
-curl -X POST .../api/v3/webhook-endpoints/<id>/deliveries/<delivery>/replay \
-  -H "Authorization: Bearer $DOCUP_TOKEN"
+curl -X POST https://docup.example.com/api/v3/webhook-endpoints/$ENDPOINT/rotate -H "Authorization: Bearer $DOCUP_TOKEN"
 ```
 
-A replay is a **new** delivery pointing at the one it repeats, sending the
-identical bytes with a freshly computed signature. The original keeps its
-history, because "did this ever get through, and what did it take" is the
-question you came to the log with.
+For **24 hours** afterwards, DocUp signs with both secrets, and your receiver can
+verify with either, so you can replace the secret now and update the receiver
+during your working day. The endpoint's `secret_overlap_until` gives the
+deadline. After it, the old secret stops verifying.
 
-Two behaviours worth anticipating:
+## Retries, failed deliveries and replay
 
-- A receiver answering **410 Gone** is taken at its word: the delivery
-  dead-letters at once rather than spending six more requests arguing with the
-  answer. It is still replayable.
-- After **five consecutive dead-lettered deliveries** the destination is
-  `auto_disabled` — distinct from a `disabled` you chose, so you can tell
-  which happened. Re-enabling it with `PATCH .../webhook-endpoints/<id>`
-  (`{"state": "active"}`) clears the counter.
+DocUp retries a failed delivery five times, after **30 seconds, 2 minutes,
+10 minutes, 1 hour and 6 hours**. A delivery that fails every attempt **gives
+up**, and stays in the delivery log with its attempts, the last response and why
+it failed.
 
-The delivery log is kept for **30 days** by default (minimum 7, maximum 90),
-swept by `docup:webhooks:prune`, and the window covers replay payloads too.
+To send a delivery again once the receiver is fixed, open the endpoint in the
+dashboard, find it under **Recent deliveries**, and select **Send again**.
+Through the API, list the endpoint's failed deliveries, then send one again:
 
-### Who sees the address and the body
+```bash
+curl https://docup.example.com/api/v3/webhook-endpoints/$ENDPOINT/deliveries?state=dead -H "Authorization: Bearer $DOCUP_TOKEN"
+```
 
-Anybody in the organisation can list the destinations and read the delivery
-log, so they can see whether notifications are getting through. Only somebody
-who may manage webhooks (`organisation.webhook.manage`) sees each
-destination's whole address and what each delivery sent. Everybody else, in
-the API and the dashboard, is given the address's host — `hooks.slack.com`,
-not the rest — and `"body": null`.
+```bash
+curl -X POST https://docup.example.com/api/v3/webhook-endpoints/$ENDPOINT/deliveries/$DELIVERY/replay -H "Authorization: Bearer $DOCUP_TOKEN"
+```
 
-The reason is that a Slack or Microsoft Teams incoming-webhook address *is*
-the password for that channel: whoever has it can post there. A token is
-judged by what its holder may do today, so a token made by somebody who has
-since lost the permission is given the host too.
+A replay is a **new** delivery that points at the one it repeats, with the same
+body and a new signature. The original keeps its history.
 
-## Incoming: the one thing to know about replay protection
+Two behaviours to expect:
 
-Incoming deliveries are verified against the provider's own signature scheme
-over the raw body, with a five-minute timestamp window where the provider
-supplies one. Every verified delivery is also recorded by its identifier, so
-the same delivery sent twice is refused the second time, even inside the
-window. Where the scheme signs the identifier (Standard Webhooks'
-`webhook-id`, which GitLab's signing token uses), that signed identifier is
-the one recorded: changing an unsigned header does not make an old delivery
-new.
+- **A receiver that answers `410 Gone` is believed.** The delivery gives up at
+  once, rather than trying six more times. You can still send it again.
+- **After five failed deliveries in a row, DocUp pauses the endpoint**, which
+  shows as **Paused after failures**, so you can tell it from one you paused
+  yourself. Select **Send again** on the endpoint to resume it, or send
+  `PATCH /api/v3/webhook-endpoints/$ENDPOINT` with `{"state": "active"}`.
 
-🛑 **Bitbucket supplies no timestamp**, so for Bitbucket — and for any
-provider that omits one — replay protection falls back to **delivery-id
-uniqueness**, which is a weaker guarantee and bounded by this installation's
-retention rather than by a clock. A delivery captured today and replayed after
-the row is purged (30 days by default, minimum 7) verifies again. For a push
-event that means a rebuild of a commit which is probably no longer the ref's
-head, so the content-digest short-circuit usually absorbs it — but it is
-weaker, and you should know in which direction.
+DocUp keeps the delivery log, including what each delivery sent, for **30 days**
+by default, and from 7 to 90 days if you change it.
+`docup:webhooks:prune` removes older entries.
 
-There is deliberately **no unsigned generic webhook endpoint**. Read the Docs
-ships one; it is a build-trigger oracle, and an architecture test fails the
-build if a second delivery route ever appears.
+### Who sees an endpoint's address
+
+Anyone in the organisation can list the endpoints and read the delivery log, to
+see whether events are getting through. Only someone with the webhook
+permission, `organisation.webhook.manage`, sees each endpoint's full address,
+and what each delivery sent. Everyone else, in the dashboard and the API, sees
+only the address's host, such as `hooks.slack.com`, and `"body": null`.
+
+A token is judged by what its creator may do today, so a token made by someone
+who has since lost the permission also sees only the host.
+
+## Incoming webhooks and replay
+
+DocUp checks each incoming webhook against the provider's own signature, over
+the raw body, and checks its timestamp is within five minutes, where the
+provider sends one. DocUp also records each delivery's identifier, and refuses
+the same delivery a second time, even within the five minutes. Where the
+provider signs the identifier, as GitLab's signing token does with
+`webhook-id`, DocUp records the signed one, so changing an unsigned header
+cannot make an old delivery look new.
+
+🛑 **Bitbucket sends no timestamp.** For Bitbucket, and any provider that sends
+none, replay protection rests on the delivery's identifier alone, which lasts
+only as long as DocUp keeps the record: 30 days by default, and at least 7. A
+delivery captured today and sent again after that verifies again. For a push,
+that means rebuilding a commit that is probably no longer the latest, which
+DocUp usually notices and skips, but the guarantee is weaker, and you should
+know in which way.
+
+There is deliberately **no unsigned webhook endpoint**. Read the Docs offers
+one, and it lets anyone start builds. A test fails DocUp's own build if a second
+way in for webhooks ever appears.
+
+## Next steps
+
+- [Notifications](notifications.md): send events by email, and choose who gets
+  them.
+- [Connect repositories](repositories.md): set up the incoming webhook that
+  starts builds.
+- [Monitoring](monitoring.md): watch for failures across the installation.

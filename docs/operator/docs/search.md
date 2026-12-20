@@ -1,144 +1,146 @@
 # Search
 
-DocUp ships with search that needs no extra service, and with limits that are
-real rather than approximate. This page says what they are, because the first
-support question about documentation search is always the same one.
+DocUp's search needs no extra service, and its limits are exact. This page
+explains what the default search engine can and cannot find, when to switch to
+Meilisearch, what DocUp indexes, and the search API.
 
-## Why `go` returns nothing
+## What the default engine cannot find
 
-The default engine is MySQL's InnoDB FULLTEXT index. It does not index words
-shorter than three characters, so a search for `go` returns **no results** — not
-few, none. The word is not in the index at all, and no rephrasing finds it.
+The default engine is MySQL's full-text index. It does not index words shorter
+than three characters, so a search for `go` returns **no results**: not a few,
+none. The word is not in the index at all, so no rewording finds it.
 
-That is the surprise, and it is the one nobody meets until a reader reports it:
-every example a documentation author reaches for is three characters or more
-(`api`, `ssl`, `jwt`, `ssh`), so search looks fine right up to the day somebody
-searches for `go`, `js`, `go` again, or a two-letter language code.
+Nobody notices until a reader reports it, because the examples authors try,
+such as `api`, `ssl` or `jwt`, are three characters or longer.
 
-Four limits, all of them absolute on the default engine:
+On the default engine, these searches behave as follows:
 
 | Searching for | Returns | Why |
 |---|---|---|
-| `go` | nothing | two characters, below the minimum indexed word length |
-| `the` | nothing | a stopword; the server ships 36 of them |
-| `authentcation` | nothing | a misspelling, and there is no typo tolerance |
-| `deploying` | no match for `deploy` | there is no stemming: a word matches only itself |
-| `api` | about 100,000 results at 200,000 sections | three characters clears the minimum, so a common term matches half the corpus |
+| `go` | Nothing | Two characters is below the shortest indexed word. |
+| `the` | Nothing | A stopword: MySQL ignores 36 common words. |
+| `authentcation` | Nothing | A misspelling, and there is no typo tolerance. |
+| `deploying` | No match for `deploy` | There is no stemming: a word matches only itself. |
+| `api` | About 100,000 results at 200,000 sections | Three characters is long enough, so a common word matches half the index. |
 
-Every project's **Search** page in the dashboard states these, read from the
-running server rather than from this document — because the minimum word length
-is a MySQL variable and an operator who changes it changes the answer.
+Each project's **Search** page in the dashboard shows these limits, read from
+the running database server rather than from this page. The shortest word is a
+MySQL setting, so changing it changes the answer.
 
-### Changing the minimum
+### Find shorter words
 
-`innodb_ft_min_token_size` is a MySQL **server** variable, not a DocUp setting.
-Lowering it to 2 makes two-character terms findable and requires rebuilding
-every FULLTEXT index on the server, which for DocUp means a full reindex:
+`innodb_ft_min_token_size` is a setting of the MySQL server, not of DocUp. To
+make two-character words searchable, set it to 2:
 
 ```ini
 [mysqld]
 innodb_ft_min_token_size = 2
 ```
 
-Restart MySQL, then run `php artisan docup:search-index --force`. The dashboard
-will then say 2, because it reads the server.
+Restart MySQL, then rebuild the index:
 
-## Choosing an engine
+```bash
+docker compose exec app php artisan docup:search-index --force
+```
 
-| | MySQL FULLTEXT (default) | Meilisearch |
+The dashboard's **Search** page then shows 2, because it reads the server.
+
+## Choose a search engine
+
+| | MySQL full-text (default) | Meilisearch |
 |---|---|---|
-| Extra service | none | one |
-| Shortest word | 3 characters | 1 |
-| Stopwords | 36 | none |
-| Typo tolerance | no | yes |
-| Stemming | no | no |
-| Result highlighting | yes | yes |
-| Recommended | below 200,000 sections | above |
+| Extra service | None | One |
+| Shortest word | 3 characters | 1 character |
+| Stopwords | 36 | None |
+| Typo tolerance | No | Yes |
+| Stemming | No | No |
+| Highlighted results | Yes | Yes |
+| Recommended | Up to 200,000 sections | Above 200,000 sections |
 
-The threshold is measured rather than guessed, and the cost grows faster than
-the corpus. At 200,000 sections the default engine answered an unfiltered query
-in about 10 ms and a **filtered** one — which every real search is, because
-DocUp applies visibility filtering server-side — in about 80 ms at the 95th
-percentile. At 500,000 sections the answer depends on the word. Measured on a
-GitHub-hosted runner, 95% of searches of one 10,000-section project finished
-within:
+The threshold was measured. At 200,000 sections, the default engine answered a
+search in about 10 ms, and a **filtered** search, which is what every real
+search is, because DocUp applies access rules on the server, in about 80 ms for
+95% of searches.
+
+At 500,000 sections, the answer depends on the word. On a GitHub-hosted runner,
+95% of searches of one 10,000-section project finished within:
 
 | The word appears in | Time |
 |---|--:|
-| fewer than 1% of sections | 80 ms |
-| about 5% of sections | 118 ms |
-| nearly every section | 1.2 s |
+| Fewer than 1% of sections | 80 ms |
+| About 5% of sections | 118 ms |
+| Nearly every section | 1.2 s |
 
 So on a very large site, a search for one very common word takes a second or
 more on the default engine, and a search across many projects takes several.
 Meilisearch has not been measured at this size.
 
-MySQL cannot combine a FULLTEXT index with a secondary index, so it reads either
-every section that holds the word, or every section the reader may search. DocUp
-picks the second when the reader's search covers 10,000 sections or fewer, which
-is the usual search of one project. A common word then costs what that project
-costs, not what the whole site costs. A wider search, such as one across every
-project a reader can see, still reads every section that holds the word. A
-smaller result limit does not make a broad query cheap.
+MySQL cannot combine a full-text index with any other index, so it reads either
+every section that holds the word, or every section the reader can search.
+DocUp chooses the second when the reader's search covers 10,000 sections or
+fewer, which is the usual search of one project. A wider search, such as one
+across every project a reader can see, reads every section that holds the word,
+however few results it asks for.
 
-`php artisan docup:doctor` warns when an installation crosses the threshold.
+`docup:doctor` warns when an installation crosses the threshold.
 
-### Switching to Meilisearch
+### Switch to Meilisearch
 
-```bash
+Set these in `.env`, with the address and master key of your Meilisearch
+service:
+
+```dotenv
 DOCUP_SEARCH_DRIVER=meilisearch
 DOCUP_MEILISEARCH_URL=http://meilisearch:7700
-DOCUP_MEILISEARCH_KEY=<the master key>
+DOCUP_MEILISEARCH_KEY=YOUR_MEILISEARCH_MASTER_KEY
 DOCUP_MEILISEARCH_INDEX=docup_search
 ```
 
-Then reindex:
+Run `docker compose up -d`, then index everything:
 
 ```bash
-php artisan docup:search-index
+docker compose exec app php artisan docup:search-index
 ```
 
-The engine's address is installation configuration, in the same class as
-`DB_HOST`. The key never leaves the application: DocUp proxies every search
-server-side and issues **no** browser-readable search token of any kind, because
-a Meilisearch tenant token is a plain HS256 JWT that a browser can read and that
-cannot be revoked before it expires.
+The key never leaves DocUp. DocUp sends every search to Meilisearch itself, and
+gives the browser no search token of any kind: a Meilisearch tenant token is a
+signed JWT that a browser can read, and that cannot be revoked before it
+expires.
 
-!!! warning "Adding a filter later is a reindex"
+!!! warning "Adding a filter later means indexing everything again"
 
-    DocUp declares Meilisearch's complete filterable attribute set on the first
-    pass. Changing that set forces Meilisearch to reindex everything, so a later
-    addition would be an upgrade step rather than a deployment. If DocUp ever
-    needs a new filter, the release notes will say so and `docup:search-index`
-    will refuse until you reindex deliberately, with
-    `php artisan docup:search-index --accept-filter-change`. That declares the
-    new set and re-extracts every build.
+    DocUp declares every attribute it filters on when it first indexes.
+    Changing that set makes Meilisearch index everything again, so DocUp would
+    treat it as an upgrade step, not an ordinary deployment. If a release ever
+    needs a new filter, its release notes will say so, and `docup:search-index`
+    will refuse to run until you run it with `--accept-filter-change`, which
+    declares the new set and reads every build again.
 
-## What gets indexed
+## What DocUp indexes
 
-One search document per **heading**, so a result links to the section rather
-than to the top of the page.
+DocUp makes one search entry for each **heading**, so a result links to the
+section, not to the top of the page.
 
-- The `default`, `stable` and `latest` versions of each project. Hidden and
-  inactive versions are excluded: a version you unlisted does not appear in its
+- **The `default`, `stable` and `latest` versions** of each project. Hidden and
+  inactive versions are left out, so a version you hid does not appear in its
   own search results.
-- Navigation, scripts, stylesheets and the `¶` permalinks generators append to
-  headings are stripped. Without that, a Sphinx sidebar — which repeats the
-  whole table of contents on every page — would make every page match every
-  query.
-- Where a generator ships its own search index, DocUp reads that instead of
-  re-parsing the HTML. Material for MkDocs' `search/search_index.json` is
-  picked up automatically.
+- **The content only.** DocUp removes navigation, scripts, stylesheets, and the
+  `¶` links generators add to headings. Otherwise a Sphinx sidebar, which
+  repeats the whole table of contents on every page, would make every page match
+  every search.
+- **Your generator's own index, where it has one.** DocUp reads it instead of
+  the HTML. Material for MkDocs' `search/search_index.json` is read
+  automatically.
 
-### Sphinx's JSON build
+### Sphinx's JSON output
 
-DocUp will read a `sphinx-build -b json` output if your build produces one, and
-it is better input than HTML: each page's `body` is the content with no theme
-around it, so there is no sidebar to strip and no guess about where the content
-begins.
+DocUp reads the output of `sphinx-build -b json` if your build produces it, and
+it indexes better than HTML: each page's content comes with no theme around it,
+so there is no sidebar to remove.
 
-DocUp does **not** run the second build for you — that is a second
-`sphinx-build` and the cost is yours to choose. To produce one:
+DocUp does not run that second build for you, because it is a second
+`sphinx-build` and its cost is your choice. To produce it, add a step to
+`.docup.yaml`:
 
 ```yaml
 build:
@@ -147,11 +149,10 @@ build:
       - sphinx-build -b json docs $DOCUP_OUTPUT/html/_json
 ```
 
-DocUp looks for a `globalcontext.json` under the HTML output and reads the
-`.fjson` pages beside it. Both `html` and `dirhtml` builders work: each page is
-matched against what was actually published.
+DocUp looks for `globalcontext.json` under the HTML output, and reads the
+`.fjson` pages beside it. The `html` and `dirhtml` builders both work.
 
-### Ranking and exclusions
+### Rank and leave out pages
 
 `search.ranking` and `search.ignore` in `.docup.yaml` work exactly as they do in
 `.readthedocs.yaml`, including the parts that surprise people:
@@ -165,173 +166,155 @@ search:
     - internal/*
 ```
 
-- Ranks run from −10 to +10. A page at −10 is effectively never surfaced; one at
-  +10 outranks an equally good match on a page at 0.
-- **The last matching pattern wins**, not the most specific. In the example
-  above `api/v2/index.html` ranks +4.
-- `*` matches across `/`, so `api/*` matches `api/v2/reference/index.html`.
-- 🛑 **Declaring `ignore` replaces the defaults.** Without an `ignore` key DocUp
-  excludes `search.html`, `search/index.html`, `404.html` and `404/index.html`,
-  as Read the Docs does. Writing `ignore: [internal/*]` makes your 404 page
-  searchable again.
+- **Ranks run from -10 to 10.** A page at -10 almost never appears. A page at 10
+  comes before an equally good match on a page at 0.
+- **The last matching pattern wins**, not the most specific one. In the example,
+  `api/v2/index.html` ranks 4.
+- **`*` matches across `/`**, so `api/*` matches `api/v2/reference/index.html`.
+- 🛑 **Setting `ignore` replaces the defaults.** Without it, DocUp leaves out
+  `search.html`, `search/index.html`, `404.html` and `404/index.html`, as Read
+  the Docs does. Writing `ignore: [internal/*]` makes your 404 page searchable
+  again.
 
-Patterns are matched against the file path relative to the HTML output —
-`guide/index.html`, not `/en/latest/guide/`.
+Patterns are matched against the file's path in the HTML output, such as
+`guide/index.html`, not against its address, such as `/en/latest/guide/`. The
+project's **Search** page shows the patterns the indexed builds declared, which
+is where to look when a page appears in search and should not.
 
-The project's **Search** page shows the patterns the indexed builds actually
-declared, which is where to look when a page is findable and should not be.
+## When the index is updated
 
-## Freshness, and when search switches itself off
+DocUp indexes every hour. A page published between two runs is readable at
+once, and searchable after the next run.
 
-Indexing runs hourly. A page published between passes is searchable at the next
-one; its content is served immediately, only search lags.
+🛑 **One exception, deliberately.** When a project's reader policy changes, its
+search index is older than its access rules, so DocUp **switches search off** for
+that project until the next indexing run, rather than answer from the old
+index. An old index would return sections the new policy refuses, and a
+disclosure cannot be undone, while an hour without search can. The project's
+**Search** page says so, and `docup:doctor` counts the projects affected:
 
-🛑 **One exception, and it is deliberate.** When a project's reader policy
-changes, its search index is older than its authorisation rules — so DocUp
-**disables** search for that project until the next indexing pass, rather than
-answering from the stale index.
-
-That is the safe direction and it is the only safe direction: a stale index
-would return sections the new policy refuses, and a disclosure cannot be undone
-while an hour without search can. The project's Search page says so in words,
-and `docup:doctor` counts the projects affected:
-
-```
+```text
  warn   Search generation gate   3 projects have search DISABLED because
                                  their index predates the current policy.
 ```
 
-To re-enable immediately:
+To switch search back on at once, index the project:
 
 ```bash
-php artisan docup:search-index --project=<slug>
+docker compose exec app php artisan docup:search-index --project=my-docs
 ```
 
-## Shared components are indexed once
+A component shared by several projects is indexed **once**, and searched from
+all of them, with each project's own addresses worked out when someone
+searches. Sharing a component costs no extra index space or indexing time.
 
-A component mounted by several projects is extracted **once** and searched from
-all of them, with each project's own URLs computed when the query runs. Reusing
-a component costs no index space and no indexing time after the first project.
+## Reclaim index space
 
-## Maintenance
+MySQL cannot split a full-text index into partitions, so DocUp removes old
+search entries in batches rather than by dropping a partition. That frees
+space inside the table, but does not return it to the disk: over 50 publish
+cycles, the index grew by about 28%, then stopped growing.
 
-The index table cannot be partitioned — MySQL supports neither FULLTEXT indexes
-nor FULLTEXT search on partitioned tables — so DocUp retires old documents with
-batched deletes rather than by dropping partitions. Those deletes free space
-*inside* the table and do not return it to the filesystem: measured over 50
-republish cycles the index grew about 28% and then stopped growing, rather than
-shrinking back.
+The nightly clean-up reports how much space could be reclaimed:
 
-The nightly sweep reports how much is reclaimable:
-
-```
+```text
 search_documents: 412.0 MiB data, 980.1 MiB index, 290.4 MiB reclaimable (20.9%)
 ```
 
-Only `OPTIMIZE TABLE` returns it, and that rebuilds the table and **locks** it
-while it does — which would stall every reader mid-search and every publish
-mid-ingest. So DocUp runs it only in a window you name: set
-`DOCUP_MAINTENANCE_WINDOW` and it runs weekly
-([the maintenance window](operations.md#the-maintenance-window)). Without one
-it is never scheduled, and you run it yourself:
+Only `OPTIMIZE TABLE` returns that space, and it **locks** the table while it
+rebuilds it, which would stall every search and every publish. So DocUp runs it
+only in a maintenance window you set with `DOCUP_MAINTENANCE_WINDOW`, once a
+week. [Running DocUp](operations.md#the-maintenance-window) explains the window.
+Without one, DocUp never runs it, so run it yourself, at a quiet time:
 
 ```bash
-php artisan docup:search-retention --optimize
+docker compose exec app php artisan docup:search-retention --optimize
 ```
 
-## Commands
+## Search commands
+
+To index every project's `default`, `stable` and `latest` versions:
 
 ```bash
-# Index every project's default, stable and latest versions.
-php artisan docup:search-index
-
-# One project, and re-read every artifact rather than reusing what is indexed.
-php artisan docup:search-index --project=my-docs --force
-
-# Retire orphaned documents and report reclaimable space.
-php artisan docup:search-retention
+docker compose exec app php artisan docup:search-index
 ```
 
-`--force` costs a full re-extraction of every build the projects touch. Without
-it, a build that is already indexed is skipped and its artifact is not read at
-all — which is what makes a shared component cheap.
+To index one project, reading every build again rather than reusing what is
+already indexed:
 
-## Query syntax
+```bash
+docker compose exec app php artisan docup:search-index --project=my-docs --force
+```
 
-The same syntax on both engines, so switching changes performance and not
-behaviour:
+To remove orphaned search entries and report the space that could be reclaimed:
 
-- **Terms are combined with AND.** `access token` finds pages holding both.
+```bash
+docker compose exec app php artisan docup:search-retention
+```
+
+`--force` reads every build of the projects again. Without it, DocUp skips a
+build that is already indexed without reading it, which is what makes a shared
+component cheap.
+
+## Search syntax
+
+Both engines use the same syntax, so switching engines changes speed, not
+results:
+
+- **Words are combined with AND.** `access token` finds pages with both words.
 - **A phrase in double quotes is matched exactly.** `"access token"` finds the
   words in that order.
-- **Scope filters** narrow a search: `project:my-docs`,
-  `project:my-docs/v2`, `collection:platform`, `self:me`.
+- **Filters narrow a search**: `project:my-docs`, `project:my-docs/v2`,
+  `collection:platform` and `self:me`.
 
-Everything else is searched for as ordinary text. `OR`, `~`, `*`, a leading `-`
-and a trailing `^5` are **not** operators — they are characters in a word — so a
-query never fails with a syntax error. A reader searching for `C++` gets a
-search for `C++`.
+Everything else is searched for as text. `OR`, `~`, `*`, a leading `-` and a
+trailing `^5` are not operators, so a search never fails with a syntax error. A
+reader searching for `C++` gets a search for `C++`. Two results of that:
 
-Two consequences worth knowing:
+- **`foo OR bar` finds nothing**, because `OR` is a word, and no page contains
+  it next to both of the others.
+- **A leading `-` cannot leave anything out.** That is deliberate: DocUp filters
+  results by access on the server, and a minus sign would let a reader subtract
+  from a result set the access filter had just defined.
 
-- `foo OR bar` searches for three words and finds nothing, because `OR` is a
-  word and no page contains it next to both others. It is not an error, and it
-  is not an `OR`.
-- A leading `-` cannot exclude anything. That is on purpose: DocUp applies
-  visibility filtering server-side, and an exclusion operator from the client
-  would let a reader subtract from a result set the filter had just defined.
-
-Meilisearch additionally tolerates typos and matches the last word of a query as
-a prefix, automatically and with no syntax. DocUp offers no operator for either,
-because the default engine has none and one syntax that works everywhere is
+Meilisearch also tolerates typing mistakes, and treats the last word of a
+search as a prefix, with no syntax needed. DocUp has no operator for either,
+because the default engine has neither, and one syntax that works everywhere is
 worth more than two that differ.
 
-## Searching across a collection
+## Search across a collection
 
 `collection:platform` searches every project in that collection that the reader
-can actually read. Two things are worth being precise about, because they are
-easy to confuse:
+can read:
 
-- **Reach is not access.** The collection decides which projects a query is
-  *allowed to look at*. Every version inside them is then authorised one at a
-  time, by the same function that decides whether the reader may open the page.
-  Widening a collection can never widen what somebody can read — it can only
-  make a query do more work and still return the same rows.
-- **Results carry the project they came from**, and a link that works. A result
-  in a sibling project is a complete URL on that project's own mount, including
-  the mount prefix of the host the reader is on.
+- **A collection decides where a search looks, not what a reader can read.**
+  DocUp checks each version inside it, one at a time, with the same decision as
+  opening the page. Adding projects to a collection can never let anyone read
+  more.
+- **Results name their project, and link to it.** A result from another project
+  is a complete address on that project's own host and path.
 
-### The ceiling: 64 mounts per query
-
-One query looks at at most **64 mounts**. The resolved mount — the project the
-reader is actually on — is always one of them; the rest are filled from the
-collection in the order the routing snapshot lists them, and anything past 64 is
-dropped.
-
-The limit is on the *work*, not on the results. Each mount costs one
-authorisation evaluation per version, and the search budget is p95 under 200 ms.
-A collection with more than 64 mounts on one host is a portal large enough that
-[Meilisearch](#choosing-an-engine) is the right answer anyway.
-
-There is no setting. Raising it would move the cost into a request a reader is
-waiting on, where it shows up as a slow search rather than as a configuration
-change somebody chose.
+One search looks at **64 mounts** at most. The project the reader is on is
+always one of them, the rest come from the collection in order, and DocUp leaves
+out the rest. There is no setting: each mount costs DocUp an access decision for
+each version, and a search must answer within 200 ms for 95% of searches. A
+collection with more than 64 mounts on one host is large enough that
+[Meilisearch](#choose-a-search-engine) is the right answer anyway.
 
 ## The search API
 
-Machines search through the dashboard host, not the documentation host:
+Scripts search through the dashboard's host, not the documentation host:
 
-```
-GET /api/v3/projects/<project-slug>/search?q=<terms>&limit=<n>
-Authorization: Bearer <token>
+```bash
+curl -s "https://docs-admin.example.com/api/v3/projects/$PROJECT/search?q=access+token&limit=10" -H "Authorization: Bearer $DOCUP_TOKEN"
 ```
 
-The token needs the **`project.view`** capability, and the person who minted it
-needs a role that confers `project.view` *on that project* — so removing
-somebody's role closes their tokens without anyone having to find and revoke
+The token needs the `project.view` capability, and the person who created it
+needs a role that gives `project.view` **on that project**. So taking away
+someone's role closes their tokens too, without anyone having to find and revoke
 them.
 
-The response:
+The response looks like this:
 
 ```json
 {
@@ -358,41 +341,49 @@ The response:
 }
 ```
 
-`limit` defaults to 10 and is capped at 50. `version` is the response contract's
-version, not the documentation's — the documentation version is on each result.
+`limit` is 10 by default, and at most 50. `version` is the version of the
+response's format, not of the documentation: each result names its
+documentation version.
 
-### Highlighting is segments, not markup
+### Highlighting is a list of pieces
 
 `highlight` and `title_highlight` are lists of `{text, mark}` pairs. Join them in
-order; wrap the ones with `mark: true` in whatever your renderer emphasises with.
+order, and emphasise the pieces where `mark` is `true`.
 
-They are not HTML and not character offsets, on purpose. Pre-escaped HTML in a
-field named `excerpt` hands an escaping obligation to every consumer that
-renders one, and an offset is wrong the first time a page contains an emoji,
-because PHP counts code points where JavaScript counts UTF-16 units.
+They are not HTML, and not character positions, on purpose. HTML in a field
+called `excerpt` leaves every program that shows it to escape it correctly. A
+character position is wrong the first time a page contains an emoji, because
+PHP and JavaScript count characters differently.
 
-### What the API will and will not return
+### What the API returns
 
-- A token stands for a **member**. It reads public and member-visible versions
-  and nothing above that rung. A `restricted` version is never returned, and an
-  API token can never stand in for somebody's membership of a directory group —
-  so the sections gated behind your IdP stay gated.
-- **A project in another organisation is a 404**, the same 404 as a slug that
-  does not exist. The two answers are byte-identical, because a distinguishable
-  one tells a stranger which of your projects exist.
-- **A project no host serves returns an empty list.** It has no URL a result
-  could point at.
-- Answers are `private, no-store`. They depend on the token, so no shared cache
-  may hold one.
+- **A token reads as a member.** It reads public and members-only versions, and
+  nothing above that. It never returns a `restricted` version, and a token can
+  never stand in for membership of a group at your identity provider.
+- **A project in another organisation is a 404**, exactly like a project that
+  does not exist. The two answers are identical, because answers that differed
+  would tell a stranger which of your projects exist.
+- **A project that no host serves returns an empty list**, because a result
+  would have no address to link to.
+- **Answers are never cached by a shared cache**, because they depend on the
+  token.
 
 ### Rate limits
 
-Both the reader's search and the API are limited. Beyond **60 requests a
-minute** from one source, the next request gets `429` with `Retry-After`. The
-penalty starts at 60 seconds and doubles for a repeat offender, up to an hour,
-and the counter remembers a source for 24 hours — so a scraper that comes back
-hourly does not get a fresh allowance each time.
+Both readers' searches and the API are limited. Beyond **60 requests a minute**
+from one source, the next request gets `429` with a `Retry-After` header. The
+wait starts at 60 seconds and doubles for each repeat, up to an hour, and DocUp
+remembers a source for 24 hours, so a scraper that returns every hour does not
+get a new allowance each time.
 
-Pace a bulk job under the limit rather than retrying through it: the penalty
-grows with each trip, and a client that retries immediately is what the doubling
-is for.
+Keep a large job under the limit, rather than retrying through it: each retry
+lengthens the wait.
+
+## Next steps
+
+- [Reader chrome](addons.md#search): how the search box in the chrome takes
+  over your generator's search.
+- [Composition modes](composition.md): how components shared between
+  projects are built and served.
+- [Running DocUp](operations.md#the-maintenance-window): set a maintenance
+  window for reclaiming index space.

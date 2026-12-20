@@ -63,7 +63,7 @@ MAIL_PASSWORD=YOUR_SMTP_PASSWORD
 MAIL_FROM_ADDRESS="docup@example.com"
 ```
 
-[Notifications](notifications.md#no-smtp-at-all) describes what DocUp does
+[Notifications](notifications.md#if-docup-cannot-send-email) describes what DocUp does
 while it cannot send email.
 
 ## Certificates and DNS
@@ -88,7 +88,7 @@ certificates.
 | `DOCUP_SEARCH_DRIVER` | The search engine: `mysql_fulltext`, or `meilisearch`. | `mysql_fulltext` |
 
 [Install DocUp](installing.md#building-from-repositories) covers building, and
-[Search](search.md#choosing-an-engine) covers choosing a search engine.
+[Search](search.md#choose-a-search-engine) covers choosing a search engine.
 
 ## Running and monitoring
 

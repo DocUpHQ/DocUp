@@ -1,15 +1,15 @@
 # Notifications
 
-DocUp tells people when something happened. There is one list of the things it
-can tell you about, one place that decides who hears each of them, and three
-ways it can arrive.
+DocUp tells people when something happens, such as a failed build or a domain
+that stopped verifying. This page lists the events, who hears about each one by
+default, how each person chooses what they are told, and how DocUp handles
+digests, unsubscribes and bounced email.
 
-## The event catalogue
+## Events
 
-Every notification names an event from one list. The identifiers are a public
-contract: they appear in an outgoing webhook body, in an endpoint's
-subscription list and in whatever alert rule you build on top, so they are
-renamed the way a published API is renamed — which is to say, not casually.
+Every notification is about one event from this list. The event names are a
+public interface: they appear in webhook bodies and subscriptions, and in any
+alert rules you build on them, so DocUp does not rename them lightly.
 
 | Event | What it means | Who hears it by default |
 |---|---|---|
@@ -31,160 +31,147 @@ renamed the way a published API is renamed — which is to say, not casually.
 | `audit.export_ready` | An audit export finished | Only the person who asked |
 | `erasure.completed` | An account's personal data was erased | Only that person, at the address held before |
 
-🛑 The last four reach **one mailbox** and never widen to administrators. They
-are facts about one person, and mailing an organisation's administrators about
-a colleague's second factor would disclose a security event to people with no
-need for it. So they cannot be subscribed to, turned off or sent to a webhook.
-A person cannot turn theirs off because whoever had broken into their account
-could then do the same.
+🛑 **The last four reach one person only**, and never their administrators.
+They are facts about one person: telling an organisation's administrators that a
+colleague turned on two-step sign-in would share a security event with people who
+have no need to know. So nobody can subscribe to them, turn them off or send them
+to a webhook. A person cannot turn their own off, because whoever had broken into
+their account could then do the same.
 
-`certificate.wildcard_expiring` belongs to the installation and to no
+`certificate.wildcard_expiring` belongs to the installation, not to an
 organisation, so it cannot be subscribed to, turned off or sent to a webhook
-either. [When it is sent](tls.md#when-it-is-about-to-expire).
+either. [Domains and certificates](tls.md#when-the-wildcard-certificate-is-about-to-expire)
+says when it is sent.
 
-`member.invited` names the role offered. It carries neither the invitation's
-code nor the address it was for.
+`member.invited` names the role offered. It does not carry the invitation's
+code, or the address it was sent to.
 
-If the mail server refuses one of the last four, the password is still reset and the
-data is still erased. The application log records `notification.not_sent` with
-the event's name, and not the address.
+If the mail server refuses one of the last four, the password is still reset and
+the data is still erased. The application log records `notification.not_sent`
+with the event's name, and not the address.
 
-## Channels
+## How a notification arrives
 
 | Channel | What it is |
 |---|---|
-| `mail` | Email, which is the default for everything |
-| `webhook` | A signed HTTP POST to a destination you registered — see [Webhooks](webhooks.md) |
-| `log` | A line in the application log, for an installation with no SMTP |
+| `mail` | Email. The default for every event. |
+| `webhook` | A signed request to an endpoint you added, as [Webhooks](webhooks.md) describes. |
+| `log` | A line in the application log, for an installation that cannot send email. |
 
-Slack and Microsoft Teams are the **webhook** channel with a different body
-shape, not channels of their own. Register the chat room's incoming-webhook URL
-as a webhook endpoint and set its `shape`:
+Slack and Microsoft Teams are webhooks with a different format, not channels of
+their own. Add the channel's incoming-webhook address on the **Webhooks** page,
+and choose **Slack message** or **Microsoft Teams message** as its format.
+
+## Choose what you are told
+
+Each person chooses their own notifications through the API, with a token of
+their own. A token only ever answers for the person who holds it. There is no
+dashboard page for this yet.
+
+To see what you are subscribed to, and what you could subscribe to:
 
 ```bash
-curl -X POST https://docs.example.com/api/v3/webhook-endpoints \
-  -H "Authorization: Bearer $DOCUP_TOKEN" \
-  -H 'Content-Type: application/json' \
-  -d '{
-        "url": "https://hooks.slack.com/services/T000/B000/XXXX",
-        "label": "Platform channel",
-        "shape": "slack",
-        "events": ["build.failed", "project.auto_disabled"]
-      }'
+curl https://docup.example.com/api/v3/notification-subscriptions -H "Authorization: Bearer $DOCUP_TOKEN"
 ```
 
-`shape` is `docup` (the default signed envelope), `slack` or `teams`. Only the
-bytes change: the delivery still goes through the hardened egress client, still
-carries `X-DocUp-Signature`, still retries with backoff, still lands in the
-dead-letter queue when it cannot be delivered, and is still replayable. A chat
-host ignores the signature header, and that is fine — what matters is that
-changing a shape cannot quietly turn signing off.
-
-## The preference centre
-
-A subscription is one answer to "send me X about Y over Z". It belongs to the
-person who made it, and the API only ever answers for the holder of the token
-presenting the request.
+To be told about failed builds in the organisation, once a week:
 
 ```bash
-# What am I subscribed to, and what could I subscribe to?
-curl https://docs.example.com/api/v3/notification-subscriptions \
-  -H "Authorization: Bearer $DOCUP_TOKEN"
-
-# Tell me about failed builds in this organisation, weekly
-curl -X POST https://docs.example.com/api/v3/notification-subscriptions \
+curl -X POST https://docup.example.com/api/v3/notification-subscriptions \
   -H "Authorization: Bearer $DOCUP_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"event": "build.failed", "channel": "mail", "digest": "weekly"}'
 ```
 
-`event` is required and may be `null`, which means *every* event. `project_id`
-is optional and absent means *every project in the organisation*. Both are
-wildcards rather than unknowns, so they are spelled rather than omitted.
+- **`event`** is required. `null` means every event.
+- **`project_id`** is optional. Leaving it out means every project in the
+  organisation.
+- **`digest`** is `immediate`, `daily` or `weekly`.
 
-🛑 **An explicit subscription replaces the default; it does not add to it.** The
-moment you have any subscription in an organisation, you have told DocUp what
-you want there, and the defaults in the table above stop applying to you. The
-alternative — "your settings are respected except for the ones you did not
-mention" — is indistinguishable from a broken toggle.
+🛑 **Your own subscriptions replace the defaults; they do not add to them.** As
+soon as you have any subscription in an organisation, you have told DocUp what
+you want there, and the defaults in the events table stop applying to you.
+Otherwise, "your settings apply, except where you did not mention something"
+would look like a broken switch.
 
-There is no "off" row. A subscription is a request to be told; the absence of
-one is silence. A table of negative rows could not express "only this one"
-without listing every event that exists today, so an event added in a later
-release would start mailing people who had switched everything off.
+There is no subscription that turns an event off. A subscription asks to be
+told, and having none means silence. A list of "off" entries could not say "only
+this one" without listing every event that exists, so an event added in a later
+release would start emailing people who had turned everything off.
 
-## Digests
+## Daily and weekly digests
 
-`immediate` sends as the event happens. `daily` and `weekly` hold the facts and
-send one summary.
+`immediate` sends as the event happens. `daily` and `weekly` keep the events and
+send one summary. An event is due when its interval has passed since it was
+kept, not at a fixed hour, so the scheduler checks every hour what is owed. You
+do not need to add anything to cron.
 
-A held item becomes due when its interval has elapsed since it was queued —
-not at a fixed hour — so the worker that sends digests runs hourly and asks
-what is owed:
+To send the digests that are due yourself:
 
+```bash
+docker compose exec app php artisan docup:notifications:digest --cadence=daily
+docker compose exec app php artisan docup:notifications:digest --cadence=weekly
 ```
-docup:notifications:digest --cadence=daily
-docup:notifications:digest --cadence=weekly
-```
 
-Both are on the scheduler already; you do not need to add them. An installation
-whose worker was down overnight owes the digest the moment it comes back.
-
-The digest is rendered from the stored identifiers at send time, so a wording
-change reaches the summary of an event that already happened.
+If the worker was down overnight, the digest it owes goes out as soon as it is
+back. A digest is written when it is sent, from the events' stored details, so a
+change of wording reaches the summary of an event that already happened.
 
 ## Unsubscribe
 
-Every notification DocUp sends carries RFC 8058's `List-Unsubscribe` and
-`List-Unsubscribe-Post` headers, so a mail client's own "unsubscribe" button
-works. The link is signed, needs no session, and works from any device —
-deliberately, because an unsubscribe behind a login is an unsubscribe that
-becomes a spam report, and a spam report costs your domain its deliverability
-for everybody.
+Every notification email carries the `List-Unsubscribe` and
+`List-Unsubscribe-Post` headers of RFC 8058, so a mail program's own
+"unsubscribe" button works. The link is signed, needs no sign-in, and works
+from any device: an unsubscribe that needs a sign-in becomes a spam report, and
+spam reports cost your domain its deliverability for everyone.
 
-An unsubscribe is recorded against the **address**, not the account: a mailbox
-is the thing that asked to be left alone, and two accounts can share one. It is
-installation-wide by default, because somebody who stops one tenant's mail has
-said something about their mailbox rather than about that tenant.
+DocUp records an unsubscribe against the **address**, not the account, because
+the mailbox is what asked to be left alone, and two accounts can share one. It
+applies to the whole installation, because someone who stops one organisation's
+email has said something about their mailbox.
 
-Transactional mail — a password reset, an invitation — does not carry the
-header and is not stopped by an unsubscribe. It is not sent through this
-subsystem, so a header offering to stop it would be a header that lies.
+An unsubscribe does not stop a password reset or an invitation. Those are not
+sent as notifications, so they do not carry the header.
 
-## Bounces
+## Bounced email
 
-When the SMTP server refuses a recipient, DocUp records it rather than
-retrying for ever or failing the thing that triggered the notification.
+When the mail server refuses a recipient, DocUp records it, rather than retrying
+for ever or failing the action that caused the email:
 
-| Reply | Recorded as | Lasts |
+| The server's reply | Recorded as | For how long |
 |---|---|---|
-| `5xx` — "no such mailbox" | A hard bounce | Until somebody removes it |
-| `4xx` — "mailbox full", "try later" | A soft bounce | 48 hours |
-| Anything unreadable | A soft bounce | 48 hours |
+| `5xx`, such as "no such mailbox" | A hard bounce | Until someone removes it |
+| `4xx`, such as "mailbox full" or "try later" | A soft bounce | 48 hours |
+| Anything DocUp cannot read | A soft bounce | 48 hours |
 
-The split is read from the server's own sentence, because that is the only
-signal SMTP gives. An unreadable reply is treated as temporary on purpose:
-forgetting a mailbox for two days is recoverable, abandoning a working address
-for ever is not.
+SMTP gives no other signal, so DocUp reads the server's own reply. A reply it
+cannot read counts as temporary, because forgetting a mailbox for two days can
+be undone, and abandoning a working address for ever cannot.
 
-🛑 A hard bounce or a spam complaint cannot be withdrawn by asking DocUp to
+🛑 A hard bounce or a spam complaint cannot be cancelled by asking DocUp to
 resume. It is the receiving side's statement about the mailbox, and a sender
-that cleared it on request is a sender that ruins its domain's reputation one
-retry at a time. An *unsubscribe* can be withdrawn, because that one was the
-person's own choice.
+that ignored it would damage its domain's reputation. An unsubscribe can be
+withdrawn, because it was the person's own choice.
 
-Every bounce is written to the application log at `error`, with the recipient
-named by identifier rather than by address and the server's reply quoted. An
-operator grepping for `notification.bounced` finds out why.
+DocUp writes every bounce to the application log as an `error`, with
+`notification.bounced`, the recipient's identifier rather than their address,
+and the server's reply.
 
-## No SMTP at all
+## If DocUp cannot send email
 
-```
-docup:doctor --json
-```
+`docup:doctor` reports mail delivery on a line of its own:
 
-reports mail delivery as a row of its own. On an installation with the `log`
-mailer it **warns** and says that no mail leaves. On an installation pointed at
-an SMTP server it cannot reach, it **fails** — which is the point: silent
-failure on exactly the notification that matters most is the thing this check
-exists to prevent.
+- **With the shipped `log` mailer**, it **warns** that no email leaves the
+  server.
+- **With an SMTP server it cannot reach**, it **fails**, because silently
+  failing to send the notification that matters most is exactly what the check
+  is for.
+
+[Configuration reference](configuration.md#email) shows the mail settings.
+
+## Next steps
+
+- [Webhooks](webhooks.md): send events to your own systems, Slack or Teams.
+- [Check your access rules](assurance.md#which-way-a-change-goes): the email
+  sent when a rule change widens access.
+- [Configuration reference](configuration.md#email): set up email.

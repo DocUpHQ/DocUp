@@ -3,61 +3,307 @@
 
 # Branding and themes
 
-Two projects on one DocUp installation can look completely different while
-serving **the same build artifact**. Nothing about a project's appearance is
-baked into what the build produced, so rebranding a project is a save, not a
-rebuild — and a project that shares a build with another project (a component
-mounted twice, a monorepo built once) can still carry its own logo and palette.
+Give an installation, an organisation or a project its own logo, colours and
+fonts. A theme is applied when a page is served, not when it is built, so
+changing it means saving it, not rebuilding the documentation. Two projects
+that share one build can still look completely different.
 
-This page is the reference for what you can change, how far down it cascades,
-and what DocUp refuses to let you change.
+This page covers how themes work, how to change one, what uploads and values
+DocUp accepts, the contrast check, and what DocUp will not let a theme do.
 
-## The shape of it
+## How themes work
 
-Branding is a **closed registry of typed design tokens**. There are forty-five
-of them. Each one has a name, a type, a grammar that decides what values it
-accepts, and a cascade level that decides how deep it can be set.
+A theme is a set of values for **design tokens**: named settings such as
+`color.brand.primary` or `asset.logo`. DocUp has a fixed list of 45 tokens, and
+each one has a type and rules for the values it accepts. DocUp refuses a token
+name that is not on the list, rather than ignoring it, so a misspelt
+`colour.brand.primary` is an error, not a setting that silently does nothing.
+[The token table](#the-token-table) lists them all.
 
-A key that is not in the registry is **rejected**, not ignored. A theme that
-saved `colour.brand.primary` — the British spelling — and silently did nothing
-would be a theme you went looking for in the CSS.
+### Where a token can be set
 
-### The cascade
+Tokens are set at four levels, and each overrides the one above it:
 
-Tokens resolve through four levels, each overriding the one above it:
+1. **The installation**: your defaults, for every organisation.
+2. **An organisation**: one organisation's own.
+3. **A project**: one project's own.
+4. **A domain mount**: one project served at one host and path. This is what
+   makes white-labelling possible: the same project at `docs.example.com` and at
+   `docs.acme.example` can look like two different products.
 
-1. **Installation** — your defaults, for every tenant.
-2. **Organisation** — one tenant's.
-3. **Project** — one project's.
-4. **Domain mount** — one project served at one host and path. This is the rung
-   that makes a white label possible: the same project at `docs.example.com` and
-   at `docs.acme.example` can look like two different products.
+A project **version** can set two tokens and nothing else: the default colour
+scheme and a banner. A version is content a build produced, and a theme is a
+decision someone made.
 
-Two tokens get a fifth, narrower rung: a **project version** may set the
-colour-scheme default and a banner, and nothing else. A version is content a
-build produced; a theme is a decision you made.
+### Lock a token
 
-### Locking a path
+Any level can **lock** a token, and no level below it can then set that token.
+An organisation that has agreed a brand guideline can lock `color.brand.primary`
+and `asset.logo`, and leave its projects the other 43.
 
-Any level may **lock** a token, and no level below it may then set that token.
-An organisation that has signed off a brand guideline locks
-`color.brand.primary` and `asset.logo`, and its project owners keep the other
-forty-three.
+A lock applies to readers at once, including in projects that had already set
+the token: their value is ignored, not only refused on their next save. So you
+can lock a token after the fact.
 
-A lock takes effect on readers immediately, including for projects that had
-already overridden the token — the override is dropped at resolution, not just
-refused on the next save. So locking is something you can do after the fact.
-
-You can lock a whole group by its heading (`Surfaces`, `Typography`), which is
-expanded to the tokens it holds at the moment you save it. A later DocUp release
-that adds a token to that group does **not** widen a lock you already reviewed.
+You can lock a whole group by its heading, such as `Surfaces` or `Typography`.
+DocUp expands the group to the tokens it holds when you save. A later release
+that adds a token to the group does not widen a lock you already reviewed.
 
 ### Light and dark are one token
 
-A colour token carries two values, one per colour scheme. They are set together
-and inherited together: there is no spelling by which a project overrides the
-light value and inherits the dark one, because that produces a palette nobody
-designed and a dark scheme nobody checked.
+A colour token holds two values, one for each colour scheme. They are set
+together and inherited together. You cannot override the light value and
+inherit the dark one, because that gives a palette nobody designed and a dark
+scheme nobody checked.
+
+## Change a project's theme
+
+1. Open the project in the dashboard, and select **Theme**.
+2. Under **Draft a revision**, enter **Tokens** as a JSON object of token names
+   and values. A colour token takes one value, or a pair:
+
+   ```json
+   {
+     "color.brand.primary": {"light": "#0b5cd5", "dark": "#7aa7ff"},
+     "font.body": "system-ui"
+   }
+   ```
+
+3. Choose the version to preview on, under **Preview on version**.
+4. Select **Save draft and preview**. The preview shows exactly what a reader of
+   that version would get, and the contrast of each pair.
+5. When the preview is right, select **Publish this revision**. The dashboard
+   shows **Revision 3 is live. Readers receive it on their next page load.**,
+   with your revision's number.
+
+A draft changes nothing a reader sees until it is published. A preview applies
+your draft at its own level, with every other level as published, so it shows
+what publishing would really do.
+
+Publishing replaces the previous revision, but does not delete it, because a
+reader might hold a cached stylesheet that names the old revision.
+
+### Why a change needs no cache clearing
+
+Each published theme is a stylesheet whose address is a hash of its contents,
+cached for a year. Change a token and the hash changes, so the next page names a
+new address, and the old one is never asked for again. Two projects whose themes
+work out the same share one stylesheet, so 500 projects cost one copy per
+distinct theme.
+
+## Upload a logo, favicon, social card or font
+
+1. On the project's **Theme** page, under **Assets**, choose the **Kind** of
+   file, enter a **Label**, and choose the **File**.
+2. Select **Upload**. The dashboard shows **Stored as** and a hash.
+3. Use that hash as the value of the matching asset token, such as `asset.logo`,
+   in a theme revision.
+
+DocUp handles each kind of upload differently:
+
+- **Images are redrawn, not inspected.** DocUp decodes the image to pixels and
+  writes a new PNG. Everything that was not a pixel is gone: location data in
+  EXIF, colour profiles, XMP, and anything hidden after the image data. So a
+  180 KB JPEG logo might come back as a slightly larger PNG.
+- **An SVG is cleaned and written again.** DocUp copies the elements and
+  attributes it allows into a **new** document, and leaves out scripts, event
+  handlers, `<style>`, `<foreignObject>`, animation, filters and outside
+  references. The logo still draws, and the response says what was left out.
+  DocUp refuses an SVG with a `DOCTYPE` or an entity declaration, because those
+  act on the parser before anything else runs. A `url(#gradient)` reference is
+  kept, because every SVG gradient uses one.
+- **A favicon or a social card cannot be an SVG.** Some browsers fetch a
+  favicon outside the page's security rules, and crawlers fetch and serve a
+  social card in ways DocUp cannot see.
+- **A font must be WOFF2**, and DocUp checks its signature. DocUp does not redraw
+  fonts: there is no safe way to do it in PHP, and adding a font parser would
+  add risk rather than remove it. The browser's font engine handles the file in
+  its own sandbox, served from your own domain.
+
+### The asset host
+
+Uploaded files are served from their own host, set by `DOCUP_ASSET_HOST`, and
+pages show them only through `<img src>`. Every response from that host carries:
+
+- `Content-Security-Policy: default-src 'none'; sandbox`, so the file can fetch
+  nothing and runs with scripting off.
+- `X-Content-Type-Options: nosniff`, so the declared type is the type.
+- `Cache-Control: public, max-age=31536000, immutable`, because the address is a
+  hash of the file, so the file cannot change.
+- No cookies, in either direction.
+
+If `DOCUP_ASSET_HOST` is unset, files are served from the dashboard's host
+instead. That works, but is weaker, and `docup:doctor` warns about it.
+
+## What a value can say
+
+DocUp does not scan a value for things that look dangerous. It parses the value
+into what the token is, then writes the CSS from what it parsed. A value that
+does not parse is refused, with a reason. A value that parses is written in one
+standard form, so `#FFF` comes back as `#ffffff`, and `rgb(11, 92, 213)` as
+`rgb(11 92 213)`.
+
+No token can hold a function call, such as `url(...)`, `var(...)`, `calc(...)`
+or `expression(...)`. These are not blocked by a check you could get round with
+a different spelling: the rules for a value cannot express them at all.
+
+### Fonts
+
+A font is a name from the installation's font catalogue, one of CSS's generic
+families, or a WOFF2 file you uploaded. It is never an address.
+
+DocUp never fetches a font from another site, for two reasons. A remote font is
+a request every reader's browser makes to a third party on every page, which is
+sharing your readers' data without their agreement. And a font file is handed
+to the operating system's font engine, which makes it the riskiest thing CSS
+fetches.
+
+To offer a font to the whole installation, add it to `font_catalogue` in
+`config/branding.php`, and put its files where your edge serves them. Add the
+name and the files together: a name whose files are missing gives every reader
+a fallback font, with no warning.
+
+## The contrast check
+
+When you publish, DocUp works out the WCAG 2.2 contrast ratio of a fixed set of
+foreground and background pairs, in **both** colour schemes:
+
+- **Below 3:1**, publishing is **refused**. You can override that by selecting
+  **Publish below 3:1 contrast.** and giving a reason, which DocUp records on
+  the revision and in the audit log.
+- **Below 4.5:1 for text**, the theme is published with a warning.
+- **A focus ring and a control's outline** are judged at 3:1, WCAG's measure for
+  things that are not text, so they are refused below it, never just warned
+  about.
+
+### 🛑 This check is a safety net, and still lets you ship a theme that fails AA
+
+Please read this rather than trust the green tick:
+
+- **It checks the reader chrome, not your content.** Your generator's own CSS
+  styles your documentation, and DocUp never changes it. A theme that passes here
+  can sit above a page that fails.
+- **It checks the pairs in its list, and no others.** A combination the chrome
+  does not draw is not checked.
+- **It judges all text at the small-text threshold**, because a token has no
+  font size. A heading that would pass at 3:1 under WCAG's large-text allowance
+  still gets a warning.
+- **It cannot see text in an image.** A logo with words in it is outside the
+  check.
+- **It measures each colour's sRGB value.** A wide-gamut `oklch()` colour is
+  judged at its nearest sRGB value, which is never less readable than what the
+  screen shows.
+
+An accessible theme is one somebody checked. This check stops the worst.
+
+## Navigation, footer, announcement and 404 page
+
+The chrome around your documentation can carry navigation links, footer links,
+an announcement and homepage blocks. All of it is **structured data**, never
+HTML: a link is a label and a target, and a block is one of a fixed set of
+types, with typed fields.
+
+The announcement is the one exception, and a small one. It can use five inline
+elements, `strong`, `em`, `code`, `a` and `br`, and one attribute, `href`. DocUp
+parses it with a real HTML parser and writes it again from what it allows.
+
+### The 404 page
+
+A heading and a sentence, both plain text. DocUp shows your build's own
+`404.html` where there is one, and the primary mount's otherwise. This text is
+what the chrome shows when there is neither.
+
+It has no list of links, deliberately. A 404 page is served at an address that
+does not exist, so every link on it would need to work from an unknown place,
+and the navigation and footer around it are already the way back.
+
+Write it in your documentation's language: a reader who reaches it was looking
+for your documentation.
+
+### 🛑 There is no tenant JavaScript, at any scope, ever
+
+Not behind a setting, not for a project, not for an organisation, and not in
+the future.
+
+The argument for it is always "we already run JavaScript in our build", and
+that is the reason against. Your build's JavaScript stays on the documentation
+domain, where DocUp already treats it as hostile. A script in the chrome would
+share a page with the version menu and the reader's sign-in.
+
+Raw HTML in the page head is available for the whole installation only, behind
+`DOCUP_ALLOW_RAW_HTML_BRANDING`. That setting is documented as running code,
+because that is what it allows.
+
+### Per-project custom CSS is not available
+
+DocUp does not offer per-project CSS. It would need a CSS parser that stays
+within fixed time and memory limits on malformed or deeply nested input, and
+whose output never brings back something the filter removed. That has not been
+shown, so DocUp ships the token system alone.
+
+## Sign-in pages use installation branding only
+
+A sign-in page, for the dashboard or for a reader, shows **your installation's**
+branding and nothing of a tenant's: no project name, no organisation name and no
+tenant logo, whichever domain the reader came from.
+
+A tenant controls their own domain and their own theme. If a sign-in page used
+the tenant's theme, that tenant could put their logo and their wording on a
+sign-in form served by **your** dashboard. The password would still go to the
+right place, which is what makes it hard to notice.
+
+## Email
+
+Email branding is a set of slots, not templates. You supply the greeting, a
+paragraph before the button, a paragraph after it, a sign-off and a footer note.
+DocUp supplies the layout, the button and its own footer, which you cannot
+remove, because an email with no way back to its sender is one that recipients
+report as spam.
+
+Slots are Markdown without HTML: emphasis, a link and a paragraph break.
+Placeholders such as `{project}` are filled in from a fixed list for each slot,
+with the values escaped. DocUp refuses a placeholder that a slot does not offer
+when you save it, rather than sending it as literal text in a thousand emails.
+
+No slot offers a placeholder for the recipient's name or address.
+
+## Ship your own chrome
+
+Set a project's `chrome_mode` to `api_only`, and DocUp adds nothing to its pages.
+Your own front end reads a versioned payload instead, and draws whatever you
+like. The payload holds the token values for both schemes, the asset addresses
+with their sizes, the navigation and footer, the announcement, the default
+colour scheme and the version banner.
+
+The repository has a complete example:
+
+- `resources/themes/api-only-reference.json`: the payload.
+- `resources/themes/reference-chrome.html`: that payload drawn as chrome, with
+  every accessibility decision explained.
+
+A test checks that both match what DocUp produces.
+
+The payload's `contract` field is its version. New keys do not change the
+version. Removed keys and changed rules do, and get a new version.
+
+## Weakening options, in one place
+
+These are the project and component options that trade away a default
+protection. None of them is a setting in `.env`: those are in [Unsafe
+modes](operations.md#unsafe-modes). Each is set where the thing it belongs to is
+edited, through the API or the dashboard, and the dashboard does **not** gather
+them on one screen or mark them as weakening anything. This table is the one
+place they are listed together, so check it before you assume a project uses
+the defaults.
+
+| Option | What it gives up | Where it is set |
+|---|---|---|
+| Shell commands | A build command is run by a shell, rather than as a list of arguments. | Per project |
+| Collision precedence | A later component may overwrite an earlier one's files. | Per project |
+| Shadowing override | A component may hide a path another component owns. | Per component |
+| `allow_network_only_access` | A reader on an allowed network needs no identity. | Per project |
+| Contrast override | A theme below 3:1 may be published. | Per theme revision |
+| Custom CSS | Per-project CSS, if an installation could enable it. | Not built |
 
 ## The token table
 
@@ -217,254 +463,11 @@ designed and a dark scheme nobody checked.
 
 <!-- END GENERATED: token-table -->
 
-## What a value may say
-
-Validation is a **grammar**, not a filter. DocUp does not scan your value for
-things that look dangerous; it parses it into the thing the token is, and emits
-CSS rebuilt from the parse. A value that does not parse is refused with a
-reason, and a value that parses is re-serialised — so `#FFF` comes back as
-`#ffffff` and `rgb(11, 92, 213)` comes back as `rgb(11 92 213)`.
-
-There is no production in any of these grammars that can express a function
-call. `url(...)`, `var(...)`, `calc(...)`, `env(...)`, `attr(...)` and
-`expression(...)` are not refused by a check you could get past with a different
-encoding — they are inexpressible. The check that names them exists so the error
-message tells you which one you used.
-
-### Fonts
-
-A font is a **catalogue name**, one of CSS's generic families, or a WOFF2 file
-you uploaded. It is never a URL.
-
-DocUp will not fetch a remote font, and the reason is two reasons. A remote font
-URL is a request every reader's browser makes to a third party on every page,
-which is a data transfer you did not agree to on your readers' behalf. And a
-`url()` in a font declaration is the one place CSS fetches a binary that gets
-handed to the operating system's font engine.
-
-To self-host a family for the whole installation, add it to `font_catalogue` in
-`config/branding.php` and put the files where your edge serves them. A catalogue
-entry whose font is missing gives every reader a silent fallback, so add the name
-and the bytes together.
-
-## Uploads
-
-A logo, a favicon, a social card or a font.
-
-**Rasters are re-encoded, not inspected.** DocUp decodes the image to pixels and
-writes a new PNG from them. Everything that was not a pixel is gone: EXIF with
-its GPS coordinates, the colour profile, an XMP packet, a ZIP archive appended
-after the image data. There is no list of metadata to remember, and a file whose
-first bytes are an image and whose later bytes are an HTML document stops being
-both.
-
-So your 180 KB JPEG logo may come back as a slightly larger PNG. That is the
-re-encode, not a bug.
-
-**SVG is sanitised and re-serialised.** A logo may be an SVG. DocUp parses it,
-copies the elements and attributes on its allowlist into a **new** document and
-serves that. Script, event handlers, `<style>`, `<foreignObject>`, SMIL
-animation, filters and external references are not copied. The upload succeeds
-and the logo still draws; the response tells you what was dropped.
-
-A document with a `DOCTYPE` or an entity declaration is **refused** rather than
-sanitised, because those act on the parser before any allowlist runs.
-
-A `url(#gradient)` reference is kept — that is how every gradient in every SVG
-works. A `url()` naming anything but a local fragment is dropped.
-
-**A favicon or a social card may not be an SVG.** A favicon is fetched by a
-`<link rel=icon>` that some browsers handle outside the page's content policy,
-and a social card is fetched and re-served by crawlers whose own handling DocUp
-knows nothing about.
-
-**Fonts are checked, not re-encoded.** A font upload must be WOFF2 and is
-verified by its signature. DocUp does not re-encode it: there is no safe
-pure-PHP WOFF2 decoder, and adding a font parser to the attack surface in order
-to reduce it is not a trade worth making. What protects a reader is that the
-font is served from your own origin as bytes the browser's font engine sandboxes.
-
-### The asset host
-
-Uploaded images are served from a **dedicated host**, set by
-`DOCUP_ASSET_HOST`, and rendered only through `<img src>`. Every response from
-it carries:
-
-- `Content-Security-Policy: default-src 'none'; sandbox` — it may fetch nothing,
-  and it runs in an opaque origin with scripting off.
-- `X-Content-Type-Options: nosniff` — the declared type is the type.
-- `Cache-Control: public, max-age=31536000, immutable` — the URL is a hash of
-  the bytes, so they cannot change.
-- No cookies, in either direction: the routes are in no session group.
-
-If `DOCUP_ASSET_HOST` is unset, assets are served from the dashboard origin
-instead. That works and it is a degradation: `docup:doctor` reports it.
-
-## Contrast
-
-At publish, DocUp computes WCAG 2.2 contrast ratios over a fixed set of
-foreground/background pairs, in **both** colour schemes.
-
-- Below **3:1** — publication is **refused**. You can override it; the override
-  is recorded on the theme and written to the audit log with the reason you gave.
-- Below **4.5:1** for a text pair — published, with a warning.
-- A focus ring and a control outline are judged at WCAG's 3:1 for non-text
-  contrast, so they are refused below 3:1 and never merely warned about.
-
-### 🛑 This gate is a safety net, and it still lets you ship a theme that fails AA
-
-Please read this paragraph rather than trusting the green tick.
-
-The gate judges **chrome**, not content. Your documentation body is styled by
-your generator's own CSS, which DocUp never rewrites — so a theme that passes
-every pair here can sit above a page that fails.
-
-It judges **the pairs in its matrix** and no others. A combination chrome does
-not render is not checked.
-
-It judges every text pair at the **small-text** threshold, because a token
-carries no font size. A heading that would pass at 3:1 under the large-text
-allowance is still warned about.
-
-It cannot see **text over an image**. A logo with words baked into it is outside
-this gate entirely.
-
-It measures the **sRGB reduction** of each colour. A wide-gamut `oklch()` value
-is judged at its clamped sRGB value, which is at least as favourable as what the
-display shows — never more.
-
-An accessible theme is one somebody checked. This gate stops the worst of it.
-
-## Draft, preview, publish
-
-A theme revision starts as a **draft** and affects nothing. You can preview it:
-the preview resolves your draft at **its own level** with every other level as
-published, so what you see is what publishing would actually do — not what the
-draft looks like in isolation, and not a composite of every level's unpublished
-work.
-
-Publishing supersedes the previous revision rather than deleting it. A reader
-may hold a year-long cache entry for a stylesheet addressed by the old theme's
-hash, and the bytes behind an address never change.
-
-### Why a token edit needs nothing purged
-
-Each resolved theme publishes as a stylesheet whose URL is a hash of its own
-contents, cached for a year as `immutable`. Edit a token and the hash changes,
-so the next page carries a new URL and the old one is simply never requested
-again. Two projects that resolve to the same values share one URL and one cache
-entry, which is why five hundred projects cost one chrome bundle and however
-many distinct themes you actually have.
-
-## Chrome content
-
-Navigation links, footer links, an announcement and homepage blocks. All of it
-is **structured data**: a link is a label and a target, a block is a type from a
-closed list with typed fields. None of it is HTML.
-
-The announcement is the one exception and it is a small one: five inline
-elements (`strong`, `em`, `code`, `a`, `br`) and one attribute (`href`). It is
-parsed with a real HTML parser and re-serialised from the allowlist, so what
-DocUp emits is what DocUp wrote.
-
-### The 404 page
-
-A heading and a sentence, both plain text. DocUp serves your build's own
-`404.html` where there is one and the primary mount's otherwise; this is what
-chrome renders when there is neither, and it is the case that would otherwise
-be an unstyled page served from a URL depth nobody chose.
-
-There is no link list on it, deliberately. A 404 is served for a path that does
-not exist, so every link on it has to be correct from an unknown base — and the
-navigation and footer chrome renders around it is already the way back.
-
-Write it in your documentation's language rather than the operator's: a
-reader-facing 404 uses the language of the documentation they were looking for.
-
-### 🛑 There is no tenant JavaScript, at any scope, ever
-
-Not behind a flag, not for a project, not for an organisation. This is permanent.
-
-The argument for it is always "we already run JavaScript in our build", and that
-is exactly the reason: your build's JavaScript is contained in the documentation
-origin, where DocUp's threat model already assumes it is hostile. A chrome slot
-puts code in the same DOM as the version switcher and the reader's
-authentication state.
-
-Raw HTML in the page head is available at **installation** scope only, behind
-`DOCUP_ALLOW_RAW_HTML_BRANDING`. That flag is documented as code execution
-because that is what it is.
-
-### Per-project custom CSS is not available
-
-It is in the specification (§8.14.9) and it is not built. It depends on a CSS
-parser that is bounded in time and memory against malformed and deeply nested
-input, and whose serialiser never re-emits a construct the filter dropped —
-and that assumption (§18.22) is unverified. Its pre-decided consequence was to
-ship the token system alone, which is what this is.
-
-## Credential pages carry installation branding only
-
-A login page — yours or a reader's — renders **your** installation's branding
-and nothing of a tenant's. No project name, no organisation name, no tenant
-logo, whichever domain the reader arrived from.
-
-This is not a style choice. A tenant controls their own custom domain and their
-own theme; if a credential page inherited the tenant's theme, that tenant could
-make a login form on **your** dashboard host carry their logo and their wording.
-The password would still go to the right place, which is what makes it hard to
-notice — and the tenant would have been handed the ability to phrase an
-authentication prompt however they like, on an origin they do not own.
-
-## Email
-
-Email customisation is **slot overrides**, not templates. You supply the
-greeting, a paragraph before the action, a paragraph after it, a sign-off and a
-footer note. DocUp supplies the layout, the button, and its own footer — which
-you cannot remove, because an email with no route back to the operator is an
-email recipients report as spam.
-
-Slots are Markdown with HTML disabled: emphasis, a link and a paragraph break.
-Placeholders like `{project}` are substituted from a fixed, per-slot, pre-escaped
-map; a placeholder a slot does not offer is refused when you save, not left as
-literal text in a thousand sent emails.
-
-There is no placeholder for a recipient's name or address, at any slot.
-
-## Shipping your own chrome
-
-Set `chrome_mode: api_only` on a project and DocUp injects nothing. Your
-front end reads a versioned payload — token values in both schemes, asset URLs
-with their dimensions, the structured navigation and footer, the announcement,
-the scheme default and the version banner — and renders whatever you like.
-
-A complete worked example ships in the repository:
-
-- `resources/themes/api-only-reference.json` — the payload.
-- `resources/themes/reference-chrome.html` — that payload rendered as chrome,
-  with every accessibility decision annotated.
-
-Both are generated from the real registry and a test asserts they match what
-DocUp emits, so they cannot drift from the implementation.
-
-The payload's `contract` field is its version. Added keys are not a breaking
-change; removed keys and changed grammars are, and they get a new version.
-
-## Weakening options, in one place
-
-These are the per-project and per-component options that trade a default
-protection for something else. None of them is an environment flag — those are
-in the unsafe-modes registry under [Running it](operations.md). Each is set
-where the thing it belongs to is edited, through the API or the dashboard, and
-the dashboard does **not** gather them on one screen or mark them as
-weakenings. This table is the one place they are listed together; check it
-before you assume a project runs on the defaults.
-
-| Option | What it gives up | Where |
-|---|---|---|
-| Shell semantics opt-out | A build command is parsed by a shell rather than as a typed argument list | per project (§8.4.10) |
-| Collision precedence | A later component mount may overwrite an earlier one's files | per project (§8.7.14) |
-| Shadowing override | A component may shadow a path another component owns | per component (§8.7.15) |
-| `allow_network_only_access` | A reader on an allowlisted network needs no identity | per project (§8.12.6) |
-| Contrast override | A theme below 3:1 may be published | per theme revision (§8.14.5) |
-| Custom-CSS policy | Per-project CSS, when an installation enables it | not built; see above (§8.14.9) |
+## Next steps
+
+- [Reader chrome](addons.md): the header, menus, search box and banners that
+  a theme styles.
+- [Accessibility statement](accessibility.md): how accessible DocUp's own
+  chrome is.
+- [Unsafe modes](operations.md#unsafe-modes): the installation-wide settings
+  that remove a protection.
