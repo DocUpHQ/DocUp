@@ -25,8 +25,17 @@ namespace App\Docs;
  * key to the schema and not to the page is a failing build rather than a
  * documentation gap nobody files.
  *
- * The schema's own `description` strings carry the reasoning, which is why
- * they are long: they were written to be read here.
+ * Two kinds of text live in the schema, and only one is rendered. Each key's
+ * `description` is written for an author: what the key does, in the words an
+ * editor's tooltip and this page both show. The maintainers' reasoning, with
+ * its specification citations, is in `$comment`, which JSON Schema reserves
+ * for exactly that and which this renderer never reads (RM-349). The
+ * specification is not published, so a citation on this page would be a
+ * reference nobody reading it can follow.
+ *
+ * Every key is one entry, headed with its full dotted path, in the order of
+ * the file's own structure: the page is looked up from a build error that
+ * names `build.jobs.post_checkout`, not read from the top.
  */
 final class SchemaReference
 {
@@ -39,6 +48,7 @@ final class SchemaReference
     {
         $properties = is_array($schema['properties'] ?? null) ? $schema['properties'] : [];
         $required = is_array($schema['required'] ?? null) ? $schema['required'] : [];
+        $definitions = is_array($schema['$defs'] ?? null) ? $schema['$defs'] : [];
 
         $out = [];
 
@@ -47,106 +57,176 @@ final class SchemaReference
                 continue;
             }
 
-            $out[] = self::key($name, $definition, in_array($name, $required, true));
+            array_push($out, ...self::entry($name, $definition, in_array($name, $required, true), 2, $definitions));
         }
 
-        return implode("\n", $out);
+        return rtrim(implode("\n", $out));
     }
 
     /**
-     * One top-level key, with its nested object keys as a table.
+     * One key's entry, then an entry for each key nested inside it.
      *
-     * Two levels and no more. Deeper nesting in this schema is always a
-     * `oneOf` over shapes — `python.install`'s two forms, `formats`' literal
-     * `all` — and rendering those as a tree produces something an author
-     * reads past rather than reads. The constraint line below states them
-     * instead.
+     * Top-level keys are second-level headings and every nested key a
+     * third-level one, whatever its depth. The dotted path in the heading
+     * already says where a key sits, and a tree five headings deep is one a
+     * reader scrolls past.
      *
      * @param  array<string, mixed>  $definition
+     * @param  array<array-key, mixed>  $definitions  the schema's `$defs`
+     * @return list<string> the entry's lines
      */
-    private static function key(string $name, array $definition, bool $required): string
+    private static function entry(string $path, array $definition, bool $required, int $level, array $definitions): array
     {
-        $lines = ['## `'.$name.'`', ''];
+        $lines = [str_repeat('#', $level).' `'.$path.'`', ''];
 
-        $children = is_array($definition['properties'] ?? null) ? $definition['properties'] : [];
+        $description = self::description($definition, $definitions);
+
+        if ($description !== '') {
+            $lines[] = $description;
+            $lines[] = '';
+        }
+
+        $items = is_array($definition['items'] ?? null) ? $definition['items'] : [];
+
+        if (is_string($items['description'] ?? null) && $items['description'] !== '') {
+            $lines[] = 'Each entry is '.lcfirst(self::prose($items['description']));
+            $lines[] = '';
+        }
+
+        $children = self::children($definition);
 
         /*
-         * The constraint line is dropped where a child table follows it: "an
-         * object" above a table of that object's keys is a sentence that
-         * tells a reader what they can already see.
+         * An object whose keys each have an entry of their own gets no
+         * facts table: "accepts an object" above a list of that object's
+         * keys says nothing the list does not.
          */
-        $summary = $children === [] ? self::constraints($definition) : '';
-        $opening = trim(($required ? '**Required.** ' : '').($summary === '' ? '' : ucfirst($summary).'.'));
+        if ($children === []) {
+            $accepts = self::accepts($definition);
+            $default = array_key_exists('default', $definition) ? '`'.self::scalar($definition['default']).'`' : 'None';
 
-        if ($opening !== '') {
-            $lines[] = $opening;
-            $lines[] = '';
-        }
-
-        $description = $definition['description'] ?? null;
-
-        if (is_string($description) && $description !== '') {
-            $lines[] = self::prose($description);
-            $lines[] = '';
-        }
-
-        if ($children !== []) {
-            $childRequired = is_array($definition['required'] ?? null) ? $definition['required'] : [];
-
-            $lines[] = '| Key | Accepts | Notes |';
+            $lines[] = '| Accepts | Default | Required |';
             $lines[] = '|---|---|---|';
-
-            foreach ($children as $childName => $child) {
-                if (! is_string($childName) || ! is_array($child)) {
-                    continue;
-                }
-
-                /*
-                 * The column header is already "Accepts", so the verb the
-                 * prose form needs is noise here: "one of `html`, `dirhtml`"
-                 * rather than "takes one of".
-                 */
-                $accepts = (string) preg_replace('/^takes /', '', self::constraints($child));
-
-                $lines[] = '| `'.$childName.'` | '
-                    .self::cell($accepts === '' ? 'see below' : $accepts).' | '
-                    .self::cell(self::note($child, in_array($childName, $childRequired, true))).' |';
-            }
-
+            $lines[] = '| '.self::cell($accepts === '' ? 'An object' : ucfirst($accepts)).' | '.$default.' | '.($required ? 'Yes' : 'No').' |';
             $lines[] = '';
         }
 
-        return implode("\n", $lines);
+        // A key that points at a shared definition takes that definition's
+        // limits as well as its own.
+        $ref = $definition['$ref'] ?? null;
+        $shared = is_string($ref) && is_array($definitions[substr($ref, strlen('#/$defs/'))] ?? null) ? $definitions[substr($ref, strlen('#/$defs/'))] : [];
+        $limits = self::limits([...$shared, ...$definition]);
+
+        if ($limits !== '') {
+            $lines[] = $limits;
+            $lines[] = '';
+        }
+
+        foreach ($children as [$name, $child, $childRequired]) {
+            array_push($lines, ...self::entry($path.$name, $child, $childRequired, 3, $definitions));
+        }
+
+        return $lines;
     }
 
     /**
-     * What a key accepts, as one phrase.
+     * The keys nested in a definition, each with the path suffix it adds.
+     *
+     * An array of objects contributes its items' keys as `path[].key`, and a
+     * `oneOf` over object shapes contributes the keys of every shape, which is
+     * how `python.install`'s two entry forms both get entries.
      *
      * @param  array<string, mixed>  $definition
+     * @return list<array{string, array<string, mixed>, bool}> suffix, definition, required
      */
-    private static function constraints(array $definition): string
+    private static function children(array $definition): array
+    {
+        $children = [];
+        $shapes = [['.', $definition]];
+
+        if (is_array($definition['items'] ?? null)) {
+            $shapes[] = ['[].', $definition['items']];
+
+            foreach (is_array($definition['items']['oneOf'] ?? null) ? $definition['items']['oneOf'] : [] as $shape) {
+                if (is_array($shape)) {
+                    $shapes[] = ['[].', $shape];
+                }
+            }
+        }
+
+        foreach ($shapes as [$joint, $shape]) {
+            $properties = is_array($shape['properties'] ?? null) ? $shape['properties'] : [];
+            $required = is_array($shape['required'] ?? null) ? $shape['required'] : [];
+
+            foreach ($properties as $name => $child) {
+                if (is_string($name) && is_array($child)) {
+                    /** @var array<string, mixed> $child */
+                    $children[] = [$joint.$name, $child, in_array($name, $required, true)];
+                }
+            }
+        }
+
+        return $children;
+    }
+
+    /**
+     * The key's own description, or the shared definition's it points at.
+     *
+     * @param  array<string, mixed>  $definition
+     * @param  array<array-key, mixed>  $definitions
+     */
+    private static function description(array $definition, array $definitions): string
+    {
+        $own = $definition['description'] ?? null;
+
+        if (is_string($own) && $own !== '') {
+            return self::prose($own);
+        }
+
+        $ref = $definition['$ref'] ?? null;
+        $name = is_string($ref) ? substr($ref, strlen('#/$defs/')) : '';
+        $shared = is_array($definitions[$name] ?? null) ? $definitions[$name] : [];
+
+        return is_string($shared['description'] ?? null) ? self::prose($shared['description']) : '';
+    }
+
+    /**
+     * What a value may be, as a phrase: "a boolean", "one of `a`, `b`".
+     *
+     * @param  array<array-key, mixed>  $definition
+     */
+    private static function accepts(array $definition): string
     {
         if (array_key_exists('const', $definition)) {
-            return 'takes the literal `'.self::scalar($definition['const']).'`';
+            return '`'.self::scalar($definition['const']).'`';
         }
 
         if (is_array($definition['enum'] ?? null)) {
-            return 'takes one of '.implode(', ', array_map(
+            return 'one of '.implode(', ', array_map(
                 static fn (mixed $value): string => '`'.self::scalar($value).'`',
                 $definition['enum'],
             ));
         }
 
-        if (isset($definition['$ref']) && $definition['$ref'] === '#/$defs/repositoryPath') {
-            return 'a path inside the checkout';
+        $ref = $definition['$ref'] ?? null;
+
+        if ($ref === '#/$defs/repositoryPath') {
+            return 'a path from the repository\'s root';
         }
 
-        if (isset($definition['$ref']) && $definition['$ref'] === '#/$defs/commandList') {
+        if ($ref === '#/$defs/commandList') {
             return 'a list of shell commands';
         }
 
-        if (isset($definition['oneOf'])) {
-            return 'takes one of several forms';
+        if (is_array($definition['oneOf'] ?? null)) {
+            $forms = [];
+
+            foreach ($definition['oneOf'] as $form) {
+                if (is_array($form)) {
+                    $forms[] = self::accepts($form);
+                }
+            }
+
+            return implode(', or ', array_filter($forms, static fn (string $form): bool => $form !== ''));
         }
 
         $type = $definition['type'] ?? null;
@@ -158,44 +238,86 @@ final class SchemaReference
             ));
         }
 
-        if (! is_string($type)) {
-            return '';
-        }
-
         if ($type === 'array') {
             $items = is_array($definition['items'] ?? null) ? $definition['items'] : [];
 
             return 'a list'.self::plural($items);
         }
 
-        return self::article($type);
+        if ($type === 'object' && is_array($definition['additionalProperties'] ?? null)) {
+            return 'a map of keys to '.self::plural($definition['additionalProperties'], bare: true);
+        }
+
+        return is_string($type) ? self::article($type) : '';
     }
 
     /**
-     * What a list holds, as ` of …`, or nothing when the items are unconstrained.
+     * "of strings", "of paths from the repository's root": a list's items.
      *
-     * @param  array<string, mixed>  $items
+     * @param  array<array-key, mixed>  $items
+     * @param  bool  $bare  without the leading "of", for "a map of keys to integers"
      */
-    private static function plural(array $items): string
+    private static function plural(array $items, bool $bare = false): string
     {
-        $inner = self::constraints($items);
+        $inner = self::accepts($items);
 
         if ($inner === '') {
             return '';
         }
 
         // "a list of a string" is how a generated page announces that it was
-        // generated. The three forms the schema actually produces here are an
-        // article, an enumeration and a `$defs` phrase; only the first needs
-        // pluralising.
-        return match (true) {
-            str_starts_with($inner, 'a path inside the checkout') => ' of paths inside the checkout',
-            str_starts_with($inner, 'a string') => ' of strings',
-            str_starts_with($inner, 'an object') => ' of objects',
-            str_starts_with($inner, 'takes one of several forms') => ' whose entries take one of several forms',
-            str_starts_with($inner, 'takes one of ') => ' of '.substr($inner, strlen('takes one of ')),
-            default => ' of '.$inner,
+        // generated, so the article becomes a plural.
+        $phrase = match (true) {
+            str_starts_with($inner, 'a path from') => 'paths from the repository\'s root',
+            str_starts_with($inner, 'a string') => 'strings',
+            str_starts_with($inner, 'an integer') => 'integers',
+            str_starts_with($inner, 'an object or a string') => 'objects or strings',
+            str_starts_with($inner, 'an object') => 'objects',
+            str_starts_with($inner, 'one of ') => substr($inner, strlen('one of ')),
+            default => 'entries, each '.$inner,
         };
+
+        return $bare ? $phrase : ' of '.$phrase;
+    }
+
+    /**
+     * The limits a value must stay within, as one sentence, or nothing.
+     *
+     * @param  array<array-key, mixed>  $definition
+     */
+    private static function limits(array $definition): string
+    {
+        $limits = [];
+
+        if (isset($definition['minItems']) && is_int($definition['minItems']) && $definition['minItems'] > 0) {
+            $limits[] = 'at least '.$definition['minItems'].' '.($definition['minItems'] === 1 ? 'entry' : 'entries');
+        }
+
+        if (isset($definition['maxItems']) && is_int($definition['maxItems'])) {
+            $limits[] = 'at most '.$definition['maxItems'].' entries';
+        }
+
+        if (isset($definition['maxProperties']) && is_int($definition['maxProperties'])) {
+            $limits[] = 'at most '.$definition['maxProperties'].' keys';
+        }
+
+        if (isset($definition['maxLength']) && is_int($definition['maxLength'])) {
+            $limits[] = 'at most '.$definition['maxLength'].' characters';
+        }
+
+        $items = is_array($definition['items'] ?? null) ? $definition['items'] : [];
+
+        if (isset($items['maxLength']) && is_int($items['maxLength'])) {
+            $limits[] = 'each entry at most '.$items['maxLength'].' characters';
+        }
+
+        $values = is_array($definition['additionalProperties'] ?? null) ? $definition['additionalProperties'] : [];
+
+        if (isset($values['minimum'], $values['maximum']) && is_int($values['minimum']) && is_int($values['maximum'])) {
+            $limits[] = 'each value from '.$values['minimum'].' to '.$values['maximum'];
+        }
+
+        return $limits === [] ? '' : 'Limits: '.implode(', ', $limits).'.';
     }
 
     /** `a` or `an`, so a generated sentence reads like a written one. */
@@ -205,50 +327,15 @@ final class SchemaReference
     }
 
     /**
-     * The short note beside a nested key: its default, cap or pattern.
-     *
-     * The full `description` is deliberately not inlined here — the ones in
-     * this schema are paragraphs, and a table cell is the wrong place for a
-     * paragraph. They are in the schema, which is the contract.
-     *
-     * @param  array<string, mixed>  $definition
-     */
-    private static function note(array $definition, bool $required): string
-    {
-        $notes = [];
-
-        if ($required) {
-            $notes[] = 'required';
-        }
-
-        if (array_key_exists('default', $definition)) {
-            $notes[] = 'default `'.self::scalar($definition['default']).'`';
-        }
-
-        foreach (['maxLength' => 'at most %s characters', 'maxItems' => 'at most %s entries'] as $key => $format) {
-            if (isset($definition[$key]) && is_scalar($definition[$key])) {
-                $notes[] = sprintf($format, (string) $definition[$key]);
-            }
-        }
-
-        if (isset($definition['minimum'], $definition['maximum'])) {
-            $notes[] = 'from '.self::scalar($definition['minimum']).' to '.self::scalar($definition['maximum']);
-        }
-
-        return $notes === [] ? '' : ucfirst(implode(', ', $notes));
-    }
-
-    /**
      * A schema description, as Markdown prose.
      *
-     * The descriptions cite the specification as `SPEC 8.4.2`, which is right
-     * in a JSON file a tool reads and wrong on a page an author reads — the
-     * specification is not published. Rewritten to `§8.4.2`, which at least
-     * reads as a cross-reference rather than as a dangling link.
+     * The descriptions are written for authors and carry no citation. If one
+     * ever does, it is removed here rather than published: a `§8.4.2` on this
+     * page is a reference to a document its reader cannot open.
      */
     private static function prose(string $description): string
     {
-        return trim((string) preg_replace('/\bSPEC (\d)/', '§$1', $description));
+        return trim((string) preg_replace('/\s*\((?:§|SPEC )\s?\d[\d.]*(?:,\s*(?:§|SPEC )\s?\d[\d.]*)*\)/u', '', $description));
     }
 
     private static function cell(string $text): string

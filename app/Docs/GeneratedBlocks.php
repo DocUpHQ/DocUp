@@ -102,7 +102,7 @@ final class GeneratedBlocks
             'docs/operator/docs/migrating.md' => [
                 'readthedocs-variables' => ReadTheDocsVariables::toMarkdown(...),
             ],
-            'docs/operator/docs/installing.md' => [
+            'docs/operator/docs/configuration.md' => [
                 'configuration-reference' => ConfigurationReference::toMarkdown(...),
             ],
             'docs/operator/docs/redirects.md' => [

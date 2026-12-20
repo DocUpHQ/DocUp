@@ -1,14 +1,35 @@
 # Builds
 
-DocUp builds from your repository only where whoever runs it has turned
-building on. Where they have not, build in your own CI and
-[upload the result](uploads.md).
+When building is on, DocUp builds your documentation from your repository each
+time you push. This page explains how a build runs, how to add your own steps,
+what a build can reach, and how to produce offline formats and "Edit this
+page" links.
 
-## The pipeline, and where you can get in
+Building is off on a new installation, and only the operator can turn it on.
+If it is off, build the site in your own CI and upload it:
+[What DocUp will accept](uploads.md) describes the archive.
 
-DocUp runs a predefined pipeline and gives you the Read the Docs hook names to
-extend it. `pre_` and `post_` **append** to a step; the bare name **replaces**
-it.
+## How a build runs
+
+DocUp runs your build in fixed steps, in this order:
+
+1. **Checkout**: DocUp fetches your repository, before any of your code runs.
+2. **System dependencies**: in Read the Docs, this step installs the packages
+   in `build.apt_packages`. DocUp's build images are fixed, so this step
+   installs nothing, and the build log lists any packages it skipped.
+3. **Create environment**: the virtual environment or package directory.
+4. **Install**: your project's dependencies.
+5. **Build**: your generator builds the site.
+
+The steps use Read the Docs' names, so a `.readthedocs.yaml` file's build jobs
+work unchanged.
+
+## Add your own steps
+
+Add commands to a step with the `build.jobs` key. A name that starts with
+`pre_` or `post_` runs your commands before or after that step. A bare name,
+such as `install`, replaces the step with your commands. Only
+`create_environment`, `install` and `build` can be replaced.
 
 ```yaml
 build:
@@ -19,57 +40,86 @@ build:
       - python scripts/generate-api.py
 ```
 
-`build.commands` discards the predefined pipeline entirely. You then own every
-step, including writing `$DOCUP_OUTPUT/html` — and `html/index.html` is
-mandatory, so a build that produces no front page fails ingest rather than
-publishing a site with a hole in it.
+The names you can use are `post_checkout`, `pre_system_dependencies`,
+`post_system_dependencies`, `pre_create_environment`, `create_environment`,
+`post_create_environment`, `pre_install`, `install`, `post_install`,
+`pre_build`, `build` and `post_build`. Each one runs in the build sandbox,
+`post_checkout` included.
 
-!!! warning "`set -euo pipefail`"
+`build` takes one list of commands for each format, so that replacing the
+HTML build leaves the PDF build alone:
 
-    Every command runs under it. This is a deliberate incompatibility with
-    Read the Docs' unflagged `/bin/sh -c`, and it is the one most likely to
-    surface on a first build: a command that referenced an unset variable, or
-    whose first pipe stage failed, used to produce an empty page and a green
-    build.
+```yaml
+build:
+  jobs:
+    build:
+      html:
+        - mkdocs build --site-dir $DOCUP_OUTPUT/html
+```
 
-## What your build can and cannot reach
+To replace every step, use `build.commands` instead. Your commands then own
+the whole build, including writing the site to `$DOCUP_OUTPUT/html`. That
+directory must contain an `index.html`, or DocUp refuses the build rather
+than publish a site with no front page.
 
-Your build runs in a sandbox with:
+!!! warning "Every command runs under `set -euo pipefail`"
 
-- **no route to the database**, no route to another build, no route to the
-  host;
-- **egress through an allowlisting proxy** — your package manager works, and
-  an arbitrary host does not;
-- hard caps on wall time, memory, disk and log output;
-- a checkout DocUp performed before any of your code ran, with `.git`
-  removed.
+    A command that uses an unset variable, or a pipeline whose first command
+    fails, now stops the build. Read the Docs runs commands without these
+    flags, so the same configuration there publishes an empty page and reports
+    success. This difference is the most likely reason a configuration copied
+    from Read the Docs fails its first build.
 
-Without `.git`, any `git` command that reads history fails, and under
-`set -euo pipefail` it fails the build. A Read the Docs configuration that
-runs `git fetch --unshallow` in `post_checkout` has to drop that line. The
-commit, the ref and the repository URL are in `READTHEDOCS_GIT_COMMIT_HASH`,
-`READTHEDOCS_GIT_IDENTIFIER` and `READTHEDOCS_GIT_CLONE_URL` (and their
-`DOCUP_` twins). A theme or plugin that reads a "last updated" date from
-`git log` gets no date.
+## What a build can reach
 
-Secrets you configure are available as environment variables and are redacted
-from the log by value, not by name.
+Your build runs in a sandbox:
 
-## Offline formats
+- **No route to DocUp's database**, to another build, or to the host.
+- **Internet access through a proxy that allows only listed hosts.** Your
+  package manager works, and an arbitrary host does not.
+- **Fixed limits** on running time, memory, disk and log size.
+- **A checkout without `.git`.** DocUp checks out your repository before any
+  of your code runs, then removes the `.git` directory.
+
+Without `.git`, any `git` command that reads history fails, and with
+`set -euo pipefail` it fails the build. Remove a `git fetch --unshallow` line
+from `post_checkout` when you move from Read the Docs. A theme or plugin that
+reads a page's "last updated" date from `git log` gets no date.
+
+These variables give the build what it would otherwise read from git:
+
+| Variable | What it holds |
+|---|---|
+| `READTHEDOCS_GIT_COMMIT_HASH` | The commit being built. |
+| `READTHEDOCS_GIT_IDENTIFIER` | The branch or tag being built. |
+| `READTHEDOCS_GIT_CLONE_URL` | The repository's address. |
+
+Each one also has a `DOCUP_` twin with the same value.
+
+Secrets your project's administrators configure reach the build as
+environment variables. DocUp removes their values from the build log,
+whatever the variable is called.
+
+## Produce PDF, EPUB and HTMLZip
+
+List the offline formats to build alongside the HTML site:
 
 ```yaml
 formats: [pdf, epub, htmlzip]
 ```
 
-or the literal `all`. They are produced by the same build and downloaded from
-`/_/downloads/<language>/<version>/<format>`, named after the project and
-version rather than after the file in the store.
+`formats: all` builds all three. Readers download them from
+`/_/downloads/<language>/<version>/<format>`, under a file name made from the
+project and version.
 
-In a composed project only the **primary** component emits them. Per-mount
-downloads would need a URL contract of their own, and one manual that is
-several repositories is still one manual.
+In a project built from several repositories, only the primary repository's
+build produces offline formats. The project is still one manual, so it has
+one PDF.
 
-## Monorepos
+## Build part of a monorepo
+
+To check out only the directories your documentation needs, list them under
+`sparse`:
 
 ```yaml
 sparse:
@@ -77,41 +127,40 @@ sparse:
   - shared/snippets
 ```
 
-narrows the checkout with git's sparse-checkout in cone mode, and **fails
-loudly** rather than falling back to a full clone — a silent fallback would
-turn a deliberate narrowing into an accidental ten-minute fetch nobody
-notices.
+DocUp narrows the checkout with git's sparse checkout. If that fails, the
+build fails, rather than quietly fetching the whole repository.
 
-A push that touches nothing under those paths does not trigger a build.
+A push that changes nothing under those paths does not start a build.
 
-## Edit this page
+## Add "Edit this page" links
 
-Every build is told where its pages came from: the repository, the ref being
-built, and the directory of your generator's configuration, counted from the
-repository's root. So a component kept in `docs-site/` links each page to
-`docs-site/…` on the branch that was built, not to a hard-coded `main`.
+DocUp tells each build where its pages came from: the repository, the branch
+or tag being built, and the directory that holds your generator's
+configuration. So a site kept in `docs-site/` links each page to
+`docs-site/…` on the branch that was built, rather than to a fixed `main`.
 
-| Generator | What DocUp sets | Your file |
-|---|---|---|
-| Sphinx | `html_context` through `sphinx-build -A`: `display_github` (or `gitlab`, `bitbucket`), the host, owner, repository, ref and `conf_py_path` | untouched |
-| MkDocs | `repo_url` and `edit_uri_template`, in a configuration that inherits yours | untouched |
-| mdBook | `output.html.git-repository-url` and `edit-url-template`, through mdBook's environment overrides | untouched |
-| Antora | each page's edit URL, through an Antora extension | untouched |
-| Docusaurus | `editUrl` on the docs and blog, in a configuration that loads yours | untouched |
-| Starlight, VitePress | the variables below, for your configuration to read | yours |
+For most generators, DocUp sets the link itself and does not change your
+files:
+
+| Generator | What DocUp sets |
+|---|---|
+| Sphinx | `html_context`, through `sphinx-build -A`: `display_github` (or `gitlab` or `bitbucket`), the host, owner, repository, branch and `conf_py_path` |
+| MkDocs | `repo_url` and `edit_uri_template`, in a configuration that inherits yours |
+| mdBook | `output.html.git-repository-url` and `edit-url-template`, through mdBook's environment overrides |
+| Antora | Each page's edit address, through an Antora extension |
+| Docusaurus | `editUrl` for the docs and the blog, in a configuration that loads yours |
 
 These values win over the same keys in your own configuration, because they
-describe the source this build was made from. Themes decide whether to show
-the link: sphinx-rtd-theme and MkDocs' default theme always do, and Material
-for MkDocs does once you enable its `content.action.edit` feature.
+describe the source this build came from. Your theme decides whether to show
+the link. Sphinx's Read the Docs theme and MkDocs' default theme always do.
+Material for MkDocs does once you turn on its `content.action.edit` feature.
 
-For Docusaurus, DocUp builds with a configuration that loads yours, as
-Docusaurus would, and sets `editUrl` on the classic preset's docs and blog
+For Docusaurus, DocUp sets `editUrl` on the classic preset's docs and blog,
 and on any docs or blog plugin you list. If that fails, the build goes on
-without the links, and its log says why.
+without the links, and the build log says why.
 
 Starlight and VitePress keep their configuration in code, and DocUp does not
-rewrite your code before running it. Read the variables instead:
+change your code. Read these variables in your configuration instead:
 
 | Variable | Example |
 |---|---|
@@ -120,14 +169,21 @@ rewrite your code before running it. Read the variables instead:
 | `DOCUP_CONF_EDIT_URL_TEMPLATE` | `https://github.com/acme/handbook/edit/v2/docs-site/{path}`, with `{path}` from your configuration's directory |
 | `DOCUP_CONF_PATH` | `/docs-site/` |
 
-Each is empty when the clone URL does not name an owner and a repository, so
-set a link only when the variable is set. Fill `{path}` in a template rather
-than appending a path to `DOCUP_VCS_URL`: Bitbucket's template continues
-after `{path}` with `?mode=edit`.
+Each variable is empty when the repository's address does not name an owner
+and a repository, so add a link only when the variable is set. Fill in
+`{path}` in a template rather than adding a path to `DOCUP_VCS_URL`:
+Bitbucket's template continues after `{path}` with `?mode=edit`.
 
-## Reading the log
+## Read the build log
 
-Build logs stream line by line while the build runs and are capped at the head
-and the tail, so a build that produces a million lines of npm output still
-shows you its first and last moments. Cancellation takes effect in seconds,
-not at the next step boundary.
+The build log appears line by line while the build runs. A very long log
+keeps its first and last lines, so you still see how a build with a million
+lines of output started and ended. Cancelling a build takes effect within
+seconds, not at the end of the current step.
+
+## Next steps
+
+- [Navigation](navigation.md): how your site's menu fits into a project made
+  from several repositories.
+- [What DocUp will accept](uploads.md): the limits every build and upload
+  must meet.

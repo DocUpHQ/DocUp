@@ -136,7 +136,7 @@ final class FirstProjectWalkthroughTest extends TestCase
     public function the_repository_section_names_real_routes_and_enough_capabilities(): void
     {
         $page = (string) file_get_contents(base_path(self::PAGE));
-        $section = substr($page, (int) strpos($page, '## Then: building from a repository'));
+        $section = substr($page, (int) strpos($page, '## Build from a repository instead'));
 
         preg_match_all('/--capability=([a-z.]+)/', $page, $walk);
         preg_match('/the token also needs (.*?)\. Then:/s', $section, $also);

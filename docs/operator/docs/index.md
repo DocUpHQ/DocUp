@@ -1,138 +1,149 @@
 # Operating DocUp
 
-DocUp is a self-hosted documentation portal: a Read the Docs alternative you
-run yourself, under Apache-2.0, with no open core and no licence key.
+This guide is for the operator: the person who installs DocUp and keeps it
+running. It covers installing, domains and certificates, who can read what,
+backups, upgrades and monitoring.
 
-This guide is for the person who installs and runs it. **Writing for DocUp**
-is for the person who writes documentation in a repository, and the
-**`.docup.yaml` reference** is the per-key contract. Both are in the
-navigation beside this guide.
+If you write documentation in a repository, see *Writing for DocUp* in the
+navigation. The `.docup.yaml` reference is there too.
 
-!!! note "Why those two are not links"
+## Get started
 
-    This manual is three repositories composed into one site, and a
-    cross-repository link has no spelling that is correct in both places: a
-    relative path is wrong once a component is mounted somewhere else, and
-    the serve-time form DocUp provides for exactly this
-    (`/_/x/<component>/<path>`) is a dead link in the plain `mkdocs build`
-    fallback. Moving between guides is the navigation's job, which is the
-    layer designed to span components.
+- **[Install DocUp](installing.md)**: bring DocUp up with Docker Compose on
+  one host, then check it with `docup:doctor`.
+- **[Publish your first project](first-project.md)**: create a project,
+  upload a built site and read it in a browser.
 
-## Two origins, and why that is not negotiable
+## DocUp needs two domains
 
-DocUp serves from **two registrable domains** and refuses to boot if you give
-it one:
+DocUp serves from two registrable domains, and it does not start with only
+one. A **registrable domain** is the name you buy from a registrar, such as
+`example.com`. Two subdomains of the same registrable domain do not count as
+two.
 
-| Origin | What it serves |
-|---|---|
-| the dashboard | the application: sign-in, projects, builds, settings |
-| the documentation apex | built documentation, on per-project subdomains and custom domains |
+| Domain | What it serves | Example |
+|---|---|---|
+| The dashboard | Sign-in, projects, builds and settings | `docs-admin.example.com` |
+| The documentation apex | Built documentation, on one subdomain per project and on custom domains | `docs.example.net` |
 
-Built documentation is attacker-controlled HTML and JavaScript. On a shared
-registrable domain it can set cookies the dashboard will read, `Clear-Site-Data`
-across tenants, and reach anything a subdomain of the dashboard is trusted for.
-Separating the origins is what makes "any repository may publish here" safe,
-so the boot assertion is deliberate rather than fussy.
+Built documentation is HTML and JavaScript written by whoever controls a
+repository. On the dashboard's domain, a page could set cookies that the
+dashboard reads. Keeping the two domains apart is what makes it safe to let
+any repository publish.
 
-There is one escape hatch, `DOCUP_UNSAFE_SINGLE_ORIGIN`, and it forces every
-project public and disables private sharing, tenant CSS and shared-origin
-mounts. It exists for a laptop, not for an installation.
+For a trial on a laptop, the `DOCUP_UNSAFE_SINGLE_ORIGIN` setting lets DocUp
+run on one domain. It makes every project public, so it is not for a real
+installation. [Unsafe modes](operations.md#unsafe-modes) lists what it turns
+off.
 
-With the flag set, every reader is treated as the public. A project is created
-public and cannot be made anything else. A project that was private before you
-set the flag is not published: its documentation is not served at all until you
-make it public or remove the flag.
+## Publish and serve
 
-## What a stranger sees at your apexes
+- [Connect repositories](repositories.md): connect a git provider, so that a
+  push can publish.
+- [Composition modes](composition.md): serve one site from several
+  repositories, and choose between the two ways of combining them.
+- [Redirects, 404 pages and crawlers](redirects.md): keep old links working,
+  and control what search engines and AI crawlers see.
+- [The public project index](project-index.md): the list of public projects
+  that DocUp shows at the documentation apex.
+- [TLS and certificates](tls.md): serve every domain over HTTPS, with
+  certificates DocUp obtains or ones you bring.
+- [Migrate to and from DocUp](migrating.md): import projects from Read the
+  Docs, move a project between installations, or leave.
 
-Three URLs on the documentation apex answer to anyone, before any project is
-involved:
+## Control who can read it
 
-| URL | What it is |
-|---|---|
-| `https://docs.example.com/` | the installation's project index |
-| `https://docs.example.com/robots.txt` | that index's own crawl rules, offering the sitemap below |
-| `https://docs.example.com/sitemap.xml` | one URL per publicly-existing project |
+- [Who can read your documentation](access.md): visibility levels, reader
+  policy rules, and what a refused reader sees.
+- [Private documentation without an identity provider](providers.md):
+  passwords, share links, reader tokens and IP allowlists.
+- [Connect an OpenID Connect provider](oidc.md): let readers sign in with
+  your organisation's accounts.
+- [Connect a SAML provider](saml.md): the same, for a SAML 2.0 identity
+  provider.
+- [Directories and edge identity](directories.md): LDAP, client
+  certificates, and sign-in handled by a proxy in front of DocUp.
+- [Check your access rules](assurance.md): the policy simulator, the nightly
+  policy linter and multi-factor enforcement.
 
-The index lists a project when **all four** of these are true, and the fourth
-catches more installations than you would expect:
+## Dashboard accounts
 
-1. the project's visibility is `public`;
-2. it is not deleted;
-3. it has at least one *published* version that is itself `public`;
-4. it has a canonical mount on a host that can serve.
+- [Dashboard sign-in](authentication.md): passwords, lockouts and every way a
+  person can prove who they are.
+- [Roles and capabilities](roles.md): what each dashboard role can do.
+- [Sessions](sessions.md): how long people stay signed in, and how sign-out
+  reaches every device.
 
-A project missing any of them is simply absent, with no placeholder and no
-explanation. If a project you expect is missing, check 3 and 4 first: a project
-set to public with nothing published yet, or whose canonical domain is still
-`pending` verification, is not listed — because the page is a set of links and a
-link that 404s is worse than no link.
+## What readers see
 
-🛑 **The page cannot tell a visitor what it left out, and that is deliberate.**
-There is no total, no "showing 3 of 11", no pagination and no empty-state
-wording that distinguishes "nothing is public here" from "nothing exists here".
-A count would tell a stranger how many private projects you have, which is the
-fact the filter exists to withhold. For the same reason the list does **not**
-grow when one of your own people signs in: it is the installation's statement
-of what exists publicly, not a personalised listing. Your own project list is
-in the dashboard.
+- [Branding and themes](branding.md): your logo, colours and fonts, and the
+  contrast checks a theme must pass.
+- [Reader chrome](addons.md): the header, version menu, search box and
+  banners that DocUp adds around your documentation.
+- [Search](search.md): what is indexed, how to choose a search engine, and
+  the search API.
+- [Analytics and page feedback](analytics.md): page-view counts that store
+  no personal data, and when you are allowed to turn them on.
 
-The same page is served at the dashboard root to signed-out visitors, so
-somebody arriving at `https://docup.example.com` sees what the installation
-publishes rather than a bare sign-in form. That copy is marked `noindex` and
-points at the documentation apex as canonical, so the two are never indexed as
-two different pages.
+## Connect other systems
 
-### Branding, and what it will not carry
+- [Webhooks](webhooks.md): send events to your own systems, and verify each
+  delivery.
+- [Notifications](notifications.md): which events email people, and how each
+  person chooses what they receive.
 
-The page uses your **installation** branding — name, logo, favicon, theme
-tokens — resolved through the same path the sign-in pages use, which has no way
-to express a single tenant. A project's own logo cannot appear here even by
-misconfiguration; it is not merely omitted from the template.
+## Run and maintain
 
-### If you do not want an index at all
+- [Running DocUp](operations.md): the services that must run, maintenance
+  mode, unsafe modes and feature flags.
+- [Monitoring](monitoring.md): metrics, alerts and logs, and the request
+  identifier that joins them.
+- [Storage, quotas and retention](storage.md): limits per organisation and
+  project, and how DocUp reclaims space.
+- [The audit log](audit.md): what is recorded, and how to prove nobody
+  altered it.
+- [Back up and restore](backup.md): what a backup holds, and how to restore
+  it on the same or a different host.
+- [Keys, escrow and rotation](keys.md): the three keys an installation
+  depends on, and how to replace one.
+- [Upgrade DocUp](upgrading.md): move to a new release, and what the
+  upgrade checks first.
+- [Incident runbooks](incidents.md): what to do during a request flood or
+  when certificates stop issuing.
+- [Data protection and retention](data-protection.md): subject-access
+  requests, erasure, and what DocUp sends anywhere.
 
-Set every project to a visibility other than `public`. The page then renders
-its empty state, which says nothing about why. There is no switch that turns
-the route off: `robots.txt` has to be answered by *something* — see the note on
-that in [Installing](installing.md) — and a page that 404s next to a
-`robots.txt` that does not is a worse story than an empty list.
+## Reference
+
+- [Configuration reference](configuration.md): every setting in the
+  installation's `.env` file.
+- [Command line](cli.md): every `docup:` command, and what DocUp promises
+  about them.
+
+## Security and accessibility
+
+- [ASVS 5.0.0 self-assessment](asvs.md): how DocUp meets each requirement of
+  the OWASP Application Security Verification Standard, with the tests that
+  check it.
+- [Accessibility statement](accessibility.md): how accessible DocUp is, and
+  how to report a problem.
+- [Accessibility conformance report](accessibility-report.md): each WCAG 2.2
+  criterion, with its result.
 
 ## What DocUp does not do
 
-Stated here because an operator evaluating it deserves the boundaries up
-front, not after the migration:
+These limits are stated here so that you know them before you install:
 
 - **No serve-time rewriting of documentation.** Nothing in the request path
-  reads or modifies a documentation byte: the application authorises and the
-  web server sends the file. Reader chrome is injected once, at artifact
-  ingest.
-- **No open core.** There is no entitlement check, no licence path and no
-  feature behind a plan. An architecture test fails the build if one appears.
-- **No unsigned webhook endpoint.** Every incoming hook is signed and
-  replay-checked; the generic unsigned endpoint other products ship is a
-  build-trigger oracle and does not exist here.
+  reads or changes a page of your documentation. DocUp decides whether the
+  reader may have the file, and the web server sends it. The reader chrome is
+  added once, when DocUp receives a build.
+- **No open core.** There is no licence check and no feature behind a paid
+  plan. A test fails DocUp's own build if one appears.
+- **No unsigned webhook endpoint.** Every incoming webhook must be signed, and
+  DocUp refuses one it has seen before. An unsigned endpoint would let anyone
+  start builds.
 - **No Helm chart, and no multi-replica validation.** The supported
-  deployment is `docker compose` on one host. It will probably work on more;
-  nobody has proven it, and a deployment shape nobody has tested is not one
-  this guide will recommend.
-
-## Where to go next
-
-- [Installing](installing.md) — the compose stack, the one manual step, and
-  what `docup:doctor` checks.
-- [Composition modes](composition.md) — how one project serves several
-  repositories, and the behaviour table that differs between the two modes.
-- [Redirects and crawlers](redirects.md) — keeping a URL somebody linked to,
-  and the twelve documented cases.
-- [Who may read it](access.md) — the one decision behind every reader request,
-  and the 48 combinations it is asserted on.
-- [Private without an IdP](providers.md) — passwords, share links and reader
-  tokens, and why a broken provider answers 503 rather than falling back.
-- [Connecting an IdP](oidc.md) — OpenID Connect, one redirect URI for every
-  domain, and the eight protocol checks you cannot switch off.
-- [Connecting SAML](saml.md) — what DocUp does and does not implement of
-  SAML 2.0, and the refusals that are not configurable.
-- [Proving who may read it](assurance.md) — the policy simulator, the nightly
-  linter and multi-factor enforcement. Read this one before you trust a policy.
-- [Running it](operations.md) — the scheduler, backups, the build sandbox.
+  deployment is `docker compose` on one host. More hosts might work, but
+  nobody has tested it. [More than one host](operations.md#more-than-one-host)
+  lists what a second host would need.

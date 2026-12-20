@@ -1,124 +1,529 @@
 # The `.docup.yaml` reference
 
-Every key DocUp accepts in a repository's configuration file, with what it
-accepts and why it is shaped that way.
+`.docup.yaml` tells DocUp how to build your documentation. It lives at the
+root of your repository, and DocUp reads it at the start of every build. This
+page describes every key the file accepts.
 
-!!! info "Generated from the schema, not written beside it"
+This is a complete file for a Sphinx site with offline formats:
 
-    This page is rendered from
-    `resources/schema/docup-yaml-v1.schema.json`, which is the contract the
-    application validates against. A key documented here and absent from the
-    schema, or the reverse, is a failing build rather than a surprise in a
-    build log.
+```yaml
+version: 2
+toolchain: sphinx
+python:
+  install:
+    - requirements: docs/requirements.txt
+sphinx:
+  configuration: docs/conf.py
+formats: [pdf, epub]
+```
 
-The file is a key- and value-compatible **superset of `.readthedocs.yaml` v2**:
-every key and every accepted value of that file is accepted here unchanged.
-`additionalProperties` is `false` everywhere, so a key that would let a
-repository name a project, a mount path, a domain, an authentication policy, a
-visibility level, a version channel or a retention policy cannot be added by
-accident.
+## Rules for every key
+
+- **Read the Docs files work unchanged.** DocUp accepts every key and value of
+  Read the Docs' version 2 configuration file.
+- **An unknown key fails the build.** The error names the key, so a typing
+  mistake is found before it changes anything.
+- **Paths start at the repository's root.** A path cannot start with `/`,
+  contain `..`, or contain a control character.
+- **Commands run under `set -euo pipefail`.** A command that fails stops the
+  build.
+- **No key decides where the documentation is served or who can read it.**
+  The project's administrators decide those, in DocUp.
+
+The entries follow the order of the file. They are generated from the
+schema DocUp checks each file against, so this page lists every key the
+schema accepts, and no other.
 
 <!-- BEGIN GENERATED: docup-yaml -->
 
 ## `version`
 
-**Required.** Takes the literal `2`.
+The version of the configuration file's format.
 
-The configuration format version. Read the Docs v2 requires this and so do we; §8.1.11 requires this contract to carry its own version field with a two-minor deprecation policy, and a file that does not say which contract it speaks cannot be deprecated against.
+| Accepts | Default | Required |
+|---|---|---|
+| `2` | None | Yes |
 
 ## `toolchain`
 
-Takes one of `sphinx`, `mkdocs`, `docusaurus`, `antora`, `mdbook`, `vitepress`, `starlight`.
+The generator that builds your site. If you leave it out, DocUp works it out the way Read the Docs does: from a `sphinx` key, then a `mkdocs` key, then `build.commands`. That works for Sphinx and MkDocs only, so name any other generator here.
 
-DocUp addition: name the generator outright. Read the Docs infers it from the presence of a `sphinx` or `mkdocs` key, which works for exactly two generators; §11.4 makes the toolchain a declarative data file, and this is the key that names one. Omit it and the generator is inferred the Read the Docs way (`sphinx` key, `mkdocs` key, else `build.commands`).
+| Accepts | Default | Required |
+|---|---|---|
+| One of `sphinx`, `mkdocs`, `docusaurus`, `antora`, `mdbook`, `vitepress`, `starlight` | None | No |
 
 ## `formats`
 
-Takes one of several forms.
+The offline formats to build alongside the HTML site: a list of any of `pdf`, `epub` and `htmlzip`, or `all` for all three. Readers download them from `/_/downloads/<language>/<version>/<format>`.
 
-Offline formats to emit alongside HTML. §8.4.2 preserves the literal `all`.
+| Accepts | Default | Required |
+|---|---|---|
+| `all`, or a list of `pdf`, `epub`, `htmlzip` | None | No |
 
 ## `build`
 
-The image, the language tools, the system packages and the pipeline.
+How DocUp builds your site: the operating system image, the language runtimes, the system packages and the build steps.
 
-| Key | Accepts | Notes |
+### `build.os`
+
+Read, then ignored. Each toolchain builds in its own fixed image, so this key changes nothing. DocUp accepts it so that a Read the Docs file works unchanged.
+
+| Accepts | Default | Required |
 |---|---|---|
-| `os` | one of `ubuntu-20.04`, `ubuntu-22.04`, `ubuntu-24.04`, `ubuntu-26.04`, `ubuntu-lts-latest` |  |
-| `tools` | an object |  |
-| `apt_packages` | a list of strings | At most 64 entries |
-| `jobs` | an object |  |
-| `commands` | a list of shell commands |  |
+| One of `ubuntu-20.04`, `ubuntu-22.04`, `ubuntu-24.04`, `ubuntu-26.04`, `ubuntu-lts-latest` | None | No |
+
+### `build.tools`
+
+Read, then ignored. Each toolchain's image decides the versions of its language runtimes, so this key changes nothing. DocUp accepts it so that a Read the Docs file works unchanged.
+
+### `build.tools.python`
+
+A Python version. Read, then ignored, like the rest of `build.tools`.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A string | None | No |
+
+Limits: at most 64 characters.
+
+### `build.tools.nodejs`
+
+A Node.js version. Read, then ignored, like the rest of `build.tools`.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A string | None | No |
+
+Limits: at most 64 characters.
+
+### `build.tools.ruby`
+
+A Ruby version. Read, then ignored, like the rest of `build.tools`.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A string | None | No |
+
+Limits: at most 64 characters.
+
+### `build.tools.rust`
+
+A Rust version. Read, then ignored, like the rest of `build.tools`.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A string | None | No |
+
+Limits: at most 64 characters.
+
+### `build.tools.golang`
+
+A Go version. Read, then ignored, like the rest of `build.tools`.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A string | None | No |
+
+Limits: at most 64 characters.
+
+### `build.apt_packages`
+
+System packages, by name. DocUp reads this key and does not install the packages: build images are fixed, and a build cannot run a package manager. The build log lists the packages it skipped. You cannot combine this key with `build.commands`.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of strings | None | No |
+
+Limits: at most 64 entries, each entry at most 128 characters.
+
+### `build.jobs`
+
+Commands to add to the build's steps, or to put in place of a step. A name that starts with `pre_` or `post_` runs its commands before or after that step, and a bare name replaces the step. The steps run in this order: checkout, system dependencies, create environment, install and build.
+
+### `build.jobs.post_checkout`
+
+Commands to run after DocUp checks out your repository. They run in the build sandbox, like every other step.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
+
+### `build.jobs.pre_system_dependencies`
+
+Commands to run before the system dependencies step.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
+
+### `build.jobs.post_system_dependencies`
+
+Commands to run after the system dependencies step.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
+
+### `build.jobs.pre_create_environment`
+
+Commands to run before DocUp creates the build's environment.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
+
+### `build.jobs.create_environment`
+
+Commands that replace the step that creates the build's environment.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
+
+### `build.jobs.post_create_environment`
+
+Commands to run after DocUp creates the build's environment.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
+
+### `build.jobs.pre_install`
+
+Commands to run before DocUp installs your dependencies.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
+
+### `build.jobs.install`
+
+Commands that replace the step that installs your dependencies.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
+
+### `build.jobs.post_install`
+
+Commands to run after DocUp installs your dependencies.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
+
+### `build.jobs.pre_build`
+
+Commands to run before the build step.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
+
+### `build.jobs.build`
+
+Commands that replace the build step, with one list for each format. A format you leave out keeps DocUp's own build.
+
+### `build.jobs.build.html`
+
+Commands that build the HTML site into `$DOCUP_OUTPUT/html`.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
+
+### `build.jobs.build.pdf`
+
+Commands that build the PDF into `$DOCUP_OUTPUT/pdf`.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
+
+### `build.jobs.build.epub`
+
+Commands that build the EPUB into `$DOCUP_OUTPUT/epub`.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
+
+### `build.jobs.build.htmlzip`
+
+Commands that build the offline HTML zip into `$DOCUP_OUTPUT/htmlzip`.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
+
+### `build.jobs.post_build`
+
+Commands to run after the build step.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
+
+### `build.commands`
+
+Commands that replace every step of the build. They must write the site to `$DOCUP_OUTPUT/html`, with an `index.html` at its top. You cannot combine this key with `build.apt_packages`.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of shell commands | None | No |
+
+Limits: at most 64 entries, each entry at most 4096 characters.
 
 ## `python`
 
-| Key | Accepts | Notes |
+How DocUp installs your Python dependencies.
+
+### `python.install`
+
+The Python requirements to install, in order. Each entry is either a requirements file, such as `requirements: docs/requirements.txt`, or a package in a directory, such as `path: .`.
+
+Limits: at most 32 entries.
+
+### `python.install[].requirements`
+
+A requirements file to install with pip, as a path from the repository's root.
+
+| Accepts | Default | Required |
 |---|---|---|
-| `install` | a list whose entries take one of several forms | At most 32 entries |
+| A path from the repository's root | None | Yes |
+
+Limits: at most 1024 characters.
+
+### `python.install[].path`
+
+A directory that holds a Python package to install, as a path from the repository's root.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A path from the repository's root | None | Yes |
+
+Limits: at most 1024 characters.
+
+### `python.install[].method`
+
+How to install the package.
+
+| Accepts | Default | Required |
+|---|---|---|
+| One of `pip`, `setuptools`, `uv` | None | No |
+
+### `python.install[].extra_requirements`
+
+The package's optional extras to install with it, such as `docs`.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of strings | None | No |
+
+Limits: at most 32 entries, each entry at most 128 characters.
 
 ## `conda`
 
-§8.4.14: accepted by the schema for configuration compatibility and NOT RUNNABLE in v1. A file using it is refused by ConfigRejection::CONDA_UNSUPPORTED, which names the limitation and the two alternatives. It is accepted here rather than rejected as an unknown key so that the refusal can say what is actually wrong instead of `unknown key: conda`.
+Read, then refused: DocUp cannot run conda environments. A file with this key fails with an error that says so and names the alternatives.
 
-| Key | Accepts | Notes |
+### `conda.environment`
+
+The conda environment file, as a path from the repository's root.
+
+| Accepts | Default | Required |
 |---|---|---|
-| `environment` | a path inside the checkout | Required |
+| A path from the repository's root | None | Yes |
+
+Limits: at most 1024 characters.
 
 ## `sphinx`
 
-| Key | Accepts | Notes |
+Settings for a Sphinx build.
+
+### `sphinx.builder`
+
+The Sphinx builder to use. `htmldir` is an older name for `dirhtml`.
+
+| Accepts | Default | Required |
 |---|---|---|
-| `builder` | one of `html`, `dirhtml`, `singlehtml`, `htmldir` | Default `html` |
-| `configuration` | a path inside the checkout |  |
-| `fail_on_warning` | a boolean | Default `false` |
+| One of `html`, `dirhtml`, `singlehtml`, `htmldir` | `html` | No |
+
+### `sphinx.configuration`
+
+Your Sphinx `conf.py` file, as a path from the repository's root.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A path from the repository's root | None | No |
+
+Limits: at most 1024 characters.
+
+### `sphinx.fail_on_warning`
+
+Set to `true` to fail the build when Sphinx reports a warning.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A boolean | `false` | No |
 
 ## `mkdocs`
 
-| Key | Accepts | Notes |
+Settings for an MkDocs build.
+
+### `mkdocs.configuration`
+
+Your `mkdocs.yml` file, as a path from the repository's root.
+
+| Accepts | Default | Required |
 |---|---|---|
-| `configuration` | a path inside the checkout |  |
-| `fail_on_warning` | a boolean | Default `false` |
+| A path from the repository's root | None | No |
+
+Limits: at most 1024 characters.
+
+### `mkdocs.fail_on_warning`
+
+Set to `true` to fail the build when MkDocs reports a warning.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A boolean | `false` | No |
 
 ## `antora`
 
-| Key | Accepts | Notes |
+Settings for an Antora build.
+
+### `antora.configuration`
+
+Your Antora playbook, as a path from the repository's root.
+
+| Accepts | Default | Required |
 |---|---|---|
-| `configuration` | a path inside the checkout |  |
-| `start_page` | a string | At most 255 characters |
+| A path from the repository's root | None | No |
+
+Limits: at most 1024 characters.
+
+### `antora.start_page`
+
+The page Antora writes at the site's root, as `<component>::<page>`. A project that builds every repository together, in `single_pass` mode, needs it, and reads it from the primary repository only. A project in `mount` mode ignores it.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A string | None | No |
+
+Limits: at most 255 characters.
 
 ## `submodules`
 
-| Key | Accepts | Notes |
+Which git submodules DocUp checks out with your repository.
+
+### `submodules.include`
+
+The submodules to check out, as paths from the repository's root, or `all`.
+
+| Accepts | Default | Required |
 |---|---|---|
-| `include` | one of several forms |  |
-| `exclude` | one of several forms |  |
-| `recursive` | a boolean | Default `false` |
+| `all`, or a list of paths from the repository's root | None | No |
+
+### `submodules.exclude`
+
+The submodules to leave out, as paths from the repository's root, or `all`.
+
+| Accepts | Default | Required |
+|---|---|---|
+| `all`, or a list of paths from the repository's root | None | No |
+
+### `submodules.recursive`
+
+Set to `true` to check out the submodules of the submodules you include as well.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A boolean | `false` | No |
 
 ## `search`
 
-Consumed by §8.16.3's indexer, not by the build.
+How DocUp indexes your pages for search. DocUp's search indexer reads these settings, not the build.
 
-| Key | Accepts | Notes |
+### `search.ranking`
+
+Raises or lowers pages in search results. Each key is a path pattern, and each value is a rank from -10 to 10.
+
+| Accepts | Default | Required |
 |---|---|---|
-| `ranking` | an object |  |
-| `ignore` | a list of strings | At most 128 entries |
+| A map of keys to integers | None | No |
+
+Limits: at most 128 keys, each value from -10 to 10.
+
+### `search.ignore`
+
+Pages to leave out of the search index, as path patterns.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of strings | None | No |
+
+Limits: at most 128 entries, each entry at most 512 characters.
 
 ## `sparse`
 
-A list of paths inside the checkout.
+The directories to check out, for a repository that holds more than your documentation. DocUp uses git's sparse checkout, and fails the build if it cannot, rather than checking out the whole repository. A push that changes nothing under these paths does not start a build.
 
-§8.4.11: monorepo checkout narrowing, declarative. The fetcher applies these as git sparse-checkout patterns in cone mode and MUST fail loudly rather than silently falling back to a full clone.
+| Accepts | Default | Required |
+|---|---|---|
+| A list of paths from the repository's root | None | No |
+
+Limits: at least 1 entry, at most 64 entries.
 
 ## `suggested_mount_path`
 
-A string.
+Where you suggest a project places this repository, such as `reference`. DocUp reads it once, when the repository is first added to a project, and never again. The project's administrators decide where it actually goes.
 
-§8.4.8's one exception, and it is advisory: consumed ONCE at attach time and never read again. It is not where this component is mounted — a repository does not get to decide that, because the same repository is mounted at different paths by different projects, which is the entire reason the component model exists.
+| Accepts | Default | Required |
+|---|---|---|
+| A string | None | No |
+
+Limits: at most 255 characters.
 
 ## `nav`
 
-A list of objects.
+Your site's navigation, which takes the place of the menu your generator makes. Write each link relative to your repository's root: DocUp drops a link that starts with `/` or a scheme.
 
-§8.7.6's nav fragment, as the repository declares it, and the first of the sources that requirement names — it takes precedence over the generator's own output. Hrefs are relative to the COMPONENT root, because the project prefixes its mount path onto every one of them when the fragment is spliced into the project's layout tree; an absolute or root-relative href is dropped during normalisation rather than prefixed into nonsense.
+Each entry is one menu entry: a single `label: page.html` pair, an object with `label`, `href` and `children`, or a bare path, which is also its label.
+
+| Accepts | Default | Required |
+|---|---|---|
+| A list of objects or strings | None | No |
+
+Limits: at most 500 entries, each entry at most 512 characters.
 
 <!-- END GENERATED: docup-yaml -->
