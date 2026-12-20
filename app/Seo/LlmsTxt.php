@@ -31,6 +31,10 @@ namespace App\Seo;
  * nothing else, and these two files are built at publish from the
  * navigation tree the manifest already carries.
  *
+ * §8.11.7 as amended for P50 adds Markdown made **at ingest**, from the same
+ * extraction as search (§8.24.9), which `llms-full.txt` carries as page bodies
+ * and `/_/md/` serves page by page. Still nothing is converted per request.
+ *
  * 🛑 `llms.txt` lists; `llms-full.txt` includes. The split is the point of
  * the convention: an agent with a small budget reads the index and fetches
  * what it needs, and one with a large budget reads everything in one
@@ -39,17 +43,28 @@ namespace App\Seo;
 final readonly class LlmsTxt
 {
     /**
+     * §8.24.16: "`llms-full.txt` includes each page's Markdown, up to 10 MiB
+     * per domain mount, then a note pointing to the per-page Markdown."
+     */
+    public const int MAX_FULL_BYTES = 10 * 1024 * 1024;
+
+    /**
      * A section of the navigation tree, flattened to one level of heading
      * plus its links.
      *
-     * @param  list<array{title: string, url: string, description?: string}>  $links
+     * A link goes to the page's Markdown where there is any — the generator's
+     * own `.md` sibling, which wins, or §8.24.16's `/_/md/` — and to the page
+     * otherwise: the convention is that an agent reading this file fetches
+     * Markdown, not HTML.
+     *
+     * @param  list<array{title: string, url: string, description?: string, markdown?: string}>  $links
      */
     public static function section(string $heading, array $links): string
     {
         $out = '## '.$heading."\n\n";
 
         foreach ($links as $link) {
-            $out .= '- ['.self::text($link['title']).']('.$link['url'].')';
+            $out .= '- ['.self::text($link['title']).']('.($link['markdown'] ?? $link['url']).')';
 
             if (isset($link['description']) && $link['description'] !== '') {
                 $out .= ': '.self::text($link['description']);
@@ -64,7 +79,7 @@ final readonly class LlmsTxt
     /**
      * The index.
      *
-     * @param  list<array{heading: string, links: list<array{title: string, url: string, description?: string}>}>  $sections
+     * @param  list<array{heading: string, links: list<array{title: string, url: string, description?: string, markdown?: string}>}>  $sections
      */
     public static function index(string $title, ?string $summary, array $sections): string
     {
@@ -82,34 +97,57 @@ final readonly class LlmsTxt
     }
 
     /**
-     * The full text: the index, then each document's Markdown in order.
+     * The full text: the index, then each page's Markdown in navigation order.
      *
-     * 🛑 The bodies are the generator's own `.md` siblings, read from the
-     * build. Where a document has none it is **listed and not included** —
-     * not converted, not omitted. An agent that finds a link in the index
-     * and no body below it can fetch the HTML; one given a reconstruction
-     * would not know it was reading one.
+     * 🛑 The bodies are §8.24.9's knowledge Markdown, made at ingest from the
+     * same extraction as search and read from the database, never converted
+     * here and never read from the build (§8.24.6). A page with none is listed
+     * and not included.
      *
-     * @param  list<array{heading: string, links: list<array{title: string, url: string, description?: string}>}>  $sections
-     * @param  array<string, string>  $bodies  url → the generator's Markdown
+     * Each page once, however many headings of it the navigation links to.
+     * 🛑 Past {@see self::MAX_FULL_BYTES}, no further body is included, and a
+     * note says where the rest is: a file that grew without bound would be
+     * one request an agent could not complete, and one a crawler could use to
+     * make this origin send gigabytes.
+     *
+     * @param  list<array{heading: string, links: list<array{title: string, url: string, description?: string, markdown?: string}>}>  $sections
+     * @param  array<string, string>  $bodies  page URL (no fragment) → the page's Markdown
      */
     public static function full(string $title, ?string $summary, array $sections, array $bodies): string
     {
         $out = self::index($title, $summary, $sections);
+        $included = [];
+        $used = strlen($out);
+        $omitted = false;
 
         foreach ($sections as $section) {
             foreach ($section['links'] as $link) {
-                $body = $bodies[$link['url']] ?? null;
+                $page = explode('#', $link['url'], 2)[0];
+                $body = $bodies[$page] ?? null;
 
-                if ($body === null) {
+                if ($body === null || isset($included[$page])) {
                     continue;
                 }
 
-                $out .= "\n\n---\n\n";
-                $out .= '# '.self::text($link['title'])."\n\n";
-                $out .= '<!-- source: '.$link['url']." -->\n\n";
-                $out .= rtrim($body)."\n";
+                $entry = "\n\n---\n\n".'# '.self::text($link['title'])."\n\n"
+                    .'<!-- source: '.$page." -->\n\n"
+                    .rtrim($body)."\n";
+
+                if ($used + strlen($entry) > self::MAX_FULL_BYTES) {
+                    $omitted = true;
+
+                    continue;
+                }
+
+                $included[$page] = true;
+                $used += strlen($entry);
+                $out .= $entry;
             }
+        }
+
+        if ($omitted) {
+            $out .= "\n\n---\n\nSome pages are not included above, to keep this file under 10 MiB. "
+                ."Each page's Markdown is at the address its entry in the list at the top links to.\n";
         }
 
         return $out;

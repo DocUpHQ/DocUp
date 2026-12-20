@@ -13,6 +13,7 @@ use App\Auth\OrganisationContext;
 use App\Knowledge\KnowledgeSections;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Seo\GeneratedArtifacts;
 use App\Serving\ManifestReader;
 use App\Support\Invalidation;
 use App\Support\Uuid;
@@ -297,6 +298,23 @@ final class Indexer
         }
 
         $this->sweep($project, $generation);
+
+        /*
+         * §8.24.16: `llms.txt` and `llms-full.txt` carry the knowledge this
+         * pass just wrote. They are generated at pointer flip, and indexing is
+         * hourly rather than hooked onto publish (see routes/console.php), so
+         * a pass that extracted any build regenerates them; one that reused
+         * every build changed no text and leaves them alone. A failure does
+         * not fail the pass, for the reason the publish gives: these files
+         * are a courtesy, search is the product.
+         */
+        if ($indexed > 0) {
+            try {
+                app(GeneratedArtifacts::class)->regenerate($project);
+            } catch (\Throwable $failure) {
+                report($failure);
+            }
+        }
 
         return new IndexOutcome(
             generation: $generation,
