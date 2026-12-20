@@ -19,5 +19,24 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['tests/Vue/**/*.test.js'],
+    /*
+     * Read only by `npm run test:vue:coverage`, which CI's coverage workflow
+     * runs for Codecov. The plain `vitest run` collects nothing, so the
+     * suite every pull request runs is no slower for it. Everything under
+     * resources/js is counted, including files no test imports, so a page
+     * with no test shows as uncovered rather than vanishing from the total.
+     *
+     * Except the chrome runtime: tests/Js runs it as script text inside
+     * jsdom, where no coverage tool can attribute a line to the file, so it
+     * would read 0% while being one of the most tested files in the tree.
+     * It is left out rather than reported falsely.
+     */
+    coverage: {
+      provider: 'v8',
+      include: ['resources/js/**/*.{js,vue}'],
+      exclude: ['resources/js/chrome/**'],
+      reporter: ['text-summary', 'lcov'],
+      reportsDirectory: 'coverage/js',
+    },
   },
 })

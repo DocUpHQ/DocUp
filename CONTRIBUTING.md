@@ -154,6 +154,11 @@ your container starting, and it is working as intended.
   identity providers, the restore drill, the scanner stack and the
   performance budgets. What it finds is fixed on a `bugfix/` branch off the
   release branch.
+- **Coverage** is measured beside the fast tier on every pull request into
+  `development` and every merge to it (`.github/workflows/coverage.yml`), and
+  reported to [Codecov](https://app.codecov.io/gh/DocUpHQ/DocUp), which
+  comments on the pull request. It is a report, not a gate: it never blocks a
+  merge.
 
 You can run all of the baseline locally:
 
