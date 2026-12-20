@@ -104,7 +104,7 @@ final class ReleaseWorkflowTest extends TestCase
         $this->assertStringNotContainsString('${{', self::script('build'), 'an expression is expanded into the build shell');
 
         $build = self::script('build');
-        $this->assertStringContainsString('^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$', $build, 'the tag is not validated before use');
+        $this->assertStringContainsString("release_tag='^v[0-9]+\\.[0-9]+\\.[0-9]+\$'", $build, 'the tag is not validated before use');
     }
 
     /**
@@ -129,14 +129,15 @@ final class ReleaseWorkflowTest extends TestCase
 
         $this->assertNotSame('', $script, 'the build job has no version step');
 
-        foreach (['v0.0.1' => '0.0.1', 'v1.2.3-rc.1' => '1.2.3-rc.1'] as $tag => $version) {
+        // RM-374: `v#.#.#` exactly, the maintainer's form for a release.
+        foreach (['v0.0.1' => '0.0.1', 'v10.20.30' => '10.20.30'] as $tag => $version) {
             [$exit, $outputs] = self::runVersionStep($script, $tag);
 
             $this->assertSame(0, $exit, 'the tag check refused '.json_encode($tag));
             $this->assertSame("tag={$tag}\nversion={$version}", trim($outputs));
         }
 
-        $refused = ['main', 'v1.2', 'refs/heads/v1.2.3', 'v1.2.3;id', 'v1.2.3$(id)', "v1.2.3\nversion=0.0.0", "v1.2.3\r::warning::forged"];
+        $refused = ['main', 'v1.2', 'v1.2.3-rc.1', '1.2.3', 'refs/heads/v1.2.3', 'v1.2.3;id', 'v1.2.3$(id)', "v1.2.3\nversion=0.0.0", "v1.2.3\r::warning::forged"];
 
         foreach ($refused as $tag) {
             [$exit, $outputs] = self::runVersionStep($script, $tag);
@@ -195,6 +196,12 @@ final class ReleaseWorkflowTest extends TestCase
         $this->assertStringContainsString('gpg.format=ssh', $script);
         $this->assertStringContainsString('refs/remotes/origin/main:.github/allowed_signers', $script, '🛑 the signers must come from main');
         $this->assertStringNotContainsString('allowedSignersFile=.github', $script, '🛑 a signers file from the tagged tree lets a tag vouch for itself');
+
+        // 🛑 RM-374: a release is a tag on `main` (SPEC 15.6, as amended), so
+        // a tag anywhere else builds nothing. The ancestry needs history, and
+        // the checkout fetched one commit.
+        $this->assertStringContainsString('git fetch --unshallow ', $script);
+        $this->assertStringContainsString('if ! git merge-base --is-ancestor "refs/tags/${TAG}^{commit}" refs/remotes/origin/main; then', $script, '🛑 a tag that is not on main can be released');
 
         $signers = array_values(array_filter(
             (array) file(dirname(self::RELEASE, 2).'/allowed_signers', FILE_IGNORE_NEW_LINES),

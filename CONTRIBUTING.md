@@ -37,7 +37,7 @@ git config user.email "jane@example.com"
 ```
 
 Forgot on the last commit? `git commit --amend -s --no-edit`. Forgot across
-several? `git rebase --signoff main`.
+several? `git rebase --signoff development`.
 
 CI checks every commit in the pull request, not just the tip. We would rather
 the robot told you than a maintainer did.
@@ -142,8 +142,20 @@ your container starting, and it is working as intended.
 
 ## 4. The quality gates
 
-§9.4 defines three tiers. The baseline tier runs on every push, and you can run
-all of it locally:
+§9.4 defines three tiers, and CI runs them in two places:
+
+- **Every pull request** into `development`, a `project/` branch or a
+  `release/` branch runs the fast tier (`.github/workflows/checks.yml`) in
+  about five minutes: the baseline below, the whole suite in four shards, the
+  install from the README with both self-tests, and the threshold, sign-off,
+  classification, ASVS and abuse-corpus checks.
+- **The release pull request** into `main` runs everything: the whole gate on
+  both PHPs (`gate.yml`), mutation testing, the build sandbox, both edges, the
+  identity providers, the restore drill, the scanner stack and the
+  performance budgets. What it finds is fixed on a `bugfix/` branch off the
+  release branch.
+
+You can run all of the baseline locally:
 
 | Gate | Command |
 |---|---|
@@ -206,7 +218,8 @@ and they guard the catastrophic class:
   `200`;
 - the **build-network isolation self-test** (§8.5.12).
 
-CI runs the full suite on every push. That is CI's job; you do not need to
+CI runs the whole suite on every pull request, in four shards side by side,
+and the whole gate on every release. That is CI's job; you do not need to
 duplicate it locally.
 
 ## 6. Code
@@ -232,9 +245,40 @@ it.
   environment; private content never carrying a public cache directive; and no
   `EntitlementResolver` or licence-key path, because there is no open core.
 
-## 7. Commits and pull requests
+## 7. Branches, commits and pull requests
 
-- **Branch per unit of work.** `main` is always releasable (§15.6).
+### Branches
+
+DocUp works in Gitflow (§15.6). Open each pull request into the branch your
+work came from: `development` for nearly everything.
+
+| Branch | Holds | Starts from | Merges into |
+|---|---|---|---|
+| `main` | production: every commit is a release, or on its way to one | — | — |
+| `development` | the next release, staged | `main`, once | `release/` branches, which take it to `main` |
+| `feature/<name>` | one piece of new functionality | `development` | `development`, when it is known to work |
+| `project/<name>` | features that cannot ship without each other | `development` | `development`, when all of it is ready |
+| `bugfix/<name>` | a fix to something that already exists | `development` or a `release/` branch | the branch it started from |
+| `release/<MAJOR.MINOR.PATCH>` | one release being built and regression-tested | `development` | `main` |
+
+- **A feature that needs another goes in a project.** Branch
+  `project/<name>` from `development`, open each `feature/` branch into it,
+  and merge `development` into it as `development` moves, so it does not drift.
+  The project merges into `development` when every part of it is ready.
+- **A release takes fixes, not features.** A `release/` branch accepts
+  `bugfix/` pull requests only. A feature that misses a release waits for the
+  next one.
+- **`<name>`** is letters, digits, `.`, `_` and `-`, with no further `/`:
+  `feature/RM-374-gitflow`, `bugfix/dns-records`.
+
+The `branch flow` check fails a pull request that goes anywhere else: a
+`feature/` branch into `main`, say, or a `bugfix/` branch into a project.
+Dependabot opens its pull requests into `development`.
+
+### Commits and pull requests
+
+- **Branch per unit of work.** `main` is always releasable (§15.6), because
+  nothing reaches it but a release.
 - **Imperative subject**, with the phase and the specification section in the
   body:
 

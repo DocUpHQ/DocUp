@@ -33,11 +33,17 @@
 #   a workflow's `uses:` references, and says nothing of `container:` or
 #   `services:` images, so until a pull request shows otherwise those digests
 #   are refreshed by hand.
+#
+# 🛑 Into `development` (RM-374). In Gitflow every change reaches `main`
+# through a release (SPEC 15.6, as amended), and a dependency update is a
+# change like any other. Security updates go to the default branch, which is
+# `development` too, so the two cannot land in different places.
 version: 2
 
 updates:
   - package-ecosystem: composer
     directory: /
+    target-branch: development
     schedule:
       interval: weekly
     # A week: see the head of this file.
@@ -49,6 +55,7 @@ updates:
 
   - package-ecosystem: npm
     directory: /
+    target-branch: development
     schedule:
       interval: weekly
     # A week: see the head of this file.
@@ -65,6 +72,7 @@ updates:
   # site generator move together, as Antora releases them.
   - package-ecosystem: npm
     directory: /deploy/node
+    target-branch: development
     schedule:
       interval: weekly
     # A week: see the head of this file.
@@ -80,6 +88,7 @@ updates:
   # request here, that is what its documentation says, not what was seen.
   - package-ecosystem: pip
     directory: /deploy/python
+    target-branch: development
     schedule:
       interval: weekly
     # A week: see the head of this file.
@@ -98,6 +107,7 @@ updates:
   # stage of its own rather than a `COPY --from=composer:2`.
   - package-ecosystem: docker
     directory: /deploy
+    target-branch: development
     schedule:
       interval: weekly
     # A week: see the head of this file.
@@ -111,6 +121,7 @@ updates:
   # shows the rest.
   - package-ecosystem: docker-compose
     directory: /
+    target-branch: development
     schedule:
       interval: weekly
     # A week: see the head of this file.
@@ -151,6 +162,7 @@ updates:
   # WorkflowSupplyChainTest requires.
   - package-ecosystem: github-actions
     directory: /
+    target-branch: development
     schedule:
       interval: weekly
     # A week: see the head of this file.

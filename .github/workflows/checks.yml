@@ -1,0 +1,846 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The fast tier (RM-374): what every pull request into `development`, a
+# `project/*` branch or a `release/*` branch must pass, in about five minutes.
+#
+# 🛑 The maintainer's decision, 2026-12-20: the whole gate runs at release,
+# on the pull request from `release/*` into `main` (gate.yml), and a feature
+# pull request runs this. What release finds is fixed on a `bugfix/*` branch
+# off the release branch (SPEC 9.4 and 15.6, as amended). Until then every
+# pull request ran the whole gate, about thirty minutes of it.
+#
+# What stays on every change, and why:
+# - `static checks`: the baseline gate without the suite. Pint, Larastan at
+#   both levels, the front end, axe, the chrome runtime, the architecture
+#   invariants and `composer audit`, step for step the baseline's own.
+# - `tests (n/4)`: the whole suite, in four shards that run side by side. Pest
+#   deals the test classes out in turn, so every test runs in exactly one.
+# - `the README, word for word, on a clean machine`: an installation started
+#   as an operator starts it, whose runner passes the SPEC 8.5.12 build-network
+#   isolation self-test before it reports healthy, and whose containment
+#   service runs the SPEC 8.12.22 private-asset self-test. CLAUDE.md names
+#   those two and the architecture tests as the checks that run however
+#   narrow the change, because they guard the catastrophic class.
+# - the threshold, sign-off, classification, ASVS and abuse-corpus checks,
+#   each a minute or two.
+#
+# What waits for release: both PHPs, mutation testing, the build sandbox,
+# both edge drivers, LDAP, OIDC, Meilisearch, TLS and the restore drill.
+#
+# 🛑 Every job below that shares a name with a job in gate.yml is that job,
+# byte for byte, and FastChecksTest fails if the two drift. The static and
+# suite jobs are the baseline's steps, on the PHP floor; FastChecksTest holds
+# that too. So GateIntegrityTest's rules on the gate (nothing passes by
+# failing quietly, nothing is skipped) hold here by construction.
+#
+# No `push` trigger, deliberately: a merge commit on `development` is never
+# the head of a pull request into `main`, so the release gate's checks on it
+# are the only ones of their names there.
+
+name: checks
+
+on:
+  pull_request:
+    branches: [development, 'project/**', 'release/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Why, at length, in gate.yml.
+env:
+  COMPOSER_MAX_PARALLEL_HTTP: '6'
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # The baseline gate's steps without the suite, on the PHP floor (ADR 0007).
+  static:
+    name: static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+
+    services:
+      mysql:
+        # SPEC 11.1: MySQL 8.4 LTS. 8.0 reached end of life in April 2026.
+        image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+        env:
+          MYSQL_ROOT_PASSWORD: docup-root
+          MYSQL_DATABASE: docup_test
+          MYSQL_USER: docup
+          MYSQL_PASSWORD: docup
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pdocup-root"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          # ADR 0007: the floor is 8.4.1. Dom\HTMLDocument is a language-level
+          # requirement of the section extractor and is absent in 8.3. The
+          # release gate runs 8.5, the PHP the images ship, as well.
+          php-version: '8.4'
+          # curl is explicit: the SPEC 8.3.9 egress client owns
+          # its own cURL handle rather than inheriting Guzzle's defaults, so
+          # ext-curl is a composer requirement and not an incidental.
+          extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
+          coverage: none
+          tools: composer:v2
+
+          # 🛑 The same upload limits the deployment images set, because CI runs
+          # the upload API tests and setup-php ships PHP's 2M/8M defaults. Left
+          # at the defaults, CI exercises the direct upload API against a PHP
+          # that would reject anything over 2 MB with a 413 the application
+          # never sees -- which is the exact defect SPEC 8.19.6 and
+          # HandoffHeaderParityTest exist to catch, running green in CI.
+          #
+          # This matches the environment to what the test asserts; it does not
+          # relax what is asserted. Lowering the cap or weakening the assertion
+          # would be routing around the gate (CLAUDE.md rule 4).
+          ini-values: upload_max_filesize=1G, post_max_size=1G, memory_limit=512M
+
+
+      # 🛑 This MUST precede `composer install`, and the order is not cosmetic.
+      # Laravel's post-autoload-dump script runs `artisan package:discover`,
+      # which BOOTS the application - and AppServiceProvider asserts the
+      # SPEC 8.1.4 origin separation at boot. With no .env there are no origins
+      # to separate, so the assertion throws and `composer install` exits 1.
+      # That is the guard working correctly; CI simply has to give it an
+      # environment before it runs. Do not move this below the install step.
+      # S2-11 (RM-174): .env.example ships the database passwords empty, and
+      # compose refuses to start without them. Every job fills in CI's own
+      # fixture values, the user phpunit.xml pins and the root password the
+      # service containers use. No installation inherits them.
+      - name: Provide an environment file before anything boots the app
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
+
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Code style (Pint)
+        run: ./vendor/bin/pint --test
+
+      # 🛑 Exit criterion: a planted Larastan violation turns CI red.
+      - name: Static analysis, level 8 repo-wide
+        run: ./vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+
+      - name: Static analysis, level 9 on the strict namespaces
+        run: ./vendor/bin/phpstan analyse -c phpstan-strict.neon --no-progress --memory-limit=1G
+
+      # 🛑 The tests that render the login page need the Vite manifest, and
+      # /public/build/ is correctly gitignored - so it exists on a developer's
+      # machine and never in a fresh checkout. That asymmetry is why the suite
+      # passed locally and failed here with "Vite manifest not found".
+      #
+      # Building rather than stubbing the manifest out with withoutVite() is
+      # the deliberate choice: it keeps the tests rendering the real page, and
+      # it means a broken front-end build fails the gate instead of shipping.
+      # Nothing else in CI compiles the front end.
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Build the front end
+        run: |
+          npm ci
+          npm run build
+
+      # RM-163 (Q-16): the front end's linter, formatter and component
+      # tests. ESLint is error prevention only and Prettier owns
+      # layout, so the two never disagree about a line; the chrome runtime is
+      # outside Prettier's scope (.prettierignore says why) and inside ESLint's.
+      - name: Front end (ESLint, Prettier, Vue page tests)
+        run: |
+          npm run lint
+          npm run format:check
+          npm run test:vue
+
+      # 🛑 SPEC 9.5.1: "WCAG 2.2 AA for the dashboard, the default
+      # documentation theme and all injected chrome, with axe reporting ZERO
+      # violations in CI."
+      #
+      # The target is SPEC 8.14.14's reference example theme, rendered —
+      # generated by `docup:branding-reference` from the real registry, the
+      # real default palette and the real chrome stylesheet, so this is an axe
+      # run over markup the application produces rather than over a fixture
+      # written for the checker. `BrandingRegistryTest` asserts the committed
+      # file matches what the application emits, so the two cannot drift.
+      #
+      # 🛑 A CI STEP rather than a Pest test, deliberately. axe is a Node tool;
+      # a test that skipped when Node was absent would be a skipped test, and
+      # CLAUDE.md rule 4 says no phase is complete with one.
+      #
+      # 🛑 The `color-contrast` rule is DISABLED in that script and the file
+      # says why: jsdom resolves neither CSS custom properties nor inheritance
+      # well enough for axe's answer to mean anything, so it reports
+      # `incomplete` rather than `pass`. Contrast is SPEC 8.14.5's own gate,
+      # which computes WCAG ratios from the parsed token values over a fixed
+      # matrix in both colour schemes and refuses publication below 3:1.
+      # Reporting an `incomplete` as a pass would be a green run that checked
+      # nothing.
+      - name: Accessibility (axe, WCAG 2.2 AA)
+        run: npm run axe
+
+      # 🛑 SPEC 8.15.5's closed shadow root and SPEC 8.15.8's keyboard
+      # behaviour are properties of a DOM, and PHP has neither — so the two
+      # §17 exit criteria about them live here:
+      #
+      #   "A documentation page's CSS with `!important` cannot restyle or hide
+      #    the version switcher."
+      #   "Escape closes the search modal and returns focus; result counts are
+      #    announced."
+      #
+      # `tests/Js/chrome-isolation.test.mjs` is also SPEC 18.11's stated test —
+      # "an adversarial fixture page attempting all four" — and the file is
+      # explicit about which half is proven against a real DOM and which half is
+      # argued from the stylesheet's text, because jsdom has no cascade.
+      #
+      # 🛑 A CI STEP rather than a Pest test, for the reason the axe step gives:
+      # it is a Node tool, and a test that skipped when Node was absent would be
+      # a skipped test. `node --test` is Node 24's own runner, so this adds no
+      # dependency.
+      - name: Chrome runtime (closed shadow root, keyboard, RTL)
+        run: npm run test:js
+
+      - name: Prepare the application
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: docup_test
+        run: |
+          php artisan key:generate
+          php artisan migrate --force
+
+      # 🛑 SPEC 8.22.1: make the audit log append-only to the application.
+      #
+      # Runs the SAME scripts an operator applies, rather than a CI-only
+      # approximation — otherwise CI would test an unhardened schema and
+      # tests/Feature/AuditAppendOnlyTest.php would assert against a
+      # configuration no installation uses. The service container does not
+      # mount docker-entrypoint-initdb.d, so it is applied by hand here.
+      #
+      # The script is schema-agnostic, so this is the production file run
+      # verbatim against the schema the suite uses. An earlier version created
+      # an empty `docup` database to satisfy a hardcoded schema name and failed
+      # with "Table 'docup.audit_anchors' doesn't exist" — testing a script that
+      # is not the one operators run is worse than not testing it.
+      - name: Harden the audit log
+        env:
+          MYSQL_PWD: docup-root
+        run: |
+          mysql -h 127.0.0.1 -u root docup_test < deploy/mysql/init/10-audit-append-only.sql
+
+      # 🛑 Exit criteria: the architecture suite is what turns a planted second
+      # AUTO_INCREMENT, a stray unsafe flag, a reappearing key cast or a missing
+      # SPDX header into a red build.
+      - name: Architecture invariants
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: docup_test
+        run: ./vendor/bin/pest --testsuite=Arch
+
+      # 🛑 §9.3.6 says `--abandoned=fail`, and until CI-13 this said
+      # `report` (CI-13): an abandoned dependency, which nobody will patch
+      # when its next advisory lands, was printed and passed, while the
+      # scheduled audit in `audit.yml` already used `fail`. Composer 2.10 and
+      # later also fail this step on a version flagged as malware, and refuse
+      # to install one: `config.policy` in composer.json states both rather
+      # than leaving them to Composer's defaults (SupplyChainPolicyTest).
+      - name: Dependency audit
+        run: composer audit --locked --abandoned=fail
+
+  # The suite, in four shards side by side, on the PHP floor. The steps
+  # before the suite are the baseline's; the suite is `--shard`, which runs
+  # every fourth test class from the n-th, so the four together run every
+  # test exactly once.
+  suite:
+    name: tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+
+    services:
+      mysql:
+        # SPEC 11.1: MySQL 8.4 LTS. 8.0 reached end of life in April 2026.
+        image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+        env:
+          MYSQL_ROOT_PASSWORD: docup-root
+          MYSQL_DATABASE: docup_test
+          MYSQL_USER: docup
+          MYSQL_PASSWORD: docup
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pdocup-root"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          # ADR 0007: the floor is 8.4.1. Dom\HTMLDocument is a language-level
+          # requirement of the section extractor and is absent in 8.3. The
+          # release gate runs 8.5, the PHP the images ship, as well.
+          php-version: '8.4'
+          # curl is explicit: the SPEC 8.3.9 egress client owns
+          # its own cURL handle rather than inheriting Guzzle's defaults, so
+          # ext-curl is a composer requirement and not an incidental.
+          extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
+          coverage: none
+          tools: composer:v2
+
+          # 🛑 The same upload limits the deployment images set, because CI runs
+          # the upload API tests and setup-php ships PHP's 2M/8M defaults. Left
+          # at the defaults, CI exercises the direct upload API against a PHP
+          # that would reject anything over 2 MB with a 413 the application
+          # never sees -- which is the exact defect SPEC 8.19.6 and
+          # HandoffHeaderParityTest exist to catch, running green in CI.
+          #
+          # This matches the environment to what the test asserts; it does not
+          # relax what is asserted. Lowering the cap or weakening the assertion
+          # would be routing around the gate (CLAUDE.md rule 4).
+          ini-values: upload_max_filesize=1G, post_max_size=1G, memory_limit=512M
+
+
+      # 🛑 This MUST precede `composer install`, and the order is not cosmetic.
+      # Laravel's post-autoload-dump script runs `artisan package:discover`,
+      # which BOOTS the application - and AppServiceProvider asserts the
+      # SPEC 8.1.4 origin separation at boot. With no .env there are no origins
+      # to separate, so the assertion throws and `composer install` exits 1.
+      # That is the guard working correctly; CI simply has to give it an
+      # environment before it runs. Do not move this below the install step.
+      # S2-11 (RM-174): .env.example ships the database passwords empty, and
+      # compose refuses to start without them. Every job fills in CI's own
+      # fixture values, the user phpunit.xml pins and the root password the
+      # service containers use. No installation inherits them.
+      - name: Provide an environment file before anything boots the app
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
+
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      # 🛑 The tests that render the login page need the Vite manifest, and
+      # /public/build/ is correctly gitignored - so it exists on a developer's
+      # machine and never in a fresh checkout. That asymmetry is why the suite
+      # passed locally and failed here with "Vite manifest not found".
+      #
+      # Building rather than stubbing the manifest out with withoutVite() is
+      # the deliberate choice: it keeps the tests rendering the real page, and
+      # it means a broken front-end build fails the gate instead of shipping.
+      # Nothing else in CI compiles the front end.
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Build the front end
+        run: |
+          npm ci
+          npm run build
+
+      - name: Prepare the application
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: docup_test
+        run: |
+          php artisan key:generate
+          php artisan migrate --force
+
+      # 🛑 SPEC 8.22.1: make the audit log append-only to the application.
+      #
+      # Runs the SAME scripts an operator applies, rather than a CI-only
+      # approximation — otherwise CI would test an unhardened schema and
+      # tests/Feature/AuditAppendOnlyTest.php would assert against a
+      # configuration no installation uses. The service container does not
+      # mount docker-entrypoint-initdb.d, so it is applied by hand here.
+      #
+      # The script is schema-agnostic, so this is the production file run
+      # verbatim against the schema the suite uses. An earlier version created
+      # an empty `docup` database to satisfy a hardcoded schema name and failed
+      # with "Table 'docup.audit_anchors' doesn't exist" — testing a script that
+      # is not the one operators run is worse than not testing it.
+      - name: Harden the audit log
+        env:
+          MYSQL_PWD: docup-root
+        run: |
+          mysql -h 127.0.0.1 -u root docup_test < deploy/mysql/init/10-audit-append-only.sql
+
+      # As the baseline's, with the shard: the reason is re-emitted as an
+      # annotation, which anyone can read without signing in.
+      - name: Tests
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: docup_test
+          NO_COLOR: '1'
+        run: |
+          set -o pipefail
+          if ./vendor/bin/pest --colors=never --shard=${{ matrix.shard }}/4 2>&1 | tee /tmp/tests.log; then
+            exit 0
+          fi
+          encoded="$(
+            tail -c 4000 /tmp/tests.log \
+              | sed -e 's/%/%25/g' -e 's/\r/%0D/g' \
+              | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n/%0A/g'
+          )"
+          echo "::error title=Test failures::${encoded}"
+          exit 1
+
+  # gate.yml's `thresholds`, byte for byte (FastChecksTest).
+  thresholds:
+    name: gate thresholds did not decrease
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: Compare every gate's scope against the base
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: php .github/scripts/gate-scope.php compare "$BASE" HEAD
+
+  # gate.yml's `dco`, byte for byte (FastChecksTest).
+  dco:
+    name: every commit is signed off
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check sign-off on each commit
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          # Trailers are read with git's own parser rather than a grep over the
+          # message. The first version of this check used
+          # `grep -iF "Signed-off-by: $author"`, which reported a FAILURE on a
+          # correctly signed commit and aborted outright on one shell - an
+          # interpolated fixed-string pattern is the wrong tool for comparing
+          # two identities. git knows what a trailer is; grep does not.
+          lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+          # 🛑 CI-17: a commit's subject, author and trailers are written by
+          # whoever opened the pull request, and the runner reads any output
+          # line that starts with `::`, after leading spaces, as a workflow
+          # command. A trailer value is a line of its own, and the runner also
+          # ends a line at a bare carriage return, so a crafted value could emit
+          # its own `::error` or `::stop-commands::`. Every such value is put on
+          # one line first, with the encoding the test-failure annotation above
+          # uses: `%` first, or the others are encoded twice. SignOffCheckTest
+          # runs this script against hostile values.
+          oneline() {
+            printf '%s' "$1" \
+              | sed -e 's/%/%25/g' -e 's/\r/%0D/g' \
+              | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n/%0A/g'
+          }
+
+          failed=0
+          while read -r sha; do
+            [ -n "$sha" ] || continue
+            author="$(git show -s --format='%an <%ae>' "$sha")"
+            subject="$(oneline "$(git show -s --format='%s' "$sha")")"
+            trailers="$(git show -s --format='%(trailers:key=Signed-off-by,valueonly=true)' "$sha")"
+
+            if [ -z "${trailers//[[:space:]]/}" ]; then
+              echo "::error::missing Signed-off-by: $sha ($subject)"
+              echo "          fix with: git rebase --signoff ${BASE}"
+              failed=1
+              continue
+            fi
+
+            # The sign-off must match the commit author. A sign-off in someone
+            # else's name is not an attestation, and it is the one failure mode
+            # that a check for the header alone waves through.
+            want="$(lower "$author")"
+            matched=0
+            while IFS= read -r value; do
+              [ -n "$value" ] || continue
+              if [ "$(lower "$value")" = "$want" ]; then
+                matched=1
+              fi
+            done <<< "$trailers"
+
+            if [ "$matched" -eq 0 ]; then
+              echo "::error::sign-off does not match the author of $sha ($subject)"
+              echo "          author:    $(oneline "$author")"
+              echo "          signed by: $(oneline "$trailers")"
+              failed=1
+            fi
+          done <<< "$(git rev-list --no-merges "${BASE}..${HEAD}")"
+
+          if [ "$failed" -eq 0 ]; then
+            echo "all commits signed off (DCO, §15.6)"
+          fi
+          exit "$failed"
+
+  # gate.yml's `data-classification`, byte for byte (FastChecksTest).
+  data-classification:
+    name: every column is classified
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      mysql:
+        image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+        env:
+          MYSQL_ROOT_PASSWORD: docup-root
+          MYSQL_DATABASE: docup_test
+          MYSQL_USER: docup
+          MYSQL_PASSWORD: docup
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pdocup-root"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          # curl is explicit: the SPEC 8.3.9 egress client owns
+          # its own cURL handle rather than inheriting Guzzle's defaults, so
+          # ext-curl is a composer requirement and not an incidental.
+          extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
+          coverage: none
+          tools: composer:v2
+
+
+      # Before composer install, for the reason given in the baseline job:
+      # post-autoload-dump boots the application and the SPEC 8.1.4 assertion
+      # needs origins to exist.
+      - name: Provide an environment file before anything boots the app
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
+
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Migrate and check column coverage
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: docup_test
+        run: |
+          php artisan key:generate
+          php artisan migrate --force
+          php artisan docup:classify --check
+
+  # gate.yml's `asvs`, byte for byte (FastChecksTest).
+  asvs:
+    name: the ASVS matrix is complete and every citation resolves
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
+          coverage: none
+          tools: composer:v2
+
+      - name: Provide an environment file before anything boots the app
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
+
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Every targeted requirement maps to evidence
+        run: |
+          php artisan key:generate
+          php artisan docup:asvs --check
+
+      # The command's own assertions, plus the ones a checker cannot make about
+      # itself: that the target set is still §9.3.1's, that the standard's prose
+      # has not been copied into the repository, and that the compensating
+      # controls still state what they do NOT cover.
+      - name: The matrix test
+        run: ./vendor/bin/pest tests/Feature/Assurance/AsvsMatrixTest.php
+
+      # 🛑 Published, which is half the exit criterion. The page is generated
+      # from the matrix rather than written beside it, so the two cannot
+      # disagree — and this step proves the generator still runs, which a
+      # published page going stale would not.
+      - name: The published page regenerates from the matrix
+        run: |
+          php artisan docup:asvs --json > /tmp/asvs.json
+          test -s /tmp/asvs.json
+          ./vendor/bin/pest tests/Feature/Docs/AssurancePageTest.php
+
+  # gate.yml's `corpus`, byte for byte (FastChecksTest).
+  corpus:
+    name: the abuse corpus still defends what it claims
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      mysql:
+        image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+        env:
+          MYSQL_ROOT_PASSWORD: docup-root
+          MYSQL_DATABASE: docup_test
+          MYSQL_USER: docup
+          MYSQL_PASSWORD: docup
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pdocup-root"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+
+      valkey:
+        image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd="valkey-cli ping"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
+          coverage: none
+          tools: composer:v2
+
+          # 🛑 The archive cap, as in the baseline job. The corpus drivers
+          # include HandoffHeaderParityTest, which asserts PHP's own upload
+          # ceiling meets the 1 GB the upload API documents (§8.19.6). Under
+          # PHP's 2M default the API rejects anything over 2 MB with a 413 the
+          # application never sees. setup-php ships those same defaults, so a
+          # job that omits this line fails that test on its own environment
+          # rather than on the product.
+          ini-values: upload_max_filesize=1G, post_max_size=1G, memory_limit=512M
+
+      - name: Provide an environment file before anything boots the app
+        run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
+
+      - name: Install dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Run every test that defends a corpus case
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: docup_test
+          REDIS_HOST: 127.0.0.1
+        run: |
+          set -euo pipefail
+          php artisan key:generate
+          php artisan migrate --force
+
+          # §8.22.1's append-only triggers, which `migrate --force` does not
+          # install. Applied for the same reason the baseline job applies
+          # them: a corpus case about the audit log cannot pass against an
+          # unhardened database.
+          mysql -h 127.0.0.1 -u root -pdocup-root docup_test \
+            < deploy/mysql/init/10-audit-append-only.sql
+
+          mapfile -t drivers < <(
+            grep -rl 'AbuseCorpus' tests --include='*.php' \
+              | grep -v '^tests/Support/' \
+              | sort
+          )
+
+          echo "::notice::${#drivers[@]} test files defend abuse-corpus cases"
+          printf '  %s\n' "${drivers[@]}"
+
+          # 🛑 A floor on the driver count, because the list is computed: a
+          # change that stopped the files matching would produce an empty
+          # list, and `pest` with no arguments runs the whole suite and
+          # passes. A gate whose failure mode is "silently measured nothing"
+          # is worse than no gate.
+          # The floor is committed configuration (Q-03), so the
+          # `thresholds` job fails when it is lowered.
+          #
+          # `$app` is PHP's, so the single quotes that keep it from the shell
+          # are the point; ShellCheck cannot tell PHP from a forgotten double
+          # quote (SC2016, CI-12).
+          # shellcheck disable=SC2016
+          floor="$(
+            php -r 'require "vendor/autoload.php";
+              $app = require "bootstrap/app.php";
+              $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+              echo (int) config("docup.gates.security_critical.corpus_min_drivers");'
+          )"
+
+          if [ -z "$floor" ] || [ "$floor" -lt 1 ]; then
+            echo "::error::could not read docup.gates.security_critical.corpus_min_drivers"
+            exit 1
+          fi
+
+          if [ "${#drivers[@]}" -lt "$floor" ]; then
+            echo "::error::only ${#drivers[@]} corpus drivers found, under the floor of ${floor}"
+            exit 1
+          fi
+
+          ./vendor/bin/pest --colors=never "${drivers[@]}"
+
+  # gate.yml's `install`, byte for byte (FastChecksTest).
+  install:
+    name: the README, word for word, on a clean machine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # What a release publishes, made here because this commit has published
+      # nothing. Outside the clock below, where an operator's pull is not
+      # measured either: that time is their network's.
+      - name: Build the images, as a release does
+        run: |
+          set -euo pipefail
+          cp .env.example .env
+          DB_PASSWORD=unused DB_ROOT_PASSWORD=unused \
+            docker compose -f compose.yaml -f compose.builds.yaml build
+          docker compose -f compose.images.yaml build
+          rm .env
+
+      - name: Follow the README, and sign in, inside fifteen minutes
+        run: python3 .github/scripts/follow-readme.py 15
+
+      # 🛑 SPEC 8.1.7 (RM-303): what the README installs cannot control Docker.
+      # Read from every container there is, by what is mounted into it, so a
+      # socket under another name or another path is seen too.
+      - name: Nothing in a default installation holds Docker's socket
+        run: |
+          set -euo pipefail
+          mapfile -t containers < <(docker compose ps -aq)
+          [ "${#containers[@]}" -ge 6 ] || { echo "::error::not every service is there"; exit 1; }
+          mounts="$(docker inspect --format '{{.Name}}{{range .Mounts}} {{.Source}}{{end}} {{.HostConfig.Privileged}}' "${containers[@]}")"
+          echo "$mounts"
+          if grep -E 'docker\.sock|containerd\.sock| /(var/)?run( |$)| true$' <<< "$mounts"; then
+            echo "::error::a container can control Docker, and nobody turned building on"
+            exit 1
+          fi
+
+      # The manual's commands, word for word: BuildingIsOffByDefaultTest holds
+      # the two together.
+      - name: Turn building on, as the operator guide says
+        run: |
+          set -euo pipefail
+          echo 'COMPOSE_FILE=compose.yaml:compose.builds.yaml' >> .env
+          docker compose -f compose.images.yaml create
+          docker compose up -d
+
+      # 🛑 The promises compose.yaml makes about its containers, read from the
+      # running ones and not from the file. Each refusal is an `if`, because
+      # `set -e` ignores a failure that `!` turned round.
+      - name: The application can change neither its code nor another's
+        run: |
+          set -euo pipefail
+          for service in app worker scheduler; do
+            docker compose exec -T "$service" sh -eu -c '
+              test "$(id -u)" = 33
+              grep -qx "CapEff:	0000000000000000" /proc/1/status
+              grep -qx "NoNewPrivs:	1" /proc/1/status
+              if test -e /app/.env; then exit 1; fi
+              if touch /app/app/planted 2> /dev/null; then exit 1; fi
+              if touch /usr/local/bin/planted 2> /dev/null; then exit 1; fi
+            ' || { echo "::error::${service} can do something compose.yaml says it cannot"; exit 1; }
+          done
+
+          docker compose exec -T runner sh -eu -c '
+            if test -e /app/.env; then exit 1; fi
+            if touch /app/app/planted 2> /dev/null; then exit 1; fi
+            if env | cut -d= -f1 | grep -E "^(DB_|APP_KEY|DOCUP_AUDIT_KEY|REDIS_)"; then exit 1; fi
+          ' || { echo "::error::the runner holds a credential, or code somebody can change"; exit 1; }
+
+      # 🛑 SPEC 11.2 (RM-288), over every service there is, so
+      # one added later is held to it. The runner is the one exception, and
+      # SPEC §19 (48) says why: it holds the Docker socket, which is root on
+      # the host whatever its own user is.
+      - name: No service but the runner runs as root
+        run: |
+          set -euo pipefail
+          services="$(docker compose ps --services)"
+          [ "$(wc -l <<< "$services")" -ge 7 ] || { echo "::error::not every service is running: ${services}"; exit 1; }
+          failed=0
+          for service in $services; do
+            shell="$(docker compose exec -T "$service" id -u < /dev/null | tr -d '\r')"
+            first="$(docker compose exec -T "$service" awk '/^Uid/{print $2}' /proc/1/status < /dev/null | tr -d '\r')"
+            echo "${service}: first process ${first}, a shell ${shell}"
+            if [ "$service" != runner ] && { [ "$shell" = 0 ] || [ "$first" = 0 ]; }; then
+              echo "::error::${service} runs as root"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      # The runner starts only once its sandbox has passed the self-test of
+      # SPEC 8.5.12, so a healthy one proves the build images are here (RM-283).
+      - name: Every service is healthy, and nothing private is served
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 30); do
+            sick="$(docker compose ps --format '{{.Service}} {{.Health}}' | awk '$2 != "healthy"')"
+            [ -z "$sick" ] && break
+            sleep 5
+          done
+          if [ -n "$sick" ]; then
+            echo "::error::not healthy: ${sick}"
+            exit 1
+          fi
+          docker compose logs runner | grep -q 'sandbox isolation self-test passed'
+          docker compose run --rm --no-deps containment
+
+      - name: Logs, on failure
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 150

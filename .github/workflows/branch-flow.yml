@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# 🛑 Gitflow, as a check every pull request passes (RM-374; SPEC 15.6, as
+# amended). A ruleset can protect a branch, but it cannot say where a pull
+# request into it may come from, so this does:
+#
+#   into main          release/MAJOR.MINOR.PATCH only
+#   into development   feature/*, project/*, bugfix/*, a finished
+#                      release/MAJOR.MINOR.PATCH, main (to bring a release's
+#                      fixes back) and Dependabot's branches
+#   into release/*     bugfix/* only: a release takes fixes, not features
+#   into project/*     feature/*, and development to keep it up to date
+#
+# and nothing into any other branch. The release gate runs only on pull
+# requests into `main` (gate.yml), so a feature pull request aimed at `main`
+# would otherwise skip the fast tier and wait on a thirty-minute gate meant
+# for a release.
+#
+# No `paths:` filter and no branch filter, so it reports on every pull request
+# and every ruleset can require it. BranchFlowTest runs the step below as the
+# runner runs it, over every allowed and refused pair.
+
+name: branch flow
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  flow:
+    name: branch flow
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The names are the pull request's, so they reach the script through
+      # the environment and are never expanded into it (CI-09's rule). A git
+      # ref name cannot hold `:`, so neither can spell a workflow command, and
+      # `%` is escaped anyway, as the sign-off check does.
+      - name: The pull request goes where Gitflow sends it
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+          shown() { printf '%s' "$1" | sed -e 's/%/%25/g' -e 's/\r/%0D/g'; }
+          version='[0-9]+\.[0-9]+\.[0-9]+'
+          work='[A-Za-z0-9][A-Za-z0-9._-]*'
+          allowed=''
+          rule=''
+          if [ "$BASE" = main ]; then
+            allowed="^release/${version}\$"
+            rule='only a release/MAJOR.MINOR.PATCH branch merges into main'
+          elif [ "$BASE" = development ]; then
+            allowed="^((feature|project|bugfix)/${work}|release/${version}|main|dependabot/.+)\$"
+            rule='development takes feature/, project/ and bugfix/ branches, a finished release/ branch, main, and Dependabot'
+          elif [[ "$BASE" =~ ^release/${version}$ ]]; then
+            allowed="^bugfix/${work}\$"
+            rule='a release branch takes bugfix/ branches only'
+          elif [[ "$BASE" =~ ^project/${work}$ ]]; then
+            allowed="^(feature/${work}|development)\$"
+            rule='a project branch takes feature/ branches, and development to keep it up to date'
+          fi
+          if [ -z "$allowed" ]; then
+            echo "::error::nothing merges into $(shown "$BASE"): pull requests go into development, a project/ or release/ branch, or main from a release branch (CONTRIBUTING.md, Branches)"
+            exit 1
+          fi
+          if [[ ! "$HEAD" =~ $allowed ]]; then
+            echo "::error::$(shown "$HEAD") cannot merge into $(shown "$BASE"): ${rule} (CONTRIBUTING.md, Branches)"
+            exit 1
+          fi
+          echo "$(shown "$HEAD") into $(shown "$BASE"): ${rule}"

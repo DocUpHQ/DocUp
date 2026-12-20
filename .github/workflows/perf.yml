@@ -23,8 +23,8 @@
 #
 # Not on every push. Seeding half a million sections and timing them takes
 # tens of minutes, and SPEC 9.4 keeps that class of check off the
-# per-change path. It runs weekly, on demand, and on a pull request that
-# changes code on the measured paths.
+# per-change path. It runs weekly, on demand, and on the release pull
+# request into `main` (RM-374).
 name: perf
 
 on:
@@ -34,18 +34,13 @@ on:
     - cron: '41 4 * * 3'
   workflow_dispatch:
 
-  # 🛑 Path-filtered, so this can never be a required status check (the same
-  # reason scanners.yml gives).
+  # 🛑 The release pull request into `main`, whatever it changes (RM-374;
+  # SPEC 9.4 and 15.6, as amended). A budget is a promise about what ships,
+  # and in Gitflow only a release reaches `main`. Until RM-374 this ran on a
+  # pull request that touched the measured paths, which was most feature
+  # pull requests, since every migration was one of them.
   pull_request:
-    paths:
-      - app/Serving/**
-      - app/Access/**
-      - app/Search/**
-      - app/Console/Commands/PerfMeasureCommand.php
-      - app/Console/Commands/PerfSeedCommand.php
-      - database/migrations/**
-      - .github/scripts/perf-judge.php
-      - .github/workflows/perf.yml
+    branches: [main]
 
 permissions:
   contents: read

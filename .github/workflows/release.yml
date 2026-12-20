@@ -291,7 +291,7 @@ jobs:
           REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          release_tag='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
+          release_tag='^v[0-9]+\.[0-9]+\.[0-9]+$'
           if [[ ! "$REQUESTED" =~ $release_tag ]]; then
             echo "::error::the requested ref is not a release tag of the form vMAJOR.MINOR.PATCH; refusing to build"
             exit 1
@@ -318,15 +318,25 @@ jobs:
       # `main` changes only through a reviewed pull request.
       #
       # `verify-tag` refuses a lightweight tag, which has no signature to check.
+      #
+      # 🛑 And the tagged commit is on `main` (RM-374). In Gitflow `main` is
+      # production and a release is a tag on it (SPEC 15.6, as amended), so a
+      # tag on a release, feature or bugfix branch builds nothing. The fetch
+      # unshallows, because the checkout above fetched one commit and the
+      # ancestry check needs the history between the two.
       - name: The tag is signed by an allowed key
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          git fetch --no-tags --force origin "+refs/tags/${TAG}:refs/tags/${TAG}" "+refs/heads/main:refs/remotes/origin/main"
+          git fetch --unshallow --no-tags --force origin "+refs/tags/${TAG}:refs/tags/${TAG}" "+refs/heads/main:refs/remotes/origin/main"
           signers="${RUNNER_TEMP}/allowed_signers"
           git show refs/remotes/origin/main:.github/allowed_signers > "$signers"
           git -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$signers" verify-tag "refs/tags/${TAG}"
+          if ! git merge-base --is-ancestor "refs/tags/${TAG}^{commit}" refs/remotes/origin/main; then
+            echo "::error::the tag is not on main: a release is a tag on main, merged there from a release branch (SPEC 15.6)"
+            exit 1
+          fi
 
       # 🛑 First, before any dependency's code runs in this job. The archive is
       # what an operator builds from and what the attestations are about, so
