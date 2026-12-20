@@ -31,6 +31,11 @@ const output = join(root, 'public', 'build', 'openapi')
 /** Each renderer: its package, and the files the loader needs from it. */
 export const RENDERERS = {
   redoc: { package: 'redoc', script: 'bundles/redoc.standalone.js', style: null },
+  swagger_ui: {
+    package: 'swagger-ui-dist',
+    script: 'swagger-ui-bundle.js',
+    style: 'swagger-ui.css',
+  },
 }
 
 function contentName(path, extension) {

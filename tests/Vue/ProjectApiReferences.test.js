@@ -24,6 +24,8 @@ const petstore = {
   versions: ['latest', 'v1'],
   renderer: null,
   effective_renderer: 'redoc',
+  try_it_out_origins: [],
+  servers: ['https://api.example.com'],
 }
 
 /*
@@ -94,6 +96,26 @@ describe('Projects/ApiReferences', () => {
     expect(router.put).toHaveBeenCalledWith(
       `/o/acme/projects/guide/api-references/${petstore.component}/petstore`,
       { renderer: null },
+      expect.anything(),
+    )
+  })
+
+  // SPEC 8.23.7: the document's servers are suggestions, never applied by themselves.
+  it('offers the document servers for Try it out, and saves only what is in the box', async () => {
+    view = await render()
+
+    const row = view.el.querySelector('[data-reference-row="petstore"]')
+    const form = row.querySelector('[data-testid="try-it-out"]')
+    expect(form.querySelector('textarea').value).toBe('')
+
+    form.querySelector('[data-testid="suggestion"]').click()
+    await settle()
+    expect(form.querySelector('textarea').value).toBe('https://api.example.com')
+
+    form.dispatchEvent(new Event('submit'))
+    expect(router.put).toHaveBeenCalledWith(
+      `/o/acme/projects/guide/api-references/${petstore.component}/petstore/try-it-out`,
+      { origins: ['https://api.example.com'] },
       expect.anything(),
     )
   })

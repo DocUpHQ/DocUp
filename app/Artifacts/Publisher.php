@@ -977,6 +977,7 @@ final class Publisher
                     'bundle_bytes' => $reference->bytes(),
                     'advisory_findings' => $reference->findings === [] ? null : $reference->findings,
                     'nav_json' => $reference->nav === [] ? null : $reference->nav,
+                    'servers' => $reference->servers === [] ? null : $reference->servers,
                 ])->save();
             }
 

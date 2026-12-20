@@ -184,6 +184,39 @@ final class ApiReferenceSettingsTest extends TestCase
         $this->assertSame('redoc', $this->resolved());
     }
 
+    /** §8.23.7 through API v3 and the CLI: validated, and the installation's own origins refused. */
+    public function test_try_it_out_is_set_through_the_api_and_the_cli(): void
+    {
+        $path = '/api/v3/projects/'.$this->project->slug.'/api-references/'.$this->component.'/petstore/try-it-out';
+
+        $this->withToken($this->token([Capability::ProjectUpdate]))
+            ->putJson($path, ['origins' => ['https://api.example.com']])
+            ->assertOk()
+            ->assertJsonPath('data.references.0.try_it_out_origins', ['https://api.example.com']);
+
+        $dashboard = config('docup.origins.app');
+        $this->assertIsString($dashboard);
+
+        $this->withToken($this->token([Capability::ProjectUpdate]))
+            ->putJson($path, ['origins' => ['https://'.$dashboard]])
+            ->assertStatus(422)
+            ->assertJsonPath('error', 'invalid_origins');
+
+        $this->withToken($this->token([Capability::ProjectView]))
+            ->putJson($path, ['origins' => []])
+            ->assertForbidden();
+
+        $key = (string) DB::table('components')->where('id', Uuid::toBytes($this->component))->value('key');
+        $this->renderer([
+            'project' => $this->organisation->slug.'/'.$this->project->slug,
+            '--reference' => $key.'/petstore',
+            '--try-it-out' => '',
+            '--as' => (string) $this->administrator->email,
+        ])->assertSuccessful();
+
+        $this->assertSame([], app(ApiReferenceSettings::class)->resolve($this->project->id, Uuid::toBytes($this->component), 'petstore')['try_it_out_origins']);
+    }
+
     /** The same setting from the host, through the same service and audit row. */
     public function test_the_cli_lists_and_sets_the_renderer(): void
     {

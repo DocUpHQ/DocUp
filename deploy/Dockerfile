@@ -380,6 +380,10 @@ FROM node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed
 WORKDIR /app
 
 COPY .npmrc package.json package-lock.json ./
+# Swagger UI depends on @scarf/scarf, whose install script reports the
+# install to Scarf. package.json's scarfSettings already turns it off; this
+# says so to the script directly as well (SPEC 8.23.5's "no third party").
+ENV SCARF_ANALYTICS=false
 RUN npm ci --no-audit --no-fund
 
 # Tailwind reads class names out of the templates, so it needs `resources`
