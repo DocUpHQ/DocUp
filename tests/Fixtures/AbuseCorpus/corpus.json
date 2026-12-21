@@ -4296,6 +4296,60 @@
       "input": "a POST to /mcp/<organisation> with Origin: https://evil.example.test, outside the installation's MCP origin allowlist",
       "expect": "mcp.origin_refused",
       "note": "RM-357. DNS rebinding and drive-by pages: a foreign Origin is refused with 403 before anything about the organisation is read, and an allowlisted one gets CORS naming it alone."
+    },
+    {
+      "id": "mcp-004",
+      "category": "mcp",
+      "subject": "cross-org-token",
+      "defends": "8.24.10",
+      "input": "a reader token with the mcp audience, issued for a project of organisation A, presented at organisation B's MCP endpoint",
+      "expect": "invalid_token",
+      "note": "RM-358. A token is bound to one endpoint: only this organisation's tokens are candidates, so another organisation's is answered as any unknown token."
+    },
+    {
+      "id": "mcp-005",
+      "category": "mcp",
+      "subject": "unexposed-project-probe",
+      "defends": "8.24.7",
+      "input": "search, fetch, list_versions and get_outline naming a hidden project, a project the reader may not read and a project that does not exist",
+      "expect": "-32602",
+      "note": "RM-358. One not-found from one code path: the three answers are byte-identical, so exposure and existence are not oracles."
+    },
+    {
+      "id": "mcp-006",
+      "category": "mcp",
+      "subject": "path-rule-snippet",
+      "defends": "8.24.7",
+      "input": "a search matching only a page under /internal, which a path rule withholds from the reader, and a fetch of that page",
+      "expect": "-32602",
+      "note": "RM-358. Each hit is decided at its path before results are cut, so the page is in no snippet, outline or fetch."
+    },
+    {
+      "id": "mcp-007",
+      "category": "mcp",
+      "subject": "cursor-replay",
+      "defends": "8.24.5",
+      "input": "a fetch cursor replayed with another page's id, and a forged cursor",
+      "expect": "-32602",
+      "note": "RM-358. Cursors are HMACs over the organisation, principal, purpose, query digest and offset; anything else is an invalid cursor."
+    },
+    {
+      "id": "mcp-008",
+      "category": "mcp",
+      "subject": "fetch-foreign-url",
+      "defends": "8.24.5",
+      "input": "fetch of a URL on another host, the cloud metadata address, a file: URL and another organisation's docup:// URI",
+      "expect": "-32602",
+      "note": "RM-358. A URL is only matched against the hosts this organisation's exposed projects are canonically served on; nothing is fetched."
+    },
+    {
+      "id": "mcp-009",
+      "category": "mcp",
+      "subject": "deprovisioned-reader",
+      "defends": "8.24.8",
+      "input": "a reader token with the mcp audience used once, then revoked, then used again",
+      "expect": "invalid_token",
+      "note": "RM-358. There is no positive cache (SPEC 10.8 agent_grant): the revoked token is refused on the next request."
     }
   ]
 }

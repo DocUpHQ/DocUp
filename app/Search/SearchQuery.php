@@ -219,4 +219,76 @@ final readonly class SearchQuery
             $this->engine->driver(),
         );
     }
+
+    /**
+     * §8.24.5's agent search: one query over several projects' canonical
+     * mounts, for one reader, answered with the same pipeline as
+     * {@see self::forMount()} — the §8.12.21 gate, the engine, the per-hit
+     * decision (§8.12.9) and the one refill.
+     *
+     * One engine query rather than one per project, because §9.2's MCP
+     * search budget is the search budget plus 20 ms and a query per project
+     * would multiply the FULLTEXT predicate's cost (§18.4) by their number.
+     * The query's own `project:` and `collection:` scopes are ignored: the
+     * caller has already decided which mounts an agent may search, and a
+     * scope in the text must not reach past that.
+     *
+     * @param  list<SnapshotMount>  $mounts  the projects in scope, already exposed (§8.24.1)
+     * @param  string|null  $version  one version's slug, applied to every mount
+     */
+    public function forMounts(
+        string $queryString,
+        array $mounts,
+        ?ReaderContext $reader,
+        int $limit = self::DEFAULT_LIMIT,
+        ?string $version = null,
+    ): SearchOutcome {
+        $limit = max(1, min(self::MAX_LIMIT, $limit));
+        $query = $this->parser->parse($queryString);
+
+        if ($query->isEmpty() || $mounts === []) {
+            return new SearchOutcome([], SearchState::EmptyQuery, $this->engine->driver());
+        }
+
+        $requests = $version === null ? [] : [new ScopeRequest(ScopeKind::Project, '', $version)];
+        $scope = $this->scopes->forMounts($mounts, $reader, $requests);
+
+        if ($scope->gateClosed && $scope->isEmpty()) {
+            return new SearchOutcome([], SearchState::GenerationStale, $this->engine->driver());
+        }
+
+        if ($scope->isEmpty()) {
+            return new SearchOutcome([], SearchState::NotAuthorised, $this->engine->driver());
+        }
+
+        if (! $this->engine->isReachable()) {
+            return new SearchOutcome([], SearchState::EngineUnavailable, $this->engine->driver());
+        }
+
+        try {
+            $hits = $this->engine->search($query, $scope, $limit);
+        } catch (SearchRefused) {
+            return new SearchOutcome([], SearchState::EngineUnavailable, $this->engine->driver());
+        }
+
+        $candidates = $this->urls->candidates($hits, $scope);
+        $readable = $this->scopes->readable($candidates, $reader);
+
+        // The one wider fetch, for the reason forMount() gives.
+        if (count($readable) < $limit && count($readable) < count($candidates) && count($hits) >= $limit) {
+            try {
+                $wider = $this->engine->search($query, $scope, self::REFILL_LIMIT);
+                $candidates = $this->urls->candidates($wider, $scope);
+                $readable = $this->scopes->readable($candidates, $reader);
+            } catch (SearchRefused) {
+                // The first, decided answer stands.
+            }
+        }
+
+        return new SearchOutcome(
+            $this->urls->resultsFor($readable, $limit, $query),
+            SearchState::Answered,
+            $this->engine->driver(),
+        );
+    }
 }

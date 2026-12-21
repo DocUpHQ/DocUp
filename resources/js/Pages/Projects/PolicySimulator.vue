@@ -319,6 +319,20 @@ function ask() {
 
             <dt>{{ t.publicly_cacheable }}</dt>
             <dd>{{ answer.decision.publicly_cacheable ? t.yes : t.no }}</dd>
+
+            <!-- SPEC 8.24.7: exposure first, then the decision, for an agent
+                 acting as this identity. -->
+            <template v-if="answer.agent">
+              <dt>{{ t.as_an_agent }}</dt>
+              <dd data-testid="as-an-agent">
+                {{
+                  fill(t['agent_' + answer.agent.state], {
+                    organisation: answer.agent.organisation_access,
+                    project: answer.agent.project_exposure,
+                  })
+                }}
+              </dd>
+            </template>
           </dl>
 
           <dl

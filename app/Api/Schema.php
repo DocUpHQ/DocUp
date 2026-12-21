@@ -562,6 +562,7 @@ final class Schema
          * audit trail is where it persists (§8.22.5).
          */
         'policySimulation' => [
+            'agent' => 'array',
             'summary' => 'string',
             'resolved' => 'boolean',
             'route_rule' => 'string',
