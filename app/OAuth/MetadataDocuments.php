@@ -57,9 +57,11 @@ final readonly class MetadataDocuments
      *                    here cannot be fetched again, so that it retries
      *                    instead of discarding its grant
      */
-    public function find(string $url): ?OAuthClient
+    public function find(string $clientId): ?OAuthClient
     {
-        if (! ClientIdentifier::isMetadataUrl($url)) {
+        $url = ClientIdentifier::metadataUrl($clientId);
+
+        if ($url === null) {
             return null;
         }
 

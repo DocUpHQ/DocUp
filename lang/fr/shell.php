@@ -35,6 +35,7 @@ return [
     'installation' => 'Installation',
     'organisations' => 'Organisations',
     'health' => 'État de santé',
+    'mcp' => 'Agents d’IA',
     'audit_export' => 'Export du journal d’audit',
     'account_menu' => 'Menu du compte',
     'account' => 'Votre compte',

@@ -60,7 +60,7 @@ final readonly class RegisteredClients
         }
 
         $id = Uuid::toBytes(Uuid::v7());
-        $clientId = self::PREFIX.bin2hex(random_bytes(12));
+        $clientId = self::PREFIX.bin2hex(random_bytes(16));
         $secret = $confidential ? SecretToken::generate('docup_ocs') : null;
 
         DB::transaction(function () use ($organisation, $name, $redirects, $id, $clientId, $secret, $actorId): void {

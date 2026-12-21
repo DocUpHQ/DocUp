@@ -126,6 +126,7 @@ final class ClientIdMetadataDocumentTest extends TestCase
         yield 'dot segments' => ['https://agent.example.test/a/../client.json'];
         yield 'encoded dot segments' => ['https://agent.example.test/a/%2e%2e/client.json'];
         yield 'upper-case host' => ['https://AGENT.example.test/client.json'];
+        yield 'markup in the host' => ['https://<b>agent</b>.example.test/client.json'];
         yield 'a backslash' => ['https://agent.example.test\\@evil.example/client.json'];
     }
 

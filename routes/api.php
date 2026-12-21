@@ -7,6 +7,10 @@ declare(strict_types=1);
 
 use App\Auth\Capability;
 use App\Http\Controllers\Api\AgentAccessController;
+use App\Http\Controllers\Api\AgentApprovalsController;
+use App\Http\Controllers\Api\AgentClientPolicyController;
+use App\Http\Controllers\Api\AgentClientsController;
+use App\Http\Controllers\Api\AgentConnectionsController;
 use App\Http\Controllers\Api\AgentExposureController;
 use App\Http\Controllers\Api\AiCrawlerPolicyController;
 use App\Http\Controllers\Api\ApiReferenceRendererController;
@@ -238,6 +242,44 @@ Route::prefix('api/v3')
         Route::put('organisation/agent-access', [AgentAccessController::class, 'update'])
             ->middleware('token.can:'.Capability::OrganisationUpdate->value)
             ->name('api.v3.organisation.agent-access.update');
+
+        // §8.24.11 and §8.24.13: AI applications and what is connected, as the dashboard has them.
+        // 🛑 Who has connected what is for whoever may change it, not for every member.
+        Route::get('organisation/agent-client-policy', [AgentClientPolicyController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.agent-client-policy');
+
+        Route::put('organisation/agent-client-policy', [AgentClientPolicyController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-client-policy.update');
+
+        Route::get('organisation/agent-clients', [AgentClientsController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.agent-clients.index');
+
+        Route::post('organisation/agent-clients', [AgentClientsController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-clients.store');
+
+        Route::delete('organisation/agent-clients/{client}', [AgentClientsController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-clients.destroy');
+
+        Route::get('organisation/agent-approvals', [AgentApprovalsController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-approvals.index');
+
+        Route::put('organisation/agent-approvals/{approval}', [AgentApprovalsController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-approvals.update');
+
+        Route::get('organisation/agent-connections', [AgentConnectionsController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-connections.index');
+
+        Route::delete('organisation/agent-connections/{connection}', [AgentConnectionsController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-connections.destroy');
 
         Route::get('projects', [ProjectController::class, 'index'])
             ->middleware('token.can:'.Capability::OrganisationView->value)

@@ -177,11 +177,11 @@ final readonly class Grants
         $ended = 0;
 
         foreach ($live()->distinct()->pluck('client') as $client) {
-            if (! $covers((string) $client)) {
+            if (! is_string($client) || ! $covers($client)) {
                 continue;
             }
 
-            foreach ($live()->where('client_hash', hash('sha256', (string) $client, true))->get(['id', 'organisation_id']) as $grant) {
+            foreach ($live()->where('client_hash', hash('sha256', $client, true))->get(['id', 'organisation_id']) as $grant) {
                 $ended += $this->revoke((string) $grant->id, (string) $grant->organisation_id, $reason, $actorId) ? 1 : 0;
             }
         }

@@ -183,6 +183,12 @@ const PAGES = {
   'Auth/TwoFactorChallenge': { installationName: 'DocUp', t },
   'Auth/TwoFactorEnrol': { required: true, t },
   'Dashboard/Home': { organisations: [organisation], can_export_audit: true, t },
+  'Installation/Mcp': {
+    settings: { enabled: true, anonymous: false, origins: ['https://app.example.com'] },
+    blocks: [{ id: 'b1', kind: 'host', value: 'agent.example.com', created_at: null }],
+    status: 'saved',
+    t: tWith({ statuses: { saved: 'Saved.' }, kinds: { host: 'A host', client: 'One' } }),
+  },
   'Installation/Health': {
     t,
     checks: [
@@ -327,6 +333,17 @@ const PAGES = {
   'Account/Show': {
     account: { name: 'Ada Lovelace', email: 'ada@example.test' },
     two_factor: false,
+    agents: [
+      {
+        id: 'a1',
+        client: 'Example Agent',
+        host: 'agent.example.com',
+        organisation: 'Acme',
+        granted_at: '2026-12-21 09:00:00.000',
+        last_used_at: null,
+        expires_at: '2027-01-20 09:00:00.000',
+      },
+    ],
     t,
   },
   'Organisations/Overview': {
@@ -942,7 +959,45 @@ const PAGES = {
     },
   },
   'Organisations/Agents': {
-    t: tWith({ choices: { off: 'None', opt_in: 'Only exposed', opt_out: 'All but hidden' } }),
+    t: tWith({
+      choices: { off: 'None', opt_in: 'Only exposed', opt_out: 'All but hidden' },
+      policies: { approved: 'Only approved', any: 'Any' },
+      states: { pending: 'Waiting', approved: 'Approved', refused: 'Refused' },
+      statuses: { registered: 'Registered.' },
+    }),
+    policy: { client_policy: 'approved', grant_days: 30, grant_days_max: 90 },
+    approvals: ['pending', 'approved', 'refused'].map((state) => ({
+      id: state,
+      client_id: `https://${state}.example.com/client.json`,
+      host: `${state}.example.com`,
+      name: `Agent ${state}`,
+      state,
+      requested_at: '2026-12-21 09:00:00.000',
+      decided_at: null,
+    })),
+    connections: [
+      {
+        id: 'c1',
+        client: 'Example Agent',
+        host: 'agent.example.com',
+        reader: 'Ada Lovelace',
+        binding: 'Acme SSO',
+        granted_at: '2026-12-21 09:00:00.000',
+        last_used_at: null,
+        expires_at: '2027-01-20 09:00:00.000',
+      },
+    ],
+    clients: [
+      {
+        id: 'r1',
+        client_id: 'docup_app_1',
+        name: 'Build bot',
+        redirect_uris: [],
+        confidential: true,
+      },
+    ],
+    registered: { name: 'Build bot', client_id: 'docup_app_1', secret: 'shown-once' },
+    status: 'registered',
     organisation: { slug: 'acme', name: 'Acme' },
     access: {
       agent_access: 'opt_in',

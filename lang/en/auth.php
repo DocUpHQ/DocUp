@@ -174,6 +174,7 @@ return [
         'host' => 'Its address',
         'registered' => 'Registered by your organisation',
         'redirect' => 'Your answer goes to',
+        'redirect_device' => 'An application on this device (:host)',
         'organisation' => 'Organisation',
         'reads' => 'What it can do',
         'reads_value' => 'Search and read the documentation you can read. It cannot change anything.',

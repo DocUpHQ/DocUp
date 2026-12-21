@@ -61,6 +61,8 @@ list of commands, so it cannot miss one.
 | Command | What it does | `--json` |
 |---|---|---|
 | `docup:agents` | Show or set whether AI agents may read an organisation's or a project's documentation | yes |
+| `docup:agents:clients` | Show or change which AI applications an organisation allows, and what is connected | yes |
+| `docup:mcp` | Show or set MCP for the whole installation, and block AI applications | yes |
 | `docup:ai-crawlers` | Show or set which AI crawlers a project's robots.txt asks to stay away | yes |
 | `docup:analytics-retention` | Purge expired analytics rollups and destroy rotated visitor salts | yes |
 | `docup:api-references:renderer` | List or choose the viewer that draws a project's API references | yes |

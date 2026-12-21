@@ -49,6 +49,12 @@ final class ClientApprovalTest extends TestCase
             ->component('OAuth/AgentAwaitingApproval')->where('refused', false)->where('host', 'agent.example.test'));
         $this->get('/oauth/authorize/consent')->assertOk();
 
+        // 🛑 Told the host, and not the name the application chose for itself.
+        Notification::assertSentTo($administrator, CatalogueNotification::class, static function (CatalogueNotification $sent) use ($administrator): bool {
+            $mail = (string) $sent->toMail($administrator)->render();
+
+            return str_contains($mail, 'agent.example.test') && ! str_contains($mail, 'Example Agent');
+        });
         Notification::assertSentToTimes($administrator, CatalogueNotification::class, 1);
         $approval = DB::table('oauth_client_approvals')->where('organisation_id', $this->organisation->id)->sole();
         $this->assertSame('pending', $approval->state);

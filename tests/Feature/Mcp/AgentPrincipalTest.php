@@ -24,6 +24,7 @@ use App\OAuth\AgentConsent;
 use App\OAuth\AuthorizationCodes;
 use App\OAuth\AuthorizationRequest;
 use App\OAuth\ClientDirectory;
+use App\OAuth\ConnectedAgents;
 use App\OAuth\ConsentScreen;
 use App\OAuth\PendingAuthorization;
 use App\OAuth\PendingAuthorizations;
@@ -230,6 +231,7 @@ final class AgentPrincipalTest extends TestCase
         $grant = DB::table('oauth_grants')->where('organisation_id', $this->fixture->organisation->id)->sole();
         $this->assertSame($this->bindings['oidc'], $grant->binding_id);
         $this->assertNotNull($grant->reader_identity_id);
+        $this->assertSame('The realm', app(ConnectedAgents::class)->ofOrganisation($this->fixture->organisation)[0]['binding'], '§8.24.13: shown by the binding they came through');
         $this->assertNull($grant->user_id);
         $this->assertLessThanOrEqual(86_400, strtotime((string) $grant->expires_at) - time(), '🛑 §8.24.10: a provider reader\'s grant ends with the session they would hold');
     }

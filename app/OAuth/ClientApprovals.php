@@ -123,10 +123,15 @@ final readonly class ClientApprovals
         }
 
         self::audit('oauth.client_approval_requested', $organisation, $id, 'oauth_client_approval', null, ['client' => $client->id, 'name' => $client->name]);
+        /*
+         * 🛑 The host and not the name. The application wrote its own name,
+         * and this goes to mail and to chat rooms, which render links and
+         * mentions. The page shows both, side by side.
+         */
         $this->notifications->dispatch(
             event: NotificationEvent::AgentClientRequested,
             organisationId: $organisation->id,
-            data: ['client' => $client->name, 'host' => ClientIdentifier::host($client->id) ?? $client->id],
+            data: ['host' => (string) ClientIdentifier::host($client->id)],
         );
     }
 

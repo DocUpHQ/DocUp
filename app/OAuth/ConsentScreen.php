@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace App\OAuth;
 
-use App\Http\Controllers\OAuth\ConsentController;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -16,7 +15,7 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * 🛑 It issues nothing. It leaves the claim's URL for one that carries no
  * one-use value, so the page can be reloaded, and the code is issued only by
- * that page's form ({@see ConsentController}).
+ * that page's form.
  */
 final readonly class ConsentScreen implements AgentConsent
 {

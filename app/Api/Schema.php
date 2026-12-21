@@ -614,6 +614,45 @@ final class Schema
             'endpoint' => 'string',
         ],
 
+        /* §8.24.11, §8.24.13: which clients readers may connect, and for how long. */
+        'agentClientPolicy' => [
+            'client_policy' => 'string',
+            'grant_days' => 'integer',
+        ],
+
+        /* §8.24.11, §8.24.13: a pre-registered client; its secret is in the creating response alone. */
+        'agentClient' => [
+            'id' => 'string',
+            'client_id' => 'string',
+            'name' => 'string',
+            'redirect_uris' => 'array',
+            'confidential' => 'boolean',
+            'created_at' => 'string',
+        ],
+
+        /* §8.24.11, §8.24.13: a client a reader tried, and the administrators' decision. */
+        'agentClientApproval' => [
+            'id' => 'string',
+            'client_id' => 'string',
+            'host' => 'string',
+            'name' => 'string',
+            'state' => 'string',
+            'requested_at' => 'string',
+            'decided_at' => 'string',
+        ],
+
+        /* §8.24.11, §8.24.13: an agent that can read the organisation now, and for whom. */
+        'agentConnection' => [
+            'id' => 'string',
+            'client' => 'string',
+            'host' => 'string',
+            'reader' => 'string',
+            'binding' => 'string',
+            'granted_at' => 'string',
+            'last_used_at' => 'string',
+            'expires_at' => 'string',
+        ],
+
         /* §8.24.1: a project's exposure, its organisation's access, and whether agents reach it. */
         'agentExposure' => [
             'agent_exposure' => 'string',
@@ -650,6 +689,15 @@ final class Schema
         'api.v3.projects.ai-crawlers' => 'aiCrawlerPolicy',
         'api.v3.organisation.agent-access' => 'agentAccess',
         'api.v3.organisation.agent-access.update' => 'agentAccess',
+        'api.v3.organisation.agent-client-policy' => 'agentClientPolicy',
+        'api.v3.organisation.agent-client-policy.update' => 'agentClientPolicy',
+        'api.v3.organisation.agent-clients.index' => 'agentClient[]',
+        'api.v3.organisation.agent-clients.store' => 'agentClient',
+        'api.v3.organisation.agent-clients.destroy' => '-',
+        'api.v3.organisation.agent-approvals.index' => 'agentClientApproval[]',
+        'api.v3.organisation.agent-approvals.update' => 'agentClientApproval',
+        'api.v3.organisation.agent-connections.index' => 'agentConnection[]',
+        'api.v3.organisation.agent-connections.destroy' => '-',
         'api.v3.projects.agent-exposure' => 'agentExposure',
         'api.v3.projects.agent-exposure.update' => 'agentExposure',
         'api.v3.projects.ai-crawlers.update' => 'aiCrawlerPolicy',
@@ -841,6 +889,8 @@ final class Schema
         'api.v3.audit-events.index' => ['next_after'],
         // §8.12.14: the share credential's secret, answered once.
         'api.v3.projects.share-credentials.store' => ['secret'],
+        // §8.24.11: a confidential client's secret, answered once; null for a public one.
+        'api.v3.organisation.agent-clients.store' => ['secret'],
         'api.v3.tokens.rotate' => ['token'],
         // §8.3.7's paging, and how many entries were not trusted.
         'api.v3.repository-credentials.repositories.index' => ['next_cursor', 'left_out'],

@@ -37,13 +37,15 @@ final readonly class AgentAccess
     /** Whether the operator has turned MCP on for this installation. */
     public static function installationEnabled(): bool
     {
-        return config('docup.mcp.enabled') === true;
+        return app(McpSettings::class)->current()['enabled'];
     }
 
     /** Whether the operator allows anonymous agents. Never true while MCP is off. */
     public static function anonymousAllowed(): bool
     {
-        return self::installationEnabled() && config('docup.mcp.anonymous') === true;
+        $settings = app(McpSettings::class)->current();
+
+        return $settings['enabled'] && $settings['anonymous'];
     }
 
     /**

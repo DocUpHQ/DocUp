@@ -156,6 +156,7 @@ return [
         'host' => 'Son adresse',
         'registered' => 'Enregistrée par votre organisation',
         'redirect' => 'Votre réponse est envoyée à',
+        'redirect_device' => 'Une application sur cet appareil (:host)',
         'organisation' => 'Organisation',
         'reads' => 'Ce qu’elle peut faire',
         'reads_value' => 'Rechercher et lire la documentation que vous pouvez lire. Elle ne peut rien modifier.',

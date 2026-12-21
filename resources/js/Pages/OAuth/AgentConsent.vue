@@ -28,6 +28,8 @@ const props = defineProps({
   // Null for an application an administrator registered.
   host: { type: String, default: null },
   redirectHost: { type: String, required: true },
+  // Whether that is the loopback interface: an application on the reader's own device.
+  onDevice: { type: Boolean, default: false },
   organisation: { type: String, required: true },
   // { unit: 'days' | 'hours', count }
   lasts: { type: Object, required: true },
@@ -39,7 +41,13 @@ const props = defineProps({
 const facts = [
   { key: 'client', label: props.t.client, value: props.client },
   { key: 'host', label: props.t.host, value: props.host ?? props.t.registered },
-  { key: 'redirect', label: props.t.redirect, value: props.redirectHost },
+  {
+    key: 'redirect',
+    label: props.t.redirect,
+    value: props.onDevice
+      ? fill(props.t.redirect_device, { host: props.redirectHost })
+      : props.redirectHost,
+  },
   { key: 'organisation', label: props.t.organisation, value: props.organisation },
   { key: 'reads', label: props.t.reads, value: props.t.reads_value },
   {

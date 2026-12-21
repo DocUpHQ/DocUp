@@ -12,6 +12,10 @@ use App\Mcp\AgentAccess;
 use App\Mcp\AgentAccessView;
 use App\Models\Organisation;
 use App\Models\User;
+use App\OAuth\ClientApprovals;
+use App\OAuth\ConnectedAgents;
+use App\OAuth\Grants;
+use App\OAuth\RegisteredClients;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -37,6 +41,9 @@ final class OrganisationAgentsController
     public function __construct(
         private readonly AgentAccess $access,
         private readonly AgentAccessView $view,
+        private readonly ClientApprovals $approvals,
+        private readonly RegisteredClients $clients,
+        private readonly ConnectedAgents $agents,
     ) {}
 
     /** The organisation's agent access, the installation's switches and the endpoint's address. */
@@ -47,6 +54,14 @@ final class OrganisationAgentsController
         return Inertia::render('Organisations/Agents', [
             'organisation' => ['slug' => $organisation->slug, 'name' => $organisation->name],
             'access' => $this->view->organisation($organisation, $request->getSchemeAndHttpHost()),
+            // §8.24.11 and §8.24.13: which applications, who decided, and what is connected now.
+            'policy' => ['client_policy' => ClientApprovals::policy($organisation), 'grant_days' => Grants::days($organisation), 'grant_days_max' => Grants::GRANT_DAYS_MAX],
+            'approvals' => $this->approvals->all($organisation),
+            'clients' => $this->clients->all($organisation),
+            'connections' => $this->agents->ofOrganisation($organisation),
+            // 🛑 A new client's secret, on this response and no later one.
+            'registered' => $request->session()->get('agents_client'),
+            'status' => $request->session()->get('agents_status'),
             'saved' => $request->session()->get('agents_saved') === true,
             // §9.5.2: every string on the page, from the message file (RM-71).
             't' => __('dashboard.organisation_agents'),

@@ -17,6 +17,7 @@ const consent = {
   host: 'Its address',
   registered: 'Registered by your organisation',
   redirect: 'Your answer goes to',
+  redirect_device: 'An application on this device (:host)',
   organisation: 'Organisation',
   reads: 'What it can do',
   reads_value: 'Search and read the documentation you can read.',
@@ -92,6 +93,10 @@ describe('AgentConsent', () => {
 
     expect(fact(el, 'host')).toBe('Registered by your organisation')
     expect(fact(el, 'lasts')).toBe('Up to 24 hours')
+    page.unmount()
+
+    const device = await render({ redirectHost: '127.0.0.1', onDevice: true })
+    expect(fact(device, 'redirect')).toBe('An application on this device (127.0.0.1)')
   })
 
   it('offers no way on from a refused application', async () => {

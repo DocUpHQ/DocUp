@@ -16,6 +16,7 @@ use App\OAuth\ClientApprovals;
 use App\OAuth\ClientDirectory;
 use App\OAuth\ClientIdentifier;
 use App\OAuth\Grants;
+use App\OAuth\OAuthClient;
 use App\OAuth\PendingAuthorization;
 use App\OAuth\PendingAuthorizations;
 use App\OAuth\SignInPages;
@@ -71,7 +72,8 @@ final readonly class ConsentController
 
         return $this->page($request, $authorization, 'OAuth/AgentConsent', [
             // Where the answer is sent: a second name the client did not choose freely.
-            'redirectHost' => (string) parse_url($authorization->redirectUri, PHP_URL_HOST),
+            'redirectHost' => $redirect = (string) parse_url($authorization->redirectUri, PHP_URL_HOST),
+            'onDevice' => in_array($redirect, OAuthClient::LOOPBACK_HOSTS, true),
             'lasts' => $days >= 1 ? ['unit' => 'days', 'count' => $days] : ['unit' => 'hours', 'count' => max(1, intdiv($seconds, 3600))],
             'csrfToken' => $request->session()->token(),
             't' => __('auth.agent_consent'),
