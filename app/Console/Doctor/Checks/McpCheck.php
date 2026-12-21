@@ -10,6 +10,8 @@ namespace App\Console\Doctor\Checks;
 use App\Console\Doctor\DoctorCheck;
 use App\Console\Doctor\DoctorReport;
 use App\Mcp\AgentAccess;
+use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -31,6 +33,8 @@ final class McpCheck implements DoctorCheck
             return;
         }
 
+        $this->authorizationServer($report);
+
         $open = (int) DB::table('organisations')->whereNull('deleted_at')->where('agent_access', '!=', 'off')->count();
         $summary = 'on; '.$open.' organisation'.($open === 1 ? '' : 's').' let agents in';
 
@@ -45,5 +49,48 @@ final class McpCheck implements DoctorCheck
         }
 
         $report->pass('MCP server', $summary, 'SPEC 8.24.1');
+    }
+
+    /**
+     * §8.24.18: "an issuer that is not `https`, metadata endpoints that fail
+     * a self-fetch". Run only while MCP is on, since the metadata is a 404
+     * otherwise, and that is correct.
+     *
+     * 🛑 The fetch is in-process, through the HTTP kernel, not over the
+     * network: §8.3.9 sends every outbound request through the one hardened
+     * client, which refuses the loopback and private addresses the edge
+     * listens on (the containment self-test meets the same rule and leaves
+     * its fetch to a deploy script). This proves the route, its middleware
+     * and the document. The edge's half is the conformance job's (RM-365).
+     */
+    private function authorizationServer(DoctorReport $report): void
+    {
+        $origin = config('docup.origins.app');
+
+        if (! is_string($origin) || trim($origin) === '') {
+            $report->fail(
+                'MCP authorization server',
+                'no dashboard origin (DOCUP_APP_HOST), so the issuer would follow each request\'s Host header and would not be https',
+                'SPEC 8.24.10',
+            );
+
+            return;
+        }
+
+        $issuer = 'https://'.strtolower(trim($origin));
+        $response = app(Kernel::class)->handle(Request::create($issuer.'/.well-known/oauth-authorization-server', 'GET', server: ['HTTPS' => 'on']));
+        $metadata = json_decode((string) $response->getContent(), true);
+
+        if ($response->getStatusCode() !== 200 || ! is_array($metadata) || ($metadata['issuer'] ?? null) !== $issuer) {
+            $report->fail(
+                'MCP authorization server',
+                'the metadata at '.$issuer.'/.well-known/oauth-authorization-server did not answer with this issuer (HTTP '.$response->getStatusCode().')',
+                'SPEC 8.24.18',
+            );
+
+            return;
+        }
+
+        $report->pass('MCP authorization server', 'issuer '.$issuer.'; metadata answers', 'SPEC 8.24.10');
     }
 }

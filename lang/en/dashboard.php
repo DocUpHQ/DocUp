@@ -176,6 +176,10 @@ return [
                 'about' => 'Whether AI agents can connect to this installation over MCP, and whether they can without signing in.',
                 'fix' => 'Anonymous access lets anyone’s agent read the public pages of exposed projects. Turn DOCUP_MCP_ANONYMOUS off unless you chose that.',
             ],
+            'mcp_authorization_server' => [
+                'about' => 'Whether AI agents can sign in through DocUp: its address must be the dashboard’s https address, and its description must answer.',
+                'fix' => 'Set DOCUP_APP_HOST to the dashboard’s host name, then check that /.well-known/oauth-authorization-server answers on it.',
+            ],
             'api_reference_renderers' => [
                 'about' => 'Which versions of the API reference viewers, ReDoc and Swagger UI, this release ships.',
                 'fix' => 'A missing viewer comes with a DocUp release. Until then, references set to it show their download link.',

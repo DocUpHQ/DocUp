@@ -368,6 +368,23 @@ final class PersonalDataRegister
             'note' => '🛑 A reader, not a dashboard account — erased with `--reader`, never by a user erasure.',
         ],
 
+        'oauth_grants' => [
+            'subject' => DataSubject::ReaderIdentity,
+            'via' => 'reader_identity_id',
+            'match' => 'key',
+            'columns' => [
+                /*
+                 * §8.24.10's grant to an AI agent. Deleted, not overwritten: a
+                 * reader who is erased should not leave an agent able to read
+                 * as them, and the grant's tokens go with it by cascade. The
+                 * audit chain keeps that the grant existed (§8.24.14).
+                 */
+                'last_used_at' => ['action' => ErasureAction::DeleteRow],
+            ],
+            'export' => ['organisation_id', 'client', 'resource', 'scope', 'expires_at', 'revoked_at', 'created_at'],
+            'note' => 'An AI agent the reader connected (§8.24.13).',
+        ],
+
         'acme_accounts' => [
             'subject' => DataSubject::Installation,
             'via' => null,

@@ -23,10 +23,16 @@ use App\Logging\RequestId;
 use App\Mcp\McpAuthenticator;
 use App\Mcp\McpCatalogue;
 use App\Mcp\McpTools;
+use App\Mcp\OAuthTokenResolver;
 use App\Mcp\ReaderTokenResolver;
 use App\Metrics\Stopwatch;
 use App\Models\ApiToken;
 use App\Notifications\AttachUnsubscribeHeader;
+use App\OAuth\AuthorizationPrompt;
+use App\OAuth\ClientDirectory;
+use App\OAuth\NoAuthorizationPrompt;
+use App\OAuth\OAuthLimits;
+use App\OAuth\UnknownClients;
 use App\Operations\DevelopmentServices;
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
@@ -67,8 +73,17 @@ final class AppServiceProvider extends ServiceProvider
          */
         $this->app->bind(McpCatalogue::class, McpTools::class);
         $this->app->bind(McpAuthenticator::class, static fn ($app): McpAuthenticator => new McpAuthenticator([
+            $app->make(OAuthTokenResolver::class),
             $app->make(ReaderTokenResolver::class),
         ]));
+
+        /*
+         * §8.24.10's seams, each failing closed until its ticket binds a real
+         * one: no client is known before RM-362, and no reader can sign in
+         * and consent before RM-361 and RM-362.
+         */
+        $this->app->bind(ClientDirectory::class, UnknownClients::class);
+        $this->app->bind(AuthorizationPrompt::class, NoAuthorizationPrompt::class);
 
         /*
          * 🛑 §20.3's application-log period, enforced by the daily channel's
@@ -333,6 +348,23 @@ final class AppServiceProvider extends ServiceProvider
          * delivery per push; a monorepo with a script pushing twenty tags
          * in a loop is the busiest honest shape, and it fits.
          */
+        // §8.24.15: before anyone is authenticated, so keyed on the address.
+        RateLimiter::for('oauth_authorize', static fn (Request $request): Limit => Limit::perMinute(OAuthLimits::AUTHORIZE_PER_ADDRESS_PER_MINUTE)->by('oauth-authorize:'.(string) $request->ip()));
+
+        /*
+         * §8.24.15: the token and revocation endpoints. 🛑 The per-client key
+         * is the unverified `client_id`, hashed: a limiter key reaches the
+         * cache, and a client identifier is an arbitrary URL.
+         */
+        RateLimiter::for('oauth_token', static function (Request $request): array {
+            $clientId = $request->request->get('client_id');
+
+            return [
+                Limit::perMinute(OAuthLimits::TOKEN_PER_ADDRESS_PER_MINUTE)->by('oauth-token-ip:'.(string) $request->ip()),
+                Limit::perMinute(OAuthLimits::TOKEN_PER_CLIENT_PER_MINUTE)->by('oauth-token-client:'.hash('sha256', is_string($clientId) ? $clientId : '')),
+            ];
+        });
+
         RateLimiter::for('webhooks', function (Request $request): array {
             $integration = (string) $request->route('integration');
 

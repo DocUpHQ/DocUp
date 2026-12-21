@@ -203,10 +203,17 @@ return Application::configure(basePath: dirname(__DIR__))
             static fn (Request $request): bool => $request->is(RefuseOversizedWebhook::PATH),
             // §8.24.3: the MCP controller reads its body raw, as JSON-RPC.
             static fn (Request $request): bool => $request->is(RefuseOversizedMcpRequest::PATH),
+            /*
+             * §8.24.10: RFC 6749 returns `state` "exactly" as the client sent
+             * it, and compares PKCE verifiers and secrets byte for byte. A
+             * trimmed parameter is a different parameter.
+             */
+            static fn (Request $request): bool => $request->is('oauth/*'),
         ]);
         $middleware->convertEmptyStringsToNull(except: [
             static fn (Request $request): bool => $request->is(RefuseOversizedWebhook::PATH),
             static fn (Request $request): bool => $request->is(RefuseOversizedMcpRequest::PATH),
+            static fn (Request $request): bool => $request->is('oauth/*'),
         ]);
 
         // 🛑 One call. Two separate web(append:) calls did not accumulate — the
