@@ -4395,6 +4395,24 @@
       "input": "an access token issued for organisation A's endpoint presented at organisation B's",
       "expect": "invalid_token",
       "note": "RM-360. A token is bound to one endpoint and one client; another endpoint answers as for any unknown token."
+    },
+    {
+      "id": "mcp-010",
+      "category": "mcp",
+      "subject": "docs-token",
+      "defends": "8.24.8",
+      "input": "a reader token issued with the docs audience only, presented at the MCP endpoint",
+      "expect": "invalid_token",
+      "note": "RM-361. The mcp audience is an explicit, audited choice at issue; a docs-only token is not a credential at the endpoint."
+    },
+    {
+      "id": "mcp-011",
+      "category": "mcp",
+      "subject": "project-token-other-project",
+      "defends": "8.24.8",
+      "input": "an mcp reader token for project A, fetching a page of project B in the same organisation",
+      "expect": "-32602",
+      "note": "RM-361. A reader token reaches its own project only; another project is not found, as a nonexistent one is."
     }
   ]
 }

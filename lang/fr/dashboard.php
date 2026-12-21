@@ -484,6 +484,9 @@ return [
         'binding' => 'Liaison',
         'max_uses' => 'Nombre maximal d’utilisations',
         'password_optional' => 'Mot de passe (facultatif)',
+        'for_agents_short' => 'agents IA',
+        'for_agents' => 'Les agents IA peuvent utiliser ce jeton',
+        'for_agents_hint' => 'Un agent IA pourra alors lire ce projet par le point d’accès MCP avec ce jeton, limité aux mêmes versions et chemins. Ce qu’il lit est envoyé au service de cet agent.',
         'issue' => 'Émettre',
         'no_share_bindings' => 'Créez une liaison de type lien de partage ou jeton de lecteur pour émettre des liens.',
         // The flash statuses the access controllers send, by code (RM-71).

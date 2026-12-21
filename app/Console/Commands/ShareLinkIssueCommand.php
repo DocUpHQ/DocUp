@@ -34,6 +34,7 @@ final class ShareLinkIssueCommand extends Command
         {binding : The UUID of the shared_link or reader_token binding}
         {label : What the link is for, and who has it}
         {--reader-token : Issue a reader token instead of a share link}
+        {--for-agents : Let AI agents present the reader token at the MCP endpoint (SPEC 8.24.8)}
         {--expires= : When it stops working (any date PHP understands; a share link needs one)}
         {--max-uses= : How many times a share link may be opened}
         {--only-version=* : Only these version slugs (--version is the console\'s own)}
@@ -77,6 +78,7 @@ final class ShareLinkIssueCommand extends Command
                 maxUses: is_numeric($maxUses) ? (int) $maxUses : null,
                 password: $this->option('password') ? $this->readSecret('password') : null,
                 actorId: $actor,
+                forAgents: (bool) $this->option('for-agents'),
             );
         } catch (BindingRefused $refused) {
             $this->components->error($refused->identifier().': '.$refused->getMessage());

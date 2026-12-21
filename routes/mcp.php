@@ -34,7 +34,7 @@ use Illuminate\Support\Facades\Route;
 */
 Route::match(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], 'mcp/{organisation}', McpController::class)
     ->where('organisation', '[A-Za-z0-9][A-Za-z0-9._-]{0,63}')
-    ->middleware(['docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance'])
+    ->middleware(['docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance', 'throttle:mcp_anonymous'])
     ->name('mcp.endpoint');
 
 /*

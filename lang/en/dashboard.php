@@ -493,6 +493,9 @@ return [
         'binding' => 'Binding',
         'max_uses' => 'Maximum uses',
         'password_optional' => 'Password (optional)',
+        'for_agents_short' => 'AI agents',
+        'for_agents' => 'AI agents may use this token',
+        'for_agents_hint' => 'An AI agent can then read this project through the MCP endpoint with it, limited to the same versions and paths. What it reads is sent to that agent\'s own service.',
         'issue' => 'Issue',
         'no_share_bindings' => 'Create a share-link or reader-token binding to issue links.',
         // The flash statuses the access controllers send, by code (RM-71).

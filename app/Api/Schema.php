@@ -430,6 +430,7 @@ final class Schema
             'versions' => 'array',
             'paths' => 'array',
             'has_password' => 'boolean',
+            'for_agents' => 'boolean',
             'expires_at' => 'string',
             'max_uses' => 'integer',
             'uses' => 'integer',

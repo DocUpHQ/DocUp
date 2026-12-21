@@ -96,6 +96,8 @@ final readonly class ReaderCredentials
      * @param  int|null  $expiresAt  unix seconds; 🛑 required for a share link
      * @param  string|null  $password  a share link's only (§8.12.16); an empty
      *                                 one is none
+     * @param  bool  $forAgents  🛑 §8.24.8: also the `mcp` audience, so an AI
+     *                           agent may present it. Off unless chosen.
      * @return array{id: string, secret: string}
      *
      * @throws BindingRefused
@@ -111,6 +113,7 @@ final readonly class ReaderCredentials
         ?int $maxUses = null,
         ?string $password = null,
         ?string $actorId = null,
+        bool $forAgents = false,
     ): array {
         /*
          * 🛑 §8.1.5's "disable private-document sharing" (A-01).
@@ -155,6 +158,18 @@ final readonly class ReaderCredentials
             throw BindingRefused::of(
                 BindingRejection::ConfigInvalid,
                 'a reader token takes no password; a password is for a share link (§8.12.16)',
+            );
+        }
+
+        /*
+         * 🛑 §8.24.8: only a reader token can carry the `mcp` audience. A
+         * share link is a browser's cookie, and an agent that held one would
+         * be reading as whoever the link was sent to.
+         */
+        if ($forAgents && $kind !== 'reader_token') {
+            throw BindingRefused::of(
+                BindingRejection::ConfigInvalid,
+                'only a reader token can be used by AI agents; a share link cannot (§8.24.8)',
             );
         }
 
@@ -228,6 +243,8 @@ final readonly class ReaderCredentials
             'expires_at' => $expiresAt === null ? null : date('Y-m-d H:i:s.v', $expiresAt),
             'max_uses' => $maxUses,
             'uses' => 0,
+            // §8.24.8: `docs` always; `mcp` only by the issuer's explicit choice.
+            'audiences' => $forAgents ? 'docs,mcp' : 'docs',
             'created_by' => $actorId,
             'created_at' => now()->format('Y-m-d H:i:s.v'),
             'updated_at' => now()->format('Y-m-d H:i:s.v'),
@@ -251,6 +268,7 @@ final readonly class ReaderCredentials
                 'project' => Uuid::toText($project->id),
                 'expires' => $expiresAt === null ? 'never' : 'set',
                 'passworded' => $password === null ? 'no' : 'yes',
+                'audiences' => $forAgents ? 'docs,mcp' : 'docs',
             ],
         );
 

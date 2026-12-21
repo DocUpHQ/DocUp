@@ -23,4 +23,11 @@ final class OAuthLimits
     public const int TOKEN_PER_ADDRESS_PER_MINUTE = 60;
 
     public const int TOKEN_PER_CLIENT_PER_MINUTE = 120;
+
+    /**
+     * §8.24.15's `mcp_anonymous`: an agent with no sign-in, per address. An
+     * agent's search-then-fetch is a handful of calls; sixty a minute is a
+     * busy one, and a crawler that wants more has to sign in.
+     */
+    public const int MCP_ANONYMOUS_PER_ADDRESS_PER_MINUTE = 60;
 }

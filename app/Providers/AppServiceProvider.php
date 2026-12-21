@@ -348,6 +348,15 @@ final class AppServiceProvider extends ServiceProvider
          * delivery per push; a monorepo with a script pushing twenty tags
          * in a loop is the busiest honest shape, and it fits.
          */
+        /*
+         * §8.24.15's `mcp_anonymous`, per client address as §9.3.5 derives it
+         * (`docup.trust_proxies` runs first). Only a request with no bearer is
+         * anonymous; one with a token is limited per principal (RM-364).
+         */
+        RateLimiter::for('mcp_anonymous', static fn (Request $request): Limit => $request->bearerToken() !== null
+            ? Limit::none()
+            : Limit::perMinute(OAuthLimits::MCP_ANONYMOUS_PER_ADDRESS_PER_MINUTE)->by('mcp-anonymous:'.(string) $request->ip()));
+
         // §8.24.15: before anyone is authenticated, so keyed on the address.
         RateLimiter::for('oauth_authorize', static fn (Request $request): Limit => Limit::perMinute(OAuthLimits::AUTHORIZE_PER_ADDRESS_PER_MINUTE)->by('oauth-authorize:'.(string) $request->ip()));
 
