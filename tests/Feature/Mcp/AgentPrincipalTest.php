@@ -95,6 +95,9 @@ final class AgentPrincipalTest extends TestCase
     {
         parent::setUp();
 
+        // The corpus job renders these pages with no built front end.
+        $this->withoutVite();
+
         Storage::fake('artifacts');
         Cache::flush();
         $app = (string) getenv('DOCUP_APP_HOST');
