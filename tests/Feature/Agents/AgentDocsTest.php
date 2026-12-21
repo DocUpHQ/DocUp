@@ -204,7 +204,8 @@ final class AgentDocsTest extends TestCase
     }
 
     /**
-     * 🛑 No command shows a secret, asks for one, or deletes what cannot come back.
+     * 🛑 §8.25.3: no command shows a secret, asks for one, switches off a
+     * protection, or deletes what cannot come back.
      *
      * A block an agent runs is one whose output it reads, so a secret printed
      * there is in somebody's chat history.
@@ -226,6 +227,7 @@ final class AgentDocsTest extends TestCase
             $this->assertDoesNotMatchRegularExpression('/\bcat \.env\b(?!\.)|\bprintenv\b(?! MYSQL_ROOT_PASSWORD <)|^env$|docker compose config(?! --quiet)/m', $block, $page);
             $this->assertDoesNotMatchRegularExpression('/down\s+(-v|--volumes)|volume\s+(rm|prune)|system\s+prune|--admin-password|keys:export --/', $block, $page);
             $this->assertDoesNotMatchRegularExpression('/curl\b.*(\s-k\b|--insecure)/', $block, $page);
+            $this->assertDoesNotMatchRegularExpression('/DOCUP_(UNSAFE|ALLOW|ACKNOWLEDGE|DANGEROUSLY)_/', $block, $page);
         }
 
         // Where the token is made, it goes to a file only its owner reads.

@@ -213,7 +213,7 @@ final class GeneratorConformanceTest extends TestCase
     }
 
     /**
-     * §8.25: the starter site in each documentation skill builds in the real
+     * §8.25.6: the starter site in each documentation skill builds in the real
      * sandbox with warnings as errors, and works at the address DocUp serves
      * it from.
      *
