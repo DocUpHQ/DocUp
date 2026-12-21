@@ -10,10 +10,14 @@ namespace App\Console\Commands;
 use App\Auth\Providers\Oidc\OidcExchange;
 use App\Auth\Providers\ReaderCredentials;
 use App\Auth\Providers\Saml\SamlExchange;
+use App\OAuth\AuthorizationCodes;
+use App\OAuth\MetadataDocuments;
 use App\OAuth\PendingAuthorizations;
 use App\Readers\Grants\GrantKeys;
 use App\Readers\ReaderHandoff;
 use App\Readers\ReaderSessions;
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
 use Illuminate\Console\Command;
 
 /**
@@ -74,6 +78,9 @@ final class ReaderMaintenanceCommand extends Command
         OidcExchange $oidc,
         SamlExchange $saml,
         PendingAuthorizations $agents,
+        AuthorizationCodes $codes,
+        MetadataDocuments $applications,
+        Retention $retention,
     ): int {
         $this->line('sessions_swept='.$sessions->sweep());
         $this->line('handoff_codes_swept='.$handoff->sweep());
@@ -102,7 +109,9 @@ final class ReaderMaintenanceCommand extends Command
          * reason and on the same hour's delay. Spent and expired rows alike:
          * the audit chain already holds each code that was issued.
          */
-        $this->line('agent_sign_ins_swept='.$agents->sweep());
+        $this->line('agent_sign_ins_swept='.$agents->sweep((int) $retention->figure(RetentionClass::OAuthPending)));
+        $this->line('agent_codes_swept='.$codes->sweep((int) $retention->figure(RetentionClass::OAuthCodes)));
+        $this->line('agent_applications_swept='.$applications->sweep());
 
         if ($this->option('no-rotate')) {
             return self::SUCCESS;

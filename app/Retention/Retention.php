@@ -465,6 +465,7 @@ final class Retention
         return match ($class->unit()) {
             RetentionUnit::Days => 'days',
             RetentionUnit::Hours => 'hours',
+            RetentionUnit::Minutes => 'minutes',
             RetentionUnit::Copies => 'copies',
             RetentionUnit::Revisions => 'revisions',
             RetentionUnit::Immediate => 'immediate',

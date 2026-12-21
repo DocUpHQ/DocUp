@@ -10,6 +10,8 @@ namespace App\Console\Doctor\Checks;
 use App\Console\Doctor\DoctorCheck;
 use App\Console\Doctor\DoctorReport;
 use App\Mcp\AgentAccess;
+use App\OAuth\ClientIdentifier;
+use App\OAuth\MetadataDocuments;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +27,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class McpCheck implements DoctorCheck
 {
+    /** How many applications are asked before their silence is this server's. */
+    private const int APPLICATIONS = 3;
+
     public function run(DoctorReport $report): void
     {
         if (! AgentAccess::installationEnabled()) {
@@ -34,6 +39,7 @@ final class McpCheck implements DoctorCheck
         }
 
         $this->authorizationServer($report);
+        $this->applicationMetadata($report);
 
         $open = (int) DB::table('organisations')->whereNull('deleted_at')->where('agent_access', '!=', 'off')->count();
         $summary = 'on; '.$open.' organisation'.($open === 1 ? '' : 's').' let agents in';
@@ -49,6 +55,47 @@ final class McpCheck implements DoctorCheck
         }
 
         $report->pass('MCP server', $summary, 'SPEC 8.24.1');
+    }
+
+    /**
+     * §8.24.18: "client-metadata egress that fails".
+     *
+     * Asked of the applications people here already use, the latest few, and
+     * a warning only when none of their documents can be fetched: one that
+     * cannot is a site that is down, and all of them is this server's own way
+     * out. With no application yet there is nobody to ask, and DocUp contacts
+     * no host of its own choosing to find out.
+     */
+    private function applicationMetadata(DoctorReport $report): void
+    {
+        $documents = app(MetadataDocuments::class);
+        $hosts = [];
+
+        foreach (DB::table('oauth_clients')->where('kind', 'metadata')->orderByDesc('fetched_at')->limit(self::APPLICATIONS)->pluck('client') as $client) {
+            if (! is_string($client)) {
+                continue;
+            }
+
+            if ($documents->reachable($client)) {
+                $report->pass('MCP application metadata', 'an application\'s metadata document can be fetched', 'SPEC 8.24.11');
+
+                return;
+            }
+
+            $hosts[] = (string) ClientIdentifier::host($client);
+        }
+
+        if ($hosts === []) {
+            $report->pass('MCP application metadata', 'no application has connected yet, so there is none to fetch', 'SPEC 8.24.11');
+
+            return;
+        }
+
+        $report->warn(
+            'MCP application metadata',
+            'could not fetch any of the last '.count($hosts).' (at '.implode(', ', array_unique($hosts)).'), so nobody can connect an application until this server can reach their hosts over https',
+            'SPEC 8.24.18',
+        );
     }
 
     /**

@@ -76,6 +76,7 @@ final readonly class McpSettings
                 actorType: $actorId === null ? ActorType::System : ActorType::User,
                 actorId: $actorId,
                 subjectType: 'mcp_settings',
+                reasonCode: $actorId === null ? 'changed_by_operator' : 'changed_by_administrator',
                 payload: ['before' => $before, 'after' => $after],
             );
         });

@@ -12,6 +12,7 @@ use App\Egress\EgressRefused;
 use App\Egress\HardenedEgressClient;
 use App\Exceptions\OAuthError;
 use App\Support\Uuid;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -100,6 +101,39 @@ final readonly class MetadataDocuments
         ]], ['client_hash'], ['name', 'redirect_uris', 'fetched_at', 'expires_at', 'updated_at']);
 
         return $client;
+    }
+
+    /**
+     * Forget documents past their 24 hours that nothing is connected through
+     * (§20.3).
+     *
+     * One with a live grant stays, though its 24 hours are up and it is never
+     * used without being fetched again: it is where the grant's application
+     * gets the name a person sees when they decide whether to disconnect it.
+     *
+     * @return int how many went
+     */
+    public function sweep(): int
+    {
+        return DB::table('oauth_clients')
+            ->where('kind', 'metadata')
+            ->where('expires_at', '<', now())
+            ->whereNotExists(static fn (Builder $grants): Builder => $grants->from('oauth_grants')
+                ->whereColumn('oauth_grants.client_hash', 'oauth_clients.client_hash')
+                ->whereNull('oauth_grants.revoked_at')
+                ->where('oauth_grants.expires_at', '>', now()))
+            ->delete();
+    }
+
+    /**
+     * Whether a client's document can be fetched now, for `docup:doctor`
+     * (§8.24.18). Nothing is stored.
+     */
+    public function reachable(string $clientId): bool
+    {
+        $url = ClientIdentifier::metadataUrl($clientId);
+
+        return $url !== null && $this->fetch($url) !== null;
     }
 
     /** The document's bytes, or null for anything but a 200 of at most 5 KiB. */

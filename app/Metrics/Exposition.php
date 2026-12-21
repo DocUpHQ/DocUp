@@ -8,6 +8,9 @@ declare(strict_types=1);
 namespace App\Metrics;
 
 use App\Builds\FailureClass;
+use App\Enums\LimiterName;
+use App\Mcp\McpMetrics;
+use App\OAuth\TokenMetrics;
 
 /**
  * §15.1's endpoint body: the Prometheus text exposition format, 0.0.4.
@@ -118,9 +121,33 @@ final readonly class Exposition
     /** @return list<string> */
     private function counterLines(Sli $sli): array
     {
-        $value = $this->store->counter($sli);
+        $lines = [];
 
-        return $value === 0 ? [] : [$sli->metric().' '.self::number((float) $value)];
+        foreach (self::counterLabelSets($sli) as $labels) {
+            $value = $this->store->counter($sli, $labels);
+
+            if ($value !== 0) {
+                $lines[] = $sli->metric().self::labels($labels).' '.self::number((float) $value);
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Which label combinations an event-time counter can hold, enumerated for
+     * the reason {@see histogramLabelSets()} gives.
+     *
+     * @return list<array<string, string>>
+     */
+    private static function counterLabelSets(Sli $sli): array
+    {
+        return match ($sli) {
+            Sli::McpRequests => McpMetrics::requestLabels(),
+            Sli::AgentTokens => TokenMetrics::labels(),
+            Sli::LimiterHits => array_map(static fn (LimiterName $limiter): array => ['limiter' => $limiter->value], LimiterName::cases()),
+            default => [[]],
+        };
     }
 
     /**
@@ -189,6 +216,10 @@ final readonly class Exposition
      */
     private function histogramLabelSets(Sli $sli): array
     {
+        if ($sli === Sli::McpDuration) {
+            return McpMetrics::durationLabels();
+        }
+
         if ($sli !== Sli::BuildDuration) {
             return [[]];
         }

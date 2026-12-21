@@ -122,7 +122,7 @@ DocUp keeps four tables of daily totals:
 | Table | One row for each | Holds |
 |---|---|---|
 | `page_views` | Day, project, domain, page and visitor | A count of views |
-| `search_queries` | Day, project, redacted search and visitor | A count of searches, and how many results they found |
+| `search_queries` | Day, project, redacted search, visitor, and whether a reader or an AI agent searched | A count of searches, and how many results they found |
 | `page_feedback` | Day, project, page and visitor | One yes or no |
 | `broken_links` | Day, project, page and linking page | A count, and **no visitor at all** |
 
@@ -242,6 +242,20 @@ You can raise it but not lower it, because a threshold of 1 is no threshold. The
 project's **Analytics** page shows the threshold in force, **and how many
 searches it held back**, so a short list is visibly short, not mistaken for an
 empty one.
+
+### What AI agents searched for is listed apart
+
+When people's AI agents search your documentation through DocUp's MCP server, the
+**Analytics** page lists those searches under **AI agents' searches**. A search
+that found nothing is a question your documentation does not answer. These never
+add to the readers' figures.
+
+The same rules hold: analytics must be on for the project, each search is
+redacted before it is stored, and one is shown only once enough different people
+made it on one day. 🛑 **Here a "visitor" is the person the agent acts for**, not
+a network, because an agent calls from its service's servers. One person with
+five agents counts once. All the agents that use no sign-in count as one between
+them, so their searches alone never reach the threshold.
 
 ## Bots are left out, always
 

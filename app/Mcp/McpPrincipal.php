@@ -33,6 +33,7 @@ final readonly class McpPrincipal
      *                               never stored, never in a cursor
      * @param  string|null  $userId  raw 16 bytes: a grant's DocUp user (§8.24.8)
      * @param  string|null  $readerIdentityId  raw 16 bytes: a grant's reader identity (§8.24.8)
+     * @param  string|null  $client  a grant's application, by its `client_id`
      */
     public function __construct(
         public McpPrincipalKind $kind,
@@ -43,11 +44,50 @@ final readonly class McpPrincipal
         public ?string $bearer = null,
         public ?string $userId = null,
         public ?string $readerIdentityId = null,
+        public ?string $client = null,
     ) {}
 
     /** The anonymous principal of one organisation's endpoint. */
     public static function anonymous(string $organisationId): self
     {
         return new self(McpPrincipalKind::Anonymous, $organisationId, 'anonymous');
+    }
+
+    /**
+     * Who is behind the request, for limits and rollups (§8.24.14, §8.24.15).
+     *
+     * 🛑 The person and not the grant: somebody who connects five agents, or
+     * connects one five times, is one principal. Counting grants would give
+     * them five allowances, and would let one person's searches pass
+     * §8.17.5's k-anonymity threshold alone.
+     *
+     * @return array{0: string, 1: string|null} `agent_usage_hourly`'s
+     *                                          `principal_kind`, and raw 16 bytes; null for an anonymous agent
+     */
+    public function person(): array
+    {
+        if ($this->userId !== null) {
+            return ['user', $this->userId];
+        }
+
+        if ($this->readerIdentityId !== null) {
+            return ['reader_identity', $this->readerIdentityId];
+        }
+
+        if ($this->kind === McpPrincipalKind::Anonymous) {
+            return ['anonymous', null];
+        }
+
+        $id = hex2bin(substr($this->subject, (int) strpos($this->subject, ':') + 1));
+
+        return [$this->kind === McpPrincipalKind::ReaderToken ? 'reader_token' : 'grant', $id === false ? null : $id];
+    }
+
+    /** {@see person()} as one string: stable, and never a credential or an e-mail address. */
+    public function key(): string
+    {
+        [$kind, $id] = $this->person();
+
+        return $kind.':'.bin2hex((string) $id);
     }
 }

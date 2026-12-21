@@ -122,6 +122,7 @@ final readonly class ClientBlocks
             actorType: $actorId === null ? ActorType::System : ActorType::User,
             actorId: $actorId,
             subjectType: 'oauth_client',
+            reasonCode: $actorId === null ? 'changed_by_operator' : 'changed_by_owner',
             payload: ['kind' => $kind, 'value' => $value],
         );
     }

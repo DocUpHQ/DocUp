@@ -16,6 +16,7 @@ use App\OAuth\ClientDirectory;
 use App\OAuth\Grants;
 use App\OAuth\OAuthClient;
 use App\OAuth\OAuthIssuer;
+use App\OAuth\TokenMetrics;
 use App\OAuth\TokenPair;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,17 +36,21 @@ final readonly class TokenController
      * @param  Grants  $grants  grants and their tokens
      * @param  ClientDirectory  $clients  who a client is
      * @param  OAuthIssuer  $issuer  which endpoint a resource names
+     * @param  TokenMetrics  $metrics  §8.24.18's count of tokens issued and refused
      */
     public function __construct(
         private AuthorizationCodes $codes,
         private Grants $grants,
         private ClientDirectory $clients,
         private OAuthIssuer $issuer,
+        private TokenMetrics $metrics,
     ) {}
 
     /** Answer a token request. */
     public function __invoke(Request $request): JsonResponse
     {
+        $parameters = [];
+
         try {
             $parameters = ClientAuthentication::formParameters($request);
             $resource = $parameters['resource'] ?? '';
@@ -63,8 +68,11 @@ final readonly class TokenController
                 default => throw OAuthError::unsupported('unsupported_grant_type'),
             };
 
+            $this->metrics->issued($parameters['grant_type']);
+
             return self::json($pair->toResponse(), 200);
         } catch (OAuthError $error) {
+            $this->metrics->refused($parameters['grant_type'] ?? '');
             $headers = $error->httpStatus === 401 ? ['WWW-Authenticate' => 'Basic realm="oauth"'] : [];
 
             return self::json(['error' => $error->error, 'error_description' => $error->description], $error->httpStatus, $headers);

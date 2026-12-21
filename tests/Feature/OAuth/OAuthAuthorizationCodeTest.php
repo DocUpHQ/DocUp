@@ -7,8 +7,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\OAuth;
 
+use App\Enums\LimiterName;
 use App\OAuth\AuthorizationCodes;
-use App\OAuth\OAuthLimits;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\AbuseCorpus;
@@ -165,7 +165,7 @@ final class OAuthAuthorizationCodeTest extends TestCase
     /** §8.24.15: `oauth_authorize` answers 429 with `Retry-After` past its limit. */
     public function test_the_authorize_limiter_fires(): void
     {
-        for ($i = 0; $i < OAuthLimits::AUTHORIZE_PER_ADDRESS_PER_MINUTE; $i++) {
+        for ($i = 0; $i < LimiterName::OAuthAuthorize->default(); $i++) {
             $this->get('/oauth/authorize?client_id=x')->assertStatus(400);
         }
 

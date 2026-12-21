@@ -95,6 +95,7 @@ list of commands, so it cannot miss one.
 | `docup:install` | Prepare this installation for first use | no — writes |
 | `docup:keys:export` | Export the operator-held keys for escrow | yes |
 | `docup:keys:rotate` | Re-wrap every sealed data key under the current APP_KEY | yes |
+| `docup:limits` | Show the limits on AI agents' requests, or set one organisation's own | yes |
 | `docup:maintenance` | Take the dashboard down while documentation keeps serving | yes |
 | `docup:mcp` | Show or set MCP for the whole installation, and block AI applications | yes |
 | `docup:notifications:digest` | Send the notification digests that are due | yes |

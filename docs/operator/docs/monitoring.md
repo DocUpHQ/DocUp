@@ -61,6 +61,10 @@ the period you will want to look at later.
 | `docup_search_index_lagging_projects` | Gauge | Projects whose search is switched **off** because their index is older than their access rules. |
 | `docup_not_found_total` | Counter | 404 pages served on a documentation host. |
 | `docup_penalty_box_trips_total` | Counter | Sources that were held off for making too many requests. |
+| `docup_mcp_requests_total` | Counter | Requests from AI agents, by method, tool and outcome. |
+| `docup_mcp_request_duration_seconds` | Histogram | How long an AI agent's request takes, by the tool it used. Budget for reading a page: under 50 ms for 95% of requests. |
+| `docup_oauth_tokens_total` | Counter | Tokens AI applications asked for, by kind, and whether each was issued or refused. |
+| `docup_limiter_hits_total` | Counter | Requests refused with a 429, by the limit they went over. |
 
 Two more describe the metrics endpoint itself. A non-zero
 `docup_metrics_collection_errors` explains why a series is missing from a
@@ -114,6 +118,10 @@ These are worth an alert, roughly in order of how likely they are to matter:
 - **`rate(docup_certificate_issuance_attempts_total{outcome="failed"}[1h]) > 0`.**
   Read the [certificate runbook](incidents.md#certificates-have-stopped-issuing)
   before the budget is spent.
+- **`increase(docup_limiter_hits_total{limiter="mcp_client"}[15m]) > 0`.** One
+  AI application reached its limit for a whole organisation, so everybody there
+  who uses it is being refused. `docup:limits` shows the limits and changes one
+  organisation's.
 - **`increase(docup_swallowed_errors_total[15m]) > 0`.** Something that must not
   fail a request did fail, and DocUp kept serving. `site="access_decision_log"`
   means refusals are not being recorded, and the log line beside it says why.
@@ -156,7 +164,7 @@ the same place as the one that fills up.
 | **Build log** | One project's build output, with secrets removed as it is written | `build_steps` | Anyone who can read that project | 90 days (`DOCUP_BUILD_LOG_RETENTION_DAYS`) |
 
 This table shows the shape. For the periods in force right now, run
-`docup:retention:report`, which lists all 21 retention classes, as [Storage,
+`docup:retention:report`, which lists all 26 retention classes, as [Storage,
 quotas and retention](storage.md#retention) describes.
 
 ### Log format

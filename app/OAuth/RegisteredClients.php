@@ -146,6 +146,7 @@ final readonly class RegisteredClients
             actorId: $actorId,
             subjectType: 'oauth_client',
             subjectId: $id,
+            reasonCode: $actorId === null ? 'changed_by_operator' : 'changed_by_administrator',
             payload: $payload,
         );
     }

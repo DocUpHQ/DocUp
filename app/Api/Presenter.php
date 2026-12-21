@@ -1130,6 +1130,26 @@ final class Presenter
     }
 
     /**
+     * §8.24.14: how much agents read, through what and for whom.
+     *
+     * @param  array{window: array<string, mixed>, totals: array<string, int>, days: list<array<string, mixed>>, clients: list<array<string, mixed>>, readers: list<array<string, mixed>>, projects: list<array<string, mixed>>, tools: list<array<string, mixed>>, limits: array<string, int>}  $report
+     * @return array{window: array<string, mixed>, totals: array<string, int>, days: list<array<string, mixed>>, clients: list<array<string, mixed>>, readers: list<array<string, mixed>>, projects: list<array<string, mixed>>, tools: list<array<string, mixed>>, limits: array<string, int>}
+     */
+    public static function agentUsage(array $report): array
+    {
+        return [
+            'window' => $report['window'],
+            'totals' => $report['totals'],
+            'days' => $report['days'],
+            'clients' => $report['clients'],
+            'readers' => $report['readers'],
+            'projects' => $report['projects'],
+            'tools' => $report['tools'],
+            'limits' => $report['limits'],
+        ];
+    }
+
+    /**
      * §8.24.13: an agent that can read the organisation now, and for whom.
      *
      * @param  array{id: string, client: string, host: string|null, reader: string, binding: string|null, granted_at: string, last_used_at: string|null, expires_at: string}  $row
@@ -1217,6 +1237,8 @@ final class Presenter
             'pages' => $report['pages'],
             'domains' => $report['domains'],
             'queries' => $report['queries'],
+            'agent_queries' => $report['agent_queries'],
+            'suppressed_agent_queries' => $report['suppressed_agent_queries'],
             'feedback' => $report['feedback'],
             'broken_links' => $report['broken_links'],
         ];

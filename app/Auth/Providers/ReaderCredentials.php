@@ -593,6 +593,23 @@ final readonly class ReaderCredentials
     }
 
     /**
+     * What an administrator calls each of these, and nothing else of them.
+     *
+     * @param  list<string>  $credentialIds  raw 16 bytes each
+     * @return array<string, string> by id; a credential that is gone is absent
+     */
+    public function labelsOf(array $credentialIds): array
+    {
+        $labels = [];
+
+        foreach ($credentialIds === [] ? [] : DB::table(self::TABLE)->whereIn('id', $credentialIds)->get(['id', 'label']) as $row) {
+            $labels[(string) $row->id] = (string) $row->label;
+        }
+
+        return $labels;
+    }
+
+    /**
      * Delete credentials whose expiry passed long enough ago to be evidence of
      * nothing.
      *

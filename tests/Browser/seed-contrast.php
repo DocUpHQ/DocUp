@@ -36,6 +36,11 @@ use App\Auth\Invitations;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Domains\Domains;
+use App\Enums\McpPrincipalKind;
+use App\Mcp\AgentUsage;
+use App\Mcp\McpCall;
+use App\Mcp\McpPrincipal;
+use App\Mcp\Protocol;
 use App\Models\Build;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -45,6 +50,7 @@ use App\Search\Indexer;
 use App\Support\Origins;
 use App\Support\Uuid;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
@@ -195,6 +201,16 @@ app(Indexer::class)->indexProject($project->refresh());
 // `.example` never resolves, and nothing here looks it up.
 $custom = app(Domains::class)->add($organisation->id, 'docs.contrast-'.$suffix.'.example', 'custom', $person->id);
 app(Domains::class)->mount(domain: $custom, project: $project, actorId: $person->id);
+
+// §8.24.14: an agent's calls, so the Usage page is swept with its tables on it.
+$agent = new McpPrincipal(McpPrincipalKind::ReaderIdentity, $organisation->id, 'oauth_grant:'.str_repeat('0', 32), userId: $person->id, client: 'https://agent.contrast.example/client.json');
+
+foreach (['search', 'fetch', 'fetch'] as $tool) {
+    $call = new McpCall($organisation, $agent, Protocol::LATEST);
+    $call->tally->about($project->id);
+    $call->tally->found(1);
+    app(AgentUsage::class)->record(new Request, $call, $tool, false, 20_480);
+}
 
 // One of the two builds the uploads above made, for the build's own page.
 $build = Build::query()->where('project_version_id', $version->id)->latest('created_at')->firstOrFail();

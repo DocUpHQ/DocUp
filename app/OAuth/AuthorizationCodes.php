@@ -119,6 +119,19 @@ final readonly class AuthorizationCodes
     }
 
     /**
+     * Delete codes that ran out this many minutes ago (§20.3).
+     *
+     * A used code is kept until then, so a second use inside its life is still
+     * recognised as a replay.
+     *
+     * @return int how many went
+     */
+    public function sweep(int $minutes): int
+    {
+        return DB::table('oauth_authorization_codes')->where('expires_at', '<', now()->subMinutes($minutes))->delete();
+    }
+
+    /**
      * RFC 7636 §4.6: BASE64URL(SHA-256(verifier)). A verifier outside RFC
      * 7636's 43–128 unreserved characters yields a value no challenge equals.
      */

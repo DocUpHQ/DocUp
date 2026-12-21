@@ -31,6 +31,7 @@ use App\Http\Controllers\Organisations\AgentApprovalsController;
 use App\Http\Controllers\Organisations\AgentClientPolicyController;
 use App\Http\Controllers\Organisations\AgentClientsController;
 use App\Http\Controllers\Organisations\AgentConnectionsController;
+use App\Http\Controllers\Organisations\AgentUsageController;
 use App\Http\Controllers\Organisations\ApiTokenRotationController;
 use App\Http\Controllers\Organisations\ApiTokensController;
 use App\Http\Controllers\Organisations\AuditLogController;
@@ -443,6 +444,8 @@ Route::middleware(['auth', 'tenant'])
         // §8.24.1: whether AI agents may read this organisation's documentation.
         Route::get('agents', [OrganisationAgentsController::class, 'show'])->name('agents');
         Route::put('agents', [OrganisationAgentsController::class, 'update'])->name('agents.update');
+        // §8.24.14: how much agents read, never what they asked.
+        Route::get('agents/usage', [AgentUsageController::class, 'index'])->name('agents.usage');
         /*
          * §8.24.11 and §8.24.13. Widening who may connect takes §8.13.5's
          * sensitive window; removing and disconnecting only narrow, and take none.

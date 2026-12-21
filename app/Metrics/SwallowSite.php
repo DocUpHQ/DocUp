@@ -84,6 +84,12 @@ enum SwallowSite: string
     /** `App\Http\Controllers\Serving\SearchController`: §8.17's search-query record. */
     case AnalyticsSearchQuery = 'analytics_search_query';
 
+    /** `App\Mcp\AgentUsage`: §8.24.14's hourly usage rollup. */
+    case AgentUsage = 'agent_usage';
+
+    /** `App\Mcp\AgentUsage`: §8.17.5's record of an agent's search. */
+    case AnalyticsAgentSearch = 'analytics_agent_search';
+
     /** {@see PulledGauges::collect()}: one scrape-time gauge query. */
     case PulledGauge = 'pulled_gauge';
 

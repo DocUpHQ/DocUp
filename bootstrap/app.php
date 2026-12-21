@@ -450,18 +450,23 @@ return Application::configure(basePath: dirname(__DIR__))
          * body while leaving a caller to guess — which is a retry storm
          * against an installation that is already refusing.
          *
-         * Scoped to `api/v3` for the reason the refusal handler is: the
+         * Scoped to the programmatic endpoints for the reason the refusal handler is: the
          * dashboard's 429 must render as a page.
          */
         $exceptions->render(function (ThrottleRequestsException $throttled, Request $request): ?JsonResponse {
-            if (! $request->is('api/v3/*') && ! $request->is('api/v3')) {
+            // §8.24.15: the MCP and token endpoints are called by programs too, never by a page.
+            $agent = $request->is('mcp/*', 'oauth/token', 'oauth/revoke');
+
+            if (! $agent && ! $request->is('api/v3/*') && ! $request->is('api/v3')) {
                 return null;
             }
 
             return new JsonResponse(
                 [
                     'error' => RateLimits::REFUSAL,
-                    'message' => 'Too many requests. See the Retry-After header, and GET /api/v3 for the limits.',
+                    'message' => $agent
+                        ? 'Too many requests. See the Retry-After header.'
+                        : 'Too many requests. See the Retry-After header, and GET /api/v3 for the limits.',
                 ],
                 429,
                 $throttled->getHeaders(),

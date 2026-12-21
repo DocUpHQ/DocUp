@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Mcp;
 
+use App\Analytics\AnalyticsTarget;
 use App\Exceptions\McpError;
 use App\Knowledge\KnowledgePages;
 use App\Search\SearchQuery;
@@ -126,6 +127,8 @@ final readonly class McpTools implements McpCatalogue
     public function readResource(string $uri, McpCall $call): array
     {
         $document = $this->documents->locate($call, $uri);
+        $call->tally->about($document->project->mount->project->id);
+        $call->tally->found(1);
 
         return ['contents' => [[
             'uri' => $uri,
@@ -178,6 +181,7 @@ final readonly class McpTools implements McpCatalogue
         $offset = Cursors::offset($cursor, $call, 'search', (string) json_encode([$query, $projectSlug, $version, $language, $limit]));
         $results = [];
         $notice = null;
+        $answered = true;
 
         if ($projects !== [] && $offset < SearchQuery::MAX_LIMIT) {
             $outcome = $this->search->forMounts(
@@ -188,7 +192,12 @@ final readonly class McpTools implements McpCatalogue
                 $version,
             );
 
-            if ($outcome->state === SearchState::GenerationStale && $projectSlug !== null) {
+            // A search that did not run found nothing because it did not look.
+            $answered = $outcome->state === SearchState::Answered;
+
+            if ($outcome->state === SearchState::EngineUnavailable) {
+                $notice = 'Search is unavailable right now, so this is not an answer. Try again shortly.';
+            } elseif ($outcome->state === SearchState::GenerationStale && $projectSlug !== null) {
                 $notice = 'Search is briefly unavailable for this project while its index catches up with a change to who may read it. Try again shortly.';
             }
 
@@ -209,6 +218,13 @@ final readonly class McpTools implements McpCatalogue
 
         $page = array_slice($results, $offset, $limit);
         $structured = ['results' => $page];
+        $call->tally->about(...array_map(static fn (AgentProject $project): string => $project->mount->project->id, $projects));
+        $call->tally->found(count($page));
+
+        // Only the first page of a search is somebody looking for something; the rest is reading on.
+        if ($offset === 0 && $answered) {
+            $call->tally->searched($query, self::searches($projects, $results));
+        }
 
         if (count($results) > $offset + $limit && $offset + $limit < SearchQuery::MAX_LIMIT) {
             $structured['nextCursor'] = Cursors::issue($call, 'search', (string) json_encode([$query, $projectSlug, $version, $language, $limit]), $offset + $limit);
@@ -226,6 +242,34 @@ final readonly class McpTools implements McpCatalogue
         }
 
         return [$structured, $notice ?? ($lines === [] ? 'No results.' : implode("\n\n", $lines))];
+    }
+
+    /**
+     * Which projects a search counts for in §8.17.5's rollup.
+     *
+     * One project searched is one count, found or missed. A search of several
+     * counts for each project that answered it, and as a miss for none of the
+     * others: a question about one product is not a gap in another's
+     * documentation. When nothing answered, every project searched missed it.
+     *
+     * @param  list<AgentProject>  $projects
+     * @param  list<array{project: string, ...}>  $results
+     * @return list<array{target: AnalyticsTarget, results: int}>
+     */
+    private static function searches(array $projects, array $results): array
+    {
+        $found = array_count_values(array_column($results, 'project'));
+        $searches = [];
+
+        foreach ($projects as $project) {
+            $count = $found[$project->slug()] ?? 0;
+
+            if ($count > 0 || $results === []) {
+                $searches[] = ['target' => AnalyticsTarget::fromSnapshot($project->mount->project), 'results' => $count];
+            }
+        }
+
+        return $searches;
     }
 
     /**
@@ -284,6 +328,8 @@ final readonly class McpTools implements McpCatalogue
         $chunk = mb_strcut($markdown, $offset, ToolDefinitions::FETCH_BYTES, 'UTF-8');
         $citation = $this->documents->citation($document);
         $structured = ['markdown' => $chunk, 'citation' => $citation];
+        $call->tally->about($document->project->mount->project->id);
+        $call->tally->found(1);
 
         if ($offset + strlen($chunk) < strlen($markdown)) {
             $structured['nextCursor'] = Cursors::issue($call, 'fetch', $target, $offset + strlen($chunk));
@@ -330,6 +376,8 @@ final readonly class McpTools implements McpCatalogue
             $projects,
         ));
 
+        $call->tally->found(count($projects));
+
         return [['projects' => $projects], $text];
     }
 
@@ -374,6 +422,9 @@ final readonly class McpTools implements McpCatalogue
             $versions,
         ));
 
+        $call->tally->about($project->mount->project->id);
+        $call->tally->found(count($versions));
+
         return [['versions' => $versions], $text];
     }
 
@@ -413,6 +464,9 @@ final readonly class McpTools implements McpCatalogue
 
         $lines = [];
         self::render($nodes, $lines, 0);
+
+        $call->tally->about($project->mount->project->id);
+        $call->tally->found($count);
 
         return [['nodes' => $nodes, 'truncated' => $truncated], $lines === [] ? 'No pages.' : implode("\n", $lines)];
     }

@@ -13,13 +13,16 @@ use App\Branding\Assets\AssetStore;
 use App\Branding\StylesheetStore;
 use App\Domains\DomainVerifier;
 use App\Egress\MeilisearchTransport;
+use App\Enums\LimiterName;
 use App\Features\Features;
 use App\Http\Middleware\AuthenticateApiToken;
+use App\Limits\LimiterRegistry;
 use App\Listeners\RecordAccountEvent;
 use App\Listeners\StampAuthenticatedSession;
 use App\Listeners\StampSecondFactor;
 use App\Listeners\TellAccountHolder;
 use App\Logging\RequestId;
+use App\Mcp\AgentAccess;
 use App\Mcp\McpAuthenticator;
 use App\Mcp\McpCatalogue;
 use App\Mcp\McpTools;
@@ -33,7 +36,7 @@ use App\OAuth\AuthorizationPrompt;
 use App\OAuth\ClientDirectory;
 use App\OAuth\Clients;
 use App\OAuth\ConsentScreen;
-use App\OAuth\OAuthLimits;
+use App\OAuth\OAuthIssuer;
 use App\OAuth\SignInPrompt;
 use App\Operations\DevelopmentServices;
 use App\Retention\Retention;
@@ -352,28 +355,45 @@ final class AppServiceProvider extends ServiceProvider
          * in a loop is the busiest honest shape, and it fits.
          */
         /*
-         * §8.24.15's `mcp_anonymous`, per client address as §9.3.5 derives it
-         * (`docup.trust_proxies` runs first). Only a request with no bearer is
-         * anonymous; one with a token is limited per principal (RM-364).
+         * §8.24.15's route limiters, whose figures are the registry's
+         * (§9.3.5). The `mcp` limits per principal and per client are not
+         * here: they have no key until the credential is known, so
+         * McpController asks for them (App\Limits\LimiterRegistry::hit).
+         *
+         * `mcp_anonymous` is per client address as §9.3.5 derives it
+         * (`docup.trust_proxies` runs first), and only for a request with no
+         * bearer.
          */
-        RateLimiter::for('mcp_anonymous', static fn (Request $request): Limit => $request->bearerToken() !== null
-            ? Limit::none()
-            : Limit::perMinute(OAuthLimits::MCP_ANONYMOUS_PER_ADDRESS_PER_MINUTE)->by('mcp-anonymous:'.(string) $request->ip()));
+        RateLimiter::for('mcp_anonymous', static function (Request $request): Limit {
+            if ($request->bearerToken() !== null) {
+                return Limit::none();
+            }
 
-        // §8.24.15: before anyone is authenticated, so keyed on the address.
-        RateLimiter::for('oauth_authorize', static fn (Request $request): Limit => Limit::perMinute(OAuthLimits::AUTHORIZE_PER_ADDRESS_PER_MINUTE)->by('oauth-authorize:'.(string) $request->ip()));
+            $organisation = app(AgentAccess::class)->endpointOrganisation((string) $request->route('organisation'));
+
+            return app(LimiterRegistry::class)->limit(LimiterName::McpAnonymous, (string) $request->ip(), $organisation?->id);
+        });
+
+        // Before anyone is authenticated, so keyed on the address.
+        RateLimiter::for('oauth_authorize', static fn (Request $request): Limit => app(LimiterRegistry::class)->limit(
+            LimiterName::OAuthAuthorize,
+            (string) $request->ip(),
+            self::requestedOrganisation($request, $request->query('resource')),
+        ));
 
         /*
-         * §8.24.15: the token and revocation endpoints. 🛑 The per-client key
-         * is the unverified `client_id`, hashed: a limiter key reaches the
-         * cache, and a client identifier is an arbitrary URL.
+         * The token and revocation endpoints. 🛑 The per-client key is the
+         * unverified `client_id`, hashed: a limiter key reaches the cache, and
+         * a client identifier is an arbitrary URL.
          */
         RateLimiter::for('oauth_token', static function (Request $request): array {
             $clientId = $request->request->get('client_id');
+            $organisationId = self::requestedOrganisation($request, $request->request->get('resource'));
+            $limits = app(LimiterRegistry::class);
 
             return [
-                Limit::perMinute(OAuthLimits::TOKEN_PER_ADDRESS_PER_MINUTE)->by('oauth-token-ip:'.(string) $request->ip()),
-                Limit::perMinute(OAuthLimits::TOKEN_PER_CLIENT_PER_MINUTE)->by('oauth-token-client:'.hash('sha256', is_string($clientId) ? $clientId : '')),
+                $limits->limit(LimiterName::OAuthToken, (string) $request->ip(), $organisationId),
+                $limits->limit(LimiterName::OAuthTokenClient, hash('sha256', is_string($clientId) ? $clientId : ''), $organisationId),
             ];
         });
 
@@ -385,6 +405,18 @@ final class AppServiceProvider extends ServiceProvider
                 Limit::perMinute(600)->by('webhook-ip:'.(string) $request->ip()),
             ];
         });
+    }
+
+    /**
+     * The organisation an OAuth request says it is for, raw 16 bytes, so an
+     * operator's exception for that organisation applies (§8.24.15).
+     *
+     * The request's own claim, and safe as one: naming an organisation with an
+     * override buys that organisation's own bucket and no other's.
+     */
+    private static function requestedOrganisation(Request $request, mixed $resource): ?string
+    {
+        return is_string($resource) ? app(OAuthIssuer::class)->organisationFor($request, $resource)?->id : null;
     }
 
     /**

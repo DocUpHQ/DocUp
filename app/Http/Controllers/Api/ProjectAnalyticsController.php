@@ -76,6 +76,8 @@ final class ProjectAnalyticsController
             'pages' => $this->reports->topPages($projectId, $from, $to),
             'domains' => $this->reports->byDomain($projectId, $from, $to),
             'queries' => $this->reports->topQueries($projectId, $from, $to),
+            'agent_queries' => $this->reports->topQueries($projectId, $from, $to, AnalyticsReports::AGENTS),
+            'suppressed_agent_queries' => $this->reports->suppressedQueryCount($projectId, $from, $to, AnalyticsReports::AGENTS),
             'feedback' => $this->reports->feedback($projectId, $from, $to),
             'broken_links' => $this->reports->brokenLinks($projectId, $from, $to),
         ])]);
