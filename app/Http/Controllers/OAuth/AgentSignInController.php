@@ -11,6 +11,7 @@ use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingContext;
 use App\Auth\Providers\Bindings;
 use App\Branding\CredentialPageBranding;
+use App\Exceptions\OAuthError;
 use App\OAuth\AgentSignIn;
 use App\OAuth\ClientDirectory;
 use App\OAuth\PendingAuthorizations;
@@ -48,9 +49,14 @@ final readonly class AgentSignInController
     {
         $pending = $this->pending->forBrowser($request);
         $organisation = $pending === null ? null : $this->pending->organisation($pending);
-        $client = $pending === null || $organisation === null || $this->clients->isBlocked($pending->clientId)
-            ? null
-            : $this->clients->find($pending->clientId, $organisation);
+
+        try {
+            $client = $pending === null || $organisation === null || $this->clients->isBlocked($pending->clientId)
+                ? null
+                : $this->clients->find($pending->clientId, $organisation);
+        } catch (OAuthError) {
+            return SignInPages::unavailable();
+        }
 
         if ($pending === null || $organisation === null || $client === null) {
             return SignInPages::expired();

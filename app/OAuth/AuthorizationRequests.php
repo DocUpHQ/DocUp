@@ -61,9 +61,9 @@ final readonly class AuthorizationRequests
         }
 
         // 3. 🛑 The redirect, exactly as registered: no prefix, no normalisation.
-        $index = array_search($parameters['redirect_uri'] ?? '', $client->redirectUris, true);
+        $redirect = $client->redirect($parameters['redirect_uri'] ?? '');
 
-        if ($index === false) {
+        if ($redirect === null) {
             throw OAuthError::invalidRequest('The redirect_uri is not registered for this client.');
         }
 
@@ -71,7 +71,7 @@ final readonly class AuthorizationRequests
             organisation: $organisation,
             client: $client,
             // The registered value, not the request's copy of it: equal, but only one came from the client's registration.
-            redirectUri: $client->redirectUris[$index],
+            redirectUri: $redirect,
             state: isset($parameters['state']) ? self::state($parameters['state']) : null,
             codeChallenge: $parameters['code_challenge'] ?? '',
             resource: (string) $parameters['resource'],
@@ -107,16 +107,16 @@ final readonly class AuthorizationRequests
         }
 
         $client = $this->clients->find($pending->clientId, $organisation);
-        $index = $client === null ? false : array_search($pending->redirectUri, $client->redirectUris, true);
+        $redirect = $client?->redirect($pending->redirectUri);
 
-        if ($client === null || $index === false) {
+        if ($client === null || $redirect === null) {
             return null;
         }
 
         return new AuthorizationRequest(
             organisation: $organisation,
             client: $client,
-            redirectUri: $client->redirectUris[$index],
+            redirectUri: $redirect,
             state: $pending->state,
             codeChallenge: $pending->codeChallenge,
             resource: $pending->resource,

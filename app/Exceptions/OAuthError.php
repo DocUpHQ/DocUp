@@ -79,6 +79,15 @@ final class OAuthError extends \RuntimeException
         return new self($error, 'Not supported here.', 400, $error === 'unsupported_response_type');
     }
 
+    /**
+     * A client known here whose metadata document cannot be fetched again
+     * just now (§8.24.11). 503, so it retries rather than starting over.
+     */
+    public static function temporarilyUnavailable(): self
+    {
+        return new self('temporarily_unavailable', 'The client could not be checked just now. Try again shortly.', 503);
+    }
+
     /** `access_denied`: the reader, or the absence of a way to ask one, said no. */
     public static function accessDenied(string $description): self
     {

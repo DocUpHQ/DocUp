@@ -253,6 +253,23 @@ const PAGES = {
       },
     ],
   },
+  'OAuth/AgentAwaitingApproval': {
+    client: 'Example Agent',
+    host: 'agent.example.com',
+    organisation: 'Acme',
+    refused: false,
+    again: '/oauth/authorize/consent',
+    t,
+  },
+  'OAuth/AgentConsent': {
+    client: 'Example Agent',
+    host: 'agent.example.com',
+    redirectHost: 'agent.example.com',
+    organisation: 'Acme',
+    lasts: { unit: 'days', count: 30 },
+    csrfToken: 'token',
+    t,
+  },
   'OAuth/AgentSignIn': {
     client: 'Example Agent',
     organisation: 'Acme',

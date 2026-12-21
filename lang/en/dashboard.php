@@ -1639,6 +1639,7 @@ return [
             'member_invited' => 'Somebody was invited',
             'installation_idp_binding_created' => 'A sign-in provider was connected',
             'access_break_glass_opened' => 'Emergency access was opened',
+            'agents_client_requested' => 'An AI application is waiting for approval',
             'policy_reachability_changed' => 'Who can reach a project changed',
         ],
         'open' => 'Open',

@@ -1625,6 +1625,7 @@ return [
             'member_invited' => 'Quelqu’un a été invité',
             'installation_idp_binding_created' => 'Un fournisseur de connexion a été relié',
             'access_break_glass_opened' => 'Un accès d’urgence a été ouvert',
+            'agents_client_requested' => 'Une application d’IA attend une approbation',
             'policy_reachability_changed' => 'Les personnes qui peuvent atteindre un projet ont changé',
         ],
         'open' => 'Ouvrir',

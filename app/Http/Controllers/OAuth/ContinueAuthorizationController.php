@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\OAuth;
 
+use App\Exceptions\OAuthError;
 use App\OAuth\AgentConsent;
 use App\OAuth\AuthorizationRequests;
 use App\OAuth\PendingAuthorizations;
@@ -54,7 +55,11 @@ final readonly class ContinueAuthorizationController
             return SignInPages::expired();
         }
 
-        $authorization = $this->requests->resume($request, $pending);
+        try {
+            $authorization = $this->requests->resume($request, $pending);
+        } catch (OAuthError) {
+            return SignInPages::unavailable();
+        }
 
         if ($authorization === null) {
             // The client went away while the reader signed in: spent, and no redirect to it.

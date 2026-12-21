@@ -9,6 +9,7 @@ use App\Http\Controllers\Mcp\McpController;
 use App\Http\Controllers\OAuth\AgentSignInController;
 use App\Http\Controllers\OAuth\AuthorizationServerMetadataController;
 use App\Http\Controllers\OAuth\AuthorizeController;
+use App\Http\Controllers\OAuth\ConsentController;
 use App\Http\Controllers\OAuth\ContinueAuthorizationController;
 use App\Http\Controllers\OAuth\DocUpSignInController;
 use App\Http\Controllers\OAuth\ProtectedResourceMetadataController;
@@ -85,4 +86,10 @@ Route::middleware(['web', 'docup.trust_proxies', 'docup.security_headers', 'docu
     Route::get('oauth/authorize/continue', ContinueAuthorizationController::class)
         ->middleware('throttle:oauth_authorize')
         ->name('oauth.continue');
+    // 🛑 §8.24.11's consent. The POST keeps the group's CSRF check: agreeing is the one step an attacker's page must not submit.
+    Route::get('oauth/authorize/consent', [ConsentController::class, 'show'])
+        ->name('oauth.consent');
+    Route::post('oauth/authorize/consent', [ConsentController::class, 'store'])
+        ->middleware('throttle:oauth_authorize')
+        ->name('oauth.consent.store');
 });

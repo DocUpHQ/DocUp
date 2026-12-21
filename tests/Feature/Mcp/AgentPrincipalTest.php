@@ -24,7 +24,7 @@ use App\OAuth\AgentConsent;
 use App\OAuth\AuthorizationCodes;
 use App\OAuth\AuthorizationRequest;
 use App\OAuth\ClientDirectory;
-use App\OAuth\NoAgentConsent;
+use App\OAuth\ConsentScreen;
 use App\OAuth\PendingAuthorization;
 use App\OAuth\PendingAuthorizations;
 use App\OAuth\SignInPages;
@@ -42,6 +42,7 @@ use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Feature\OAuth\ClientApprovalTest;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\CommitsSearchDocuments;
 use Tests\Support\FakeDnsResolver;
@@ -61,8 +62,8 @@ use Tests\TestCase;
  * Every step is the real one, from `/oauth/authorize` to an MCP call, driven
  * through the real routes. Two things are stood in: the identity providers'
  * own pages (a fake egress transport for OIDC, a signed assertion for SAML)
- * and RM-362's consent screen, which agrees as soon as it is asked. The
- * default, which refuses, has its own test.
+ * and the consent screen, which agrees as soon as it is asked:
+ * {@see ClientApprovalTest} drives the real one.
  */
 final class AgentPrincipalTest extends TestCase
 {
@@ -356,16 +357,15 @@ final class AgentPrincipalTest extends TestCase
         $this->assertContains($status, [400, 404], 'a browser that began no request has nothing to sign in to');
     }
 
-    public function test_without_a_consent_screen_the_reader_is_refused_after_signing_in(): void
+    public function test_signing_in_issues_nothing_until_the_reader_consents(): void
     {
-        $this->app->bind(AgentConsent::class, NoAgentConsent::class);
+        $this->app->bind(AgentConsent::class, ConsentScreen::class);
         $this->beginAuthorization();
         $signedIn = $this->actingAs($this->member($this->fixture->organisation))->get($this->host.'/oauth/authorize/docup');
 
-        $answer = self::queryOf($this->get((string) $signedIn->headers->get('Location')));
+        $this->get((string) $signedIn->headers->get('Location'))->assertRedirect($this->host.'/oauth/authorize/consent');
 
-        $this->assertSame('access_denied', $answer['error'], '🛑 §8.24.11: consent is never skipped');
-        $this->assertArrayNotHasKey('code', $answer);
+        $this->assertSame(0, DB::table('oauth_authorization_codes')->where('organisation_id', $this->fixture->organisation->id)->count(), '🛑 §8.24.11: consent is never skipped');
     }
 
     public function test_an_abandoned_sign_in_is_swept_an_hour_after_it_expired(): void
