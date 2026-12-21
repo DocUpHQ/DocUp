@@ -68,6 +68,13 @@ final class ThemeAssetController
         ]);
 
         $file = $validated['file'];
+        $kind = AssetKind::from((string) $validated['kind']);
+
+        // Measured before it is read: PHP takes a 1 GB body (RM-380).
+        if ($file instanceof UploadedFile) {
+            AssetIntake::assertWithinCap($kind, (int) $file->getSize());
+        }
+
         $bytes = $file instanceof UploadedFile ? $file->get() : false;
 
         if (! is_string($bytes)) {
@@ -76,7 +83,7 @@ final class ThemeAssetController
 
         $accepted = AssetIntake::make()->accept(
             bytes: $bytes,
-            kind: AssetKind::from((string) $validated['kind']),
+            kind: $kind,
             label: (string) $validated['label'],
             scope: CascadeLevel::Project,
             scopeId: $resolved->id,

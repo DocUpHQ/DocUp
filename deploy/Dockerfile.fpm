@@ -100,7 +100,7 @@ RUN set -eux; \
         pcov=krakjoe/pcov/tar.gz/e16c08e14da0a74fd19e2e14960382bc8f28292d \
     ; do \
         mkdir -p "/usr/src/php/ext/${source%%=*}"; \
-        curl -fsSL --retry 5 "https://codeload.github.com/${source#*=}" \
+        curl -fsSL --proto '=https' --retry 5 "https://codeload.github.com/${source#*=}" \
             | tar -xz --strip-components=1 -C "/usr/src/php/ext/${source%%=*}"; \
     done; \
     docker-php-ext-install -j"$(nproc)" redis pcov; \
