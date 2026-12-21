@@ -507,6 +507,56 @@ final readonly class Bindings
     }
 
     /**
+     * The binding types an agent's reader may sign in through (§8.24.8):
+     * those that establish a reader identity. `portal_session` is the
+     * dashboard's own sign-in and is offered whether or not a row names it.
+     */
+    public const array AGENT_SIGN_IN_TYPES = ['oidc', 'saml', 'password'];
+
+    /**
+     * §8.24.8's sign-in choices for an agent: the organisation's active,
+     * identity-bearing bindings of installation or organisation scope.
+     *
+     * 🛑 Never a project's own binding. "A project reachable only through a
+     * project-scoped binding is reachable by agents only through a reader
+     * token": a grant reaches the whole organisation, and a project's own
+     * provider vouches for that project's readers only.
+     *
+     * @param  string  $organisationId  raw 16 bytes
+     * @return list<BindingContext> installation scope first, then by name
+     */
+    public function forAgents(string $organisationId): array
+    {
+        $rows = DB::table('auth_provider_bindings')
+            ->whereIn('type', self::AGENT_SIGN_IN_TYPES)
+            ->where(static function ($query) use ($organisationId): void {
+                $query->where('scope_type', 'installation')
+                    ->orWhere(static function ($scoped) use ($organisationId): void {
+                        $scoped->where('scope_type', 'organisation')->where('scope_id', $organisationId);
+                    });
+            })
+            ->orderByRaw("scope_type = 'organisation'")
+            ->orderBy('name')
+            ->get([
+                'id', 'scope_type', 'scope_id', 'organisation_id', 'type', 'name',
+                'config', 'shareable', 'state', 'epoch',
+                'envelope_version', 'kek_fingerprint', 'wrapped_key', 'ciphertext',
+            ]);
+
+        $contexts = [];
+
+        foreach ($rows as $row) {
+            $context = $this->contextFor((array) $row);
+
+            if ($context->isUsable() && DriverRegistry::scopePermits($context->type, (string) $row->scope_type)) {
+                $contexts[] = $context;
+            }
+        }
+
+        return $contexts;
+    }
+
+    /**
      * Run a binding's own probe and record the result. Consecutive failures
      * degrade an active binding, and a pass moves a degraded one back to
      * verifying. A binding that is gone, or has no driver, fails the probe

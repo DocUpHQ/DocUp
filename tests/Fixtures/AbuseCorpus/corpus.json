@@ -4397,6 +4397,15 @@
       "note": "RM-360. A token is bound to one endpoint and one client; another endpoint answers as for any unknown token."
     },
     {
+      "id": "oauth-006",
+      "category": "oauth",
+      "subject": "sign-in-session-swap",
+      "defends": "8.24.8",
+      "input": "an agent sign-in begun in the attacker's browser and finished through the identity provider in the victim's, then continued in either",
+      "expect": "expired",
+      "note": "RM-361. A provider sign-in returns with a one-use claim that only the session that began the request can take; anywhere else it spends the request."
+    },
+    {
       "id": "mcp-010",
       "category": "mcp",
       "subject": "docs-token",

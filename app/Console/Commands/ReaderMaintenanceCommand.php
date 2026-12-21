@@ -10,6 +10,7 @@ namespace App\Console\Commands;
 use App\Auth\Providers\Oidc\OidcExchange;
 use App\Auth\Providers\ReaderCredentials;
 use App\Auth\Providers\Saml\SamlExchange;
+use App\OAuth\PendingAuthorizations;
 use App\Readers\Grants\GrantKeys;
 use App\Readers\ReaderHandoff;
 use App\Readers\ReaderSessions;
@@ -49,6 +50,9 @@ use Illuminate\Console\Command;
  *   check the expiry inside the latch, so an unswept row authorises nothing.
  *   A sweep nobody schedules goes unnoticed for that very reason — the kind
  *   of omission that surfaces as a table an operator finds two years later.
+ * - **Abandoned agent sign-ins** (§8.24.8), deleted, for the same reason: a
+ *   reader who closes the tab on an agent's sign-in page leaves its request
+ *   behind. Its ten-minute expiry is enforced on every use.
  * - 🛑 **The key rotation advanced.** This is the one that matters: {@see KeyState}
  *   has four states and three of the transitions are time-based, so a key sits
  *   in `retiring` forever on an installation where nobody runs a command. The
@@ -69,6 +73,7 @@ final class ReaderMaintenanceCommand extends Command
         ReaderCredentials $credentials,
         OidcExchange $oidc,
         SamlExchange $saml,
+        PendingAuthorizations $agents,
     ): int {
         $this->line('sessions_swept='.$sessions->sweep());
         $this->line('handoff_codes_swept='.$handoff->sweep());
@@ -91,6 +96,13 @@ final class ReaderMaintenanceCommand extends Command
          */
         $this->line('oidc_requests_swept='.$oidc->sweep());
         $this->line('saml_requests_swept='.$saml->sweep());
+
+        /*
+         * §8.24.8: an agent's sign-in abandoned before consent, for the same
+         * reason and on the same hour's delay. Spent and expired rows alike:
+         * the audit chain already holds each code that was issued.
+         */
+        $this->line('agent_sign_ins_swept='.$agents->sweep());
 
         if ($this->option('no-rotate')) {
             return self::SUCCESS;

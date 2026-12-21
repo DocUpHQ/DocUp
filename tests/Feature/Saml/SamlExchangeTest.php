@@ -308,9 +308,11 @@ final class SamlExchangeTest extends TestCase
          * `method_exists()` would be the obvious assertion and Larastan folds
          * it to a constant — correctly, because the class is `final` and the
          * analyser can see every method. So the claim is made over reflection
-         * and stated positively: these three and nothing else. Any fourth
-         * public method fails this test, which puts whoever added it in front
-         * of `MAX_ATTEMPTS`' reasoning before they add a releaser.
+         * and stated positively: these and nothing else. Any other public
+         * method fails this test, which puts whoever added it in front of
+         * `MAX_ATTEMPTS`' reasoning before they add a releaser.
+         * `openForAgent` (§8.24.8) opens a row for a second destination and
+         * releases nothing.
          */
         $surface = array_map(
             static fn (\ReflectionMethod $method): string => $method->getName(),
@@ -320,7 +322,7 @@ final class SamlExchangeTest extends TestCase
         sort($surface);
 
         $this->assertSame(
-            ['consume', 'open', 'sweep'],
+            ['consume', 'open', 'openForAgent', 'sweep'],
             $surface,
             '🛑 a SAML exchange has no retry that could succeed; see MAX_ATTEMPTS',
         );

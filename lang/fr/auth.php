@@ -139,6 +139,16 @@ return [
         'failed' => 'Ce mot de passe n’a pas fonctionné. Veuillez réessayer.',
     ],
 
+    'agent_sign_in' => [
+        'title' => 'Connectez-vous pour relier un agent IA',
+        'intro' => ':client souhaite lire la documentation de :organisation pour vous. Connectez-vous pour qu’il ne lise que ce que vous pouvez lire.',
+        'docup' => 'Se connecter avec votre compte DocUp',
+        'oidc' => 'Se connecter avec :name',
+        'saml' => 'Se connecter avec :name',
+        'password' => 'Saisir le mot de passe de :name',
+        'next' => 'Votre accord vous sera demandé avant tout partage.',
+    ],
+
     'reader_sign_in' => [
         'title' => 'Connectez-vous pour continuer',
         'intro' => 'Cette documentation est privée. Connectez-vous avec votre compte :directory.',

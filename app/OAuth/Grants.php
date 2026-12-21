@@ -212,8 +212,12 @@ final readonly class Grants
             || ! hash_equals((string) $row->resource, $resource)
             || $row->deprovisioned_at !== null
             || $clients->isBlocked((string) $row->client)
-            // §8.24.8: the binding the reader signed in through is still active.
-            || ! $bindings->isActive((string) $row->binding_id)) {
+            /*
+             * §8.24.8: the binding the reader signed in through is still
+             * active. A DocUp user's grant names no binding: their membership
+             * and erasure end it instead ({@see self::revokeForUser()}).
+             */
+            || (is_string($row->binding_id) && ! $bindings->isActive($row->binding_id))) {
             return null;
         }
 
@@ -225,9 +229,10 @@ final readonly class Grants
         return new ValidatedAccess(
             grantId: (string) $row->grant_id,
             clientId: (string) $row->client,
-            bindingId: (string) $row->binding_id,
-            subjectHash: (string) $row->subject_hash,
+            bindingId: is_string($row->binding_id) ? $row->binding_id : null,
+            subjectHash: is_string($row->subject_hash) ? $row->subject_hash : null,
             readerIdentityId: is_string($row->reader_identity_id) ? $row->reader_identity_id : null,
+            userId: is_string($row->user_id) ? $row->user_id : null,
         );
     }
 
@@ -283,6 +288,7 @@ final readonly class Grants
                 'oauth_grants.binding_id',
                 'oauth_grants.subject_hash',
                 'oauth_grants.reader_identity_id',
+                'oauth_grants.user_id',
                 'oauth_grants.expires_at as grant_expires_at',
                 'oauth_grants.revoked_at',
                 'oauth_grants.last_used_at',

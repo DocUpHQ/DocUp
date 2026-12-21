@@ -73,12 +73,18 @@ final readonly class PasswordReaders
      * drifted would be the one an attacker used.
      *
      * @param  BindingContext  $binding  a usable `password` binding resolved
-     *                                   through §8.12.3, never one the reader named
+     *                                   through §8.12.3, or for an agent's
+     *                                   reader one of {@see Bindings::forAgents()}
+     * @param  Project|null  $project  the project the reader is signing in to;
+     *                                 null for an agent's reader, whose grant
+     *                                 reaches the organisation (§8.24.8)
+     * @param  string|null  $organisationId  raw 16 bytes, for an installation
+     *                                       binding with no project
      * @return ReaderIdentity|null null for every failure alike: a wrong
      *                             password, a throttled client, a binding with
      *                             no password set
      */
-    public function signIn(BindingContext $binding, Project $project, string $password, ?string $address): ?ReaderIdentity
+    public function signIn(BindingContext $binding, ?Project $project, string $password, ?string $address, ?string $organisationId = null): ?ReaderIdentity
     {
         if ($binding->type !== PasswordDriver::type() || $password === '') {
             return null;
@@ -103,7 +109,7 @@ final readonly class PasswordReaders
          */
         $subject = ReaderSubject::candidates($binding->id, 'password:'.SecretToken::generate('docup_pwr'))[0];
 
-        $organisationId = $binding->organisationId ?? (string) $project->organisation_id;
+        $organisationId = $binding->organisationId ?? $project->organisation_id ?? $organisationId;
 
         $identity = $this->context->acrossAllOrganisations(
             static function () use ($id, $organisationId, $binding, $subject, $now): ReaderIdentity {
@@ -130,7 +136,7 @@ final readonly class PasswordReaders
             organisationId: $organisationId,
             subjectType: 'reader_identity',
             subjectId: $id,
-            payload: ['binding' => Uuid::toText($binding->id), 'project' => Uuid::toText($project->id)],
+            payload: ['binding' => Uuid::toText($binding->id), 'project' => $project === null ? 'agent' : Uuid::toText($project->id)],
         );
 
         return $identity;

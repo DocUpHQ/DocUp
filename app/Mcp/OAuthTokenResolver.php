@@ -52,6 +52,8 @@ final readonly class OAuthTokenResolver implements BearerResolver
             kind: McpPrincipalKind::ReaderIdentity,
             organisationId: $organisation->id,
             subject: 'oauth_grant:'.bin2hex($access->grantId),
+            userId: $access->userId,
+            readerIdentityId: $access->readerIdentityId,
         );
     }
 }

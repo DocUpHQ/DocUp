@@ -31,6 +31,8 @@ final readonly class McpPrincipal
      *                               established through the same drivers a
      *                               documentation origin uses. Never logged,
      *                               never stored, never in a cursor
+     * @param  string|null  $userId  raw 16 bytes: a grant's DocUp user (§8.24.8)
+     * @param  string|null  $readerIdentityId  raw 16 bytes: a grant's reader identity (§8.24.8)
      */
     public function __construct(
         public McpPrincipalKind $kind,
@@ -39,6 +41,8 @@ final readonly class McpPrincipal
         public ?string $projectId = null,
         #[\SensitiveParameter]
         public ?string $bearer = null,
+        public ?string $userId = null,
+        public ?string $readerIdentityId = null,
     ) {}
 
     /** The anonymous principal of one organisation's endpoint. */

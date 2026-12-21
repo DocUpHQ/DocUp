@@ -13,8 +13,8 @@ final readonly class RedeemedCode
     /**
      * @param  string  $id  raw 16 bytes
      * @param  string  $organisationId  raw 16 bytes
-     * @param  string  $bindingId  raw 16 bytes (§8.12.1)
-     * @param  string  $subjectHash  raw 32 bytes (§8.12.1)
+     * @param  string|null  $bindingId  raw 16 bytes (§8.12.1); null for a DocUp user
+     * @param  string|null  $subjectHash  raw 32 bytes (§8.12.1); null for a DocUp user
      * @param  string|null  $readerIdentityId  raw 16 bytes
      * @param  string|null  $userId  raw 16 bytes
      * @param  int|null  $sessionSeconds  an external binding's reader-session lifetime
@@ -24,8 +24,8 @@ final readonly class RedeemedCode
         public string $organisationId,
         public string $clientId,
         public string $resource,
-        public string $bindingId,
-        public string $subjectHash,
+        public ?string $bindingId,
+        public ?string $subjectHash,
         public ?string $readerIdentityId,
         public ?string $userId,
         public ?int $sessionSeconds,
@@ -39,8 +39,8 @@ final readonly class RedeemedCode
             organisationId: (string) $row->organisation_id,
             clientId: (string) $row->client,
             resource: (string) $row->resource,
-            bindingId: (string) $row->binding_id,
-            subjectHash: (string) $row->subject_hash,
+            bindingId: is_string($row->binding_id) ? $row->binding_id : null,
+            subjectHash: is_string($row->subject_hash) ? $row->subject_hash : null,
             readerIdentityId: is_string($row->reader_identity_id) ? $row->reader_identity_id : null,
             userId: is_string($row->user_id) ? $row->user_id : null,
             sessionSeconds: is_numeric($row->session_seconds) ? (int) $row->session_seconds : null,
