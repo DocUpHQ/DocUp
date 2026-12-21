@@ -168,6 +168,10 @@ return [
         'details_label' => 'Technical details for :check',
         'unexplained' => 'A check on how this server is set up.',
         'explain' => [
+            'ai_crawler_list' => [
+                'about' => 'When DocUp’s list of AI crawlers and agents, which robots.txt names when a project refuses them, was last reviewed.',
+                'fix' => 'A DocUp release updates the list. Until you upgrade, crawlers newer than the list are not named.',
+            ],
             'api_reference_renderers' => [
                 'about' => 'Which versions of the API reference viewers, ReDoc and Swagger UI, this release ships.',
                 'fix' => 'A missing viewer comes with a DocUp release. Until then, references set to it show their download link.',
@@ -520,6 +524,23 @@ return [
         'col_page' => 'Page',
         'col_flagged' => 'Hidden characters',
         'hidden_more' => 'Showing :shown of :total pages.',
+        'saved' => 'Saved.',
+        'save' => 'Save',
+        'crawlers_title' => 'AI crawlers',
+        'crawlers_intro' => 'Choose which AI crawlers and agents this project’s robots.txt asks to stay away. Refusing training crawlers also marks the project’s pages with the W3C TDMRep text-and-data-mining reservation.',
+        'crawlers_honest' => 'These are requests. A crawler may ignore robots.txt and TDMRep, and only access control stops one. To keep documentation from an AI company, make it private.',
+        'kinds' => [
+            'training' => 'Crawlers that collect pages to train AI models',
+            'search' => 'AI search crawlers',
+            'user' => 'Agents that fetch a page because a person asked them to',
+        ],
+        'choices' => [
+            'allow' => 'Allow',
+            'refuse' => 'Ask them to stay away',
+        ],
+        'choice_inherit' => 'Installation default (:default)',
+        'agents_named' => 'Named in robots.txt: :agents.',
+        'list_reviewed' => 'DocUp’s list of AI user agents was last reviewed on :date.',
     ],
     'api_references' => [
         'title' => 'API references',

@@ -6,6 +6,7 @@
 declare(strict_types=1);
 
 use App\Auth\Capability;
+use App\Http\Controllers\Api\AiCrawlerPolicyController;
 use App\Http\Controllers\Api\ApiReferenceRendererController;
 use App\Http\Controllers\Api\ApiReferenceSettingsController;
 use App\Http\Controllers\Api\ApiReferenceTryItOutController;
@@ -283,6 +284,19 @@ Route::prefix('api/v3')
         Route::put('projects/{project}/api-references/{component}/{reference}/try-it-out', ApiReferenceTryItOutController::class)
             ->middleware('token.can:'.Capability::ProjectUpdate->value)
             ->name('api.v3.projects.api-references.try-it-out');
+
+        /*
+         * §8.24.17's AI crawler policy, through the dashboard's service
+         * (§8.19.1's parity). Reads need `project.view`, writes
+         * `project.update`, as the dashboard's page does.
+         */
+        Route::get('projects/{project}/ai-crawlers', [AiCrawlerPolicyController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.ai-crawlers');
+
+        Route::put('projects/{project}/ai-crawlers', [AiCrawlerPolicyController::class, 'update'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.ai-crawlers.update');
 
         /*
          * §8.19.1's access families (RM-2, RM-26): a project's

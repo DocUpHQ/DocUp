@@ -15,6 +15,7 @@ use App\Knowledge\MarkdownAddress;
 use App\Models\DomainMount;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Projects\AiCrawlerSettings;
 use App\Serving\FileKind;
 use App\Serving\Hreflang;
 use App\Serving\ManifestReader;
@@ -148,7 +149,12 @@ final readonly class GeneratedArtifacts
             (string) $mount->id,
             $revision,
             'robots.txt',
-            RobotsTxt::render($indexable, $indexable ? $origin.$prefix.'/sitemap.xml' : null),
+            RobotsTxt::render(
+                $indexable,
+                $indexable ? $origin.$prefix.'/sitemap.xml' : null,
+                AiCrawlers::refusedTokens(app(AiCrawlerSettings::class)->choices($project)),
+                $prefix,
+            ),
         );
 
         /*

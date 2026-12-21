@@ -60,6 +60,7 @@ list of commands, so it cannot miss one.
 
 | Command | What it does | `--json` |
 |---|---|---|
+| `docup:ai-crawlers` | Show or set which AI crawlers a project's robots.txt asks to stay away | yes |
 | `docup:analytics-retention` | Purge expired analytics rollups and destroy rotated visitor salts | yes |
 | `docup:api-references:renderer` | List or choose the viewer that draws a project's API references | yes |
 | `docup:asvs` | Check the ASVS 5.0.0 self-assessment against the standard and the test suite | yes |

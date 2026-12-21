@@ -83,6 +83,12 @@ final class SnapshotProject
      *                                          off by default. Separate because
      *                                          `broken_links` holds no
      *                                          identifier at all
+     * @param  bool  $tdmReservation  §8.24.17: the project refuses AI
+     *                                training, so its responses carry
+     *                                `tdm-reservation: 1` (W3C TDMRep).
+     *                                Carried for `frameAncestors`' reason: it
+     *                                goes on every document response, and
+     *                                §8.9.1 forbids a query to build one
      */
     public function __construct(
         public readonly string $id,
@@ -104,6 +110,7 @@ final class SnapshotProject
         public readonly string $frameAncestors = "'self'",
         public readonly bool $analyticsEnabled = false,
         public readonly bool $brokenLinkReportsEnabled = false,
+        public readonly bool $tdmReservation = false,
     ) {}
 
     /**

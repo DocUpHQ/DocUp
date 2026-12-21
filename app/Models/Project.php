@@ -69,6 +69,9 @@ use Illuminate\Support\Facades\DB;
  * @property bool $addons_search_takeover §8.15.12 takeover toggle
  * @property string|null $addons_search_selector §8.15.12 selector override
  * @property string|null $resolved_frame_ancestors 🛑 §8.14.16, resolved for the §8.9.1 snapshot
+ * @property string $ai_training_crawlers §8.24.17: inherit, allow or refuse
+ * @property string $ai_search_crawlers §8.24.17: inherit, allow or refuse
+ * @property string $ai_user_agents §8.24.17: inherit, allow or refuse
  * @property int $search_generation §10.8's epoch; bumped by a reindex
  * @property int $search_policy_generation 🛑 §8.12.21: the policy generation the live index was built under
  * @property Carbon|null $search_indexed_at when the live search generation finished

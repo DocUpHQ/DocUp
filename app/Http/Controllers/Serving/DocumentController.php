@@ -690,6 +690,11 @@ final class DocumentController
             $headers['Content-Encoding'] = $encoding;
         }
 
+        // §8.24.17: a project that refuses AI training says so on its pages (W3C TDMRep).
+        if ($mount->project->tdmReservation) {
+            $headers['TDM-Reservation'] = '1';
+        }
+
         /*
          * 🛑 §8.11.9's `rel=canonical` and §8.11.6's `hreflang`, in one
          * `Link` header because RFC 8288 makes it one field.

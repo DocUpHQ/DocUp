@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Console\Doctor;
 
+use App\Console\Doctor\Checks\AiCrawlerListCheck;
 use App\Console\Doctor\Checks\AnalyticsCheck;
 use App\Console\Doctor\Checks\ApplicationKeyCheck;
 use App\Console\Doctor\Checks\ArgonCheck;
@@ -110,6 +111,7 @@ final class Doctor
         AssetHostCheck::class,
         SearchCheck::class,
         OpenApiRenderersCheck::class,
+        AiCrawlerListCheck::class,
         AnalyticsCheck::class,
         CompiledAssetsCheck::class,
     ];

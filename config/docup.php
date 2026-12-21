@@ -577,6 +577,19 @@ return [
     ],
 
     /*
+     * §8.24.17: the installation's default for each kind of AI user agent a
+     * project's robots.txt may ask to stay away, used where a project says
+     * `inherit`. `allow` or `refuse`; shipped as allow, so an upgrade changes
+     * no installation's robots.txt. Anything but `refuse` reads as allow.
+     * These are requests a crawler may ignore: only access control stops one.
+     */
+    'ai_crawlers' => [
+        'training' => env('DOCUP_AI_TRAINING_CRAWLERS', 'allow'),
+        'search' => env('DOCUP_AI_SEARCH_CRAWLERS', 'allow'),
+        'user' => env('DOCUP_AI_USER_AGENTS', 'allow'),
+    ],
+
+    /*
      * The release identifier: what the `RELEASE` file at the root of the tree
      * says, or null when the tree is not a release.
      *

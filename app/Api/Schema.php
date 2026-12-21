@@ -594,6 +594,16 @@ final class Schema
             'renderers' => 'array',
             'references' => 'array',
         ],
+
+        /*
+         * §8.24.17's AI crawler policy: each kind's choice (`inherit`, `allow`
+         * or `refuse`), what it comes to, the installation's default and the
+         * agents it names; and when DocUp's list was last reviewed.
+         */
+        'aiCrawlerPolicy' => [
+            'kinds' => 'array',
+            'reviewed' => 'string',
+        ],
     ];
 
     /**
@@ -621,6 +631,8 @@ final class Schema
         'api.v3.audit-events.index' => 'auditEvent[]',
         'api.v3.branding-tokens.index' => 'brandingToken[]',
         'api.v3.projects.analytics.show' => 'analyticsReport',
+        'api.v3.projects.ai-crawlers' => 'aiCrawlerPolicy',
+        'api.v3.projects.ai-crawlers.update' => 'aiCrawlerPolicy',
         'api.v3.projects.api-references' => 'apiReferenceSettings',
         'api.v3.projects.api-references.reference' => 'apiReferenceSettings',
         'api.v3.projects.api-references.renderer' => 'apiReferenceSettings',

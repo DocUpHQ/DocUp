@@ -367,6 +367,28 @@ final class CachePolicy
     private const INSTALLATION_INDEX_MAX_AGE = 60;
 
     /**
+     * Directives for §8.24.17's `/.well-known/tdmrep.json` (W3C TDMRep).
+     *
+     * Public: the file names a host's public path prefixes and a flag, and is
+     * the same for every caller, so a shared cache holding it holds nothing a
+     * reader could be refused. Five minutes, no tags: it changes when an
+     * administrator refuses or allows AI training, and that should reach
+     * crawlers soon, while a crawler reading a stale copy for a few minutes
+     * reads a request it may ignore anyway.
+     */
+    public static function forTdmRep(): CacheDirectives
+    {
+        return CacheDirectives::publiclyCacheable(
+            maxAge: self::TDMREP_MAX_AGE,
+            cdnMaxAge: self::TDMREP_MAX_AGE,
+            cacheTags: [],
+        );
+    }
+
+    /** §8.24.17's TDMRep file: see {@see self::forTdmRep()}. */
+    private const TDMREP_MAX_AGE = 300;
+
+    /**
      * Directives for a branding asset addressed by its content hash: public for
      * a year, or for `branding.immutable_max_age`. A changed asset has a new
      * URL, so no cached copy is ever stale.

@@ -2,18 +2,28 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { Head } from '@inertiajs/vue3'
+import { reactive } from 'vue'
+import { Head, router } from '@inertiajs/vue3'
 import PageBody from '@/Components/PageBody.vue'
 import PageHeader from '@/Components/PageHeader.vue'
+import PageNotice from '@/Components/PageNotice.vue'
 import PagePanel from '@/Components/PagePanel.vue'
 import ProjectFrame from '@/Components/ProjectFrame.vue'
 import StatusLine from '@/Components/StatusLine.vue'
+import { Button } from '@/Components/ui/button'
+import { NativeSelect } from '@/Components/ui/native-select'
 import { Table } from '@/Components/ui/table'
 import { fill } from '@/messages.js'
 
-defineProps({
+const props = defineProps({
   project: { type: Object, required: true },
   nav: { type: Object, required: true },
+
+  // SPEC 8.24.17's policy, as App\Projects\AiCrawlerSettings describes it:
+  // each kind's choice, what it comes to, and the agents it names. The server
+  // decides; this page only collects the three choices.
+  crawlers: { type: Object, required: true },
+  saved: { type: Boolean, default: false },
 
   // 🛑 SPEC 8.24.9's flag: the live pages whose text lost a tag character, a
   // bidirectional control or a variation-selector run before search or an
@@ -23,6 +33,15 @@ defineProps({
   // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
   t: { type: Object, required: true },
 })
+
+const choices = reactive(
+  Object.fromEntries(props.crawlers.kinds.map((row) => [row.kind, row.choice])),
+)
+
+// The page's own path, as every settings page does.
+function saveCrawlers() {
+  router.put(window.location.pathname, { ...choices }, { preserveScroll: true })
+}
 </script>
 
 <template>
@@ -32,6 +51,47 @@ defineProps({
 
   <PageBody>
     <PageHeader :title="t.title" :intro="fill(t.intro, { name: project.name })" />
+
+    <PageNotice v-if="saved" tone="success" data-testid="agents-saved">{{ t.saved }}</PageNotice>
+
+    <PagePanel :title="t.crawlers_title" data-testid="ai-crawlers">
+      <template #intro>{{ t.crawlers_intro }}</template>
+
+      <!-- 🛑 SPEC 8.24.17: "The dashboard MUST say that these are requests a
+           crawler may ignore, and that only access control stops one." -->
+      <PageNotice tone="info" role="note" class="mb-4" data-testid="ai-crawlers-honest">
+        {{ t.crawlers_honest }}
+      </PageNotice>
+
+      <form class="flex flex-col gap-5" @submit.prevent="saveCrawlers">
+        <div v-for="row in crawlers.kinds" :key="row.kind" class="flex flex-col gap-1.5">
+          <label :for="`ai-crawlers-${row.kind}`" class="text-sm font-medium">
+            {{ t.kinds[row.kind] }}
+          </label>
+          <NativeSelect
+            :id="`ai-crawlers-${row.kind}`"
+            v-model="choices[row.kind]"
+            :aria-describedby="`ai-crawlers-${row.kind}-agents`"
+            :data-testid="`ai-crawlers-${row.kind}`"
+          >
+            <option value="inherit">
+              {{ fill(t.choice_inherit, { default: t.choices[row.installation] }) }}
+            </option>
+            <option value="allow">{{ t.choices.allow }}</option>
+            <option value="refuse">{{ t.choices.refuse }}</option>
+          </NativeSelect>
+          <p :id="`ai-crawlers-${row.kind}-agents`" class="text-muted-foreground text-xs">
+            {{ fill(t.agents_named, { agents: row.agents.join(', ') }) }}
+          </p>
+        </div>
+        <p class="text-muted-foreground text-xs">
+          {{ fill(t.list_reviewed, { date: crawlers.reviewed }) }}
+        </p>
+        <div>
+          <Button type="submit" data-testid="ai-crawlers-save">{{ t.save }}</Button>
+        </div>
+      </form>
+    </PagePanel>
 
     <PagePanel :title="t.hidden_title" flush data-testid="hidden-text">
       <template #intro>{{ t.hidden_intro }}</template>
