@@ -63,17 +63,18 @@ name, then remove the copies. Run this from the DocUp directory, with your own
 names in the list:
 
 ```bash
-sudo cat /etc/letsencrypt/live/docs-admin.example.com/fullchain.pem | docker compose exec -T app sh -c 'umask 077; cat > /tmp/import-chain.pem'
-sudo cat /etc/letsencrypt/live/docs-admin.example.com/privkey.pem | docker compose exec -T app sh -c 'umask 077; cat > /tmp/import-key.pem'
+sudo cat /etc/letsencrypt/live/docs-admin.example.com/fullchain.pem | docker compose exec -T app sh -c 'umask 077; cat > /run/docup/import-chain.pem'
+sudo cat /etc/letsencrypt/live/docs-admin.example.com/privkey.pem | docker compose exec -T app sh -c 'umask 077; cat > /run/docup/import-key.pem'
 for name in docs-admin.example.com docs.example.net '*.docs.example.net'; do
-  docker compose exec -T app php artisan docup:tls:certificate "$name" --source=upload --chain=/tmp/import-chain.pem --key=/tmp/import-key.pem </dev/null
+  docker compose exec -T app php artisan docup:tls:certificate "$name" --source=upload --chain=/run/docup/import-chain.pem --key=/run/docup/import-key.pem </dev/null
 done
-docker compose exec -T app rm /tmp/import-chain.pem /tmp/import-key.pem
+docker compose exec -T app rm /run/docup/import-chain.pem /run/docup/import-key.pem
 ```
 
 For each name, DocUp prints that it `now serves the uploaded certificate`, and
 the date it is valid until. It takes effect at the next connection: nothing
-needs restarting. The key is stored encrypted, in the database.
+needs restarting. The key is stored encrypted, in the database. `/run/docup` is
+held in memory, so the copies are never written to the container's disk.
 
 🛑 Run the import again each time you renew. Your certificate tool renews the
 files on the host, and DocUp serves the copy you imported. DocUp emails the
@@ -239,7 +240,7 @@ database like one it obtained. [Import it](#import-it) shows how to copy the
 two files into the container first:
 
 ```bash
-docker compose exec app php artisan docup:tls:certificate docs.example.com --source=upload --chain=/tmp/import-chain.pem --key=/tmp/import-key.pem
+docker compose exec app php artisan docup:tls:certificate docs.example.com --source=upload --chain=/run/docup/import-chain.pem --key=/run/docup/import-key.pem
 ```
 
 Or end TLS in front of DocUp, at your own proxy, load balancer or tunnel. The

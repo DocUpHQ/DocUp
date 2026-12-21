@@ -132,7 +132,8 @@ final class Origins
             return 'https://'.$host;
         }
 
-        $port = is_scalar($port) ? (int) $port : 0;
+        // Compose also takes `127.0.0.1:8080`, which publishes to one interface.
+        $port = is_scalar($port) ? (int) preg_replace('/^.*:/', '', (string) $port) : 0;
 
         return 'http://'.$host.(in_array($port, [0, 80], true) ? '' : ':'.$port);
     }

@@ -7,10 +7,14 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Install;
 
+use App\Console\Commands\InstallCommand;
 use App\Console\Doctor\Checks\DashboardUrlCheck;
 use App\Console\Doctor\DoctorReport;
 use App\Support\Origins;
+use Illuminate\Console\OutputStyle;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Tests\TestCase;
 
 /**
@@ -29,6 +33,7 @@ final class DashboardAddressTest extends TestCase
             'a real installation' => ['', 'docs-admin.example.com', '80', 'https://docs-admin.example.com'],
             'a real installation behind a proxy on another port' => ['', 'docs-admin.example.com', '8080', 'https://docs-admin.example.com'],
             'a trial, on the shipped port' => ['', 'docup.localhost', '8080', 'http://docup.localhost:8080'],
+            'a trial published to this machine only' => ['', 'docup.localhost', '127.0.0.1:8080', 'http://docup.localhost:8080'],
             'a trial on port 80' => ['', 'docup.localhost', '80', 'http://docup.localhost'],
             'a trial with no port stated' => [null, 'docup.localhost', null, 'http://docup.localhost'],
             'an address the operator set' => ['https://docs-admin.example.com:8443/', 'docs-admin.example.com', '80', 'https://docs-admin.example.com:8443'],
@@ -49,6 +54,31 @@ final class DashboardAddressTest extends TestCase
 
         $this->assertMatchesRegularExpression('/^APP_URL=$/m', $example);
         $this->assertStringContainsString("Origins::dashboardUrl(env('APP_URL')", (string) file_get_contents(config_path('app.php')));
+    }
+
+    /**
+     * The last line of `docup:install` is what a person types next. On a trial
+     * it named port 443, where nothing answers.
+     */
+    public function test_the_installer_ends_with_addresses_that_answer(): void
+    {
+        config([
+            'app.url' => 'http://docup.localhost:8080',
+            'docup.origins.app' => 'docup.localhost',
+            'docup.origins.docs' => 'docup-docs.localhost',
+            'tls.published_http_port' => '127.0.0.1:8080',
+        ]);
+
+        $output = new BufferedOutput;
+        $command = new InstallCommand;
+        $command->setLaravel($this->app);
+        $command->setOutput(new OutputStyle(new ArrayInput([]), $output));
+        (new \ReflectionMethod($command, 'reportNextSteps'))->invoke($command);
+
+        $this->assertStringContainsString(
+            'Dashboard: http://docup.localhost:8080   Documentation: http://docup-docs.localhost:8080',
+            $output->fetch(),
+        );
     }
 
     public function test_doctor_fails_an_address_on_another_host(): void

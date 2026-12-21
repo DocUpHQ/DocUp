@@ -1,0 +1,104 @@
+<!-- SPDX-FileCopyrightText: 2026 The DocUp contributors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# Publish documentation (for AI agents)
+
+Put a built documentation site on a DocUp installation through its API. The site can come from any generator: DocUp serves the HTML you upload.
+
+To write the documentation first, use the [documentation skills](https://docup.co.uk/skills/README.md).
+
+## Words DocUp uses
+
+- An **organisation** holds projects and people. A new installation has none.
+- A **project** is one documentation site, such as `handbook`, served at `https://handbook.docs.example.net/`.
+- A **version** is one published copy of it, such as `latest` or `v2.1`, served at `/en/latest/`. Each upload goes to one version.
+
+Ask the person for the organisation's name, the project's name and who can read it: anybody, or only people they choose. 🛑 If they do not say it is public, make it private.
+
+## 1. Create the organisation and a token
+
+Run this on the server. It needs the first administrator's email address, and does it for them:
+
+```bash
+cd /srv/docup
+docker compose exec -T app php artisan docup:organisations:create acme "Acme" --as=grace@example.com </dev/null
+( umask 077; docker compose exec -T app php artisan docup:tokens:create grace@example.com acme --name=agent --expires=+1day --capability=project.create --capability=project.update --capability=project.visibility.update --capability=project.version.publish --json </dev/null | sed -n 's/.*"token": *"\([^"]*\)".*/Authorization: Bearer \1/p' > ~/docup-token )
+test -s ~/docup-token && echo "token saved"
+```
+
+Expect `acme created` and `token saved`. The token works for a day. `~/docup-token` holds it as a header, so that `curl` can read it from the file, and it never appears in a command, in the process list or in chat.
+
+Skip the second line if the organisation exists already.
+
+## 2. Create the project
+
+These commands run anywhere that has `~/docup-token`. Set `DOCUP` to the dashboard's address. On a trial, it is `http://docup.localhost:8080`.
+
+```bash
+DOCUP=https://docs-admin.example.com
+curl --fail-with-body -sS -X POST "$DOCUP/api/v3/projects" -H @"$HOME/docup-token" -H "Content-Type: application/json" -d '{"slug":"handbook","name":"Handbook","visibility":"public"}'
+curl --fail-with-body -sS -X POST "$DOCUP/api/v3/projects/handbook/versions" -H @"$HOME/docup-token" -H "Content-Type: application/json" -d '{"slug":"latest"}'
+curl --fail-with-body -sS -X PUT "$DOCUP/api/v3/projects/handbook/versions/latest/visibility" -H @"$HOME/docup-token" -H "Content-Type: application/json" -d '{"visibility":"public"}'
+curl --fail-with-body -sS -X PUT "$DOCUP/api/v3/projects/handbook/versions/latest/default" -H @"$HOME/docup-token"
+```
+
+Expect JSON from each. For a private project, leave out the third command and send `"visibility":"members"` in the first. A version starts readable by nobody, so a public project needs both.
+
+An error is JSON with an `error`, which names it, and usually a `message`. A `403` names the capability the token lacks.
+
+## 3. Upload the site
+
+The archive is a `zip`, a `tar` or a `tar.gz` with one directory called `html`, and `index.html` at the top of it. This makes one from the generator's output directory. Set `SITE` to that directory:
+
+```bash
+SITE=site
+STAGE=$(mktemp -d) && cp -r "$SITE" "$STAGE/html" && tar -czf site.tar.gz -C "$STAGE" html && rm -r "$STAGE"
+DOCUP=https://docs-admin.example.com
+curl --fail-with-body -sS -X POST "$DOCUP/api/v3/projects/handbook/versions/latest/uploads" -H @"$HOME/docup-token" -F archive=@site.tar.gz
+```
+
+| Generator | Build command | Output directory |
+|---|---|---|
+| MkDocs | `mkdocs build --strict` | `site` |
+| Sphinx | `sphinx-build -W -b html docs _build/html` | `_build/html` |
+| Docusaurus | `npm run build` | `build` |
+| Antora | `npx antora antora-playbook.yml` | `build/site` |
+| mdBook | `mdbook build` | `book` |
+| VitePress | `npx vitepress build docs` | `docs/.vitepress/dist` |
+| Astro Starlight | `npm run build` | `dist` |
+
+🛑 Docusaurus, VitePress and Astro Starlight write the site's address into every page. Build them for the version's address, `/en/latest/`, or readers get pages with no styles. Set `baseUrl` in Docusaurus, and `base` in the other two.
+
+An upload to `latest` is published at once. DocUp refuses an archive that holds a symbolic link, two entries with one name, HTML that is already compressed, or more than 50,000 files. The error's name starts with `contract.` and says which rule.
+
+To publish API references as well, put each OpenAPI file in a directory called `openapi` beside `html` in the archive, as `<name>.yaml` or `<name>.json`.
+
+## 4. Check it
+
+```bash
+curl -sS -L -o /dev/null -w '%{http_code} %{url_effective}\n' https://handbook.docs.example.net/
+```
+
+Expect `200` and an address that ends in `/en/latest/`. A private project answers `404` to somebody who is not signed in: open it in a browser that is.
+
+Give the person the address. Then delete the token file, unless you are about to publish again: `rm ~/docup-token`.
+
+## Publish from CI
+
+🛑 Create a token that can only publish, for the pipeline alone. The person makes it in the dashboard, on the organisation's **API tokens** page, with `project.version.publish` and this one project. They put it in the CI's secret store as `DOCUP_TOKEN` themselves.
+
+This is the upload step. It runs after the build, with `site` as the generator's output directory:
+
+```sh
+mkdir upload && mv site upload/html && tar -czf site.tar.gz -C upload html
+curl --fail-with-body -sS -X POST "$DOCUP_URL/api/v3/projects/handbook/versions/latest/uploads" \
+  -H "Authorization: Bearer $DOCUP_TOKEN" -F archive=@site.tar.gz
+```
+
+`--fail-with-body` makes the step fail when DocUp refuses the upload, and shows why.
+
+## Build from the repository instead
+
+DocUp can build the site itself on every push. It is off on a new installation, and turning it on gives DocUp control of the host. Read [Build from repositories](operate.md#build-from-repositories) with the person first.
+
+The API describes itself: `GET /api/v3/openapi.json` on the dashboard's hostname lists every request and response.
