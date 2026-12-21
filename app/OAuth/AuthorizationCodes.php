@@ -42,7 +42,7 @@ final readonly class AuthorizationCodes
             'organisation_id' => $authorization->organisation->id,
             'secret_hash_prefix' => SecretToken::prefix($code),
             'secret_hash' => SecretToken::hash($code),
-            'client_id' => $authorization->client->id,
+            'client' => $authorization->client->id,
             'redirect_uri' => $authorization->redirectUri,
             'code_challenge' => $authorization->codeChallenge,
             'resource' => $authorization->resource,
@@ -92,7 +92,7 @@ final readonly class AuthorizationCodes
             throw new OAuthCodeReplayed(is_string($row->grant_id) ? $row->grant_id : null);
         }
 
-        $bound = hash_equals((string) $row->client_id, $clientId)
+        $bound = hash_equals((string) $row->client, $clientId)
             && hash_equals((string) $row->redirect_uri, $redirectUri)
             && hash_equals((string) $row->resource, $resource)
             && strtotime((string) $row->expires_at) > time()

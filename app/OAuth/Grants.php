@@ -60,7 +60,7 @@ final readonly class Grants
             DB::table('oauth_grants')->insert([
                 'id' => $grantId,
                 'organisation_id' => $code->organisationId,
-                'client_id' => $code->clientId,
+                'client' => $code->clientId,
                 'resource' => $code->resource,
                 'scope' => AuthorizationRequests::SCOPE,
                 'binding_id' => $code->bindingId,
@@ -106,7 +106,7 @@ final readonly class Grants
             throw OAuthError::invalidGrant();
         }
 
-        if (! $this->live($row) || ! hash_equals((string) $row->client_id, $clientId) || ! hash_equals((string) $row->resource, $resource)) {
+        if (! $this->live($row) || ! hash_equals((string) $row->client, $clientId) || ! hash_equals((string) $row->resource, $resource)) {
             throw OAuthError::invalidGrant();
         }
 
@@ -136,7 +136,7 @@ final readonly class Grants
         return $row === null ? null : [
             'grantId' => (string) $row->grant_id,
             'organisationId' => (string) $row->organisation_id,
-            'clientId' => (string) $row->client_id,
+            'clientId' => (string) $row->client,
         ];
     }
 
@@ -184,7 +184,7 @@ final readonly class Grants
             || ! hash_equals((string) $row->organisation_id, $organisation->id)
             || ! hash_equals((string) $row->resource, $resource)
             || $row->deprovisioned_at !== null
-            || $clients->isBlocked((string) $row->client_id)) {
+            || $clients->isBlocked((string) $row->client)) {
             return null;
         }
 
@@ -195,7 +195,7 @@ final readonly class Grants
 
         return new ValidatedAccess(
             grantId: (string) $row->grant_id,
-            clientId: (string) $row->client_id,
+            clientId: (string) $row->client,
             bindingId: (string) $row->binding_id,
             subjectHash: (string) $row->subject_hash,
             readerIdentityId: is_string($row->reader_identity_id) ? $row->reader_identity_id : null,
@@ -249,7 +249,7 @@ final readonly class Grants
                 'oauth_tokens.expires_at',
                 'oauth_tokens.rotated_at',
                 'oauth_grants.organisation_id',
-                'oauth_grants.client_id',
+                'oauth_grants.client',
                 'oauth_grants.resource',
                 'oauth_grants.binding_id',
                 'oauth_grants.subject_hash',

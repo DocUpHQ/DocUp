@@ -381,7 +381,7 @@ final class PersonalDataRegister
                  */
                 'last_used_at' => ['action' => ErasureAction::DeleteRow],
             ],
-            'export' => ['organisation_id', 'client_id', 'resource', 'scope', 'expires_at', 'revoked_at', 'created_at'],
+            'export' => ['organisation_id', 'client', 'resource', 'scope', 'expires_at', 'revoked_at', 'created_at'],
             'note' => 'An AI agent the reader connected (§8.24.13).',
         ],
 

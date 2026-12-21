@@ -168,6 +168,10 @@ return [
                 'about' => 'Si des agents d’IA peuvent se connecter à cette installation par MCP, et s’ils le peuvent sans connexion.',
                 'fix' => 'L’accès anonyme permet à l’agent de n’importe qui de lire les pages publiques des projets exposés. Désactivez DOCUP_MCP_ANONYMOUS sauf si c’est un choix.',
             ],
+            'mcp_authorization_server' => [
+                'about' => 'Si les agents d’IA peuvent se connecter par DocUp : son adresse doit être l’adresse https du tableau de bord, et sa description doit répondre.',
+                'fix' => 'Réglez DOCUP_APP_HOST sur le nom d’hôte du tableau de bord, puis vérifiez que /.well-known/oauth-authorization-server y répond.',
+            ],
             'api_reference_renderers' => [
                 'about' => 'Les versions des visionneuses de référence d’API, ReDoc et Swagger UI, fournies avec cette version.',
                 'fix' => 'Une visionneuse manquante arrive avec une version de DocUp. D’ici là, les références qui l’utilisent affichent leur lien de téléchargement.',

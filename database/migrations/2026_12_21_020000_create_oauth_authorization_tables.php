@@ -21,9 +21,10 @@ use Illuminate\Support\Facades\Schema;
  * > holds anything but a hash."
  *
  * `oauth_clients` and `oauth_client_approvals` belong to the clients ticket
- * (RM-362). A client is held here as its identifier, which for a Client ID
+ * (RM-362). A client is held here as its `client_id`, which for a Client ID
  * Metadata Document is an https URL, so it is text with a hash beside it for
- * the index; the clients table will key on the same hash.
+ * the index; the clients table will key on the same hash. The column is
+ * `client`, not `client_id`, because §9.1 reserves `*_id` for BINARY(16) keys.
  *
  * 🛑 §9.1.4: every secret is `SecretToken::generate()`, 256 CSPRNG bits,
  * stored as a SHA-256 hash with an indexed prefix of the hash. Primary keys
@@ -47,8 +48,8 @@ return new class extends Migration
             $table->binary('organisation_id', 16, true);
             $table->char('secret_hash_prefix', 12);
             $table->char('secret_hash', 64);
-            $table->string('client_id', 2048);
-            $table->binary('client_id_hash', 32, true)->storedAs('UNHEX(SHA2(client_id, 256))');
+            $table->string('client', 2048);
+            $table->binary('client_hash', 32, true)->storedAs('UNHEX(SHA2(client, 256))');
             $table->string('redirect_uri', 2048);
             // RFC 7636: BASE64URL(SHA-256(verifier)) is always 43 characters.
             $table->char('code_challenge', 43);
@@ -73,8 +74,8 @@ return new class extends Migration
             ['organisation_id', 'operational', 'not_applicable', null, 'tenancy key (§8.2.1)'],
             ['secret_hash_prefix', 'secret', 'not_applicable', null, 'indexed lookup prefix of the hash'],
             ['secret_hash', 'secret', 'not_applicable', null, '🛑 §9.1.4: CSPRNG, stored hashed'],
-            ['client_id', 'operational', 'not_applicable', null, "the client's identifier, often an https URL"],
-            ['client_id_hash', 'derived', 'not_applicable', null, 'index companion of client_id'],
+            ['client', 'operational', 'not_applicable', null, "the client's client_id, often an https URL"],
+            ['client_hash', 'derived', 'not_applicable', null, 'index companion of client'],
             ['redirect_uri', 'operational', 'not_applicable', null, 'matched exactly at exchange'],
             ['code_challenge', 'operational', 'not_applicable', null, 'RFC 7636 S256 challenge'],
             ['resource', 'operational', 'not_applicable', null, 'RFC 8707: the one endpoint the grant reaches'],
@@ -92,8 +93,8 @@ return new class extends Migration
         Schema::create('oauth_grants', function (Blueprint $table): void {
             $table->uuidKey();
             $table->binary('organisation_id', 16, true);
-            $table->string('client_id', 2048);
-            $table->binary('client_id_hash', 32, true)->storedAs('UNHEX(SHA2(client_id, 256))');
+            $table->string('client', 2048);
+            $table->binary('client_hash', 32, true)->storedAs('UNHEX(SHA2(client, 256))');
             $table->string('resource', 512);
             $table->string('scope', 64)->default('docs:read');
             $table->binary('binding_id', 16, true);
@@ -108,7 +109,7 @@ return new class extends Migration
             $table->datetime('updated_at', 3)->nullable();
 
             $table->index(['organisation_id', 'revoked_at'], 'oauth_grants_tenant_index');
-            $table->index(['client_id_hash', 'revoked_at'], 'oauth_grants_client_index');
+            $table->index(['client_hash', 'revoked_at'], 'oauth_grants_client_index');
             $table->index(['user_id', 'revoked_at'], 'oauth_grants_user_index');
         });
 
@@ -116,8 +117,8 @@ return new class extends Migration
             ['id', 'operational', 'not_applicable', null, null],
             ['id_text', 'derived', 'not_applicable', null, 'generated view of id'],
             ['organisation_id', 'operational', 'not_applicable', null, 'tenancy key (§8.2.1)'],
-            ['client_id', 'operational', 'not_applicable', null, "the client's identifier, often an https URL"],
-            ['client_id_hash', 'derived', 'not_applicable', null, 'index companion of client_id'],
+            ['client', 'operational', 'not_applicable', null, "the client's client_id, often an https URL"],
+            ['client_hash', 'derived', 'not_applicable', null, 'index companion of client'],
             ['resource', 'operational', 'not_applicable', null, 'RFC 8707: the one endpoint the grant reaches'],
             ['scope', 'operational', 'not_applicable', null, '§8.24.10: docs:read, the only scope'],
             ['binding_id', 'operational', 'not_applicable', null, "§8.12.1: the reader's binding"],

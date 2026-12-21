@@ -37,7 +37,7 @@ final readonly class RedeemedCode
         return new self(
             id: (string) $row->id,
             organisationId: (string) $row->organisation_id,
-            clientId: (string) $row->client_id,
+            clientId: (string) $row->client,
             resource: (string) $row->resource,
             bindingId: (string) $row->binding_id,
             subjectHash: (string) $row->subject_hash,
