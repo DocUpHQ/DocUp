@@ -10,6 +10,7 @@ namespace App\Serving;
 use App\Auth\OrganisationContext;
 use App\Branding\ResolvedFrameAncestors;
 use App\Domains\HstsPolicy;
+use App\Seo\AiCrawlers;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
@@ -50,7 +51,8 @@ use Illuminate\Support\Facades\DB;
  *     default_version_id: string|null,
  *     resolved_frame_ancestors: string|null,
  *     analytics_enabled: int,
- *     broken_link_reports_enabled: int
+ *     broken_link_reports_enabled: int,
+ *     ai_training_crawlers: string
  * }
  * @phpstan-type VersionRow object{
  *     id: string,
@@ -275,6 +277,7 @@ final class RoutingSnapshotLoader
                         : (string) $project->resolved_frame_ancestors,
                     analyticsEnabled: (bool) $project->analytics_enabled,
                     brokenLinkReportsEnabled: (bool) $project->broken_link_reports_enabled,
+                    tdmReservation: AiCrawlers::reservesTdm((string) $project->ai_training_crawlers),
                     versions: $versions[$projectId] ?? [],
                     formerSlugs: $formerSlugs[$projectId] ?? [],
                 ),
@@ -407,6 +410,8 @@ final class RoutingSnapshotLoader
                  */
                 'analytics_enabled',
                 'broken_link_reports_enabled',
+                // §8.24.17's training choice, for the TDMRep header.
+                'ai_training_crawlers',
             ])
             ->whereIn('id', $projectIds)
             ->whereNull('deleted_at')

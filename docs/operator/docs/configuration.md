@@ -97,6 +97,9 @@ certificates.
 | `DOCUP_METRICS_TOKEN` | The token Prometheus must present to read `/metrics`. Unset, `/metrics` answers 404. | Empty |
 | `DOCUP_MAINTENANCE_WINDOW` | A weekly time when DocUp may run table maintenance that locks tables, such as `sun 04:00`, in UTC. | Unset |
 | `DOCUP_MAINTENANCE_WINDOW_MINUTES` | How long that window lasts. | Unset |
+| `DOCUP_AI_TRAINING_CRAWLERS` | Whether projects that inherit the setting ask AI training crawlers to stay away: `allow` or `refuse`. Refusing also sends the W3C TDMRep reservation. A request, not access control. | `allow` |
+| `DOCUP_AI_SEARCH_CRAWLERS` | The same, for AI search crawlers. | `allow` |
+| `DOCUP_AI_USER_AGENTS` | The same, for agents that fetch a page because a person asked them to. | `allow` |
 | `DOCUP_SENTRY_DSN` | The Sentry project DocUp's server errors are sent to. Empty, nothing is sent. | Empty |
 | `DOCUP_SENTRY_ENVIRONMENT` | The environment name those errors carry in Sentry, such as `production`. Empty means `APP_ENV`. | Empty |
 | `DOCUP_SENTRY_BROWSER_DSN` | The Sentry project the dashboard's browser errors are sent to. Empty, the dashboard loads no Sentry code. | Empty |
@@ -128,6 +131,9 @@ setting that does not exist.
 | `DOCUP_ADMISSION_SLOTS` | `4` (commented out) | `config/builds.php` |
 | `DOCUP_ADVISORY_CHECK` | `false` | `config/docup.php` |
 | `DOCUP_ADVISORY_ENDPOINT` | *empty* | `config/docup.php` |
+| `DOCUP_AI_SEARCH_CRAWLERS` | `allow` | `config/docup.php` |
+| `DOCUP_AI_TRAINING_CRAWLERS` | `allow` | `config/docup.php` |
+| `DOCUP_AI_USER_AGENTS` | `allow` | `config/docup.php` |
 | `DOCUP_ALLOW_RAW_HTML_BRANDING` | `false` | `config/docup.php` |
 | `DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES` | `false` | `config/docup.php` |
 | `DOCUP_ANALYTICS_BOT_CACHE_SECONDS` | `86400` (commented out) | `config/analytics.php` |

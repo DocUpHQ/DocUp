@@ -1050,6 +1050,20 @@ final class Presenter
     }
 
     /**
+     * §8.24.17's AI crawler policy, as both of its endpoints answer it.
+     *
+     * @param  array{kinds: list<array{kind: string, choice: string, effective: string, installation: string, agents: list<string>}>, reviewed: string}  $policy
+     * @return array{kinds: list<array{kind: string, choice: string, effective: string, installation: string, agents: list<string>}>, reviewed: string}
+     */
+    public static function aiCrawlerPolicy(array $policy): array
+    {
+        return [
+            'kinds' => $policy['kinds'],
+            'reviewed' => $policy['reviewed'],
+        ];
+    }
+
+    /**
      * §8.23.4's renderer setting, as both of its endpoints answer it.
      *
      * @param  array{default_renderer: string, renderers: list<string>, references: list<array<string, mixed>>}  $settings

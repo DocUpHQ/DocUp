@@ -207,6 +207,11 @@ final class MarkdownController
         // second copy of it and is never offered as a page of its own.
         $headers['X-Robots-Tag'] = 'noindex';
 
+        // §8.24.17: the page's TDMRep reservation, as the page itself carries it.
+        if ($mount->project->tdmReservation) {
+            $headers['TDM-Reservation'] = '1';
+        }
+
         return self::withCookies(response($knowledge->markdown, 200, $headers), $issued);
     }
 

@@ -653,6 +653,9 @@ Route::middleware(['auth', 'tenant'])
         Route::get('projects/{project}/agents', [AgentsController::class, 'show'])
             ->name('projects.agents');
 
+        Route::put('projects/{project}/agents', [AgentsController::class, 'update'])
+            ->name('projects.agents.update');
+
         /*
          * 🛑 §8.14.6's draft, preview and publish, and §8.14.11's upload, on
          * the dashboard (RM-19 D1-01). The same services as API v3's

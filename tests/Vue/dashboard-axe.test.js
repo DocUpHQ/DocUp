@@ -915,9 +915,44 @@ const PAGES = {
     },
   },
   'Projects/Agents': {
-    t,
+    // The page reads two nested groups of copy, which the shared proxy has not.
+    t: tWith({
+      kinds: {
+        training: 'Training crawlers',
+        search: 'AI search crawlers',
+        user: 'Agents for a person',
+      },
+      choices: { allow: 'Allow', refuse: 'Ask them to stay away' },
+    }),
     project,
     nav: projectNav,
+    crawlers: {
+      reviewed: '2026-12-20',
+      kinds: [
+        {
+          kind: 'training',
+          choice: 'refuse',
+          effective: 'refuse',
+          installation: 'allow',
+          agents: ['GPTBot'],
+        },
+        {
+          kind: 'search',
+          choice: 'inherit',
+          effective: 'allow',
+          installation: 'allow',
+          agents: ['OAI-SearchBot'],
+        },
+        {
+          kind: 'user',
+          choice: 'allow',
+          effective: 'allow',
+          installation: 'allow',
+          agents: ['ChatGPT-User'],
+        },
+      ],
+    },
+    saved: true,
     hidden: {
       pages: [{ version: 'latest', path: 'guide/setup.html', flagged: 6, removed: 6 }],
       total: 501,

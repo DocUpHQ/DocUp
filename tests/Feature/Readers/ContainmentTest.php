@@ -172,8 +172,8 @@ final class ContainmentTest extends TestCase
 
         $this->assertContains('/_/md/fr/v1/', app(Containment::class)->plan()['probes'] ?? []);
 
-        $markdown = $this->getExactly('http://'.$this->host.'/_/md/fr/v1/');
-        $page = $this->getExactly('http://'.$this->host.'/fr/v1/');
+        $markdown = $this->getExactly('https://'.$this->host.'/_/md/fr/v1/');
+        $page = $this->getExactly('https://'.$this->host.'/fr/v1/');
 
         $this->assertNotSame(200, $markdown->getStatusCode());
         $this->assertSame($page->getStatusCode(), $markdown->getStatusCode(), 'refused as the page is');
@@ -185,7 +185,7 @@ final class ContainmentTest extends TestCase
         $this->context->forget();
         Cache::flush();
 
-        $served = $this->getExactly('http://'.$this->host.'/_/md/fr/v1/');
+        $served = $this->getExactly('https://'.$this->host.'/_/md/fr/v1/');
 
         $this->assertSame(200, $served->getStatusCode(), 'the guard was the only thing refusing it');
         $this->assertSame("# Private\n\nMembers only.", $served->getContent());

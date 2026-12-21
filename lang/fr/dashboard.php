@@ -160,6 +160,10 @@ return [
         'details_label' => 'Détails techniques pour :check',
         'unexplained' => 'Une vérification de la configuration de ce serveur.',
         'explain' => [
+            'ai_crawler_list' => [
+                'about' => 'La date de dernière révision de la liste des robots et agents d’IA de DocUp, que robots.txt nomme quand un projet les refuse.',
+                'fix' => 'Une version de DocUp met la liste à jour. D’ici là, les robots plus récents que la liste ne sont pas nommés.',
+            ],
             'api_reference_renderers' => [
                 'about' => 'Les versions des visionneuses de référence d’API, ReDoc et Swagger UI, fournies avec cette version.',
                 'fix' => 'Une visionneuse manquante arrive avec une version de DocUp. D’ici là, les références qui l’utilisent affichent leur lien de téléchargement.',
@@ -511,6 +515,23 @@ return [
         'col_page' => 'Page',
         'col_flagged' => 'Caractères cachés',
         'hidden_more' => ':shown pages affichées sur :total.',
+        'saved' => 'Enregistré.',
+        'save' => 'Enregistrer',
+        'crawlers_title' => 'Robots d’IA',
+        'crawlers_intro' => 'Choisissez les robots et agents d’IA que le robots.txt de ce projet invite à ne pas venir. Refuser les robots d’entraînement marque aussi les pages du projet de la réserve de fouille de textes et de données du W3C (TDMRep).',
+        'crawlers_honest' => 'Ce sont des demandes. Un robot peut ignorer robots.txt et TDMRep, et seul le contrôle d’accès l’arrête. Pour soustraire une documentation à une entreprise d’IA, rendez-la privée.',
+        'kinds' => [
+            'training' => 'Robots qui collectent des pages pour entraîner des modèles d’IA',
+            'search' => 'Robots de recherche d’IA',
+            'user' => 'Agents qui consultent une page à la demande d’une personne',
+        ],
+        'choices' => [
+            'allow' => 'Autoriser',
+            'refuse' => 'Leur demander de ne pas venir',
+        ],
+        'choice_inherit' => 'Valeur par défaut de l’installation (:default)',
+        'agents_named' => 'Nommés dans robots.txt : :agents.',
+        'list_reviewed' => 'La liste d’agents d’IA de DocUp a été revue le :date.',
     ],
     'api_references' => [
         'title' => 'Références d’API',
