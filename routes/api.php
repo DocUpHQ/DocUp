@@ -6,6 +6,8 @@
 declare(strict_types=1);
 
 use App\Auth\Capability;
+use App\Http\Controllers\Api\AgentAccessController;
+use App\Http\Controllers\Api\AgentExposureController;
 use App\Http\Controllers\Api\AiCrawlerPolicyController;
 use App\Http\Controllers\Api\ApiReferenceRendererController;
 use App\Http\Controllers\Api\ApiReferenceSettingsController;
@@ -228,6 +230,15 @@ Route::prefix('api/v3')
             ->middleware('token.can:'.Capability::OrganisationUpdate->value)
             ->name('api.v3.organisation.update');
 
+        // §8.24.1: the organisation's agent access, as the dashboard sets it.
+        Route::get('organisation/agent-access', [AgentAccessController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.agent-access');
+
+        Route::put('organisation/agent-access', [AgentAccessController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-access.update');
+
         Route::get('projects', [ProjectController::class, 'index'])
             ->middleware('token.can:'.Capability::OrganisationView->value)
             ->name('api.v3.projects.index');
@@ -297,6 +308,15 @@ Route::prefix('api/v3')
         Route::put('projects/{project}/ai-crawlers', [AiCrawlerPolicyController::class, 'update'])
             ->middleware('token.can:'.Capability::ProjectUpdate->value)
             ->name('api.v3.projects.ai-crawlers.update');
+
+        // §8.24.1: the project's exposure to agents, as the dashboard sets it.
+        Route::get('projects/{project}/agent-exposure', [AgentExposureController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.agent-exposure');
+
+        Route::put('projects/{project}/agent-exposure', [AgentExposureController::class, 'update'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.agent-exposure.update');
 
         /*
          * §8.19.1's access families (RM-2, RM-26): a project's

@@ -97,6 +97,9 @@ certificates.
 | `DOCUP_METRICS_TOKEN` | The token Prometheus must present to read `/metrics`. Unset, `/metrics` answers 404. | Empty |
 | `DOCUP_MAINTENANCE_WINDOW` | A weekly time when DocUp may run table maintenance that locks tables, such as `sun 04:00`, in UTC. | Unset |
 | `DOCUP_MAINTENANCE_WINDOW_MINUTES` | How long that window lasts. | Unset |
+| `DOCUP_MCP_ENABLED` | Whether AI agents can connect to this installation over MCP. Each organisation still chooses for itself, and is off until it does. | `false` |
+| `DOCUP_MCP_ANONYMOUS` | Whether agents with no sign-in may read the public pages of exposed projects. `docup:doctor` warns while it is on. | `false` |
+| `DOCUP_MCP_ORIGINS` | Comma-separated browser origins allowed to call the MCP endpoint. Empty, any request carrying an `Origin` header is refused. | Empty |
 | `DOCUP_AI_TRAINING_CRAWLERS` | Whether projects that inherit the setting ask AI training crawlers to stay away: `allow` or `refuse`. Refusing also sends the W3C TDMRep reservation. A request, not access control. | `allow` |
 | `DOCUP_AI_SEARCH_CRAWLERS` | The same, for AI search crawlers. | `allow` |
 | `DOCUP_AI_USER_AGENTS` | The same, for agents that fetch a page because a person asked them to. | `allow` |
@@ -217,6 +220,9 @@ setting that does not exist.
 | `DOCUP_MAINTENANCE_WINDOW` | *empty* | `config/docup.php` |
 | `DOCUP_MAINTENANCE_WINDOW_MINUTES` | `120` | `config/docup.php` |
 | `DOCUP_MANIFEST_REVISIONS` | `20` (commented out) | `config/retention.php` |
+| `DOCUP_MCP_ANONYMOUS` | `false` | `config/docup.php` |
+| `DOCUP_MCP_ENABLED` | `false` | `config/docup.php` |
+| `DOCUP_MCP_ORIGINS` | *empty* | `config/docup.php` |
 | `DOCUP_MEILISEARCH_INDEX` | `docup_search` | `config/docup.php` |
 | `DOCUP_MEILISEARCH_KEY` | *empty* | `config/docup.php` |
 | `DOCUP_MEILISEARCH_TIMEOUT` | `5` | `config/docup.php` |

@@ -20,6 +20,9 @@ use App\Listeners\StampAuthenticatedSession;
 use App\Listeners\StampSecondFactor;
 use App\Listeners\TellAccountHolder;
 use App\Logging\RequestId;
+use App\Mcp\EmptyCatalogue;
+use App\Mcp\McpAuthenticator;
+use App\Mcp\McpCatalogue;
 use App\Metrics\Stopwatch;
 use App\Models\ApiToken;
 use App\Notifications\AttachUnsubscribeHeader;
@@ -57,6 +60,13 @@ final class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        /*
+         * §8.24's MCP server. The catalogue is the tools and resources; the
+         * authenticator asks each kind of bearer token in turn (§8.24.8).
+         */
+        $this->app->bind(McpCatalogue::class, EmptyCatalogue::class);
+        $this->app->bind(McpAuthenticator::class, static fn (): McpAuthenticator => new McpAuthenticator([]));
+
         /*
          * 🛑 §20.3's application-log period, enforced by the daily channel's
          * rotation (RM-59). The registry is the one place the figure and its

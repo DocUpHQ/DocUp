@@ -15,6 +15,8 @@ const t = messages({
   choices: { allow: 'Allow', refuse: 'Ask them to stay away' },
   kinds: { training: 'Training', search: 'Search', user: 'User' },
   agents_named: 'Named in robots.txt: :agents.',
+  exposure_choices: { inherit: 'As the organisation', exposed: 'Exposed', hidden: 'Hidden' },
+  exposed_no: 'AI agents cannot read this project.',
 })
 
 const crawlers = {
@@ -66,6 +68,7 @@ describe('Projects/Agents', () => {
       nav: projectNav,
       project: { slug: 'guide', name: 'Guide' },
       crawlers,
+      exposure: { agent_exposure: 'inherit', organisation_access: 'opt_in', exposed: false },
       hidden: { pages: [], total: 0, limit: 500 },
       t,
       ...overrides,
@@ -86,6 +89,26 @@ describe('Projects/Agents', () => {
 
     expect(view.el.querySelector('[data-testid="ai-crawlers-honest"]').textContent).toContain(
       'Only access control stops a crawler.',
+    )
+  })
+
+  // SPEC 8.24.1: the project's own say, and what it comes to once the organisation's applies.
+  it('shows whether agents reach the project and saves its exposure', async () => {
+    view = await render()
+
+    expect(view.el.querySelector('[data-testid="agent-exposure-state"]').textContent).toContain(
+      'AI agents cannot read this project.',
+    )
+    const select = view.el.querySelector('[data-testid="agent-exposure-choice"]')
+    select.value = 'exposed'
+    select.dispatchEvent(new Event('change'))
+    await settle()
+    view.el.querySelector('[data-testid="agent-exposure"] form').dispatchEvent(new Event('submit'))
+
+    expect(router.put).toHaveBeenCalledWith(
+      '/o/acme/projects/guide/agents',
+      { agent_exposure: 'exposed' },
+      expect.anything(),
     )
   })
 

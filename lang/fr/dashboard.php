@@ -164,6 +164,10 @@ return [
                 'about' => 'La date de dernière révision de la liste des robots et agents d’IA de DocUp, que robots.txt nomme quand un projet les refuse.',
                 'fix' => 'Une version de DocUp met la liste à jour. D’ici là, les robots plus récents que la liste ne sont pas nommés.',
             ],
+            'mcp_server' => [
+                'about' => 'Si des agents d’IA peuvent se connecter à cette installation par MCP, et s’ils le peuvent sans connexion.',
+                'fix' => 'L’accès anonyme permet à l’agent de n’importe qui de lire les pages publiques des projets exposés. Désactivez DOCUP_MCP_ANONYMOUS sauf si c’est un choix.',
+            ],
             'api_reference_renderers' => [
                 'about' => 'Les versions des visionneuses de référence d’API, ReDoc et Swagger UI, fournies avec cette version.',
                 'fix' => 'Une visionneuse manquante arrive avec une version de DocUp. D’ici là, les références qui l’utilisent affichent leur lien de téléchargement.',
@@ -504,6 +508,26 @@ return [
     | Les références d'API d'un projet et la visionneuse de chacune (§8.23.4).
     */
     // §8.24 : la page « Agents d’IA » d’un projet (P50).
+    // §8.24.1: an organisation's "AI agents" page (P50).
+    'organisation_agents' => [
+        'title' => 'Agents d’IA',
+        'intro' => 'Si des assistants d’IA peuvent lire la documentation de :organisation, comme le peuvent les personnes qui les utilisent.',
+        'saved' => 'Enregistré.',
+        'save' => 'Enregistrer',
+        'installation_off' => 'L’exploitant de cette installation n’a pas activé l’accès des agents d’IA : aucun agent ne peut encore se connecter, quel que soit votre choix ici.',
+        'access_title' => 'Accès des agents',
+        'access_intro' => 'Un assistant d’IA se connecte comme l’un de vos lecteurs et ne lit que ce que ce lecteur peut lire. Ce qu’il lit est envoyé au service de l’assistant.',
+        'access_label' => 'Les projets que les agents peuvent lire',
+        'access_help' => 'Chaque projet peut aussi être exposé ou masqué depuis sa propre page Agents d’IA.',
+        'choices' => [
+            'off' => 'Aucun : les agents ne peuvent pas se connecter',
+            'opt_in' => 'Seulement les projets marqués « exposé »',
+            'opt_out' => 'Tous les projets non marqués « masqué »',
+        ],
+        'endpoint_title' => 'Adresse de connexion',
+        'endpoint_intro' => 'L’adresse à laquelle un assistant d’IA se connecte, par MCP.',
+        'anonymous_on' => 'L’exploitant autorise les agents sans connexion : l’agent de n’importe qui peut lire les pages publiques des projets exposés.',
+    ],
     'agents' => [
         'title' => 'Agents d’IA',
         'intro' => 'Ce que les agents d’IA et la recherche lisent de :name.',
@@ -517,6 +541,16 @@ return [
         'hidden_more' => ':shown pages affichées sur :total.',
         'saved' => 'Enregistré.',
         'save' => 'Enregistrer',
+        'exposure_title' => 'Accès des agents',
+        'exposure_intro' => 'Si les assistants d’IA connectés à votre organisation peuvent lire ce projet. Chacun ne lit que ce que son lecteur peut lire.',
+        'exposed_yes' => 'Les agents d’IA peuvent lire ce projet.',
+        'exposed_no' => 'Les agents d’IA ne peuvent pas lire ce projet.',
+        'exposure_label' => 'Ce projet',
+        'exposure_choices' => [
+            'inherit' => 'Selon le choix de l’organisation',
+            'exposed' => 'Exposé aux agents',
+            'hidden' => 'Masqué aux agents',
+        ],
         'crawlers_title' => 'Robots d’IA',
         'crawlers_intro' => 'Choisissez les robots et agents d’IA que le robots.txt de ce projet invite à ne pas venir. Refuser les robots d’entraînement marque aussi les pages du projet de la réserve de fouille de textes et de données du W3C (TDMRep).',
         'crawlers_honest' => 'Ce sont des demandes. Un robot peut ignorer robots.txt et TDMRep, et seul le contrôle d’accès l’arrête. Pour soustraire une documentation à une entreprise d’IA, rendez-la privée.',

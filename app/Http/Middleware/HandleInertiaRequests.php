@@ -127,6 +127,9 @@ final class HandleInertiaRequests extends Middleware
                     app(RoleResolver::class)->capabilitiesAnywhereIn($user, $organisation->id),
                     true,
                 ),
+                // §8.24.1: the organisation's agent access is an administrator's choice.
+                'agents' => $organisation instanceof Organisation
+                    && $user->can(Capability::OrganisationUpdate->value, $organisation->id),
                 'audit' => $organisation instanceof Organisation
                     && $user->can(Capability::AuditRead->value, $organisation->id),
                 'audit_export' => $user->can(Capability::InstallationAuditExport->value),

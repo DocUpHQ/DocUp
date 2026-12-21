@@ -94,6 +94,8 @@ final class FloorCoverageTest extends TestCase
         'repository-credentials/*/repositories' => '§8.3.7 the repositories an account reaches',
         'projects/*/policy-simulations' => "§8.12.25's simulator, which §8.19.1's parity clause required",
         // §8.23.4: "in the dashboard and the API (§8.19.1)".
+        'organisation/agent-access' => "§8.24.1's organisation level of agent access, and the MCP endpoint's address",
+        'projects/*/agent-exposure' => "§8.24.1's project level of agent exposure",
         'projects/*/ai-crawlers' => "§8.24.17's AI crawler policy: robots.txt groups and the TDMRep reservation",
         'projects/*/api-references' => "§8.23.4's renderer setting, and the references it applies to",
         'projects/*/api-references/renderer' => "§8.23.4's project default renderer",

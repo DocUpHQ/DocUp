@@ -140,7 +140,7 @@ return [
              * pass is precisely what that rule exists to catch. Raise this
              * only in the commit that adds the cases.
              */
-            'corpus_min_cases' => 473,
+            'corpus_min_cases' => 506,
 
             /*
              * The floor under how many test files defend corpus cases
@@ -583,6 +583,24 @@ return [
      * no installation's robots.txt. Anything but `refuse` reads as allow.
      * These are requests a crawler may ignore: only access control stops one.
      */
+    /*
+     * §8.24's MCP server: AI agents reading the documentation as their reader
+     * may. 🛑 Off by default, and off at every level until turned on (§8.24.1):
+     * the operator enables it here, an organisation administrator chooses
+     * `opt_in` or `opt_out`, and a project may be hidden.
+     *
+     * `anonymous` lets an agent with no credential read the public pages of
+     * exposed projects. Off by default too, and `docup:doctor` reports it while
+     * it is on. `origins` is the browser-origin allowlist (§8.24.2): empty, a
+     * request carrying an `Origin` header is refused, so no web page can drive
+     * the endpoint from a reader's browser.
+     */
+    'mcp' => [
+        'enabled' => (bool) env('DOCUP_MCP_ENABLED', false),
+        'anonymous' => (bool) env('DOCUP_MCP_ANONYMOUS', false),
+        'origins' => array_values(array_filter(array_map('trim', explode(',', (string) env('DOCUP_MCP_ORIGINS', ''))))),
+    ],
+
     'ai_crawlers' => [
         'training' => env('DOCUP_AI_TRAINING_CRAWLERS', 'allow'),
         'search' => env('DOCUP_AI_SEARCH_CRAWLERS', 'allow'),

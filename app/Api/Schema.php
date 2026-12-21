@@ -604,6 +604,20 @@ final class Schema
             'kinds' => 'array',
             'reviewed' => 'string',
         ],
+
+        /* §8.24.1: an organisation's agent access, the installation's switches and the endpoint. */
+        'agentAccess' => [
+            'agent_access' => 'string',
+            'installation' => 'object',
+            'endpoint' => 'string',
+        ],
+
+        /* §8.24.1: a project's exposure, its organisation's access, and whether agents reach it. */
+        'agentExposure' => [
+            'agent_exposure' => 'string',
+            'organisation_access' => 'string',
+            'exposed' => 'boolean',
+        ],
     ];
 
     /**
@@ -632,6 +646,10 @@ final class Schema
         'api.v3.branding-tokens.index' => 'brandingToken[]',
         'api.v3.projects.analytics.show' => 'analyticsReport',
         'api.v3.projects.ai-crawlers' => 'aiCrawlerPolicy',
+        'api.v3.organisation.agent-access' => 'agentAccess',
+        'api.v3.organisation.agent-access.update' => 'agentAccess',
+        'api.v3.projects.agent-exposure' => 'agentExposure',
+        'api.v3.projects.agent-exposure.update' => 'agentExposure',
         'api.v3.projects.ai-crawlers.update' => 'aiCrawlerPolicy',
         'api.v3.projects.api-references' => 'apiReferenceSettings',
         'api.v3.projects.api-references.reference' => 'apiReferenceSettings',

@@ -80,6 +80,12 @@ enum Sli: string
     /** §8.11.8's limiter actually firing, which is the interesting half. */
     case PenaltyBoxTrips = 'penalty_box_trips';
 
+    /** §8.24.18: MCP requests by method and outcome. */
+    case McpRequests = 'mcp_requests';
+
+    /** §8.24.18: MCP request latency, against §9.2's MCP budgets. */
+    case McpDuration = 'mcp_duration';
+
     /** The exposed metric name, `docup_`-prefixed per Prometheus convention. */
     public function metric(): string
     {
@@ -93,6 +99,8 @@ enum Sli: string
             self::SearchIndexLag => 'search_index_lagging_projects',
             self::NotFound => 'not_found_total',
             self::PenaltyBoxTrips => 'penalty_box_trips_total',
+            self::McpRequests => 'mcp_requests_total',
+            self::McpDuration => 'mcp_request_duration_seconds',
         };
     }
 
@@ -100,8 +108,8 @@ enum Sli: string
     public function type(): MetricType
     {
         return match ($this) {
-            self::Resolution, self::Authorisation, self::BuildDuration => MetricType::Histogram,
-            self::CertificateIssuance, self::NotFound, self::PenaltyBoxTrips => MetricType::Counter,
+            self::Resolution, self::Authorisation, self::BuildDuration, self::McpDuration => MetricType::Histogram,
+            self::CertificateIssuance, self::NotFound, self::PenaltyBoxTrips, self::McpRequests => MetricType::Counter,
             self::PublishLag, self::QueueWait, self::SearchIndexLag => MetricType::Gauge,
         };
     }
@@ -121,7 +129,9 @@ enum Sli: string
             self::Authorisation,
             self::BuildDuration,
             self::NotFound,
-            self::PenaltyBoxTrips => true,
+            self::PenaltyBoxTrips,
+            self::McpRequests,
+            self::McpDuration => true,
             self::PublishLag,
             self::QueueWait,
             self::CertificateIssuance,
@@ -145,6 +155,8 @@ enum Sli: string
             self::SearchIndexLag => 'Projects whose search index predates their policy generation, so search is disabled rather than stale (§8.12.21)',
             self::NotFound => '404 responses served from a documentation host (§8.11.8)',
             self::PenaltyBoxTrips => 'Sources crossing into a penalty, not requests refused while already in one (§8.11.8)',
+            self::McpRequests => 'MCP requests by method and outcome; refusals before a method is read count as method "none" (§8.24.18)',
+            self::McpDuration => 'Time to answer one MCP request, refusals included (§9.2 budgets: fetch p95 under 50ms, search within the search budget plus 20ms)',
         };
     }
 
@@ -172,6 +184,9 @@ enum Sli: string
              * top boundary is near it and the shape below it is what tells an
              * operator whether builds are drifting towards one. */
             self::BuildDuration => [1.0, 5.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0, 3600.0],
+            /* §9.2's MCP fetch budget (50 ms) and search budget (200 + 20 ms)
+             * are both boundaries, so each is read off a bucket directly. */
+            self::McpDuration => [0.005, 0.01, 0.025, 0.05, 0.1, 0.22, 0.5, 1.0, 2.5],
             default => [],
         };
     }

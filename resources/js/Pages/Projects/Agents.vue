@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
 import PageBody from '@/Components/PageBody.vue'
 import PageHeader from '@/Components/PageHeader.vue'
@@ -23,6 +23,9 @@ const props = defineProps({
   // each kind's choice, what it comes to, and the agents it names. The server
   // decides; this page only collects the three choices.
   crawlers: { type: Object, required: true },
+  // SPEC 8.24.1: { agent_exposure, organisation_access, exposed }, from
+  // App\Mcp\AgentAccessView. Exposure only narrows what the organisation allows.
+  exposure: { type: Object, required: true },
   saved: { type: Boolean, default: false },
 
   // 🛑 SPEC 8.24.9's flag: the live pages whose text lost a tag character, a
@@ -33,6 +36,16 @@ const props = defineProps({
   // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
   t: { type: Object, required: true },
 })
+
+const exposureChoice = ref(props.exposure.agent_exposure)
+
+function saveExposure() {
+  router.put(
+    window.location.pathname,
+    { agent_exposure: exposureChoice.value },
+    { preserveScroll: true },
+  )
+}
 
 const choices = reactive(
   Object.fromEntries(props.crawlers.kinds.map((row) => [row.kind, row.choice])),
@@ -53,6 +66,36 @@ function saveCrawlers() {
     <PageHeader :title="t.title" :intro="fill(t.intro, { name: project.name })" />
 
     <PageNotice v-if="saved" tone="success" data-testid="agents-saved">{{ t.saved }}</PageNotice>
+
+    <PagePanel :title="t.exposure_title" data-testid="agent-exposure">
+      <template #intro>{{ t.exposure_intro }}</template>
+
+      <StatusLine
+        :tone="exposure.exposed ? 'success' : 'neutral'"
+        class="mb-4 text-sm"
+        data-testid="agent-exposure-state"
+      >
+        {{ exposure.exposed ? t.exposed_yes : t.exposed_no }}
+      </StatusLine>
+
+      <form class="flex flex-wrap items-end gap-3" @submit.prevent="saveExposure">
+        <div class="flex flex-col gap-1.5">
+          <label for="agent-exposure" class="text-sm font-medium">{{ t.exposure_label }}</label>
+          <NativeSelect
+            id="agent-exposure"
+            v-model="exposureChoice"
+            data-testid="agent-exposure-choice"
+          >
+            <option value="inherit">{{ t.exposure_choices.inherit }}</option>
+            <option value="exposed">{{ t.exposure_choices.exposed }}</option>
+            <option value="hidden">{{ t.exposure_choices.hidden }}</option>
+          </NativeSelect>
+        </div>
+        <Button type="submit" variant="outline" data-testid="agent-exposure-save">{{
+          t.save
+        }}</Button>
+      </form>
+    </PagePanel>
 
     <PagePanel :title="t.crawlers_title" data-testid="ai-crawlers">
       <template #intro>{{ t.crawlers_intro }}</template>

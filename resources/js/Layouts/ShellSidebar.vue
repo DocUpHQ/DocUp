@@ -16,13 +16,14 @@ import { Link } from '@inertiajs/vue3'
 import {
   Activity,
   BookOpen,
+  Bot,
   Building2,
   FileText,
   GitBranch,
+  Globe,
   KeyRound,
   LayoutGrid,
   ScrollText,
-  Globe,
   UserRound,
   Users,
   Webhook,
@@ -99,6 +100,10 @@ const sections = computed(() => {
     }
     if (can.tokens) {
       organisation.push({ key: 'tokens', href: `${base}/tokens`, icon: KeyRound })
+    }
+    // SPEC 8.24.1: the organisation's agent access, for whoever may change it.
+    if (can.agents) {
+      organisation.push({ key: 'agents', href: `${base}/agents`, icon: Bot })
     }
     if (can.audit) {
       organisation.push({ key: 'audit', href: `${base}/audit`, icon: ScrollText })

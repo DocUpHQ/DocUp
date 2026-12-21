@@ -10,6 +10,9 @@ namespace App\Http\Controllers\Projects;
 use App\Auth\Capability;
 use App\Http\Middleware\ResolveOrganisation;
 use App\Knowledge\HiddenTextFlags;
+use App\Mcp\AgentAccess;
+use App\Mcp\AgentAccessView;
+use App\Models\Organisation;
 use App\Models\Project;
 use App\Projects\AiCrawlerSettings;
 use App\Projects\ProjectNavigation;
@@ -50,6 +53,7 @@ final class AgentsController
         Project $project,
         HiddenTextFlags $flags,
         AiCrawlerSettings $crawlers,
+        AgentAccessView $agents,
     ): Response {
         abort_unless($request->user()?->can(Capability::ProjectUpdate->value, $project) === true, 404);
 
@@ -57,6 +61,8 @@ final class AgentsController
             'nav' => ProjectNavigation::for($request->user(), $organisationSlug, $project, 'agents'),
             'project' => ['slug' => $project->slug, 'name' => $project->name],
             'crawlers' => $crawlers->describe($project),
+            // §8.24.1: whether agents reach this project, and the project's own say in it.
+            'exposure' => $agents->project($project, $this->organisationOf($project)),
             'saved' => $request->session()->get('agents_saved') === true,
             'hidden' => [...$flags->forProject($project), 'limit' => HiddenTextFlags::MAX_PAGES],
             // §9.5.2: every string on the page, from the message file (RM-71).
@@ -70,21 +76,40 @@ final class AgentsController
      *
      * @param  string  $organisationSlug  the `{organisation}` route parameter; see {@see self::show()}
      */
-    public function update(Request $request, string $organisationSlug, Project $project, AiCrawlerSettings $crawlers): RedirectResponse
-    {
+    public function update(
+        Request $request,
+        string $organisationSlug,
+        Project $project,
+        AiCrawlerSettings $crawlers,
+        AgentAccess $agents,
+    ): RedirectResponse {
         abort_unless($request->user()?->can(Capability::ProjectUpdate->value, $project) === true, 404);
 
-        $rules = [];
+        $rules = ['agent_exposure' => ['sometimes', 'string', Rule::in(AgentAccess::PROJECT)]];
 
         foreach (array_keys(AiCrawlers::KINDS) as $kind) {
             $rules[$kind] = ['sometimes', 'string', Rule::in(AiCrawlers::CHOICES)];
         }
 
-        /** @var array<string, string> $choices */
-        $choices = $request->validate($rules);
+        /** @var array<string, string> $validated */
+        $validated = $request->validate($rules);
 
-        $crawlers->set($project, $choices, $request->user()->id);
+        if (isset($validated['agent_exposure'])) {
+            $agents->setProject($project, $validated['agent_exposure'], $request->user()->id);
+            unset($validated['agent_exposure']);
+        }
+
+        $crawlers->set($project, $validated, $request->user()->id);
 
         return back()->with('agents_saved', true);
+    }
+
+    private function organisationOf(Project $project): Organisation
+    {
+        $organisation = Organisation::query()->whereKey($project->organisation_id)->first();
+
+        abort_unless($organisation instanceof Organisation, 404);
+
+        return $organisation;
     }
 }

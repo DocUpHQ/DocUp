@@ -176,6 +176,8 @@ final class AuditCoverageTest extends TestCase
     private const array NO_AUDITED_CHANGE = [
         // Routes.
         'Illuminate\Broadcasting\BroadcastController@authenticate' => 'signs a private-channel subscription for the signed-in user and writes nothing',
+        // §8.24.4: the MCP server is read-only; POST carries a JSON-RPC read.
+        'App\Http\Controllers\Mcp\McpController' => 'answers JSON-RPC reads over POST and changes nothing in DocUp (§8.24.4); there is no MCP method that writes',
         'Laravel\Fortify\Http\Controllers\ConfirmablePasswordController@store' => 'stamps the session with the time of a step-up (§8.13.5); nothing outside the session changes, and what the step-up unlocks is audited itself',
 
         // Commands that read and report.
