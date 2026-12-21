@@ -164,6 +164,13 @@ every path:
 - `LocalPath::withQuery()` sets the test login's `?status=` so that a stored
   path cannot override it, by a second `status`, an encoded name, `status[]`
   or a fragment (`TaintedUrlComponent`, one of the 15).
+- `AuthorizationRequests::state()` (§8.24.10, RM-360) confines an OAuth
+  `state` to RFC 6749's VSCHAR by rebuilding it from an allowlist, and
+  `AuthorizationRequest::redirectTo()` percent-encodes it into the query of a
+  redirect taken from the client's registration after an exact match, never
+  from the request. No escape annotation was needed, so neither ceiling moved.
+  `OAuthAuthorizationCodeTest::test_a_hostile_state_cannot_move_the_redirect`
+  is the evidence.
 - `ThemeController` redirects to the named route instead of
   `$request->url()`. `DriverRegistry` types its config read `mixed`: the
   plugin had typed it as the shipped empty default (`EmptyArrayAccess`).

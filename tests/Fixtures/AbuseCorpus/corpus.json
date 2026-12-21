@@ -4350,6 +4350,51 @@
       "input": "a reader token with the mcp audience used once, then revoked, then used again",
       "expect": "invalid_token",
       "note": "RM-358. There is no positive cache (SPEC 10.8 agent_grant): the revoked token is refused on the next request."
+    },
+    {
+      "id": "oauth-001",
+      "category": "oauth",
+      "subject": "code-replay",
+      "defends": "8.24.10",
+      "input": "an authorization code exchanged once, then presented again",
+      "expect": "invalid_grant",
+      "note": "RM-360. Codes are spent by a conditional update; a replay is refused and revokes the grant the code became (RFC 6749 4.1.2)."
+    },
+    {
+      "id": "oauth-002",
+      "category": "oauth",
+      "subject": "refresh-reuse",
+      "defends": "8.24.10",
+      "input": "a refresh token used once to rotate, then presented again",
+      "expect": "invalid_grant",
+      "note": "RM-360. Reuse of a rotated refresh token revokes the whole grant; the next request with its access token is refused."
+    },
+    {
+      "id": "oauth-003",
+      "category": "oauth",
+      "subject": "resource-mismatch",
+      "defends": "8.24.10",
+      "input": "an authorization request whose resource is missing, on another host, has a trailing slash or query, or names an unknown organisation",
+      "expect": "invalid_target",
+      "note": "RM-360. RFC 8707: the resource is compared whole against the one URL each enabled endpoint has."
+    },
+    {
+      "id": "oauth-004",
+      "category": "oauth",
+      "subject": "pkce-plain",
+      "defends": "8.24.10",
+      "input": "an authorization request with code_challenge_method plain, with no method, and with no challenge",
+      "expect": "invalid_request",
+      "note": "RM-360. S256 only; RFC 7636 makes a missing method plain, so it is refused with it."
+    },
+    {
+      "id": "oauth-005",
+      "category": "oauth",
+      "subject": "token-other-endpoint",
+      "defends": "8.24.10",
+      "input": "an access token issued for organisation A's endpoint presented at organisation B's",
+      "expect": "invalid_token",
+      "note": "RM-360. A token is bound to one endpoint and one client; another endpoint answers as for any unknown token."
     }
   ]
 }

@@ -6,6 +6,11 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Mcp\McpController;
+use App\Http\Controllers\OAuth\AuthorizationServerMetadataController;
+use App\Http\Controllers\OAuth\AuthorizeController;
+use App\Http\Controllers\OAuth\ProtectedResourceMetadataController;
+use App\Http\Controllers\OAuth\RevokeController;
+use App\Http\Controllers\OAuth\TokenController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -31,3 +36,33 @@ Route::match(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], 'mcp/{organis
     ->where('organisation', '[A-Za-z0-9][A-Za-z0-9._-]{0,63}')
     ->middleware(['docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance'])
     ->name('mcp.endpoint');
+
+/*
+|------------------------------------------------------------------------------
+| §8.24.10's authorization server, on the dashboard host
+|------------------------------------------------------------------------------
+|
+| The metadata documents and the token and revocation endpoints are outside
+| the `web` group for the endpoint's reason: they take no cookie, so no
+| browser can be made to spend somebody's session on them, and a client
+| posting a form needs no CSRF token. Only `/oauth/authorize` is in `web`,
+| because the reader signs in there, in a browser, with the dashboard's own
+| session.
+*/
+Route::middleware(['docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance'])->group(function (): void {
+    Route::get('.well-known/oauth-authorization-server', AuthorizationServerMetadataController::class)
+        ->name('oauth.metadata');
+    Route::get('.well-known/oauth-protected-resource/mcp/{organisation}', ProtectedResourceMetadataController::class)
+        ->where('organisation', '[A-Za-z0-9][A-Za-z0-9._-]{0,63}')
+        ->name('oauth.resource_metadata');
+    Route::post('oauth/token', TokenController::class)
+        ->middleware('throttle:oauth_token')
+        ->name('oauth.token');
+    Route::post('oauth/revoke', RevokeController::class)
+        ->middleware('throttle:oauth_token')
+        ->name('oauth.revoke');
+});
+
+Route::get('oauth/authorize', AuthorizeController::class)
+    ->middleware(['web', 'docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance', 'throttle:oauth_authorize'])
+    ->name('oauth.authorize');

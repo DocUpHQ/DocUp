@@ -18,6 +18,7 @@ use App\Mcp\Protocol;
 use App\Metrics\MetricStore;
 use App\Metrics\Sli;
 use App\Models\Organisation;
+use App\OAuth\OAuthIssuer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -59,12 +60,14 @@ final class McpController
      * @param  McpAuthenticator  $authenticator  the principal, from the bearer token
      * @param  McpServer  $server  the method dispatcher
      * @param  MetricStore  $metrics  §8.24.18's counters
+     * @param  OAuthIssuer  $issuer  where the 401 sends a client to authenticate
      */
     public function __construct(
         private readonly AgentAccess $access,
         private readonly McpAuthenticator $authenticator,
         private readonly McpServer $server,
         private readonly MetricStore $metrics,
+        private readonly OAuthIssuer $issuer,
     ) {}
 
     /** Answer one HTTP request to an organisation's MCP endpoint. */
@@ -301,7 +304,8 @@ final class McpController
      */
     private function unauthorised(Request $request, Organisation $organisation, McpUnauthorised $refused): Response
     {
-        $metadata = $request->getSchemeAndHttpHost().'/.well-known/oauth-protected-resource/mcp/'.rawurlencode((string) $organisation->slug);
+        // The issuer, not the request's Host: a client follows this pointer to find where to authenticate.
+        $metadata = $this->issuer->issuer($request).'/.well-known/oauth-protected-resource/mcp/'.rawurlencode((string) $organisation->slug);
         $challenge = 'Bearer resource_metadata="'.$metadata.'", scope="docs:read"';
 
         if ($refused->error !== null) {
