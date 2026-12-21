@@ -38,7 +38,7 @@ return [
     'installation' => 'Installation',
     'organisations' => 'Organisations',
     'health' => 'Health',
-    'mcp' => 'AI agents',
+    'mcp' => 'AI agent access',
     'audit_export' => 'Audit export',
     'account_menu' => 'Account menu',
     'account' => 'Your account',

@@ -65,12 +65,14 @@ const lift = (row) => router.delete(`/installation/mcp/blocks/${row.id}`, { pres
           t.anonymous
         }}</CheckField>
         <LabelledField
+          id="mcp-origins"
           v-slot="{ field }"
           :label="t.origins"
           :help="t.origins_help"
           :error="form.errors.origins"
         >
           <Textarea
+            id="mcp-origins"
             v-bind="field"
             v-model="form.origins"
             name="origins"

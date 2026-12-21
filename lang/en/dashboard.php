@@ -526,7 +526,8 @@ return [
     // §8.24: a project's "AI agents" page (P50).
     // §8.24.13: MCP for the whole installation (P50).
     'installation_mcp' => [
-        'title' => 'AI agents',
+        // Not the organisation page's title: two pages with one title are one page to a screen reader (WCAG 2.4.2).
+        'title' => 'AI agent access',
         'intro' => 'Whether AI assistants can connect to this installation, and which ones may not.',
         'settings' => 'Connections',
         'enabled' => 'Let AI agents connect',

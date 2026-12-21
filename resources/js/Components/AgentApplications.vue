@@ -255,12 +255,14 @@ const day = (value) => new Date(`${value.replace(' ', 'T')}Z`).toLocaleDateStrin
         maxlength="120"
       />
       <LabelledField
+        id="agent-redirects"
         v-slot="{ field }"
         :label="t.redirects"
         :help="t.redirects_help"
         :error="register.errors.redirect_uris"
       >
         <Textarea
+          id="agent-redirects"
           v-bind="field"
           v-model="register.redirect_uris"
           name="redirect_uris"

@@ -34,7 +34,7 @@ use Pest\Arch\Repositories\ObjectsRepository;
 | ReflectionProperty throws, and this file and SuiteOrderTest fail by name;
 | the memory does not quietly come back.
 */
-afterAll(function (): void {
+$release = static function (): void {
     (new ReflectionProperty(ObjectsRepository::class, 'instance'))->setValue(null, null);
 
     // The trees hold a few dozen reference cycles; collect them now rather
@@ -47,6 +47,30 @@ afterAll(function (): void {
     // the presets' 650 MB high-water mark as its own indexer's peak (583 MiB
     // against a 256 MiB budget), and the suite died two tests after it.
     gc_mem_caches();
+};
+
+afterAll($release);
+
+/*
+| 🛑 And after any test that leaves more than this in use (RM-362).
+|
+| The plugin caches by the namespace a rule names, so `App`, `App\Http` and
+| `App\Http\Controllers` each keep their own copy of the same trees until
+| the file ends. The source grew until that total alone was 800 MB, and a shard
+| that had loaded its test files died at phpunit.xml's limit, which that file
+| says to answer by holding less and not by raising it.
+|
+| A rule over what was released parses it again, so the budget is above the
+| 360 MB that the whole of App takes once, and the file is no slower. The
+| Laravel preset alone needs two copies, 757 MB, which is now the peak: the
+| next saving has to come from that preset, not from here.
+*/
+const PRESET_TREES_BUDGET_BYTES = 512 * 1024 * 1024;
+
+afterEach(function () use ($release): void {
+    if (memory_get_usage() > PRESET_TREES_BUDGET_BYTES) {
+        $release();
+    }
 });
 
 arch()->preset()->php();

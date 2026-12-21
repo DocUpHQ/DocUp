@@ -517,7 +517,8 @@ return [
     // §8.24 : la page « Agents d’IA » d’un projet (P50).
     // §8.24.13: MCP for the whole installation (P50).
     'installation_mcp' => [
-        'title' => 'Agents d’IA',
+        // Not the organisation page's title: two pages with one title are one page to a screen reader (WCAG 2.4.2).
+        'title' => 'Accès des agents d’IA',
         'intro' => 'Si des assistants d’IA peuvent se connecter à cette installation, et lesquels ne le peuvent pas.',
         'settings' => 'Connexions',
         'enabled' => 'Autoriser les agents d’IA à se connecter',

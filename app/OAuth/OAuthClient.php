@@ -68,7 +68,7 @@ final readonly class OAuthClient
                 continue;
             }
 
-            $built = 'http://'.$host.':'.$port.($parts['path'] ?? '').(isset($parts['query']) ? '?'.$parts['query'] : '');
+            $built = $parts['scheme'].'://'.$host.':'.$port.($parts['path'] ?? '').(isset($parts['query']) ? '?'.$parts['query'] : '');
 
             if (hash_equals($built, $presented)) {
                 return $built;
