@@ -25,6 +25,8 @@ use App\Models\Organisation;
 use App\Models\ProjectVersionManifest;
 use App\Models\User;
 use App\Notifications\NotificationEvent;
+use App\OAuth\ClientApprovals;
+use App\OAuth\OAuthClient;
 use App\Support\Uuid;
 use App\Webhooks\Outgoing\OutgoingWebhooks;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -463,6 +465,30 @@ final class OpenApiTest extends TestCase
             'email' => 'invited-'.$slug.'@example.test',
             'role' => Role::OrgMember->value,
         ], $token);
+
+        /*
+         * §8.24.11 and §8.24.13. A client is registered as any other call
+         * registers one. A request and a connection are made by a reader and
+         * an AI application, neither of which is a caller of this API.
+         */
+        $this->created('api.v3.organisation.agent-clients.store', '/api/v3/organisation/agent-clients', [
+            'name' => 'Walked agent',
+            'redirect_uris' => ['http://127.0.0.1/callback'],
+        ], $token);
+        $walked = Organisation::withoutGlobalScopes()->findOrFail(Uuid::toBytes($organisation));
+        app(ClientApprovals::class)->request($walked, new OAuthClient('https://agent.example.test/client.json', 'Walked', ['https://agent.example.test/cb']));
+        DB::table('oauth_grants')->insert([
+            'id' => Uuid::toBytes(Uuid::v7()),
+            'organisation_id' => $walked->id,
+            'client' => 'https://agent.example.test/client.json',
+            'resource' => 'https://docup.example.test/mcp/'.$slug,
+            'scope' => 'docs:read',
+            'user_id' => $this->operator->id,
+            'expires_at' => now()->addDay(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
         $docs = $this->created('api.v3.components.store', '/api/v3/components', [
             'key' => 'docs',
             'name' => 'Docs',

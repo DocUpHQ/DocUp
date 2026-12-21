@@ -14,6 +14,7 @@ use App\Mcp\McpAuthenticator;
 use App\Mcp\McpCall;
 use App\Mcp\McpPrincipal;
 use App\Mcp\McpServer;
+use App\Mcp\McpSettings;
 use App\Mcp\Protocol;
 use App\Metrics\MetricStore;
 use App\Metrics\Sli;
@@ -386,8 +387,8 @@ final class McpController
     {
         $origins = [];
 
-        foreach ((array) config('docup.mcp.origins', []) as $origin) {
-            if (is_string($origin) && $origin !== '') {
+        foreach (app(McpSettings::class)->current()['origins'] as $origin) {
+            if ($origin !== '') {
                 $origins[] = $origin;
             }
         }

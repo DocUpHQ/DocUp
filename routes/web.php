@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\Dashboard\ProjectController as ApiProjectController
 use App\Http\Controllers\Api\Dashboard\ProjectVersionController as ApiProjectVersionController;
 use App\Http\Controllers\BreakGlassController;
 use App\Http\Controllers\ConfirmEmailChangeController;
+use App\Http\Controllers\Dashboard\AccountAgentsController;
 use App\Http\Controllers\Dashboard\AccountController;
 use App\Http\Controllers\Dashboard\OrganisationAgentsController;
 use App\Http\Controllers\Dashboard\OrganisationOverviewController;
@@ -22,9 +23,14 @@ use App\Http\Controllers\Installation\AuditExportController;
 use App\Http\Controllers\Installation\DisallowCrawlingController;
 use App\Http\Controllers\Installation\HealthController;
 use App\Http\Controllers\Installation\IndexController as InstallationIndexController;
+use App\Http\Controllers\Installation\McpController;
 use App\Http\Controllers\Installation\SecurityTxtController;
 use App\Http\Controllers\InvitationAcceptanceController;
 use App\Http\Controllers\MfaEnrolmentController;
+use App\Http\Controllers\Organisations\AgentApprovalsController;
+use App\Http\Controllers\Organisations\AgentClientPolicyController;
+use App\Http\Controllers\Organisations\AgentClientsController;
+use App\Http\Controllers\Organisations\AgentConnectionsController;
 use App\Http\Controllers\Organisations\ApiTokenRotationController;
 use App\Http\Controllers\Organisations\ApiTokensController;
 use App\Http\Controllers\Organisations\AuditLogController;
@@ -181,6 +187,13 @@ Route::middleware('auth')
         Route::get('health', HealthController::class)
             ->middleware('throttle:30,1')
             ->name('dashboard.installation.health');
+        // §8.24.13: MCP for the whole installation, and the clients it refuses.
+        Route::get('mcp', [McpController::class, 'show'])->name('dashboard.installation.mcp');
+        Route::middleware('stepup:'.Capability::InstallationSettingsUpdate->value)->group(function (): void {
+            Route::put('mcp', [McpController::class, 'update'])->name('dashboard.installation.mcp.update');
+            Route::post('mcp/blocks', [McpController::class, 'store'])->name('dashboard.installation.mcp.blocks.store');
+            Route::delete('mcp/blocks/{block}', [McpController::class, 'destroy'])->name('dashboard.installation.mcp.blocks.destroy');
+        });
     });
 
 /*
@@ -290,6 +303,10 @@ Route::middleware(['auth'])
 Route::middleware(['auth'])
     ->get('account', AccountController::class)
     ->name('account');
+// §8.24.13: a person disconnects their own AI applications.
+Route::middleware(['auth'])
+    ->delete('account/agents/{connection}', [AccountAgentsController::class, 'destroy'])
+    ->name('account.agents.destroy');
 
 /*
 | 🛑 §8.12.18's OIDC legs, on the dashboard origin and **unauthenticated**.
@@ -426,6 +443,17 @@ Route::middleware(['auth', 'tenant'])
         // §8.24.1: whether AI agents may read this organisation's documentation.
         Route::get('agents', [OrganisationAgentsController::class, 'show'])->name('agents');
         Route::put('agents', [OrganisationAgentsController::class, 'update'])->name('agents.update');
+        /*
+         * §8.24.11 and §8.24.13. Widening who may connect takes §8.13.5's
+         * sensitive window; removing and disconnecting only narrow, and take none.
+         */
+        Route::middleware('stepup:'.Capability::OrganisationUpdate->value)->group(function (): void {
+            Route::put('agents/policy', [AgentClientPolicyController::class, 'update'])->name('agents.policy.update');
+            Route::put('agents/approvals/{approval}', [AgentApprovalsController::class, 'update'])->name('agents.approvals.update');
+            Route::post('agents/clients', [AgentClientsController::class, 'store'])->name('agents.clients.store');
+        });
+        Route::delete('agents/clients/{client}', [AgentClientsController::class, 'destroy'])->name('agents.clients.destroy');
+        Route::delete('agents/connections/{connection}', [AgentConnectionsController::class, 'destroy'])->name('agents.connections.destroy');
 
         Route::get('projects', [ProjectController::class, 'index'])->name('projects.index');
 

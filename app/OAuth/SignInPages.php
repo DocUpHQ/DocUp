@@ -29,6 +29,16 @@ final class SignInPages
         );
     }
 
+    /** The client is known, and its document could not be fetched again just now (§8.24.11). */
+    public static function unavailable(): Response
+    {
+        return new Response(
+            'The application could not be checked just now. Reload this page in a minute.',
+            503,
+            ['Content-Type' => 'text/plain; charset=utf-8', 'Cache-Control' => 'no-store', 'Retry-After' => '60', 'X-Robots-Tag' => 'noindex, nofollow'],
+        );
+    }
+
     /**
      * A redirect between the steps. `no-store`, because several carry a
      * one-use claim, and `no-referrer` so none leaks onward.

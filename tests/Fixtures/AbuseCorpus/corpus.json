@@ -4406,6 +4406,24 @@
       "note": "RM-361. A provider sign-in returns with a one-use claim that only the session that began the request can take; anywhere else it spends the request."
     },
     {
+      "id": "oauth-007",
+      "category": "oauth",
+      "subject": "cimd-private-address",
+      "defends": "8.24.11",
+      "input": "a client_id whose metadata document is at a loopback, link-local or private address, or on a host the operator allows to be private",
+      "expect": "invalid_client",
+      "note": "RM-362. The one hardened egress client pins a public address; an operator's internal destinations are refused before it is asked."
+    },
+    {
+      "id": "oauth-008",
+      "category": "oauth",
+      "subject": "cimd-client-id-mismatch",
+      "defends": "8.24.11",
+      "input": "a metadata document whose client_id is not the URL it was fetched from, or that is over 5 KiB, redirected or registers a redirect that is neither https nor loopback",
+      "expect": "invalid_client",
+      "note": "RM-362. The document must claim the URL it is at, so a copy on another host is not that client. Nothing of a refused document is kept."
+    },
+    {
       "id": "mcp-010",
       "category": "mcp",
       "subject": "docs-token",

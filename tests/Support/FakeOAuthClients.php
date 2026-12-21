@@ -38,6 +38,11 @@ final class FakeOAuthClients implements ClientDirectory
         };
     }
 
+    public function isAllowed(string $clientId, Organisation $organisation): bool
+    {
+        return ! $this->isBlocked($clientId);
+    }
+
     public function isBlocked(string $clientId): bool
     {
         return in_array($clientId, $this->blocked, true);

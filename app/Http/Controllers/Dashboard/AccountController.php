@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Dashboard;
 
 use App\Models\User;
+use App\OAuth\ConnectedAgents;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -25,6 +26,9 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 final class AccountController
 {
+    /** @param  ConnectedAgents  $agents  the person's connections */
+    public function __construct(private readonly ConnectedAgents $agents) {}
+
     /**
      * Render the account page.
      *
@@ -41,6 +45,8 @@ final class AccountController
                 'email' => (string) $user->email,
             ],
             'two_factor' => $user->two_factor_confirmed_at !== null,
+            // §8.24.13: the AI applications this person connected.
+            'agents' => $this->agents->ofUser($user->id),
             // §9.5.2: every user-visible string comes from a message file.
             't' => __('account'),
         ]);

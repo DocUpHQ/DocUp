@@ -31,10 +31,10 @@ use App\Notifications\AttachUnsubscribeHeader;
 use App\OAuth\AgentConsent;
 use App\OAuth\AuthorizationPrompt;
 use App\OAuth\ClientDirectory;
-use App\OAuth\NoAgentConsent;
+use App\OAuth\Clients;
+use App\OAuth\ConsentScreen;
 use App\OAuth\OAuthLimits;
 use App\OAuth\SignInPrompt;
-use App\OAuth\UnknownClients;
 use App\Operations\DevelopmentServices;
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
@@ -80,13 +80,13 @@ final class AppServiceProvider extends ServiceProvider
         ]));
 
         /*
-         * §8.24.10's seams, each failing closed until its ticket binds a real
-         * one: no client is known, and no reader can consent, before RM-362.
+         * §8.24.10's three steps, each behind an interface so a test can stand
+         * in one without the others: who the client is, how its reader signs
+         * in, and what they are asked to agree to.
          */
-        $this->app->bind(ClientDirectory::class, UnknownClients::class);
-        // §8.24.8 (RM-361): the reader signs in; consent (RM-362) refuses until it has a screen.
+        $this->app->bind(ClientDirectory::class, Clients::class);
         $this->app->bind(AuthorizationPrompt::class, SignInPrompt::class);
-        $this->app->bind(AgentConsent::class, NoAgentConsent::class);
+        $this->app->bind(AgentConsent::class, ConsentScreen::class);
 
         /*
          * 🛑 §20.3's application-log period, enforced by the daily channel's

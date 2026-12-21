@@ -40,7 +40,7 @@ final class OAuthRevocationTest extends TestCase
             $this->refresh($tokens['refresh_token'])->assertStatus(400);
         }
 
-        $this->assertSame(2, DB::table('audit_events')->where('action', 'oauth.grant_revoked')->count());
+        $this->assertSame(2, DB::table('audit_events')->where('action', 'oauth.grant_revoked')->where('organisation_id', $this->organisation->id)->count());
     }
 
     public function test_an_unknown_token_gets_the_same_answer(): void

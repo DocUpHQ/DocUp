@@ -52,7 +52,7 @@ final class ClientAuthentication
         $basic = self::basic($request);
         $clientId = $basic[0] ?? ($parameters['client_id'] ?? '');
 
-        if ($clientId === '' || (isset($parameters['client_id']) && $parameters['client_id'] !== $clientId) || $clients->isBlocked($clientId)) {
+        if ($clientId === '' || (isset($parameters['client_id']) && $parameters['client_id'] !== $clientId) || ! $clients->isAllowed($clientId, $organisation)) {
             throw OAuthError::invalidClient();
         }
 

@@ -123,6 +123,10 @@ const sections = computed(() => {
   if (can.health) {
     installation.push({ key: 'health', href: '/installation/health', icon: Activity })
   }
+  // SPEC 8.24.13: MCP for the whole installation.
+  if (can.mcp) {
+    installation.push({ key: 'mcp', href: '/installation/mcp', icon: Bot })
+  }
   if (can.audit_export) {
     installation.push({
       key: 'audit_export',

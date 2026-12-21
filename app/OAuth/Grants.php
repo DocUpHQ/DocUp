@@ -41,21 +41,7 @@ final readonly class Grants
     public function grantFromCode(RedeemedCode $code, Organisation $organisation): TokenPair
     {
         $grantId = Uuid::v7();
-        $configured = $organisation->getAttribute('agent_grant_days');
-        $days = max(1, min(self::GRANT_DAYS_MAX, is_numeric($configured) ? (int) $configured : 30));
-        $seconds = $days * 86400;
-
-        /*
-         * 🛑 §8.24.10: "a grant ends at the earlier of the organisation's grant
-         * lifetime … and, for a reader from an external binding, that
-         * binding's reader-session lifetime, so an agent never outlives the
-         * session its reader would hold on a documentation origin."
-         */
-        if ($code->sessionSeconds !== null) {
-            $seconds = min($seconds, max(1, $code->sessionSeconds));
-        }
-
-        $expires = now()->addSeconds($seconds);
+        $expires = now()->addSeconds(self::lifetimeSeconds($organisation, $code->sessionSeconds));
 
         DB::transaction(function () use ($grantId, $code, $expires): void {
             DB::table('oauth_grants')->insert([
@@ -80,7 +66,7 @@ final readonly class Grants
             organisationId: (string) $code->organisationId,
             subjectType: 'oauth_grant',
             subjectId: $grantId,
-            payload: ['client_id_hash' => hash('sha256', (string) $code->clientId), 'lifetime_seconds' => (string) $seconds],
+            payload: ['client_id_hash' => hash('sha256', (string) $code->clientId), 'lifetime_seconds' => (string) self::lifetimeSeconds($organisation, $code->sessionSeconds)],
         );
 
         return $this->tokens($grantId, (string) $code->organisationId, $expires->getTimestamp());
@@ -144,9 +130,11 @@ final readonly class Grants
     /**
      * Revoke a grant, once, audited.
      *
-     * @param  string  $reason  fixed vocabulary: refresh_reuse, code_replay, revoked_by_client, …
+     * @param  string  $reason  fixed vocabulary: refresh_reuse, code_replay, revoked_by_client, client_blocked, …
+     * @param  string|null  $actorId  raw 16 bytes, the person who ended it; null when no person did
+     * @return bool whether this call ended it
      */
-    public function revoke(string $grantId, string $organisationId, string $reason): void
+    public function revoke(string $grantId, string $organisationId, string $reason, ?string $actorId = null): bool
     {
         $revoked = DB::table('oauth_grants')->where('id', $grantId)->whereNull('revoked_at')->update([
             'revoked_at' => now(),
@@ -157,13 +145,74 @@ final readonly class Grants
         if ($revoked === 1) {
             Audit::record(
                 action: $reason === 'refresh_reuse' ? 'oauth.refresh_reuse_refused' : 'oauth.grant_revoked',
-                actorType: ActorType::System,
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
                 organisationId: $organisationId,
+                actorId: $actorId,
                 subjectType: 'oauth_grant',
                 subjectId: $grantId,
                 reasonCode: $reason,
             );
         }
+
+        return $revoked === 1;
+    }
+
+    /**
+     * 🛑 §8.24.11: end every live grant of the clients a rule covers, in one
+     * organisation or everywhere. Compared per client rather than in SQL,
+     * because a block on a host is about a URL's host, which a `LIKE` over
+     * the whole URL would get wrong.
+     *
+     * @param  \Closure(string): bool  $covers  given a `client_id`
+     * @param  string|null  $organisationId  raw 16 bytes; null for every organisation
+     * @param  string  $reason  fixed vocabulary: client_blocked, client_refused, client_removed
+     * @param  string|null  $actorId  raw 16 bytes
+     * @return int how many grants were revoked
+     */
+    public function revokeForClients(\Closure $covers, ?string $organisationId, string $reason, ?string $actorId): int
+    {
+        $live = static fn () => DB::table('oauth_grants')
+            ->whereNull('revoked_at')
+            ->when($organisationId !== null, static fn ($query) => $query->where('organisation_id', $organisationId));
+        $ended = 0;
+
+        foreach ($live()->distinct()->pluck('client') as $client) {
+            if (! is_string($client) || ! $covers($client)) {
+                continue;
+            }
+
+            foreach ($live()->where('client_hash', hash('sha256', $client, true))->get(['id', 'organisation_id']) as $grant) {
+                $ended += $this->revoke((string) $grant->id, (string) $grant->organisation_id, $reason, $actorId) ? 1 : 0;
+            }
+        }
+
+        return $ended;
+    }
+
+    /** The organisation's grant lifetime in days, 1 to 90 (§8.24.10). */
+    public static function days(Organisation $organisation): int
+    {
+        $configured = $organisation->getAttribute('agent_grant_days');
+
+        return max(1, min(self::GRANT_DAYS_MAX, is_numeric($configured) ? (int) $configured : 30));
+    }
+
+    /**
+     * How long a new grant lasts, as the consent screen says and as
+     * {@see self::grantFromCode()} issues.
+     *
+     * 🛑 §8.24.10: "a grant ends at the earlier of the organisation's grant
+     * lifetime … and, for a reader from an external binding, that binding's
+     * reader-session lifetime, so an agent never outlives the session its
+     * reader would hold on a documentation origin."
+     *
+     * @param  int|null  $sessionSeconds  an external binding's reader-session lifetime
+     */
+    public static function lifetimeSeconds(Organisation $organisation, ?int $sessionSeconds): int
+    {
+        $seconds = self::days($organisation) * 86400;
+
+        return $sessionSeconds === null ? $seconds : min($seconds, max(1, $sessionSeconds));
     }
 
     /**
@@ -211,7 +260,8 @@ final readonly class Grants
             || ! hash_equals((string) $row->organisation_id, $organisation->id)
             || ! hash_equals((string) $row->resource, $resource)
             || $row->deprovisioned_at !== null
-            || $clients->isBlocked((string) $row->client)
+            // §8.24.11: neither blocked, nor refused, nor waiting for approval.
+            || ! $clients->isAllowed((string) $row->client, $organisation)
             /*
              * §8.24.8: the binding the reader signed in through is still
              * active. A DocUp user's grant names no binding: their membership

@@ -227,6 +227,25 @@ final readonly class PendingAuthorizations
     }
 
     /**
+     * The reader said no on the consent screen: audited as their decision,
+     * and told to the client as RFC 6749's `access_denied`.
+     */
+    public function decline(PendingAuthorization $pending): string
+    {
+        Audit::record(
+            action: 'oauth.consent_refused',
+            actorType: $pending->reader?->userId === null ? ActorType::System : ActorType::User,
+            organisationId: $pending->organisationId,
+            actorId: $pending->reader?->userId,
+            subjectType: 'oauth_pending_authorization',
+            subjectId: $pending->id,
+            payload: ['client' => $pending->clientId],
+        );
+
+        return $this->refuse($pending, 'The reader refused.');
+    }
+
+    /**
      * The organisation the request is for, across tenants by its key.
      */
     public function organisation(PendingAuthorization $pending): ?Organisation

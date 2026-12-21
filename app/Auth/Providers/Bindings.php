@@ -507,6 +507,23 @@ final readonly class Bindings
     }
 
     /**
+     * What an operator calls each of these bindings, and nothing else of them.
+     *
+     * @param  list<string>  $bindingIds  raw 16 bytes each
+     * @return array<string, string> by id; a binding that is gone is absent
+     */
+    public function namesOf(array $bindingIds): array
+    {
+        $names = [];
+
+        foreach ($bindingIds === [] ? [] : DB::table('auth_provider_bindings')->whereIn('id', $bindingIds)->get(['id', 'name']) as $row) {
+            $names[(string) $row->id] = (string) $row->name;
+        }
+
+        return $names;
+    }
+
+    /**
      * The binding types an agent's reader may sign in through (§8.24.8):
      * those that establish a reader identity. `portal_session` is the
      * dashboard's own sign-in and is offered whether or not a row names it.

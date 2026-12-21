@@ -1079,6 +1079,77 @@ final class Presenter
     }
 
     /**
+     * §8.24.13: which clients readers may connect, and for how long.
+     *
+     * @param  array{client_policy: string, grant_days: int}  $row
+     * @return array{client_policy: string, grant_days: int}
+     */
+    public static function agentClientPolicy(array $row): array
+    {
+        return [
+            'client_policy' => $row['client_policy'],
+            'grant_days' => $row['grant_days'],
+        ];
+    }
+
+    /**
+     * §8.24.13: a pre-registered client; its secret is in the creating response alone.
+     *
+     * @param  array{id: string, client_id: string, name: string, redirect_uris: list<string>, confidential: bool, created_at: string|null}  $row
+     * @return array{id: string, client_id: string, name: string, redirect_uris: list<string>, confidential: bool, created_at: string|null}
+     */
+    public static function agentClient(array $row): array
+    {
+        return [
+            'id' => $row['id'],
+            'client_id' => $row['client_id'],
+            'name' => $row['name'],
+            'redirect_uris' => $row['redirect_uris'],
+            'confidential' => $row['confidential'],
+            'created_at' => $row['created_at'],
+        ];
+    }
+
+    /**
+     * §8.24.13: a client a reader tried, and the administrators' decision.
+     *
+     * @param  array{id: string, client_id: string, host: string|null, name: string, state: string, requested_at: string, decided_at: string|null}  $row
+     * @return array{id: string, client_id: string, host: string|null, name: string, state: string, requested_at: string, decided_at: string|null}
+     */
+    public static function agentClientApproval(array $row): array
+    {
+        return [
+            'id' => $row['id'],
+            'client_id' => $row['client_id'],
+            'host' => $row['host'],
+            'name' => $row['name'],
+            'state' => $row['state'],
+            'requested_at' => $row['requested_at'],
+            'decided_at' => $row['decided_at'],
+        ];
+    }
+
+    /**
+     * §8.24.13: an agent that can read the organisation now, and for whom.
+     *
+     * @param  array{id: string, client: string, host: string|null, reader: string, binding: string|null, granted_at: string, last_used_at: string|null, expires_at: string}  $row
+     * @return array{id: string, client: string, host: string|null, reader: string, binding: string|null, granted_at: string, last_used_at: string|null, expires_at: string}
+     */
+    public static function agentConnection(array $row): array
+    {
+        return [
+            'id' => $row['id'],
+            'client' => $row['client'],
+            'host' => $row['host'],
+            'reader' => $row['reader'],
+            'binding' => $row['binding'],
+            'granted_at' => $row['granted_at'],
+            'last_used_at' => $row['last_used_at'],
+            'expires_at' => $row['expires_at'],
+        ];
+    }
+
+    /**
      * §8.24.1's project level, as both of its endpoints answer it.
      *
      * @param  array{agent_exposure: string, organisation_access: string, exposed: bool}  $exposure

@@ -24,6 +24,7 @@ alert rules you build on them, so DocUp does not rename them lightly.
 | `certificate.issuance_failing` | Certificate issuance or renewal is failing | The organisation's owners |
 | `certificate.wildcard_expiring` | The certificate for the installation's own addresses needs renewing | The installation's owners |
 | `installation.idp_binding_created` | An identity-provider binding was created | The organisation's owners |
+| `agents.client_requested` | A reader tried to connect an AI application that is waiting for approval | The organisation's owners |
 | `access.break_glass_opened` | Somebody opened a break-glass grant on a project | The installation's owners |
 | `member.invited` | An invitation to the organisation was issued | The organisation's owners |
 | `user.password_reset` | An account's password was reset | Only that person |

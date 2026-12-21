@@ -137,6 +137,8 @@ final class HandleInertiaRequests extends Middleware
                 // its controller lets in, so the sidebar offers no 404.
                 'installation_organisations' => $user->can(Capability::InstallationOrganisationCreate->value),
                 'health' => $user->can(Capability::InstallationSettingsUpdate->value),
+                // §8.24.13: MCP for the whole installation.
+                'mcp' => $user->can(Capability::InstallationSettingsUpdate->value),
             ],
             // §9.5.2: every user-visible string comes from a message file.
             't' => __('shell'),

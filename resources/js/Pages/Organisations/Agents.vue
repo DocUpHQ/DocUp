@@ -21,12 +21,20 @@ import PageNotice from '@/Components/PageNotice.vue'
 import PagePanel from '@/Components/PagePanel.vue'
 import { Button } from '@/Components/ui/button'
 import { NativeSelect } from '@/Components/ui/native-select'
+import AgentApplications from '@/Components/AgentApplications.vue'
 import { fill } from '@/messages.js'
 
 const props = defineProps({
   organisation: { type: Object, required: true },
   // SPEC 8.24.1: { agent_access, installation: { enabled, anonymous }, endpoint }
   access: { type: Object, required: true },
+  // SPEC 8.24.11 and 8.24.13, for AgentApplications.
+  policy: { type: Object, required: true },
+  approvals: { type: Array, required: true },
+  clients: { type: Array, required: true },
+  connections: { type: Array, required: true },
+  registered: { type: Object, default: null },
+  status: { type: String, default: null },
   saved: { type: Boolean, default: false },
   // §9.5.2: every string on the page, from lang/<locale>/dashboard.php.
   t: { type: Object, required: true },
@@ -43,7 +51,7 @@ function save() {
 <template>
   <Head :title="t.title" />
 
-  <PageBody width="narrow">
+  <PageBody>
     <PageHeader :title="t.title" :intro="fill(t.intro, { organisation: organisation.name })" />
 
     <PageNotice v-if="saved" tone="success" data-testid="agents-saved">{{ t.saved }}</PageNotice>
@@ -90,5 +98,16 @@ function save() {
         {{ t.anonymous_on }}
       </p>
     </PagePanel>
+
+    <AgentApplications
+      :base="`/o/${organisation.slug}/agents`"
+      :policy="policy"
+      :approvals="approvals"
+      :clients="clients"
+      :connections="connections"
+      :registered="registered"
+      :status="status"
+      :t="t"
+    />
   </PageBody>
 </template>
