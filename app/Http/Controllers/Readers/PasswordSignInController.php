@@ -14,6 +14,7 @@ use App\Auth\Providers\Drivers\PasswordDriver;
 use App\Branding\CredentialPageBranding;
 use App\Models\Domain;
 use App\Models\Project;
+use App\OAuth\AgentSignIn;
 use App\Readers\HandoffRefused;
 use App\Readers\PasswordReaders;
 use App\Readers\ReaderHandoff;
@@ -72,6 +73,7 @@ final readonly class PasswordSignInController
      * @param  PasswordReaders  $readers  exchanges a password for a reader session (§8.12.16)
      * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
      *                                  origin
+     * @param  AgentSignIn  $agents  §8.24.8's second destination: an agent's pending authorization
      */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
@@ -79,6 +81,7 @@ final readonly class PasswordSignInController
         private OrganisationContext $context,
         private PasswordReaders $readers,
         private ReaderHandoff $handoff,
+        private AgentSignIn $agents,
     ) {}
 
     /**
@@ -88,6 +91,18 @@ final readonly class PasswordSignInController
      */
     public function create(Request $request): SymfonyResponse|InertiaResponse
     {
+        /*
+         * §8.24.8: an agent's reader, with `agent=<binding>`. The binding is
+         * one the pending authorization's organisation offers, or nothing.
+         */
+        if (AgentSignIn::requested($request)) {
+            $agent = $this->agents->start($request, PasswordDriver::type());
+
+            return $agent === null
+                ? ReaderRejection::notFound()
+                : $this->form($request, $agent->binding, AgentSignIn::PARAMETER);
+        }
+
         /*
          * 🛑 §8.12.23: each value is a non-empty string or none. A `(string)`
          * cast of `?domain[]=x` is "Array to string conversion", which PHP
@@ -130,12 +145,24 @@ final readonly class PasswordSignInController
          * project by another route. The binding's optional `hint` is the one
          * thing an operator chose to tell readers here, and it is shown.
          */
-        $hint = $resolved['binding']->config['hint'] ?? null;
+        return $this->form($request, $resolved['binding'], null);
+    }
+
+    /**
+     * The credential form, for either destination.
+     *
+     * @param  string|null  $agentParameter  set for an agent's reader: the form
+     *                                       posts back with the binding named,
+     *                                       as it was asked for
+     */
+    private function form(Request $request, BindingContext $binding, ?string $agentParameter): InertiaResponse
+    {
+        $hint = $binding->config['hint'] ?? null;
 
         return Inertia::render('Auth/ReaderSignIn', [
             'label' => '',
             'hint' => is_string($hint) ? $hint : '',
-            'action' => '/_/auth/password',
+            'action' => self::action($binding, $agentParameter),
             'askUsername' => false,
             'branding' => CredentialPageBranding::resolve()->toProps(),
             'failed' => $request->session()->get('reader.password.failed') === true,
@@ -151,6 +178,10 @@ final readonly class PasswordSignInController
      */
     public function store(Request $request): SymfonyResponse
     {
+        if (AgentSignIn::requested($request)) {
+            return $this->storeForAgent($request);
+        }
+
         $pending = $request->session()->get(self::SESSION_KEY);
 
         if (! is_array($pending) || ! self::pendingIsLive($pending)) {
@@ -283,10 +314,67 @@ final readonly class PasswordSignInController
      * One refusal for every cause, back to the bare form: no challenge in the
      * URL, for {@see LdapSignInController::refuse()}'s reason.
      */
-    private function refuse(Request $request): SymfonyResponse
+    /**
+     * §8.24.8: the password, checked exactly as for a documentation origin,
+     * and the reader recorded on the browser's pending authorization instead
+     * of handed off.
+     *
+     * 🛑 The same driver attempt, throttle and password-length cap as the
+     * documentation leg: an agent is not a second, softer way to guess a
+     * project's password.
+     */
+    private function storeForAgent(Request $request): SymfonyResponse
+    {
+        $agent = $this->agents->start($request, PasswordDriver::type());
+
+        if ($agent === null) {
+            return ReaderRejection::notFound();
+        }
+
+        $password = $request->input('password');
+
+        if (! is_string($password) || $password === '' || strlen($password) > self::MAX_PASSWORD) {
+            return $this->refuse($request, $agent->binding);
+        }
+
+        $identity = $this->readers->signIn($agent->binding, null, $password, $request->ip(), $agent->pending->organisationId);
+
+        if ($identity === null) {
+            return $this->refuse($request, $agent->binding);
+        }
+
+        $url = $this->agents->complete($agent->pending->id, $identity);
+
+        if ($url === null) {
+            return ReaderRejection::notFound();
+        }
+
+        $request->session()->forget('reader.password.failed');
+
+        return (new RedirectResponse($url))->withHeaders([
+            'Cache-Control' => 'private, no-store',
+            'Referrer-Policy' => 'no-referrer',
+            'X-Robots-Tag' => 'noindex, nofollow',
+        ]);
+    }
+
+    /**
+     * Where the form posts: the page itself, naming the binding again for an
+     * agent's reader.
+     */
+    private static function action(BindingContext $binding, ?string $agentParameter): string
+    {
+        return $agentParameter === null
+            ? '/_/auth/password'
+            : '/_/auth/password?'.http_build_query([$agentParameter => Uuid::toText($binding->id)], '', '&', PHP_QUERY_RFC3986);
+    }
+
+    private function refuse(Request $request, ?BindingContext $agentBinding = null): SymfonyResponse
     {
         $request->session()->flash('reader.password.failed', true);
 
-        return new RedirectResponse(route('reader.password.create'));
+        return new RedirectResponse($agentBinding === null
+            ? route('reader.password.create')
+            : self::action($agentBinding, AgentSignIn::PARAMETER));
     }
 }

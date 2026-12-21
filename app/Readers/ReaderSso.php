@@ -12,6 +12,7 @@ use App\Auth\Providers\Bindings;
 use App\Models\Domain;
 use App\Models\Project;
 use App\Models\ReaderIdentity;
+use App\OAuth\AgentSignIn;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Uuid;
 use Illuminate\Http\RedirectResponse;
@@ -42,6 +43,7 @@ final readonly class ReaderSso
         private Bindings $bindings,
         private OrganisationContext $context,
         private ReaderHandoff $handoff,
+        private AgentSignIn $agents,
     ) {}
 
     /**
@@ -129,6 +131,38 @@ final readonly class ReaderSso
         }
 
         return null;
+    }
+
+    /**
+     * Where a reader the provider vouched for goes next: §8.12.10's handoff
+     * to the documentation origin the exchange began on or, for an agent's
+     * reader, back to the browser's pending authorization (§8.24.8).
+     *
+     * 🛑 The exchange row decides, never the request, and the table's CHECK
+     * makes it exactly one destination. One method for both protocols, for
+     * this class's reason.
+     *
+     * @param  array{domain_id: ?string, project_id: ?string, handoff_challenge: ?string, return_path: ?string, oauth_pending_id: ?string}  $exchange
+     * @return string|null the URL, or null for §8.12.23's refusal
+     */
+    public function finish(ReaderIdentity $identity, array $exchange): ?string
+    {
+        if ($exchange['oauth_pending_id'] !== null) {
+            return $this->agents->complete($exchange['oauth_pending_id'], $identity);
+        }
+
+        if ($exchange['domain_id'] === null || $exchange['project_id'] === null
+            || $exchange['handoff_challenge'] === null || $exchange['return_path'] === null) {
+            return null;
+        }
+
+        return $this->handOff(
+            identity: $identity,
+            domainId: $exchange['domain_id'],
+            projectId: $exchange['project_id'],
+            challenge: $exchange['handoff_challenge'],
+            returnPath: $exchange['return_path'],
+        );
     }
 
     /**

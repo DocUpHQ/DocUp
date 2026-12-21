@@ -45,6 +45,8 @@ final class AccessShareLinkController
             'expires_at' => ['nullable', 'date', 'after:now'],
             'max_uses' => ['nullable', 'integer', 'min:1', 'max:1000000'],
             'password' => ['nullable', 'string', 'max:255'],
+            // §8.24.8: an explicit choice, never a default.
+            'for_agents' => ['sometimes', 'boolean'],
         ]);
 
         try {
@@ -57,6 +59,7 @@ final class AccessShareLinkController
                 maxUses: isset($validated['max_uses']) ? (int) $validated['max_uses'] : null,
                 password: is_string($validated['password'] ?? null) && $validated['password'] !== '' ? $validated['password'] : null,
                 actorId: $actor->id,
+                forAgents: ($validated['for_agents'] ?? false) === true,
             );
         } catch (BindingRefused $refused) {
             return back()->withErrors(['share' => $refused->identifier().': '.$refused->getMessage()]);

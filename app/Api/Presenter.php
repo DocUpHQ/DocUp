@@ -1052,6 +1052,8 @@ final class Presenter
             'versions' => is_array($versions) ? array_values($versions) : [],
             'paths' => is_array($paths) ? array_values($paths) : [],
             'has_password' => ($row->password_hash ?? null) !== null,
+            // §8.24.8: whether AI agents may present it at the MCP endpoint.
+            'for_agents' => str_contains((string) ($row->audiences ?? ''), 'mcp'),
             'expires_at' => self::stamp($row->expires_at ?? null),
             'max_uses' => $row->max_uses === null ? null : (int) $row->max_uses,
             'uses' => (int) $row->uses,

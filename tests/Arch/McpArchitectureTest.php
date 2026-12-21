@@ -45,10 +45,13 @@ final class McpArchitectureTest extends TestCase
     {
         $routes = array_values(array_filter(
             Router::getRoutes()->getRoutes(),
-            static fn (Route $route): bool => str_starts_with($route->uri(), 'mcp/'),
+            // §8.24.10: the token, revocation and metadata endpoints take no cookie either.
+            static fn (Route $route): bool => str_starts_with($route->uri(), 'mcp/')
+                || in_array($route->uri(), ['oauth/token', 'oauth/revoke', '.well-known/oauth-authorization-server'], true)
+                || str_starts_with($route->uri(), '.well-known/oauth-protected-resource/'),
         ));
 
-        $this->assertNotSame([], $routes, 'the MCP endpoint is registered');
+        $this->assertCount(5, $routes, 'the MCP endpoint, the token and revocation endpoints and the two metadata documents');
 
         foreach ($routes as $route) {
             $middleware = $route->gatherMiddleware();

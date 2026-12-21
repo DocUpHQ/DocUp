@@ -29,7 +29,14 @@ final readonly class ReaderTokenResolver implements BearerResolver
     {
         $credential = $this->credentials->resolveForAudience($token, $organisation->id, 'mcp');
 
-        if ($credential === null) {
+        /*
+         * 🛑 §8.24.8 (RM-361): "`max_uses` counts MCP requests". Unlike a
+         * documentation origin, where a bearer token is presented with every
+         * asset and counting would exhaust it on its first page, one MCP
+         * request is one deliberate read. Counted by the same atomic UPDATE,
+         * so a token at its limit is refused rather than over-spent.
+         */
+        if ($credential === null || ! $this->credentials->countUse($credential['id'])) {
             return null;
         }
 

@@ -6,8 +6,11 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Mcp\McpController;
+use App\Http\Controllers\OAuth\AgentSignInController;
 use App\Http\Controllers\OAuth\AuthorizationServerMetadataController;
 use App\Http\Controllers\OAuth\AuthorizeController;
+use App\Http\Controllers\OAuth\ContinueAuthorizationController;
+use App\Http\Controllers\OAuth\DocUpSignInController;
 use App\Http\Controllers\OAuth\ProtectedResourceMetadataController;
 use App\Http\Controllers\OAuth\RevokeController;
 use App\Http\Controllers\OAuth\TokenController;
@@ -34,7 +37,7 @@ use Illuminate\Support\Facades\Route;
 */
 Route::match(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], 'mcp/{organisation}', McpController::class)
     ->where('organisation', '[A-Za-z0-9][A-Za-z0-9._-]{0,63}')
-    ->middleware(['docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance'])
+    ->middleware(['docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance', 'throttle:mcp_anonymous'])
     ->name('mcp.endpoint');
 
 /*
@@ -63,6 +66,23 @@ Route::middleware(['docup.trust_proxies', 'docup.security_headers', 'docup.dashb
         ->name('oauth.revoke');
 });
 
-Route::get('oauth/authorize', AuthorizeController::class)
-    ->middleware(['web', 'docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance', 'throttle:oauth_authorize'])
-    ->name('oauth.authorize');
+/*
+| §8.24.8's sign-in step, in `web` because the reader signs in with a browser
+| and the dashboard session names the pending request
+| (App\OAuth\PendingAuthorizations). The request is validated, the reader
+| chooses how to sign in, each leg returns to `continue` with a one-use claim
+| only the session that began it can take, and consent follows.
+*/
+Route::middleware(['web', 'docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance'])->group(function (): void {
+    Route::get('oauth/authorize', AuthorizeController::class)
+        ->middleware('throttle:oauth_authorize')
+        ->name('oauth.authorize');
+    Route::get('oauth/authorize/sign-in', AgentSignInController::class)
+        ->name('oauth.sign_in');
+    Route::get('oauth/authorize/docup', DocUpSignInController::class)
+        ->middleware('auth')
+        ->name('oauth.sign_in.docup');
+    Route::get('oauth/authorize/continue', ContinueAuthorizationController::class)
+        ->middleware('throttle:oauth_authorize')
+        ->name('oauth.continue');
+});

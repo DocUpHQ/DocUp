@@ -12,15 +12,17 @@ final readonly class ValidatedAccess
 {
     /**
      * @param  string  $grantId  raw 16 bytes
-     * @param  string  $bindingId  raw 16 bytes (§8.12.1)
-     * @param  string  $subjectHash  raw 32 bytes (§8.12.1)
+     * @param  string|null  $bindingId  raw 16 bytes (§8.12.1); null for a DocUp user
+     * @param  string|null  $subjectHash  raw 32 bytes (§8.12.1); null for a DocUp user
      * @param  string|null  $readerIdentityId  raw 16 bytes
+     * @param  string|null  $userId  raw 16 bytes, the DocUp user where there is one
      */
     public function __construct(
         public string $grantId,
         public string $clientId,
-        public string $bindingId,
-        public string $subjectHash,
+        public ?string $bindingId,
+        public ?string $subjectHash,
         public ?string $readerIdentityId,
+        public ?string $userId = null,
     ) {}
 }

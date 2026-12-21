@@ -12,6 +12,7 @@ use App\Audit\Audit;
 use App\Models\Project;
 use App\Models\RoleAssignment;
 use App\Models\User;
+use App\OAuth\Grants;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
@@ -47,6 +48,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class RoleAssignments
 {
+    /** @param  Grants  $agentGrants  §8.24.10's grants, ended when a member leaves */
+    public function __construct(private readonly Grants $agentGrants = new Grants) {}
+
     /** §10.8's trigger, as `epoch.bumped` records it. */
     public const string CAUSE = 'role assignment change';
 
@@ -133,6 +137,22 @@ final class RoleAssignments
             $assignment->delete();
 
             $this->bump($assignment, $actorId);
+
+            /*
+             * 🛑 §8.24.8 (RM-361): removing someone from an organisation ends
+             * the agents they connected there, in the same commit. Only when
+             * this was their last role in it: a member who keeps another
+             * role still reads as themselves, and so does their agent.
+             */
+            $remaining = RoleAssignment::query()
+                ->withoutGlobalScopes()
+                ->where('organisation_id', $assignment->organisation_id)
+                ->where('subject_id', $assignment->subject_id)
+                ->exists();
+
+            if (! $remaining && $assignment->organisation_id !== null) {
+                $this->agentGrants->revokeForUser($assignment->subject_id, $assignment->organisation_id, 'member_removed');
+            }
 
             Audit::record(
                 action: 'role.revoked',

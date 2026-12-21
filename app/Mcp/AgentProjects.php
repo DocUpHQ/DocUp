@@ -13,6 +13,7 @@ use App\Auth\Providers\ReaderPresentation;
 use App\Enums\McpPrincipalKind;
 use App\Models\Project;
 use App\Readers\ReaderResolver;
+use App\Readers\SessionRecord;
 use App\Serving\CanonicalLocations;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
@@ -165,8 +166,18 @@ final readonly class AgentProjects
     /**
      * §8.24.8's principal as `EffectiveAccess`'s reader. A reader token is
      * presented to the reader-token driver exactly as a documentation origin
-     * presents it; anonymous is anonymous. A reader identity arrives with
-     * the authorization server (§8.24.10) and is refused until then.
+     * presents it; anonymous is anonymous.
+     *
+     * 🛑 A reader identity "is evaluated exactly as that reader would be on a
+     * documentation origin", so it is given to the same resolver as the
+     * session that reader would hold there: the grant stands in for the
+     * session row, and everything else is read now. The identity's groups
+     * and directory confirmation, the user's roles and break-glass, and
+     * which binding vouched for them are all looked up on this request, with
+     * no cache, so a group removed or a reader deprovisioned changes the next
+     * answer (§10.8's `agent_grant` row: no counter, because nothing is
+     * cached to invalidate). A grant naming neither a user nor an identity
+     * reaches nothing.
      */
     private function readerFor(McpCall $call, SnapshotMount $mount): ?ReaderContext
     {
@@ -178,7 +189,22 @@ final readonly class AgentProjects
                 presented: new ReaderPresentation(bearer: $call->principal->bearer),
                 credentialRejected: false,
             )->context,
-            McpPrincipalKind::ReaderIdentity => null,
+            McpPrincipalKind::ReaderIdentity => $call->principal->userId === null && $call->principal->readerIdentityId === null
+                ? null
+                : $this->readers->establishAs(
+                    session: new SessionRecord(
+                        id: $call->principal->subject,
+                        organisationId: $call->principal->organisationId,
+                        projectId: $mount->project->id,
+                        // No documentation origin: nothing the decision reads depends on one.
+                        domainId: '',
+                        userId: $call->principal->userId,
+                        readerIdentityId: $call->principal->readerIdentityId,
+                    ),
+                    project: $mount->project,
+                    presented: ReaderPresentation::none(),
+                    credentialRejected: false,
+                )->context,
         };
     }
 }

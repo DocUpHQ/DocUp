@@ -89,6 +89,42 @@ final readonly class AuthorizationRequests
     }
 
     /**
+     * The request a pending authorization was validated as, checked again
+     * after its reader signed in, which may have taken minutes: the endpoint
+     * still enabled for the organisation, the client still known and not
+     * blocked, and its redirect still registered.
+     *
+     * 🛑 Null rather than an error at the client's redirect: a client that is
+     * no longer known has no redirect this server may still trust.
+     */
+    public function resume(Request $request, PendingAuthorization $pending): ?AuthorizationRequest
+    {
+        $organisation = $this->issuer->organisationFor($request, $pending->resource);
+
+        if ($organisation === null || ! hash_equals($organisation->id, $pending->organisationId)
+            || $this->clients->isBlocked($pending->clientId)) {
+            return null;
+        }
+
+        $client = $this->clients->find($pending->clientId, $organisation);
+        $index = $client === null ? false : array_search($pending->redirectUri, $client->redirectUris, true);
+
+        if ($client === null || $index === false) {
+            return null;
+        }
+
+        return new AuthorizationRequest(
+            organisation: $organisation,
+            client: $client,
+            redirectUri: $client->redirectUris[$index],
+            state: $pending->state,
+            codeChallenge: $pending->codeChallenge,
+            resource: $pending->resource,
+            issuer: $pending->issuer,
+        );
+    }
+
+    /**
      * The checks that come after the redirect is proven.
      *
      * @param  array<string, string>  $parameters

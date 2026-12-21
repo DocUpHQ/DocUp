@@ -7,11 +7,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Readers;
 
+use App\Auth\Providers\BindingContext;
 use App\Auth\Providers\Saml\AuthnRequest;
 use App\Auth\Providers\Saml\SamlAudit;
 use App\Auth\Providers\Saml\SamlExchange;
 use App\Auth\Providers\Saml\SamlRefused;
 use App\Models\Domain;
+use App\OAuth\AgentSignIn;
 use App\Readers\ReaderRejection;
 use App\Readers\ReaderSso;
 use Illuminate\Http\Request;
@@ -57,19 +59,62 @@ final readonly class SamlStartController
     public function __construct(
         private ReaderSso $sso,
         private SamlExchange $exchange,
+        private AgentSignIn $agents,
     ) {}
 
     /** Send a reader to the SAML identity provider with an `<AuthnRequest>` (§8.12.18). */
     public function __invoke(Request $request): Response
     {
+        /*
+         * §8.24.8: with `agent=<binding>`, an agent's reader, resolved by
+         * {@see AgentSignIn::start()}. The same request and the same exchange
+         * from here on, so the ACS judges both readers alike.
+         */
+        if (AgentSignIn::requested($request)) {
+            $agent = $this->agents->start($request, 'saml');
+
+            return $agent === null ? ReaderRejection::notFound() : $this->toProvider(
+                $agent->binding,
+                $agent->pending->organisationId,
+                fn (string $requestId): string => $this->exchange->openForAgent(
+                    organisationId: $agent->pending->organisationId,
+                    bindingId: $agent->binding->id,
+                    requestId: $requestId,
+                    pendingId: $agent->pending->id,
+                ),
+            );
+        }
+
         $start = $this->sso->start($request, 'saml');
 
         if ($start === null) {
             return ReaderRejection::notFound();
         }
 
-        $binding = $start->binding;
+        return $this->toProvider(
+            $start->binding,
+            $start->organisationId,
+            fn (string $requestId): string => $this->exchange->open(
+                organisationId: $start->organisationId,
+                bindingId: $start->binding->id,
+                domainId: $start->domainId,
+                projectId: $start->projectId,
+                requestId: $requestId,
+                handoffChallenge: $start->challenge,
+                returnPath: $start->returnPath,
+            ),
+        );
+    }
 
+    /**
+     * The `<AuthnRequest>` redirect for a binding, with the exchange opened by
+     * whichever destination the reader came for.
+     *
+     * @param  string  $organisationId  raw 16 bytes, for the audit
+     * @param  \Closure(string): string  $open  given the request's ID, returns the `RelayState`
+     */
+    private function toProvider(BindingContext $binding, string $organisationId, \Closure $open): Response
+    {
         $sso = $binding->string('sso_url');
 
         if ($sso === null) {
@@ -83,15 +128,7 @@ final readonly class SamlStartController
                 acs: AuthnRequest::acsUrl(),
             );
 
-            $relayState = $this->exchange->open(
-                organisationId: $start->organisationId,
-                bindingId: $binding->id,
-                domainId: $start->domainId,
-                projectId: $start->projectId,
-                requestId: $built['id'],
-                handoffChallenge: $start->challenge,
-                returnPath: $start->returnPath,
-            );
+            $relayState = $open($built['id']);
 
             $url = AuthnRequest::redirectUrl($sso, $built['xml'], $relayState);
         } catch (SamlRefused $refused) {
@@ -101,7 +138,7 @@ final readonly class SamlStartController
              * operator's problem, and the reader learning which part of it
              * failed tells them about the installation's internals.
              */
-            SamlAudit::refused($refused, $binding, $start->organisationId);
+            SamlAudit::refused($refused, $binding, $organisationId);
 
             return ReaderRejection::notFound();
         }

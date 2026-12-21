@@ -7,13 +7,16 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
+use App\Auth\OrganisationContext;
+use App\Auth\Providers\Bindings;
+use App\Auth\Providers\BindingState;
 use App\Models\Organisation;
+use App\Models\User;
 use App\OAuth\AuthorizationCodes;
 use App\OAuth\AuthorizationPrompt;
 use App\OAuth\AuthorizationRequest;
 use App\OAuth\AuthorizingReader;
 use App\OAuth\ClientDirectory;
-use App\Support\Uuid;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -40,6 +43,9 @@ trait OAuthFixture
 
     protected FakeOAuthClients $clients;
 
+    /** Raw 16 bytes: the organisation binding the fixture's readers sign in through. */
+    protected string $bindingId;
+
     protected const string PUBLIC_CLIENT = FakeOAuthClients::PUBLIC;
 
     protected const string REDIRECT = 'https://agent.example.test/callback';
@@ -61,6 +67,14 @@ trait OAuthFixture
 
         $this->verifier = rtrim(strtr(base64_encode(random_bytes(48)), '+/', '-_'), '=');
 
+        /*
+         * §8.24.8: a grant is refused once the binding its reader signed in
+         * through stops being active, so the readers here sign in through a
+         * real, active organisation binding.
+         */
+        $this->bindingId = $this->activeBinding($this->organisation);
+        config(['testing.oauth_binding_id' => $this->bindingId, 'testing.oauth_user_id' => null]);
+
         $this->clients = new FakeOAuthClients;
         $this->app->instance(ClientDirectory::class, $this->clients);
 
@@ -70,14 +84,40 @@ trait OAuthFixture
             {
                 // Read per request: Laravel caches the controller, and with it this prompt.
                 $session = config('testing.oauth_session_seconds');
+                $user = config('testing.oauth_user_id');
 
                 return new RedirectResponse(app(AuthorizationCodes::class)->issue($authorization, new AuthorizingReader(
-                    bindingId: Uuid::v7(),
+                    bindingId: (string) config('testing.oauth_binding_id'),
                     subjectHash: random_bytes(32),
+                    userId: is_string($user) ? $user : null,
                     sessionSeconds: is_int($session) ? $session : null,
                 )));
             }
         });
+    }
+
+    /** An active organisation-scope binding, through the real lifecycle. */
+    protected function activeBinding(Organisation $organisation): string
+    {
+        $context = app(OrganisationContext::class);
+        $context->spanAllOrganisations();
+        $bindings = app(Bindings::class);
+        $operator = User::factory()->create();
+
+        $id = $bindings->create(
+            scopeType: 'organisation',
+            scopeId: $organisation->id,
+            type: 'reader_token',
+            name: 'agents '.bin2hex(random_bytes(2)),
+            organisationId: $organisation->id,
+        );
+        $bindings->transition($id, BindingState::Verifying);
+        $bindings->probe($id);
+        $bindings->recordTestLogin($id, $operator->id);
+        $bindings->transition($id, BindingState::Active);
+        $context->forget();
+
+        return $id;
     }
 
     /** The issuer under the test suite: the request's own origin, since no dashboard origin is configured. */

@@ -253,6 +253,16 @@ const PAGES = {
       },
     ],
   },
+  'OAuth/AgentSignIn': {
+    client: 'Example Agent',
+    organisation: 'Acme',
+    choices: [
+      { kind: 'docup', name: '', href: '/oauth/authorize/docup' },
+      { kind: 'oidc', name: 'Acme SSO', href: '/_/auth/oidc/start?agent=1' },
+      { kind: 'password', name: 'Partner portal', href: '/_/auth/password?agent=2' },
+    ],
+    t,
+  },
   'Organisations/Repositories': {
     t,
     organisation,

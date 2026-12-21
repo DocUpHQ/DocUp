@@ -399,8 +399,18 @@ Route::get('_/auth/password', [PasswordSignInController::class, 'create'])->name
 Route::post('_/auth/password', [PasswordSignInController::class, 'store'])->name('reader.password.store');
 
 Route::get('_/auth/saml/start', SamlStartController::class)->name('reader.saml.start');
+/*
+| 🛑 The ACS runs without the session, not only without CSRF (RM-361). The
+| identity provider's auto-submitted form is a cross-site POST, so the
+| browser's `SameSite=Lax` session cookie never arrives with it. A session
+| started here would be a new, empty one whose `Set-Cookie` replaced the
+| browser's own: a dashboard user signed out by signing in to documentation,
+| and an agent's pending authorization (§8.24.8) lost on the way back. The
+| ACS reads nothing from a session; the exchange row is its state.
+*/
 Route::post('_/auth/saml/acs', SamlAcsController::class)
-    ->withoutMiddleware(PreventRequestForgery::class)
+    ->withoutMiddleware('web')
+    ->middleware(['docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance'])
     ->name('reader.saml.acs');
 
 Route::middleware(['auth', 'tenant'])

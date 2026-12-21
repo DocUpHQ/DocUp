@@ -157,6 +157,16 @@ return [
         'failed' => 'That password did not work. Please try again.',
     ],
 
+    'agent_sign_in' => [
+        'title' => 'Sign in to connect an AI agent',
+        'intro' => ':client wants to read :organisation documentation for you. Sign in so it reads only what you can.',
+        'docup' => 'Sign in with your DocUp account',
+        'oidc' => 'Sign in with :name',
+        'saml' => 'Sign in with :name',
+        'password' => 'Enter the password for :name',
+        'next' => 'You will be asked to agree before anything is shared.',
+    ],
+
     'reader_sign_in' => [
         'title' => 'Sign in to continue',
         'intro' => 'This documentation is private. Sign in with your :directory account.',

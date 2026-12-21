@@ -96,6 +96,36 @@ final readonly class OidcExchange
         string $returnPath,
         ?int $now = null,
     ): array {
+        return $this->insert($organisationId, $bindingId, [
+            'domain_id' => $domainId,
+            'project_id' => $projectId,
+            'handoff_challenge' => $handoffChallenge,
+            'return_path' => mb_substr($returnPath, 0, 512),
+        ], $now);
+    }
+
+    /**
+     * Open an exchange that ends in an agent's pending authorization (§8.24.8)
+     * instead of §8.12.10's handoff: the same `state`, `nonce` and PKCE, and
+     * the same {@see self::consume()}, so a provider's answer for an agent is
+     * checked exactly as one for a documentation origin is.
+     *
+     * @param  string  $bindingId  raw 16 bytes, one of the organisation's agent sign-in bindings
+     * @param  string  $pendingId  raw 16 bytes, the browser's pending authorization
+     * @return array{state: string, nonce: string, verifier: string}
+     */
+    public function openForAgent(string $organisationId, string $bindingId, string $pendingId, ?int $now = null): array
+    {
+        return $this->insert($organisationId, $bindingId, ['oauth_pending_id' => $pendingId], $now);
+    }
+
+    /**
+     * @param  array<string, string>  $destination  the handoff's four columns, or `oauth_pending_id`;
+     *                                              the table's CHECK holds it to exactly one
+     * @return array{state: string, nonce: string, verifier: string}
+     */
+    private function insert(string $organisationId, string $bindingId, array $destination, ?int $now): array
+    {
         $now ??= time();
 
         /*
@@ -115,19 +145,15 @@ final readonly class OidcExchange
          */
         $verifier = rtrim(strtr(base64_encode(random_bytes(96)), '+/', '-_'), '=');
 
-        DB::table('oidc_authorisation_requests')->insert([
+        DB::table('oidc_authorisation_requests')->insert($destination + [
             'id' => Uuid::toBytes(Uuid::v7()),
             'organisation_id' => $organisationId,
             'binding_id' => $bindingId,
-            'domain_id' => $domainId,
-            'project_id' => $projectId,
             'state_hash' => SecretToken::hash($state),
             'state_hash_prefix' => SecretToken::prefix($state),
             'nonce_hash' => SecretToken::hash($nonce),
             'nonce_hash_prefix' => SecretToken::prefix($nonce),
             'code_verifier' => $verifier,
-            'handoff_challenge' => $handoffChallenge,
-            'return_path' => mb_substr($returnPath, 0, 512),
             'expires_at' => date('Y-m-d H:i:s.v', $now + self::TTL_SECONDS),
             'attempts' => 0,
             'created_at' => date('Y-m-d H:i:s.v', $now),
@@ -154,13 +180,14 @@ final readonly class OidcExchange
      *     id: string,
      *     organisation_id: string,
      *     binding_id: string,
-     *     domain_id: string,
-     *     project_id: string,
+     *     domain_id: ?string,
+     *     project_id: ?string,
      *     nonce_hash: string,
      *     code_verifier: string,
-     *     handoff_challenge: string,
-     *     return_path: string,
-     * }
+     *     handoff_challenge: ?string,
+     *     return_path: ?string,
+     *     oauth_pending_id: ?string,
+     * } the handoff's four fields, or `oauth_pending_id`: exactly one destination
      *
      * @throws OidcRefused
      */
@@ -333,12 +360,13 @@ final readonly class OidcExchange
      *     id: string,
      *     organisation_id: string,
      *     binding_id: string,
-     *     domain_id: string,
-     *     project_id: string,
+     *     domain_id: ?string,
+     *     project_id: ?string,
      *     nonce_hash: string,
      *     code_verifier: string,
-     *     handoff_challenge: string,
-     *     return_path: string,
+     *     handoff_challenge: ?string,
+     *     return_path: ?string,
+     *     oauth_pending_id: ?string,
      *     expires_at: string,
      * }|null
      */
@@ -349,7 +377,7 @@ final readonly class OidcExchange
             ->get([
                 'id', 'organisation_id', 'binding_id', 'domain_id', 'project_id',
                 'state_hash', 'nonce_hash', 'code_verifier', 'handoff_challenge', 'return_path',
-                'expires_at',
+                'oauth_pending_id', 'expires_at',
             ]);
 
         $digest = SecretToken::hash($state);
@@ -368,12 +396,13 @@ final readonly class OidcExchange
                 'id' => (string) $candidate->id,
                 'organisation_id' => (string) $candidate->organisation_id,
                 'binding_id' => (string) $candidate->binding_id,
-                'domain_id' => (string) $candidate->domain_id,
-                'project_id' => (string) $candidate->project_id,
+                'domain_id' => is_string($candidate->domain_id) ? $candidate->domain_id : null,
+                'project_id' => is_string($candidate->project_id) ? $candidate->project_id : null,
                 'nonce_hash' => (string) $candidate->nonce_hash,
                 'code_verifier' => (string) $candidate->code_verifier,
-                'handoff_challenge' => (string) $candidate->handoff_challenge,
-                'return_path' => (string) $candidate->return_path,
+                'handoff_challenge' => is_string($candidate->handoff_challenge) ? $candidate->handoff_challenge : null,
+                'return_path' => is_string($candidate->return_path) ? $candidate->return_path : null,
+                'oauth_pending_id' => is_string($candidate->oauth_pending_id) ? $candidate->oauth_pending_id : null,
                 'expires_at' => (string) $candidate->expires_at,
             ];
         }

@@ -28,10 +28,12 @@ use App\Mcp\ReaderTokenResolver;
 use App\Metrics\Stopwatch;
 use App\Models\ApiToken;
 use App\Notifications\AttachUnsubscribeHeader;
+use App\OAuth\AgentConsent;
 use App\OAuth\AuthorizationPrompt;
 use App\OAuth\ClientDirectory;
-use App\OAuth\NoAuthorizationPrompt;
+use App\OAuth\NoAgentConsent;
 use App\OAuth\OAuthLimits;
+use App\OAuth\SignInPrompt;
 use App\OAuth\UnknownClients;
 use App\Operations\DevelopmentServices;
 use App\Retention\Retention;
@@ -79,11 +81,12 @@ final class AppServiceProvider extends ServiceProvider
 
         /*
          * §8.24.10's seams, each failing closed until its ticket binds a real
-         * one: no client is known before RM-362, and no reader can sign in
-         * and consent before RM-361 and RM-362.
+         * one: no client is known, and no reader can consent, before RM-362.
          */
         $this->app->bind(ClientDirectory::class, UnknownClients::class);
-        $this->app->bind(AuthorizationPrompt::class, NoAuthorizationPrompt::class);
+        // §8.24.8 (RM-361): the reader signs in; consent (RM-362) refuses until it has a screen.
+        $this->app->bind(AuthorizationPrompt::class, SignInPrompt::class);
+        $this->app->bind(AgentConsent::class, NoAgentConsent::class);
 
         /*
          * 🛑 §20.3's application-log period, enforced by the daily channel's
@@ -348,6 +351,15 @@ final class AppServiceProvider extends ServiceProvider
          * delivery per push; a monorepo with a script pushing twenty tags
          * in a loop is the busiest honest shape, and it fits.
          */
+        /*
+         * §8.24.15's `mcp_anonymous`, per client address as §9.3.5 derives it
+         * (`docup.trust_proxies` runs first). Only a request with no bearer is
+         * anonymous; one with a token is limited per principal (RM-364).
+         */
+        RateLimiter::for('mcp_anonymous', static fn (Request $request): Limit => $request->bearerToken() !== null
+            ? Limit::none()
+            : Limit::perMinute(OAuthLimits::MCP_ANONYMOUS_PER_ADDRESS_PER_MINUTE)->by('mcp-anonymous:'.(string) $request->ip()));
+
         // §8.24.15: before anyone is authenticated, so keyed on the address.
         RateLimiter::for('oauth_authorize', static fn (Request $request): Limit => Limit::perMinute(OAuthLimits::AUTHORIZE_PER_ADDRESS_PER_MINUTE)->by('oauth-authorize:'.(string) $request->ip()));
 

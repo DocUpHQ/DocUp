@@ -109,6 +109,36 @@ final readonly class SamlExchange
         string $returnPath,
         ?int $now = null,
     ): string {
+        return $this->insert($organisationId, $bindingId, $requestId, [
+            'domain_id' => $domainId,
+            'project_id' => $projectId,
+            'handoff_challenge' => $handoffChallenge,
+            'return_path' => mb_substr($returnPath, 0, 512),
+        ], $now);
+    }
+
+    /**
+     * Open an exchange that ends in an agent's pending authorization (§8.24.8)
+     * instead of §8.12.10's handoff. The same `RelayState`, request id and
+     * {@see self::consume()}, so the ACS judges an agent's reader exactly as
+     * it judges a documentation origin's.
+     *
+     * @param  string  $bindingId  raw 16 bytes, one of the organisation's agent sign-in bindings
+     * @param  string  $requestId  the `<AuthnRequest>`'s ID
+     * @param  string  $pendingId  raw 16 bytes, the browser's pending authorization
+     * @return string the opaque `RelayState` to send with the request
+     */
+    public function openForAgent(string $organisationId, string $bindingId, string $requestId, string $pendingId, ?int $now = null): string
+    {
+        return $this->insert($organisationId, $bindingId, $requestId, ['oauth_pending_id' => $pendingId], $now);
+    }
+
+    /**
+     * @param  array<string, string>  $destination  the handoff's four columns, or `oauth_pending_id`;
+     *                                              the table's CHECK holds it to exactly one
+     */
+    private function insert(string $organisationId, string $bindingId, string $requestId, array $destination, ?int $now): string
+    {
         $now ??= time();
 
         /*
@@ -118,17 +148,13 @@ final readonly class SamlExchange
          */
         $relayState = SecretToken::generate('docup_saml_relay');
 
-        DB::table('saml_auth_requests')->insert([
+        DB::table('saml_auth_requests')->insert($destination + [
             'id' => Uuid::toBytes(Uuid::v7()),
             'organisation_id' => $organisationId,
             'binding_id' => $bindingId,
-            'domain_id' => $domainId,
-            'project_id' => $projectId,
             'in_response_to' => $requestId,
             'relay_state_hash' => SecretToken::hash($relayState),
             'relay_state_hash_prefix' => SecretToken::prefix($relayState),
-            'handoff_challenge' => $handoffChallenge,
-            'return_path' => mb_substr($returnPath, 0, 512),
             'expires_at' => date('Y-m-d H:i:s.v', $now + self::TTL_SECONDS),
             'attempts' => 0,
             'created_at' => date('Y-m-d H:i:s.v', $now),
@@ -170,11 +196,12 @@ final readonly class SamlExchange
      *     id: string,
      *     organisation_id: string,
      *     binding_id: string,
-     *     domain_id: string,
-     *     project_id: string,
+     *     domain_id: ?string,
+     *     project_id: ?string,
      *     in_response_to: string,
-     *     handoff_challenge: string,
-     *     return_path: string,
+     *     handoff_challenge: ?string,
+     *     return_path: ?string,
+     *     oauth_pending_id: ?string,
      * }
      *
      * @throws SamlRefused
@@ -242,11 +269,12 @@ final readonly class SamlExchange
      *     id: string,
      *     organisation_id: string,
      *     binding_id: string,
-     *     domain_id: string,
-     *     project_id: string,
+     *     domain_id: ?string,
+     *     project_id: ?string,
      *     in_response_to: string,
-     *     handoff_challenge: string,
-     *     return_path: string,
+     *     handoff_challenge: ?string,
+     *     return_path: ?string,
+     *     oauth_pending_id: ?string,
      *     expires_at: string,
      * }|null
      */
@@ -257,7 +285,7 @@ final readonly class SamlExchange
             ->get([
                 'id', 'organisation_id', 'binding_id', 'domain_id', 'project_id',
                 'relay_state_hash', 'in_response_to', 'handoff_challenge', 'return_path',
-                'expires_at',
+                'oauth_pending_id', 'expires_at',
             ]);
 
         $digest = SecretToken::hash($relayState);
@@ -271,11 +299,12 @@ final readonly class SamlExchange
                 'id' => (string) $candidate->id,
                 'organisation_id' => (string) $candidate->organisation_id,
                 'binding_id' => (string) $candidate->binding_id,
-                'domain_id' => (string) $candidate->domain_id,
-                'project_id' => (string) $candidate->project_id,
+                'domain_id' => is_string($candidate->domain_id) ? $candidate->domain_id : null,
+                'project_id' => is_string($candidate->project_id) ? $candidate->project_id : null,
                 'in_response_to' => (string) $candidate->in_response_to,
-                'handoff_challenge' => (string) $candidate->handoff_challenge,
-                'return_path' => (string) $candidate->return_path,
+                'handoff_challenge' => is_string($candidate->handoff_challenge) ? $candidate->handoff_challenge : null,
+                'return_path' => is_string($candidate->return_path) ? $candidate->return_path : null,
+                'oauth_pending_id' => is_string($candidate->oauth_pending_id) ? $candidate->oauth_pending_id : null,
                 'expires_at' => (string) $candidate->expires_at,
             ];
         }
