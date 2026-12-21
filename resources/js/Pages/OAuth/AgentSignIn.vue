@@ -41,7 +41,9 @@ const label = (choice) => (props.t[choice.kind] ?? props.t.oidc).replace(':name'
 </script>
 
 <template>
-  <Head :title="t.title" />
+  <Head>
+    <title>{{ t.title }}</title>
+  </Head>
   <CredentialFrame :title="t.title" :intro="intro" :branding="branding">
     <ul class="space-y-3" data-testid="agent-sign-in-choices">
       <li v-for="choice in choices" :key="choice.href">
