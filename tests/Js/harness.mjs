@@ -177,6 +177,21 @@ export async function run(options = {}) {
 
         if (this.tagName.toLowerCase().startsWith('docup-chrome')) {
             roots.push({ root, init })
+
+            /*
+             * jsdom 31 hides a closed `[popover]` in its default stylesheet
+             * and has no `showPopover()`, so nothing could ever open one, and
+             * it refuses focus to what is hidden. No browser is like that. One
+             * without popovers ignores the attribute, which is the browser
+             * these tests run the runtime's fallback for, so the attribute
+             * hides nothing here. `hidden` still does.
+             */
+            if (typeof this.showPopover !== 'function') {
+                const sheet = new window.CSSStyleSheet()
+
+                sheet.replaceSync('[popover]:not([hidden]) { display: block }')
+                root.adoptedStyleSheets.push(sheet)
+            }
         }
 
         return root
