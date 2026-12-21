@@ -72,6 +72,9 @@ final class RetentionSweep
             'notification_digest_items' => $this->digestItems($dryRun, $at),
             'notification_suppressions' => $this->lapsedSuppressions($dryRun, $at),
             'access_decisions' => $this->accessDecisions($dryRun, $at),
+            'agent_usage_hourly' => $this->agentUsage($dryRun, $at),
+            'oauth_grants' => $this->agentGrants($dryRun, $at),
+            'oauth_tokens' => $this->agentTokens($dryRun, $at),
             'project_version_manifests' => $this->manifests->prune($dryRun),
             'audit exports (files)' => $this->auditExports($dryRun),
         ];
@@ -100,6 +103,69 @@ final class RetentionSweep
             detail: 'security events and their raw addresses older than '.$days.' days',
             apply: static fn (): Builder => DB::table('security_events')
                 ->where('occurred_at', '<', $cutoff),
+        );
+    }
+
+    /**
+     * §8.24.14's usage rollups.
+     *
+     * @return array{class: string, deleted: int, incomplete: bool, detail: string}
+     */
+    private function agentUsage(bool $dryRun, Carbon $at): array
+    {
+        $days = $this->retention->days(RetentionClass::AgentUsageHourly);
+        $cutoff = $at->copy()->subDays($days);
+
+        return $this->delete(
+            class: RetentionClass::AgentUsageHourly,
+            table: 'agent_usage_hourly',
+            dryRun: $dryRun,
+            detail: 'agent usage older than '.$days.' days',
+            apply: static fn (): Builder => DB::table('agent_usage_hourly')->where('hour', '<', $cutoff),
+        );
+    }
+
+    /**
+     * Grants to AI agents that ended. Their tokens go with them, by cascade.
+     *
+     * @return array{class: string, deleted: int, incomplete: bool, detail: string}
+     */
+    private function agentGrants(bool $dryRun, Carbon $at): array
+    {
+        $days = $this->retention->days(RetentionClass::OAuthGrants);
+        $cutoff = $at->copy()->subDays($days);
+
+        return $this->delete(
+            class: RetentionClass::OAuthGrants,
+            table: 'oauth_grants',
+            dryRun: $dryRun,
+            detail: 'agent grants revoked or run out more than '.$days.' days ago, with their tokens',
+            apply: static fn (): Builder => DB::table('oauth_grants')
+                ->where(static fn (Builder $ended): Builder => $ended->where('revoked_at', '<', $cutoff)->orWhere('expires_at', '<', $cutoff)),
+        );
+    }
+
+    /**
+     * Access tokens that ran out, of grants that may still be live: one is
+     * issued an hour for as long as an agent is used.
+     *
+     * 🛑 Never a rotated refresh token of a live grant. Its second use is how a
+     * stolen token is caught (§8.24.10), and a deleted one would be merely
+     * unknown.
+     *
+     * @return array{class: string, deleted: int, incomplete: bool, detail: string}
+     */
+    private function agentTokens(bool $dryRun, Carbon $at): array
+    {
+        $days = $this->retention->days(RetentionClass::OAuthGrants);
+        $cutoff = $at->copy()->subDays($days);
+
+        return $this->delete(
+            class: RetentionClass::OAuthGrants,
+            table: 'oauth_tokens',
+            dryRun: $dryRun,
+            detail: 'agent access tokens that ran out more than '.$days.' days ago',
+            apply: static fn (): Builder => DB::table('oauth_tokens')->where('kind', 'access')->where('expires_at', '<', $cutoff),
         );
     }
 

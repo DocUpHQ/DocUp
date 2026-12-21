@@ -66,6 +66,7 @@ final readonly class Grants
             organisationId: (string) $code->organisationId,
             subjectType: 'oauth_grant',
             subjectId: $grantId,
+            reasonCode: 'code_exchanged',
             payload: ['client_id_hash' => hash('sha256', (string) $code->clientId), 'lifetime_seconds' => (string) self::lifetimeSeconds($organisation, $code->sessionSeconds)],
         );
 
@@ -228,8 +229,26 @@ final readonly class Grants
      */
     public function revokeForUser(string $userId, ?string $organisationId, string $reason): int
     {
+        return $this->revokeOf('user_id', $userId, $organisationId, $reason);
+    }
+
+    /**
+     * End every live grant of one reader identity, when it is erased.
+     *
+     * @param  string  $readerIdentityId  raw 16 bytes
+     * @param  string  $reason  fixed vocabulary: reader_erased
+     * @return int how many grants were revoked
+     */
+    public function revokeForReader(string $readerIdentityId, string $reason): int
+    {
+        return $this->revokeOf('reader_identity_id', $readerIdentityId, null, $reason);
+    }
+
+    /** @param  'user_id'|'reader_identity_id'  $column  whose grants */
+    private function revokeOf(string $column, string $id, ?string $organisationId, string $reason): int
+    {
         $grants = DB::table('oauth_grants')
-            ->where('user_id', $userId)
+            ->where($column, $id)
             ->whereNull('revoked_at')
             ->when($organisationId !== null, static fn ($query) => $query->where('organisation_id', $organisationId))
             ->get(['id', 'organisation_id']);

@@ -141,6 +141,9 @@ final class AnalyticsController
             'domains' => $reports->byDomain($projectId, $from, $to),
 
             'queries' => $reports->topQueries($projectId, $from, $to),
+            // §8.24.14: what AI agents looked for, and missed, under the same threshold.
+            'agent_queries' => $reports->topQueries($projectId, $from, $to, AnalyticsReports::AGENTS),
+            'suppressed_agent_queries' => $reports->suppressedQueryCount($projectId, $from, $to, AnalyticsReports::AGENTS),
             'feedback' => $reports->feedback($projectId, $from, $to),
             'broken_links' => $reports->brokenLinks($projectId, $from, $to),
             // §9.5.2: the page's copy comes from the message file (RM-71).

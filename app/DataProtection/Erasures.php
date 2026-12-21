@@ -57,7 +57,7 @@ final class Erasures
     /**
      * @param  OrganisationContext  $context  reads across organisations
      * @param  Notifications  $notifications  sends the receipt (§8.18.1's `erasure.completed`)
-     * @param  Grants  $agentGrants  §8.24.10's grants, revoked when a user is erased
+     * @param  Grants  $agentGrants  §8.24.10's grants, ended when a person is erased
      */
     public function __construct(
         private readonly OrganisationContext $context,
@@ -125,8 +125,19 @@ final class Erasures
         $deleted = 0;
         $overwritten = 0;
 
+        /*
+         * 🛑 §8.24.8, §8.24.14: an erased person's agents stop reading as
+         * them. Revoked first, so the chain records each grant's end, and then
+         * deleted with their tokens by the register's walk below.
+         */
+        match ($subject) {
+            DataSubject::User => $this->agentGrants->revokeForUser($subjectId, null, 'user_erased'),
+            DataSubject::ReaderIdentity => $this->agentGrants->revokeForReader($subjectId, 'reader_erased'),
+            DataSubject::Installation => 0,
+        };
+
         foreach (PersonalDataRegister::tablesFor($subject) as $table) {
-            $entry = PersonalDataRegister::table($table);
+            $entry = PersonalDataRegister::table($table, $subject);
             $outcome = ['deleted' => 0, 'overwritten' => 0];
 
             $overwrites = [];
@@ -203,15 +214,6 @@ final class Erasures
          * by construction. The subject is the opaque id; the detail is in the
          * tombstone, which is a mutable table.
          */
-        /*
-         * 🛑 §8.24.8 (RM-361): an erased user's agents stop reading as them.
-         * Revoked rather than deleted, so §8.24.14's audit events for each
-         * grant still have a row to name until §20.3's sweep takes it.
-         */
-        if ($subject === DataSubject::User) {
-            $this->agentGrants->revokeForUser($subjectId, null, 'user_erased');
-        }
-
         Audit::record(
             action: 'user.erased',
             actorType: $actorId === null ? ActorType::System : ActorType::User,

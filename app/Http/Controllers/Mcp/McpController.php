@@ -7,17 +7,22 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Mcp;
 
+use App\Api\RateLimits;
+use App\Enums\LimiterName;
+use App\Enums\McpPrincipalKind;
 use App\Exceptions\McpError;
 use App\Exceptions\McpUnauthorised;
+use App\Limits\LimiterRegistry;
 use App\Mcp\AgentAccess;
+use App\Mcp\AgentUsage;
 use App\Mcp\McpAuthenticator;
 use App\Mcp\McpCall;
+use App\Mcp\McpMetrics;
 use App\Mcp\McpPrincipal;
 use App\Mcp\McpServer;
 use App\Mcp\McpSettings;
 use App\Mcp\Protocol;
-use App\Metrics\MetricStore;
-use App\Metrics\Sli;
+use App\Mcp\ToolDefinitions;
 use App\Models\Organisation;
 use App\OAuth\OAuthIssuer;
 use Illuminate\Http\JsonResponse;
@@ -42,33 +47,36 @@ use Symfony\Component\HttpFoundation\Response;
  *     to `off`: one answer, byte for byte (§8.24.2).
  *  5. **The body's size**, 64 KiB, before it is parsed.
  *  6. **The credential**, from `Authorization: Bearer` only (§8.24.8).
- *  7. **The message**: one JSON object, never a batch.
- *  8. **The revision** and the transport headers (§8.24.3).
+ *  7. **The limits** per principal and per client (§8.24.15), which have no
+ *     key until the credential is known.
+ *  8. **The message**: one JSON object, never a batch.
+ *  9. **The revision** and the transport headers (§8.24.3).
  *
  * Stateless: nothing is kept between requests and no `Mcp-Session-Id` is ever
  * sent, so any application instance answers any request.
  */
 final class McpController
 {
-    /** The methods whose name is a label value; anything else is counted as `other`. */
-    private const array COUNTED_METHODS = [
-        'server/discover', 'initialize', 'ping', 'tools/list', 'tools/call',
-        'resources/list', 'resources/templates/list', 'resources/read',
-    ];
+    /** Where the tool a request called waits for the histogram, on the request. */
+    private const string TOOL = 'docup.mcp.tool';
 
     /**
      * @param  AgentAccess  $access  §8.24.1's levels
      * @param  McpAuthenticator  $authenticator  the principal, from the bearer token
      * @param  McpServer  $server  the method dispatcher
-     * @param  MetricStore  $metrics  §8.24.18's counters
+     * @param  McpMetrics  $metrics  §8.24.18's counters
      * @param  OAuthIssuer  $issuer  where the 401 sends a client to authenticate
+     * @param  LimiterRegistry  $limits  §8.24.15's limits per principal and per client
+     * @param  AgentUsage  $usage  §8.24.14's rollups
      */
     public function __construct(
         private readonly AgentAccess $access,
         private readonly McpAuthenticator $authenticator,
         private readonly McpServer $server,
-        private readonly MetricStore $metrics,
+        private readonly McpMetrics $metrics,
         private readonly OAuthIssuer $issuer,
+        private readonly LimiterRegistry $limits,
+        private readonly AgentUsage $usage,
     ) {}
 
     /** Answer one HTTP request to an organisation's MCP endpoint. */
@@ -97,7 +105,8 @@ final class McpController
         $response->headers->set('Cache-Control', 'no-store, private');
         $response->headers->set('X-Content-Type-Options', 'nosniff');
 
-        $this->metrics->observe(Sli::McpDuration, (hrtime(true) - $began) / 1_000_000_000);
+        $tool = $request->attributes->get(self::TOOL);
+        $this->metrics->duration((hrtime(true) - $began) / 1_000_000_000, is_string($tool) ? $tool : null);
 
         return $response;
     }
@@ -139,6 +148,12 @@ final class McpController
             return $this->unauthorised($request, $organisation, $refused);
         }
 
+        $wait = $this->throttled($principal);
+
+        if ($wait !== null) {
+            return $this->refuse(RateLimits::REFUSAL, 429, 'rate_limited', ['Retry-After' => (string) $wait]);
+        }
+
         return $this->dispatch($request, $body, $organisation, $principal);
     }
 
@@ -167,7 +182,9 @@ final class McpController
         }
 
         /** @var array<string, mixed> $params */
-        $label = in_array($method, self::COUNTED_METHODS, true) ? $method : 'other';
+        $label = in_array($method, McpMetrics::METHODS, true) ? $method : 'other';
+        $tool = self::toolOf($method, $params);
+        $request->attributes->set(self::TOOL, $tool);
 
         try {
             $revision = $this->revision($request, $method, $params);
@@ -191,12 +208,46 @@ final class McpController
         try {
             $result = $this->server->handle($method, $params, $call);
         } catch (McpError $error) {
-            return $this->rpcError($id, $error, $call->isLatest(), $principal, $label, self::toolOf($method, $params));
+            $response = $this->rpcError($id, $error, $call->isLatest(), $principal, $label, $tool);
+            $this->count($request, $call, $method, $tool, true, $response);
+
+            return $response;
         }
 
-        $this->record($principal, $label, 'ok', self::toolOf($method, $params));
+        $this->record($principal, $label, 'ok', $tool);
+        $response = new JsonResponse(['jsonrpc' => '2.0', 'id' => $id, 'result' => $result], 200, [], JSON_UNESCAPED_SLASHES);
+        $this->count($request, $call, $method, $tool, false, $response);
 
-        return new JsonResponse(['jsonrpc' => '2.0', 'id' => $id, 'result' => $result], 200, [], JSON_UNESCAPED_SLASHES);
+        return $response;
+    }
+
+    /**
+     * §8.24.15's `mcp` limits: the person first, then their application in
+     * this organisation. An anonymous agent has neither, and was limited by
+     * its address before it got here.
+     *
+     * 🛑 A request refused here is counted in `/metrics` and not in the usage
+     * rollup. Writing a row for each would let a flood cost more after it was
+     * refused than before.
+     *
+     * @return int|null seconds to wait, or null to go on
+     */
+    private function throttled(McpPrincipal $principal): ?int
+    {
+        if ($principal->kind === McpPrincipalKind::Anonymous) {
+            return null;
+        }
+
+        return $this->limits->hit(LimiterName::McpPrincipal, $principal->key(), $principal->organisationId)
+            ?? ($principal->client === null ? null : $this->limits->hit(LimiterName::McpClient, hash('sha256', $principal->client), $principal->organisationId));
+    }
+
+    /** §8.24.14's rollup, for the two methods that read documentation. */
+    private function count(Request $request, McpCall $call, string $method, ?string $tool, bool $refused, Response $response): void
+    {
+        if ($method === 'tools/call' || $method === 'resources/read') {
+            $this->usage->record($request, $call, $method === 'tools/call' ? ($tool ?? 'unknown') : $method, $refused, strlen((string) $response->getContent()));
+        }
     }
 
     /**
@@ -314,7 +365,7 @@ final class McpController
         }
 
         Log::info('docup.mcp.request', ['organisation' => bin2hex($organisation->id), 'principal' => 'none', 'outcome' => 'unauthorised']);
-        $this->metrics->increment(Sli::McpRequests, ['method' => 'none', 'outcome' => 'unauthorised']);
+        $this->metrics->refused('unauthorised');
 
         return new JsonResponse(['error' => $refused->error ?? 'mcp.bearer_required'], 401, ['WWW-Authenticate' => $challenge]);
     }
@@ -346,7 +397,7 @@ final class McpController
      */
     private function refuse(string $identifier, int $status, string $outcome, array $headers = []): Response
     {
-        $this->metrics->increment(Sli::McpRequests, ['method' => 'none', 'outcome' => $outcome]);
+        $this->metrics->refused($outcome);
 
         return new JsonResponse(['error' => $identifier], $status, $headers);
     }
@@ -357,7 +408,7 @@ final class McpController
      */
     private function record(McpPrincipal $principal, string $method, string $outcome, ?string $tool = null, ?int $code = null): void
     {
-        $this->metrics->increment(Sli::McpRequests, ['method' => $method, 'outcome' => $outcome]);
+        $this->metrics->request($method, $tool, $outcome);
 
         Log::info('docup.mcp.request', array_filter([
             'organisation' => bin2hex($principal->organisationId),
@@ -371,7 +422,8 @@ final class McpController
 
     /**
      * A tool's name, for counting and logging, only when it is one DocUp
-     * offers: an arbitrary string from a client is not a label value.
+     * offers: an arbitrary string from a client is not a label value, nor a
+     * row of its own in the usage rollup.
      *
      * @param  array<string, mixed>  $params
      */
@@ -379,7 +431,7 @@ final class McpController
     {
         $name = $method === 'tools/call' ? ($params['name'] ?? null) : null;
 
-        return is_string($name) && preg_match('/^[a-z_]{1,32}$/', $name) === 1 ? $name : null;
+        return is_string($name) && in_array($name, ToolDefinitions::NAMES, true) ? $name : null;
     }
 
     /** @return list<string> */

@@ -78,7 +78,7 @@ final class DsarExport
         $out = [];
 
         foreach (PersonalDataRegister::tablesFor($subject) as $table) {
-            $entry = PersonalDataRegister::table($table);
+            $entry = PersonalDataRegister::table($table, $subject);
 
             $out[$table] = [
                 'note' => $entry['note'],

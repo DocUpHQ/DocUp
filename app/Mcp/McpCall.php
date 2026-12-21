@@ -20,11 +20,13 @@ final readonly class McpCall
      * @param  Organisation  $organisation  the endpoint's, the only one this call reaches
      * @param  McpPrincipal  $principal  who is asking (§8.24.8)
      * @param  string  $revision  {@see Protocol::LATEST} or {@see Protocol::COMPATIBLE}
+     * @param  CallTally  $tally  what the call touched, noted as it is answered (§8.24.14)
      */
     public function __construct(
         public Organisation $organisation,
         public McpPrincipal $principal,
         public string $revision,
+        public CallTally $tally = new CallTally,
     ) {}
 
     /** Whether the client speaks the stateless revision. */

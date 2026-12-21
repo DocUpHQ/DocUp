@@ -13,7 +13,7 @@
     (App\Mcp\AgentAccess, the same service API v3 and the CLI call).
 -->
 <script setup>
-import { Head, router } from '@inertiajs/vue3'
+import { Head, Link, router } from '@inertiajs/vue3'
 import { ref } from 'vue'
 import PageBody from '@/Components/PageBody.vue'
 import PageHeader from '@/Components/PageHeader.vue'
@@ -52,7 +52,13 @@ function save() {
   <Head :title="t.title" />
 
   <PageBody>
-    <PageHeader :title="t.title" :intro="fill(t.intro, { organisation: organisation.name })" />
+    <PageHeader :title="t.title" :intro="fill(t.intro, { organisation: organisation.name })">
+      <Button as-child variant="outline">
+        <Link :href="`/o/${organisation.slug}/agents/usage`" data-testid="agent-usage-link">{{
+          t.usage
+        }}</Link>
+      </Button>
+    </PageHeader>
 
     <PageNotice v-if="saved" tone="success" data-testid="agents-saved">{{ t.saved }}</PageNotice>
 

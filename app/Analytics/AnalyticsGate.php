@@ -153,6 +153,29 @@ final readonly class AnalyticsGate
     }
 
     /**
+     * Whether an AI agent's search may be recorded (§8.24.14: "only while
+     * analytics are on").
+     *
+     * Two of {@see decide()}'s questions do not arise. The consent parameter
+     * is about storing or reading something in a reader's browser, and an
+     * agent's request involves no browser. The bot filter keeps machines out
+     * of the readers' figures, and these are recorded apart from them. An
+     * objection header is honoured from an agent as from anybody.
+     */
+    public function decideAgent(Request $request, AnalyticsTarget $target): AnalyticsRefusal
+    {
+        if (config('analytics.enabled') !== true) {
+            return AnalyticsRefusal::InstallationDisabled;
+        }
+
+        if (! $target->analyticsEnabled) {
+            return AnalyticsRefusal::ProjectDisabled;
+        }
+
+        return $this->objected($request) ? AnalyticsRefusal::ReaderObjected : AnalyticsRefusal::Permitted;
+    }
+
+    /**
      * Whether broken-link reporting may record for this project.
      *
      * 🛑 A separate switch, and a shorter list of checks, because

@@ -78,6 +78,7 @@ export function pagesFor(person) {
       `${org}/teams`,
       `${org}/tokens`,
       `${org}/agents`,
+      `${org}/agents/usage`,
       `${org}/audit`,
       project,
       `${project}/versions`,

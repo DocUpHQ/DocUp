@@ -310,6 +310,8 @@ final class Schema
             'pages' => 'array',
             'domains' => 'array',
             'queries' => 'array',
+            'agent_queries' => 'array',
+            'suppressed_agent_queries' => 'integer',
             'feedback' => 'array',
             'broken_links' => 'array',
         ],
@@ -653,6 +655,18 @@ final class Schema
             'expires_at' => 'string',
         ],
 
+        /* §8.24.14: the hourly rollup, summed over a window. */
+        'agentUsage' => [
+            'window' => 'object',
+            'totals' => 'object',
+            'days' => 'array',
+            'clients' => 'array',
+            'readers' => 'array',
+            'projects' => 'array',
+            'tools' => 'array',
+            'limits' => 'object',
+        ],
+
         /* §8.24.1: a project's exposure, its organisation's access, and whether agents reach it. */
         'agentExposure' => [
             'agent_exposure' => 'string',
@@ -698,6 +712,7 @@ final class Schema
         'api.v3.organisation.agent-approvals.update' => 'agentClientApproval',
         'api.v3.organisation.agent-connections.index' => 'agentConnection[]',
         'api.v3.organisation.agent-connections.destroy' => '-',
+        'api.v3.organisation.agent-usage' => 'agentUsage',
         'api.v3.projects.agent-exposure' => 'agentExposure',
         'api.v3.projects.agent-exposure.update' => 'agentExposure',
         'api.v3.projects.ai-crawlers.update' => 'aiCrawlerPolicy',

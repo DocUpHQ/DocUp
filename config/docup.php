@@ -601,6 +601,21 @@ return [
         'origins' => array_values(array_filter(array_map('trim', explode(',', (string) env('DOCUP_MCP_ORIGINS', ''))))),
     ],
 
+    /*
+     * §8.24.15's limiters, in requests a minute, each uncast so that a value
+     * that is not a number leaves App\Enums\LimiterName's default in force
+     * instead of a limit of nought. `docup:limits` shows what is in force and
+     * sets an organisation's own.
+     */
+    'limits' => [
+        'mcp_principal' => env('DOCUP_LIMIT_MCP_PRINCIPAL'),
+        'mcp_client' => env('DOCUP_LIMIT_MCP_CLIENT'),
+        'mcp_anonymous' => env('DOCUP_LIMIT_MCP_ANONYMOUS'),
+        'oauth_authorize' => env('DOCUP_LIMIT_OAUTH_AUTHORIZE'),
+        'oauth_token' => env('DOCUP_LIMIT_OAUTH_TOKEN'),
+        'oauth_token_client' => env('DOCUP_LIMIT_OAUTH_TOKEN_CLIENT'),
+    ],
+
     'ai_crawlers' => [
         'training' => env('DOCUP_AI_TRAINING_CRAWLERS', 'allow'),
         'search' => env('DOCUP_AI_SEARCH_CRAWLERS', 'allow'),

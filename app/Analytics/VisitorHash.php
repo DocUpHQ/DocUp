@@ -153,6 +153,26 @@ final readonly class VisitorHash
     }
 
     /**
+     * The same hash for an AI agent, over the principal it acts as (§8.24.14).
+     *
+     * 🛑 Never its address. An agent calls from its service's servers, whose
+     * addresses change from call to call, so one person's searches would count
+     * as several visitors and pass §8.17.5's threshold alone. For the same
+     * reason every agent without a sign-in counts as one principal between
+     * them: nothing tells two of them apart.
+     *
+     * @param  string  $principal  who the agent acts as; never stored
+     * @param  string  $projectId  raw 16 bytes
+     */
+    public function forAgent(string $principal, string $projectId, ?CarbonImmutable $day = null): ?string
+    {
+        $salt = $this->salts->for($day);
+
+        // An address packs to 4 or 16 bytes, so the prefix keeps the two kinds apart.
+        return $salt === null ? null : hash_hmac('sha256', $projectId.self::SEPARATOR.'agent'.self::SEPARATOR.$principal, $salt, true);
+    }
+
+    /**
      * §8.17.2's truncation: IPv4 to /24, IPv6 to /64.
      *
      * Returns the truncated address in packed form, or null when the input is

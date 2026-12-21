@@ -102,6 +102,7 @@ final class FloorCoverageTest extends TestCase
         'organisation/agent-approvals/*' => "§8.24.11's requests, and the administrators' decisions",
         'organisation/agent-connections' => "§8.24.13's connected agents",
         'organisation/agent-connections/*' => "§8.24.13's connected agents",
+        'organisation/agent-usage' => "§8.24.14's usage rollups",
         'projects/*/agent-exposure' => "§8.24.1's project level of agent exposure",
         'projects/*/ai-crawlers' => "§8.24.17's AI crawler policy: robots.txt groups and the TDMRep reservation",
         'projects/*/api-references' => "§8.23.4's renderer setting, and the references it applies to",

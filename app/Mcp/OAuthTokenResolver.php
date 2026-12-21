@@ -54,6 +54,7 @@ final readonly class OAuthTokenResolver implements BearerResolver
             subject: 'oauth_grant:'.bin2hex($access->grantId),
             userId: $access->userId,
             readerIdentityId: $access->readerIdentityId,
+            client: $access->clientId,
         );
     }
 }

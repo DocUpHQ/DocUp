@@ -206,6 +206,7 @@ final readonly class PendingAuthorizations
             actorId: $pending->reader->userId,
             subjectType: 'oauth_pending_authorization',
             subjectId: $pending->id,
+            reasonCode: 'agreed_by_reader',
             payload: [
                 'client' => $pending->clientId,
                 'binding' => $pending->reader->bindingId === null ? 'docup' : Uuid::toText($pending->reader->bindingId),
@@ -239,6 +240,7 @@ final readonly class PendingAuthorizations
             actorId: $pending->reader?->userId,
             subjectType: 'oauth_pending_authorization',
             subjectId: $pending->id,
+            reasonCode: 'refused_by_reader',
             payload: ['client' => $pending->clientId],
         );
 
@@ -256,12 +258,12 @@ final readonly class PendingAuthorizations
     }
 
     /**
-     * Delete requests an hour past their window. A spent request carries
-     * nothing the audit chain does not.
+     * Delete requests this many minutes past their window (§20.3). A spent
+     * request carries nothing the audit chain does not.
      */
-    public function sweep(): int
+    public function sweep(int $minutes): int
     {
-        return DB::table('oauth_pending_authorizations')->where('expires_at', '<=', now()->subHour())->delete();
+        return DB::table('oauth_pending_authorizations')->where('expires_at', '<=', now()->subMinutes($minutes))->delete();
     }
 
     /** @param  string  $id  raw 16 bytes */

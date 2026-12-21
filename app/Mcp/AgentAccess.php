@@ -143,6 +143,7 @@ final readonly class AgentAccess
                 actorId: $actorId,
                 subjectType: 'organisation',
                 subjectId: $organisation->id,
+                reasonCode: $actorId === null ? 'changed_by_operator' : 'changed_by_administrator',
                 payload: ['before' => $before, 'after' => $access],
             );
         });
@@ -175,6 +176,7 @@ final readonly class AgentAccess
                 actorId: $actorId,
                 subjectType: 'project',
                 subjectId: $project->id,
+                reasonCode: $actorId === null ? 'changed_by_operator' : 'changed_by_administrator',
                 payload: ['before' => $before, 'after' => $exposure],
             );
         });

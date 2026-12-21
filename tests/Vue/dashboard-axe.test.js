@@ -910,6 +910,10 @@ const PAGES = {
     pages: [{ path: '/en/latest/', views: 80, visitors: 30 }],
     domains: [{ host: 'docs.example.test', views: 120, peak_daily_visitors: 40 }],
     queries: [{ query: 'install', searches: 6, zero_result_searches: 0 }],
+    agent_queries: [
+      { query: 'rotate keys', searches: 7, peak_daily_visitors: 5, zero_result_searches: 7 },
+    ],
+    suppressed_agent_queries: 1,
     feedback: [{ path: '/en/latest/', helpful: 5, unhelpful: 1 }],
     broken_links: [{ path: '/en/latest/old', referer: '/en/latest/', hits: 3 }],
   },
@@ -1005,6 +1009,58 @@ const PAGES = {
       endpoint: 'https://docup.example.test/mcp/acme',
     },
     saved: true,
+  },
+  'Organisations/AgentUsage': {
+    t: tWith({
+      without_client: { reader_token: 'An access token', anonymous: 'Agents without a sign-in' },
+      unnamed: { user: 'Someone who is no longer here', reader_token: 'A deleted token' },
+      tools: { search: 'Search', fetch: 'Read a page' },
+    }),
+    organisation: { slug: 'acme', name: 'Acme' },
+    usage: {
+      window: {
+        days: 7,
+        from: '2026-12-15',
+        to: '2026-12-21',
+        options: [7, 28, 90],
+        retention_days: 90,
+      },
+      totals: { calls: 12, results: 30, bytes: 48000, refusals: 1 },
+      days: [{ day: '2026-12-21', calls: 12, results: 30, bytes: 48000, refusals: 1 }],
+      clients: [
+        {
+          client: 'Example Agent',
+          host: 'agent.example.com',
+          via: 'application',
+          calls: 10,
+          results: 28,
+          bytes: 47000,
+          refusals: 1,
+        },
+        {
+          client: null,
+          host: null,
+          via: 'reader_token',
+          calls: 2,
+          results: 2,
+          bytes: 1000,
+          refusals: 0,
+        },
+      ],
+      readers: [
+        { reader: 'Ada Lovelace', kind: 'user', calls: 10, results: 28, bytes: 47000, refusals: 1 },
+        { reader: 'CI', kind: 'reader_token', calls: 2, results: 2, bytes: 1000, refusals: 0 },
+      ],
+      projects: [
+        { slug: 'manual', name: 'Manual', calls: 9, results: 9, bytes: 40000, refusals: 0 },
+        { slug: null, name: null, calls: 3, results: 21, bytes: 8000, refusals: 1 },
+      ],
+      tools: [
+        { tool: 'search', calls: 3, results: 21, bytes: 8000, refusals: 1 },
+        { tool: 'fetch', calls: 9, results: 9, bytes: 40000, refusals: 0 },
+      ],
+      limits: { per_principal: 120, per_client: 1200, anonymous: 60 },
+    },
   },
   'Projects/Agents': {
     // The page reads two nested groups of copy, which the shared proxy has not.

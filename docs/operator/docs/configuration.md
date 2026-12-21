@@ -134,6 +134,7 @@ setting that does not exist.
 | `DOCUP_ADMISSION_SLOTS` | `4` (commented out) | `config/builds.php` |
 | `DOCUP_ADVISORY_CHECK` | `false` | `config/docup.php` |
 | `DOCUP_ADVISORY_ENDPOINT` | *empty* | `config/docup.php` |
+| `DOCUP_AGENT_USAGE_RETENTION_DAYS` | `90` (commented out) | `config/retention.php` |
 | `DOCUP_AI_SEARCH_CRAWLERS` | `allow` | `config/docup.php` |
 | `DOCUP_AI_TRAINING_CRAWLERS` | `allow` | `config/docup.php` |
 | `DOCUP_AI_USER_AGENTS` | `allow` | `config/docup.php` |
@@ -215,6 +216,12 @@ setting that does not exist.
 | `DOCUP_IMAGE_SPHINX_DIGEST` | *empty* (commented out) | `config/builds.php` |
 | `DOCUP_IMAGE_WARDEN` | `docup/warden:1` (commented out) | `config/builds.php` |
 | `DOCUP_INGRESS_ADDRESSES` | *empty* | `config/domains.php` |
+| `DOCUP_LIMIT_MCP_ANONYMOUS` | `60` (commented out) | `config/docup.php` |
+| `DOCUP_LIMIT_MCP_CLIENT` | `1200` (commented out) | `config/docup.php` |
+| `DOCUP_LIMIT_MCP_PRINCIPAL` | `120` (commented out) | `config/docup.php` |
+| `DOCUP_LIMIT_OAUTH_AUTHORIZE` | `30` (commented out) | `config/docup.php` |
+| `DOCUP_LIMIT_OAUTH_TOKEN` | `60` (commented out) | `config/docup.php` |
+| `DOCUP_LIMIT_OAUTH_TOKEN_CLIENT` | `120` (commented out) | `config/docup.php` |
 | `DOCUP_LOG_FORMAT` | `json` | `config/docup.php` |
 | `DOCUP_LOG_RETENTION_DAYS` | `90` (commented out) | `config/retention.php` |
 | `DOCUP_MAINTENANCE_WINDOW` | *empty* | `config/docup.php` |

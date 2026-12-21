@@ -195,6 +195,10 @@ final readonly class ClientApprovals
             actorId: $actorId,
             subjectType: $subjectType,
             subjectId: $subjectId,
+            reasonCode: match ($action) {
+                'oauth.client_approval_requested' => 'asked_by_reader',
+                default => $actorId === null ? 'changed_by_operator' : 'changed_by_administrator',
+            },
             payload: $payload,
         );
     }

@@ -7,8 +7,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Mcp;
 
+use App\Enums\LimiterName;
 use App\Models\Project;
-use App\OAuth\OAuthLimits;
 use App\Search\Indexer;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -93,7 +93,7 @@ final class AnonymousMcpTest extends TestCase
     {
         config(['docup.mcp.anonymous' => true]);
 
-        for ($i = 0; $i < OAuthLimits::MCP_ANONYMOUS_PER_ADDRESS_PER_MINUTE; $i++) {
+        for ($i = 0; $i < LimiterName::McpAnonymous->default(); $i++) {
             $this->mcpTool($this->public, null, 'list_projects', [])->assertOk();
         }
 

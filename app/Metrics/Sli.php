@@ -80,11 +80,17 @@ enum Sli: string
     /** §8.11.8's limiter actually firing, which is the interesting half. */
     case PenaltyBoxTrips = 'penalty_box_trips';
 
-    /** §8.24.18: MCP requests by method and outcome. */
+    /** §8.24.18: MCP requests by method, tool and outcome. */
     case McpRequests = 'mcp_requests';
 
     /** §8.24.18: MCP request latency, against §9.2's MCP budgets. */
     case McpDuration = 'mcp_duration';
+
+    /** §8.24.18: tokens the authorization server issued and refused. */
+    case AgentTokens = 'agent_tokens';
+
+    /** §8.24.18: requests a named limiter refused (§9.3.5). */
+    case LimiterHits = 'limiter_hits';
 
     /** The exposed metric name, `docup_`-prefixed per Prometheus convention. */
     public function metric(): string
@@ -101,6 +107,8 @@ enum Sli: string
             self::PenaltyBoxTrips => 'penalty_box_trips_total',
             self::McpRequests => 'mcp_requests_total',
             self::McpDuration => 'mcp_request_duration_seconds',
+            self::AgentTokens => 'oauth_tokens_total',
+            self::LimiterHits => 'limiter_hits_total',
         };
     }
 
@@ -109,7 +117,7 @@ enum Sli: string
     {
         return match ($this) {
             self::Resolution, self::Authorisation, self::BuildDuration, self::McpDuration => MetricType::Histogram,
-            self::CertificateIssuance, self::NotFound, self::PenaltyBoxTrips, self::McpRequests => MetricType::Counter,
+            self::CertificateIssuance, self::NotFound, self::PenaltyBoxTrips, self::McpRequests, self::AgentTokens, self::LimiterHits => MetricType::Counter,
             self::PublishLag, self::QueueWait, self::SearchIndexLag => MetricType::Gauge,
         };
     }
@@ -131,7 +139,9 @@ enum Sli: string
             self::NotFound,
             self::PenaltyBoxTrips,
             self::McpRequests,
-            self::McpDuration => true,
+            self::McpDuration,
+            self::AgentTokens,
+            self::LimiterHits => true,
             self::PublishLag,
             self::QueueWait,
             self::CertificateIssuance,
@@ -155,8 +165,10 @@ enum Sli: string
             self::SearchIndexLag => 'Projects whose search index predates their policy generation, so search is disabled rather than stale (§8.12.21)',
             self::NotFound => '404 responses served from a documentation host (§8.11.8)',
             self::PenaltyBoxTrips => 'Sources crossing into a penalty, not requests refused while already in one (§8.11.8)',
-            self::McpRequests => 'MCP requests by method and outcome; refusals before a method is read count as method "none" (§8.24.18)',
-            self::McpDuration => 'Time to answer one MCP request, refusals included (§9.2 budgets: fetch p95 under 50ms, search within the search budget plus 20ms)',
+            self::McpRequests => 'MCP requests by method, tool and outcome; refusals before a method is read count as method "none" (§8.24.18)',
+            self::McpDuration => 'Time to answer one MCP request by the tool it called, refusals included (§9.2 budgets: fetch p95 under 50ms, search within the search budget plus 20ms)',
+            self::AgentTokens => 'Access tokens for AI agents, by grant type and whether one was issued or refused (§8.24.18)',
+            self::LimiterHits => 'Requests refused with 429, by the limiter that refused them (§9.3.5, §8.24.18)',
         };
     }
 

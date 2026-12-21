@@ -55,6 +55,21 @@ enum RetentionClass: string
     case NotificationDeliveries = 'notification_deliveries';
     case WebhookDeliveries = 'webhook_deliveries';
 
+    /** §8.24.14's rollups of what AI agents did. */
+    case AgentUsageHourly = 'agent_usage_hourly';
+
+    /** §8.24.10's grants and their tokens, once revoked or run out. */
+    case OAuthGrants = 'oauth_grants';
+
+    /** §8.24.10's authorization codes. */
+    case OAuthCodes = 'oauth_codes';
+
+    /** §8.24.8's agent sign-ins that were never finished. */
+    case OAuthPending = 'oauth_pending';
+
+    /** §8.24.11's fetched client metadata documents. */
+    case OAuthClientMetadata = 'oauth_client_metadata';
+
     /**
      * 🛑 Whether the operator may switch this class off entirely.
      *
@@ -88,7 +103,8 @@ enum RetentionClass: string
     public function unit(): RetentionUnit
     {
         return match ($this) {
-            self::AnalyticsSalt => RetentionUnit::Hours,
+            self::AnalyticsSalt, self::OAuthClientMetadata => RetentionUnit::Hours,
+            self::OAuthCodes, self::OAuthPending => RetentionUnit::Minutes,
             self::BuildArtifactsFailed => RetentionUnit::Immediate,
             self::BuildArtifactsRetained => RetentionUnit::Copies,
             self::ManifestRevisions => RetentionUnit::Revisions,

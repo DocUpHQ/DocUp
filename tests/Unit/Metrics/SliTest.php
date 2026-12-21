@@ -17,16 +17,16 @@ use PHPUnit\Framework\TestCase;
  * The requirement names nine: "resolution p95, authorisation p95, publish lag,
  * queue wait by organisation, build duration by failure class, certificate
  * issuance success rate, search index lag, 404 rate, penalty-box trips".
- * §8.24.18 adds two for the MCP server: requests by method and outcome, and
- * their latency. This file is where those sentences become a test, so an SLI
+ * §8.24.18 adds four for the MCP server: requests, their latency, tokens and
+ * limiter hits. This file is where those sentences become a test, so an SLI
  * arriving or going missing is a failure rather than a diff nobody reads.
  */
 final class SliTest extends TestCase
 {
-    /** 🛑 Eleven: §15.1's nine, then §8.24.18's two. */
+    /** 🛑 Thirteen: §15.1's nine, then §8.24.18's four. */
     public function test_the_list_is_the_requirement_s_list(): void
     {
-        $this->assertCount(11, Sli::all(), '§15.1 names nine SLIs and §8.24.18 two');
+        $this->assertCount(13, Sli::all(), '§15.1 names nine SLIs and §8.24.18 four');
 
         $this->assertSame([
             'resolution',
@@ -40,6 +40,8 @@ final class SliTest extends TestCase
             'penalty_box_trips',
             'mcp_requests',
             'mcp_duration',
+            'agent_tokens',
+            'limiter_hits',
         ], array_map(static fn (Sli $sli): string => $sli->value, Sli::all()));
     }
 

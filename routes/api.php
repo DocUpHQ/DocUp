@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\AgentClientPolicyController;
 use App\Http\Controllers\Api\AgentClientsController;
 use App\Http\Controllers\Api\AgentConnectionsController;
 use App\Http\Controllers\Api\AgentExposureController;
+use App\Http\Controllers\Api\AgentUsageController;
 use App\Http\Controllers\Api\AiCrawlerPolicyController;
 use App\Http\Controllers\Api\ApiReferenceRendererController;
 use App\Http\Controllers\Api\ApiReferenceSettingsController;
@@ -280,6 +281,11 @@ Route::prefix('api/v3')
         Route::delete('organisation/agent-connections/{connection}', [AgentConnectionsController::class, 'destroy'])
             ->middleware('token.can:'.Capability::OrganisationUpdate->value)
             ->name('api.v3.organisation.agent-connections.destroy');
+
+        // §8.24.14: names people, so for the same administrators as the connections.
+        Route::get('organisation/agent-usage', [AgentUsageController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-usage');
 
         Route::get('projects', [ProjectController::class, 'index'])
             ->middleware('token.can:'.Capability::OrganisationView->value)
