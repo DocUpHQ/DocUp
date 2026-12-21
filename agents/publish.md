@@ -42,7 +42,16 @@ curl --fail-with-body -sS -X PUT "$DOCUP/api/v3/projects/handbook/versions/lates
 curl --fail-with-body -sS -X PUT "$DOCUP/api/v3/projects/handbook/versions/latest/default" -H @"$HOME/docup-token"
 ```
 
-Expect JSON from each. For a private project, leave out the third command and send `"visibility":"members"` in the first. A version starts readable by nobody, so a public project needs both.
+Expect JSON from each.
+
+**For a private project, send `"visibility":"members"` in both the first and the third command.** 🛑 Do not leave the third out. A new version is `restricted`: nobody can read it, not even its owner.
+
+| Value | Who can read it |
+|---|---|
+| `public` | Anybody |
+| `authenticated` | Anybody who can sign in |
+| `members` | People invited to the organisation or the project |
+| `restricted` | Only people a reader policy names. To start with, nobody |
 
 An error is JSON with an `error`, which names it, and usually a `message`. A `403` names the capability the token lacks.
 
@@ -79,7 +88,15 @@ To publish API references as well, put each OpenAPI file in a directory called `
 curl -sS -L -o /dev/null -w '%{http_code} %{url_effective}\n' https://handbook.docs.example.net/
 ```
 
-Expect `200` and an address that ends in `/en/latest/`. A private project answers `404` to somebody who is not signed in: open it in a browser that is.
+Expect `200` and an address that ends in `/en/latest/`.
+
+**A private project answers `404`** to somebody who is not signed in, so `404` is right here. The page says "That page is not here" and offers no way to sign in, so that a stranger learns nothing. Give the person this link instead. It signs them in, then opens the documentation:
+
+```text
+https://handbook.docs.example.net/_/auth/start?return=/en/latest/
+```
+
+You cannot sign in for them, so ask them to open it and tell you what they see. They then invite each reader with the role **Reader** and this project, on the organisation's **Members** page, or you do it with [`docup:users:invite`](operate.md#invite-people). Readers use the same link.
 
 Give the person the address. Then delete the token file, unless you are about to publish again: `rm ~/docup-token`.
 

@@ -55,7 +55,7 @@ Somebody with access adds the repository to the project in the dashboard. Do not
 
 ## Upload it
 
-The project and the version have to exist, and the person needs an API token. They make one in the dashboard, on the organisation's **API tokens** page: choose `project.version.publish` under **What it may do**, and limit **Where it works** to this project.
+The project and the version have to exist, and the person has to have chosen who can read each of them: nobody can read a new version until they do. They also need an API token. They make one in the dashboard, on the organisation's **API tokens** page: choose `project.version.publish` under **What it may do**, and limit **Where it works** to this project.
 
 🛑 **Never ask for the token in the chat, and never write it in a file in the repository.** Ask the person to put it in the `DOCUP_TOKEN` environment variable, or in the CI's secret store under that name.
 

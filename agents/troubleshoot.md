@@ -32,6 +32,7 @@ docker compose exec -T app php artisan docup:doctor </dev/null | grep -E 'FAIL|w
 | Symptom | Cause | Fix |
 |---|---|---|
 | The name does not resolve | The DNS record is missing or still spreading | [DNS records](dns-and-tls.md#dns-records) |
+| `docup:doctor` fails **Dashboard DNS** and **Docs DNS wildcard**, and the names work | The records exist only on the person's own DNS server | [Names that work only inside a network](dns-and-tls.md#names-that-work-only-inside-a-network) |
 | Projects do not resolve, and the dashboard does | There is no wildcard record | Add `*.docs.example.net` |
 | `tlsv1 alert internal error`, or "secure connection failed" | DocUp has no certificate for that name | [Import it](dns-and-tls.md#import-it-now-and-at-every-renewal). Import every name, the wildcard included |
 | The connection times out | A firewall, at the host or at the hosting provider | Ask the person to open ports 80 and 443 |
@@ -43,7 +44,8 @@ docker compose exec -T app php artisan docup:doctor </dev/null | grep -E 'FAIL|w
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `404` for a project that exists | It, or its version, is not public, and the reader is not signed in | Set the visibility of **both**. A new version is readable by nobody |
+| `404` for a project that exists, to everybody | Its version is still `restricted`, as a new one is | Set the visibility of the version as well as the project: [Create the project](publish.md#2-create-the-project) |
+| `404` for a private project, to somebody invited to it | They are not signed in on the documentation's address | Give them [the link that signs them in](publish.md#4-check-it) |
 | `404` at the project's own address, and `/en/latest/` works | The project has no default version | `PUT /api/v3/projects/<project>/versions/<version>/default` |
 | An upload is refused with `contract.missing_html_index` or another `contract.` code | The archive's layout | It needs `html/index.html`. The rules are in `docs/author/docs/uploads.md` in the checkout |
 | `401` from the API | The token is missing, expired or mistyped | Create a new one |

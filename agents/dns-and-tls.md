@@ -29,6 +29,13 @@ for name in docs-admin.example.com docs.example.net any-name.docs.example.net; d
 
 Expect the same address on all three lines. A new record can take from a minute to a day to appear. If a name is blank, wait and check again: do not change anything else meanwhile.
 
+### Names that work only inside a network
+
+Ask which the person wants if the check above works and `dig +short docs-admin.example.com @1.1.1.1` answers nothing. The records are then on their own DNS server alone, and nobody outside their network can open DocUp.
+
+- **If that is what they want,** `docup:doctor` fails two checks for good, **Dashboard DNS** and **Docs DNS wildcard**, and exits `1`. It asks public DNS services, which do not know the names. Use the check above in place of those two, and tell the person to expect both. Any other `fail` is still one to fix.
+- **If it is not,** the same records have to go into the domain's public DNS.
+
 ## Choose how HTTPS arrives
 
 | The person has | Do |
@@ -40,7 +47,9 @@ DocUp gets certificates for customers' own domains by itself. It does not get on
 
 ## DocUp serves HTTPS itself
 
-### Get the certificate
+### Get a free certificate
+
+This is for Let's Encrypt. If the person's organisation issues its own, go to [Use a certificate the person already has](#use-a-certificate-the-person-already-has).
 
 One certificate covers every name. The person accepts the certificate authority's terms, so ask them before you run this. Install `certbot` on the server first.
 
@@ -72,16 +81,41 @@ sudo openssl x509 -in /etc/letsencrypt/live/docup/fullchain.pem -noout -enddate 
 
 Expect the expiry date and the three names. If the file never appears, read `/run/docup-dns/log`. The person can then remove the `TXT` records.
 
-### Import it, now and at every renewal
+### Use a certificate the person already has
 
-This writes a script that imports the certificate into DocUp, runs it, and has certbot run it after each renewal. Put the person's names in the `for` line:
+If their IT department issues certificates, or they bought one, they need to get these. Give them the list, with their own names in it:
+
+- **One certificate for three names:** `docs-admin.example.com`, `docs.example.net` and `*.docs.example.net`.
+- **`fullchain.pem`:** the server's certificate first, then any intermediate ones.
+- **`privkey.pem`:** its private key, with no passphrase.
+- **The date it expires.** Nothing renews it: before that date, they need new files.
+
+Make a directory for the two files. The person copies them into it, with `scp` for example, and never pastes the key into chat:
 
 ```bash
-sudo tee /etc/letsencrypt/renewal-hooks/deploy/docup >/dev/null <<'EOS'
+sudo install -d -m 700 -o "$(id -un)" -g "$(id -gn)" /srv/docup-tls
+```
+
+When they have, check the files:
+
+```bash
+cd /srv/docup-tls && chmod 600 fullchain.pem privkey.pem
+openssl x509 -in fullchain.pem -noout -enddate -ext subjectAltName
+[ "$(openssl x509 -in fullchain.pem -noout -pubkey)" = "$(openssl pkey -in privkey.pem -passin pass: -pubout 2>/dev/null)" ] && echo "key=matches" || echo "key=WRONG, or it has a passphrase"
+```
+
+Expect the three names, a date that is months away, and `key=matches`. Readers' devices must trust the authority that issued it. Those the organisation manages usually do.
+
+### Import it, now and at every renewal
+
+This writes a script that imports a certificate into DocUp, from the directory it is given. Put the person's names in the `for` line:
+
+```bash
+sudo tee /usr/local/sbin/docup-certificate >/dev/null <<'EOS'
 #!/bin/sh
 set -eu
+live=${1:-/etc/letsencrypt/live/docup}
 cd /srv/docup
-live=/etc/letsencrypt/live/docup
 docker compose exec -T app sh -c 'umask 077; cat > /run/docup/chain.pem' < "$live/fullchain.pem"
 docker compose exec -T app sh -c 'umask 077; cat > /run/docup/key.pem' < "$live/privkey.pem"
 for name in docs-admin.example.com docs.example.net '*.docs.example.net'; do
@@ -89,11 +123,23 @@ for name in docs-admin.example.com docs.example.net '*.docs.example.net'; do
 done
 docker compose exec -T app rm /run/docup/chain.pem /run/docup/key.pem < /dev/null
 EOS
-sudo chmod 700 /etc/letsencrypt/renewal-hooks/deploy/docup
-sudo /etc/letsencrypt/renewal-hooks/deploy/docup
+sudo chmod 755 /usr/local/sbin/docup-certificate
 ```
 
-Expect `now serves the uploaded certificate` three times, with the expiry date. Nothing needs restarting. With a plug-in, check that renewal works with `sudo certbot renew --dry-run`.
+**From certbot**, run it, and have certbot run it after each renewal:
+
+```bash
+sudo ln -sf /usr/local/sbin/docup-certificate /etc/letsencrypt/renewal-hooks/deploy/docup
+sudo /usr/local/sbin/docup-certificate
+```
+
+**From the person's own files**, run it now, and give them this command to run each time they replace the two files:
+
+```bash
+sudo /usr/local/sbin/docup-certificate /srv/docup-tls
+```
+
+Expect `now serves the uploaded certificate` three times, with the expiry date. Nothing needs restarting. With a certbot plug-in, check that renewal works with `sudo certbot renew --dry-run`.
 
 Check what is served:
 
@@ -101,9 +147,7 @@ Check what is served:
 for name in docs-admin.example.com docs.example.net any-name.docs.example.net; do echo "$name $(openssl s_client -connect 127.0.0.1:443 -servername "$name" </dev/null 2>/dev/null | openssl x509 -noout -enddate)"; done
 ```
 
-Expect the same date three times. DocUp also emails the installation's owners 30, 14 and 7 days before it expires, once mail is set up.
-
-If the person already has a certificate from somewhere else, put its two files in `/etc/letsencrypt/live/docup/`, or change `live` in the script to where they are, and run the script after each renewal.
+Expect the same date three times. DocUp also emails the installation's owners 30, 14 and 7 days before it expires, once mail is set up. Until then nothing warns them, so tell the person the date.
 
 ## Behind a proxy or tunnel
 

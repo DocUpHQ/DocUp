@@ -48,6 +48,8 @@ docker compose exec -T app php artisan docup:users:invite ada@example.com acme o
 
 It prints a link that lets its holder join, for 14 days. Without mail, the person passes it on themselves. The roles are `org_admin`, `org_member` and `org_auditor`, and with `--project=acme/handbook`, `project_admin`, `project_maintainer`, `project_writer` and `project_reader`.
 
+To let somebody only read a private project, make them its `project_reader`, and send them [the link that signs them in](publish.md#4-check-it).
+
 ## Back up
 
 A backup holds the documentation and the database. It does not hold `APP_KEY` or `DOCUP_AUDIT_KEY`, and it cannot be restored without `APP_KEY`, so the person keeps both keys somewhere else.

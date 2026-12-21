@@ -8,10 +8,15 @@ declare(strict_types=1);
 namespace Tests\Feature\Agents;
 
 use App\Artifacts\RejectionCode;
+use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Auth\PasswordPolicy;
 use App\Auth\Role;
+use App\Models\Project;
 use App\Models\User;
+use App\Readers\Grants\Grant;
+use App\Readers\ReaderCookies;
+use App\Readers\ReaderSessions;
 use App\Support\Origins;
 use App\Support\Uuid;
 use App\Tls\WildcardZones;
@@ -285,6 +290,61 @@ final class AgentDocsTest extends TestCase
     #[Test]
     public function the_publish_page_publishes(): void
     {
+        ['host' => $host] = $this->publish('public');
+
+        // By its file name: the test client drops a trailing slash, which DocUp answers with a redirect.
+        $this->get('http://'.$host.'/en/latest/index.html')->assertOk();
+    }
+
+    /**
+     * 🛑 And a private site, published the way the page says, can be read by
+     * its people and by nobody else.
+     *
+     * The page once said to leave the version's visibility alone for a private
+     * project. A new version is `restricted`, so that published a site its own
+     * owner could not open, with no error anywhere (§18.37's trial).
+     */
+    #[Test]
+    public function a_private_site_is_read_by_its_people_only(): void
+    {
+        $page = $this->read('agents/publish.md');
+        $this->assertStringContainsString('send `"visibility":"members"` in both the first and the third command', $page);
+
+        foreach (AccessLevel::cases() as $level) {
+            $this->assertMatchesRegularExpression('/^\| `'.$level->value.'` \|/m', $page, 'a visibility is missing from the table');
+        }
+
+        ['host' => $host, 'slug' => $slug, 'email' => $email] = $this->publish('members');
+        $address = 'https://'.$host.'/en/latest/index.html';
+
+        $this->get($address)->assertNotFound();
+
+        $owner = User::query()->where('email', $email)->sole();
+        $domain = DB::table('domains')->where('host', $host)->value('id');
+        $this->assertIsString($domain);
+        $session = app(OrganisationContext::class)->acrossAllOrganisations(static function () use ($slug, $owner, $domain): array {
+            $project = Project::query()->where('slug', $slug)->sole();
+
+            return app(ReaderSessions::class)->establish(
+                project: $project,
+                domainId: $domain,
+                subject: $owner,
+                combinedEpoch: Grant::combinedEpoch((int) $project->authz_epoch, (int) $project->identity_epoch, (int) $project->permission_epoch),
+            );
+        });
+
+        $this->withUnencryptedCookie(ReaderCookies::SESSION, (string) $session['handle'])->get($address)->assertOk();
+    }
+
+    // ------------------------------------------------------------- helpers
+
+    /**
+     * Do what the publish page says, call by call, with its project for `$visibility`.
+     *
+     * @return array{host: string, slug: string, email: string}
+     */
+    private function publish(string $visibility): array
+    {
         Storage::fake('artifacts');
         Cache::flush();
         $this->beforeApplicationDestroyed(static fn () => app(OrganisationContext::class)->forget());
@@ -298,6 +358,7 @@ final class AgentDocsTest extends TestCase
             'grace@example.com acme' => $email.' acme'.$suffix,
             '"slug":"handbook"' => '"slug":"handbook'.$suffix.'"',
             '/projects/handbook/' => '/projects/handbook'.$suffix.'/',
+            '"visibility":"public"' => '"visibility":"'.$visibility.'"',
         ]);
 
         // The organisation and the token, as the page's Artisan commands make them.
@@ -330,11 +391,9 @@ final class AgentDocsTest extends TestCase
 
         $apex = config('docup.origins.docs');
         $this->assertIsString($apex);
-        // By its file name: the test client drops a trailing slash, which DocUp answers with a redirect.
-        $this->get('http://handbook'.$suffix.'.'.$apex.'/en/latest/index.html')->assertOk();
-    }
 
-    // ------------------------------------------------------------- helpers
+        return ['host' => 'handbook'.$suffix.'.'.$apex, 'slug' => 'handbook'.$suffix, 'email' => $email];
+    }
 
     /** The archive the page's own packing command makes. */
     private function site(): UploadedFile

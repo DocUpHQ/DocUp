@@ -5,7 +5,7 @@
 
 Install DocUp on one Linux host with Docker Compose. You run the commands. The person you work for makes the decisions in step 1 and does the three things only they can do: change DNS, give you access to the host, and create their own password.
 
-**Finished means:** `docup:doctor` exits `0`, the dashboard answers `200` over HTTPS, and the person has signed in.
+**Finished means:** `docup:doctor` exits `0`, the dashboard answers `200` over HTTPS, and the person has signed in. If the hostnames work only inside the person's network, `docup:doctor` cannot exit `0`: see [Names that work only inside a network](dns-and-tls.md#names-that-work-only-inside-a-network).
 
 **Time:** the commands take a few minutes. DNS changes can take longer.
 
@@ -29,6 +29,8 @@ Ask them together, before you touch anything. Use the answers in place of the ex
 | What is the documentation's hostname? | `docs.example.net` | 🛑 It must be on a **different registrable domain** from the dashboard: `example.com` and `example.net`, not two names under `example.com`. DocUp does not start otherwise. If they own one domain, they need a second. |
 | Who can change DNS for both, and at which provider? | | The records are in [Hostnames and HTTPS](dns-and-tls.md). |
 | Is there a proxy, load balancer or tunnel that already provides HTTPS? | no | No: DocUp serves HTTPS itself, on ports 80 and 443. Yes: it goes in front of DocUp. |
+| Will you use a free certificate from Let's Encrypt, or does your organisation issue its own? | Let's Encrypt | Let's Encrypt needs their agreement to its terms. For their own, they need one certificate for [three names](dns-and-tls.md#use-a-certificate-the-person-already-has). |
+| Will people open it from the internet, or only from inside your network? | the internet | Only inside: the DNS records can exist on their own DNS server alone. |
 | What email address and name are for the first administrator? | `grace@example.com` | They choose the password themselves, in step 8. |
 
 Mail (SMTP) can wait. Without it, DocUp works and sends no email.
@@ -188,7 +190,7 @@ printf '%s\n' "$REPORT" | grep -E -A2 '"status": "(fail|warn)"'
 
 Expect `exit=0`, which means nothing failed. Each entry has a `status` (`pass`, `warn`, `fail` or `pending`), a `check` and a `detail`, and `detail` says what to do. `docup:doctor` finds what nothing else notices.
 
-- **Fix every `fail`.** The first account and the DNS records clear the ones left from step 6.
+- **Fix every `fail`.** The first account and the DNS records clear the ones left from step 6. The exception is names that [work only inside a network](dns-and-tls.md#names-that-work-only-inside-a-network).
 - **Read every `warn`**, and tell the person which apply to them. On one server with no mail, these are expected: previews off, no advisory check, an unencrypted database link inside Docker, one person with both owner roles, no mail, no maintenance window, no audit digest file, and an asset host that shares the documentation's domain.
 
 Then check from outside, on your own machine rather than the server:
