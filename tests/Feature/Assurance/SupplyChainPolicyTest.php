@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Assurance;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
 
@@ -95,7 +96,8 @@ final class SupplyChainPolicyTest extends TestCase
 
     /**
      * 🛑 §9.3.6's 1440 minutes, for Composer: `update` and `require` do not
-     * pick a version published less than a day ago.
+     * pick a version published less than a day ago. The one way past it is
+     * the exemption the next test holds to its terms.
      */
     public function test_composer_withholds_a_release_for_a_day(): void
     {
@@ -103,6 +105,49 @@ final class SupplyChainPolicyTest extends TestCase
 
         $this->assertNotNull($period, 'composer.json sets no cooldown');
         $this->assertGreaterThanOrEqual(self::COOLDOWN_SECONDS, self::seconds($period), 'the Composer cooldown is shorter than §9.3.6\'s 1440 minutes');
+    }
+
+    /**
+     * 🛑 §9.3.6 (as amended, 2026-12-21): a release that fixes an advisory
+     * failing the audit need not wait out the cooldown. Without this the two
+     * rules contradict each other: the audit fails every pull request until
+     * the fix is locked, and the cooldown refuses the fix for a day.
+     *
+     * The exemption is for one version of one package and says why, so that
+     * it covers the release somebody reviewed and not the next one. A
+     * wildcard, a range or a bare package name would switch the cooldown off
+     * for releases nobody has looked at, which is what it is there to stop.
+     */
+    public function test_only_a_reviewed_security_fix_skips_the_cooldown(): void
+    {
+        $this->assertSame([], self::exemptionFaults(self::policy()['cooldown']['ignore'] ?? []));
+    }
+
+    /** 🛑 Each way of writing a wider exemption is refused. */
+    #[DataProvider('widerExemptions')]
+    public function test_a_wider_exemption_is_refused(mixed $ignore): void
+    {
+        $this->assertNotSame([], self::exemptionFaults($ignore));
+    }
+
+    /** @return array<string, array{mixed}> */
+    public static function widerExemptions(): array
+    {
+        $reason = 'Fixes GHSA-h5jj-mmf9-4f37. Runtime changes reviewed on 2026-12-21.';
+
+        return [
+            'a list of names' => [['acme/package']],
+            'a name with only a reason' => [['acme/package' => $reason]],
+            'a name with nothing' => [['acme/package' => null]],
+            'a wildcard' => [['acme/*' => ['constraint' => '1.2.3', 'reason' => $reason]]],
+            'no version' => [['acme/package' => ['reason' => $reason]]],
+            'a range' => [['acme/package' => ['constraint' => '^1.2.3', 'reason' => $reason]]],
+            'two versions' => [['acme/package' => ['constraint' => '1.2.3 || 1.2.4', 'reason' => $reason]]],
+            'no reason' => [['acme/package' => ['constraint' => '1.2.3']]],
+            'a reason naming no advisory' => [['acme/package' => ['constraint' => '1.2.3', 'reason' => 'Needed today. Runtime changes reviewed on 2026-12-21.']]],
+            'a reason naming no review' => [['acme/package' => ['constraint' => '1.2.3', 'reason' => 'Fixes GHSA-h5jj-mmf9-4f37.']]],
+            'one good rule beside a wide one' => [['acme/package' => [['constraint' => '1.2.3', 'reason' => $reason], ['constraint' => '*', 'reason' => $reason]]]],
+        ];
     }
 
     /**
@@ -249,6 +294,55 @@ final class SupplyChainPolicyTest extends TestCase
         }
 
         $this->assertNotEmpty(array_filter($pulled, static fn (string $image): bool => str_starts_with($image, 'busybox@')), 'the sandbox job no longer pulls busybox, so this test reads nothing');
+    }
+
+    /**
+     * What is wrong with `policy.cooldown.ignore`, in the forms Composer's
+     * schema (`policy-ignore`) allows: a list of names, or a map from a name
+     * to a reason, to a rule, or to a list of rules.
+     *
+     * @return list<string>
+     */
+    private static function exemptionFaults(mixed $ignore): array
+    {
+        if (! is_array($ignore)) {
+            return ['the exemptions are not a map'];
+        }
+
+        $faults = [];
+
+        foreach ($ignore as $package => $rules) {
+            if (! is_string($package) || preg_match('#^[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*$#D', $package) !== 1) {
+                $faults[] = "`{$package}` is not one package";
+
+                continue;
+            }
+
+            if (! is_array($rules)) {
+                $faults[] = "{$package} is exempt at every version";
+
+                continue;
+            }
+
+            foreach (array_is_list($rules) ? $rules : [$rules] as $rule) {
+                $constraint = is_array($rule) ? ($rule['constraint'] ?? null) : null;
+                $reason = is_array($rule) ? ($rule['reason'] ?? null) : null;
+
+                if (! is_string($constraint) || preg_match('/^v?\d+(\.\d+){1,3}$/D', $constraint) !== 1) {
+                    $faults[] = "{$package}'s exemption does not name one version";
+                }
+
+                if (! is_string($reason) || preg_match('/\b(GHSA(-[0-9a-z]{4}){3}|CVE-\d{4}-\d{4,}|PKSA(-[0-9a-z]{4}){3})\b/', $reason) !== 1) {
+                    $faults[] = "{$package}'s exemption names no advisory";
+                }
+
+                if (! is_string($reason) || preg_match('/\breviewed on \d{4}-\d{2}-\d{2}\b/', $reason) !== 1) {
+                    $faults[] = "{$package}'s exemption does not say when its changes were reviewed";
+                }
+            }
+        }
+
+        return $faults;
     }
 
     /**

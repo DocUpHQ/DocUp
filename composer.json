@@ -135,7 +135,13 @@
                 "audit": "fail"
             },
             "cooldown": {
-                "period": "1440 minutes"
+                "period": "1440 minutes",
+                "ignore": {
+                    "phpseclib/phpseclib": {
+                        "constraint": "3.0.60",
+                        "reason": "Fixes GHSA-h5jj-mmf9-4f37 (critical) and the other advisories published on 2026-12-21 that fail the audit on 3.0.59. Runtime changes from 3.0.59 reviewed on 2026-12-21."
+                    }
+                }
             }
         }
     },
