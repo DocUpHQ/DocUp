@@ -10,6 +10,7 @@ namespace Tests\Feature\Builds;
 use App\Builds\PathGlob;
 use App\Builds\SafePattern;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
 /**
@@ -133,6 +134,7 @@ final class PathGlobAndPatternTest extends TestCase
      * false, which lands in the same branch as a compile failure: no
      * match, next rule.
      */
+    #[Group('timing')]
     public function test_a_catastrophic_pattern_does_not_hang(): void
     {
         $started = microtime(true);

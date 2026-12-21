@@ -125,7 +125,8 @@ final class GateIntegrityTest extends TestCase
             'Code style (Pint)' => ['./vendor/bin/pint --test'],
             'Static analysis, level 8 repo-wide' => ['./vendor/bin/phpstan analyse --no-progress --memory-limit=1G'],
             'Static analysis, level 9 on the strict namespaces' => ['./vendor/bin/phpstan analyse -c phpstan-strict.neon --no-progress --memory-limit=1G'],
-            'Build the front end' => ['npm ci', 'npm run build'],
+            // RM-380: no package's install script runs in the gate.
+            'Build the front end' => ['npm ci --ignore-scripts', 'npm run build'],
             'Accessibility (axe, WCAG 2.2 AA)' => ['npm run axe'],
             'Chrome runtime (closed shadow root, keyboard, RTL)' => ['npm run test:js'],
             'Harden the audit log' => ['mysql -h 127.0.0.1 -u root docup_test < deploy/mysql/init/10-audit-append-only.sql'],

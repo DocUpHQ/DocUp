@@ -191,7 +191,8 @@ decision. A built-in shipper would be another service with its own credentials,
 its own network access and its own ways to fail.
 
 So either set up a collector, or accept that the application log
-lives and dies with the host. Three of the five stores are in the database, so
+lives and dies with the host. If you use Sentry, DocUp can also send each
+unhandled error there: see [Report errors to Sentry](error-reporting.md). Three of the five stores are in the database, so
 your backups already hold them. The application log is not, and `docup:backup`
 does not collect it.
 
@@ -308,6 +309,8 @@ docker compose exec app php artisan docup:perf:measure
 
 ## Next steps
 
+- [Report errors to Sentry](error-reporting.md): an alert and a report for each
+  unhandled error, with credentials and personal data removed.
 - [The audit log](audit.md): prove that nobody altered it.
 - [Incident runbooks](incidents.md): what to do when an alert fires.
 - [Storage, quotas and retention](storage.md): how long each kind of data is

@@ -165,6 +165,16 @@ final readonly class ConvertShareLink
      * open redirect. The destination is built from `getPathInfo()` and the
      * remaining query — both of which are this request's own — and the scheme
      * and host are the browser's to supply.
+     *
+     * **And the path starts with exactly one slash.** A path of
+     * `//evil.example/x` would make `Location: //evil.example/x`, a
+     * protocol-relative URL to another host, and a browser reads
+     * `/\evil.example` the same way. On the documentation origin that path
+     * never arrives here: {@see RejectNonCanonicalPath} runs first and refuses
+     * an empty segment or a backslash with a 400 (§8.9.6). This keeps the
+     * method safe on its own as well, so a caller that does not sit behind
+     * that middleware cannot turn it into an open redirect (RM-380, raised by
+     * SonarQube Cloud, which cannot see the middleware order).
      */
     public static function withoutShareParameter(Request $request): string
     {
@@ -172,7 +182,7 @@ final readonly class ConvertShareLink
 
         unset($query[self::PARAMETER]);
 
-        $path = $request->getPathInfo();
+        $path = '/'.ltrim($request->getPathInfo(), '/\\');
 
         if ($query === []) {
             return $path;

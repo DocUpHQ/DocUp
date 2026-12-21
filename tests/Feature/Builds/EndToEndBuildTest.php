@@ -27,6 +27,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\Group;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\TestCase;
 
@@ -202,6 +203,7 @@ final class EndToEndBuildTest extends TestCase
         parent::tearDown();
     }
 
+    #[Group('timing')]
     public function test_a_public_mkdocs_repository_becomes_served_html(): void
     {
         $this->requireRunner();
@@ -374,6 +376,7 @@ final class EndToEndBuildTest extends TestCase
      * build's to a terminal `unchanged` state in under a second, with no
      * container started."
      */
+    #[Group('timing')]
     public function test_a_second_trigger_with_the_same_inputs_is_unchanged(): void
     {
         $this->requireRunner();

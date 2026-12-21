@@ -22,6 +22,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
@@ -306,6 +307,7 @@ final class RedirectRuleTest extends TestCase
      * implementation that asked the database per rule would pass a timing
      * assertion on a fast machine and fail this one always.
      */
+    #[Group('timing')]
     public function test_a_thousand_rules_resolve_in_one_query_under_ten_milliseconds(): void
     {
         $this->seedRules(1_000);

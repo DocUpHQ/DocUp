@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Branding\ThemeAssets;
+use App\Logging\BrowserErrorReporting;
 use App\Serving\DocumentationPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Vite;
@@ -93,13 +94,21 @@ final class DashboardSecurityHeaders
         $devSource = $dev === null ? '' : ' '.$dev;
         $devSocket = $dev === null ? '' : ' '.preg_replace('#^http#', 'ws', $dev);
 
+        /*
+         * SPEC 15.1, RM-376: Sentry's host, and only while a browser DSN is
+         * set. `connect-src` alone: the dashboard sends events there, and
+         * loads no script, style or image from it.
+         */
+        $errors = BrowserErrorReporting::origin();
+        $reporting = $errors === null ? '' : ' '.$errors;
+
         return implode('; ', [
             "default-src 'self'",
             "script-src 'self' 'nonce-{$nonce}'".$devSource,
             "style-src 'self' 'nonce-{$nonce}'".$assets.$devSource,
             "img-src 'self' data: blob:".$assets,
             "font-src 'self' data:".$assets,
-            "connect-src 'self'".$devSource.$devSocket,
+            "connect-src 'self'".$reporting.$devSource.$devSocket,
             "object-src 'none'",
             "base-uri 'self'",
             "frame-ancestors 'none'",
