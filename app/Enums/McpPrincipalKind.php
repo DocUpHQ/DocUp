@@ -5,13 +5,13 @@
 
 declare(strict_types=1);
 
-namespace App\Mcp;
+namespace App\Enums;
 
 /**
  * §8.24.8's three principals. 🛑 Never a dashboard user's roles (§19/60): a
  * reader identity, a reader token or nobody.
  */
-enum PrincipalKind: string
+enum McpPrincipalKind: string
 {
     /** A reader, authorised through OAuth by an installation or organisation binding. */
     case ReaderIdentity = 'reader_identity';

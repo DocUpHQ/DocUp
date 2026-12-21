@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Mcp;
 
+use App\Exceptions\McpUnauthorised;
 use App\Models\Organisation;
 use Illuminate\Http\Request;
 

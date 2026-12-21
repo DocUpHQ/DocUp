@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Mcp;
 
+use App\Enums\McpPrincipalKind;
+
 /**
  * Who an MCP request is made as (§8.24.8), within one organisation.
  *
@@ -17,7 +19,7 @@ namespace App\Mcp;
 final readonly class McpPrincipal
 {
     /**
-     * @param  PrincipalKind  $kind  which of §8.24.8's three
+     * @param  McpPrincipalKind  $kind  which of §8.24.8's three
      * @param  string  $organisationId  raw 16 bytes: the endpoint's organisation, never another
      * @param  string  $subject  a stable, non-secret identifier for this
      *                           principal, for cursor binding and logs; never
@@ -26,7 +28,7 @@ final readonly class McpPrincipal
      *                                  project, the only one it reaches
      */
     public function __construct(
-        public PrincipalKind $kind,
+        public McpPrincipalKind $kind,
         public string $organisationId,
         public string $subject,
         public ?string $projectId = null,
@@ -35,6 +37,6 @@ final readonly class McpPrincipal
     /** The anonymous principal of one organisation's endpoint. */
     public static function anonymous(string $organisationId): self
     {
-        return new self(PrincipalKind::Anonymous, $organisationId, 'anonymous');
+        return new self(McpPrincipalKind::Anonymous, $organisationId, 'anonymous');
     }
 }

@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Mcp;
 
+use App\Exceptions\McpError;
+
 /**
  * A catalogue that offers nothing: the server's shape before its tools, and
  * what a test of the transport alone runs against.

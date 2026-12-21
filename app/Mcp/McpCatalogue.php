@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Mcp;
 
+use App\Exceptions\McpError;
+
 /**
  * The tools and resources an MCP server offers (§8.24.5), behind the
  * dispatcher.

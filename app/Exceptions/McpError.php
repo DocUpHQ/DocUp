@@ -5,7 +5,9 @@
 
 declare(strict_types=1);
 
-namespace App\Mcp;
+namespace App\Exceptions;
+
+use App\Mcp\Protocol;
 
 /**
  * A JSON-RPC error the MCP server answers with, and the HTTP status it goes

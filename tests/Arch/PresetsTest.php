@@ -511,17 +511,6 @@ arch()->preset()->laravel()
          * file nobody reads during a restore.
          */
         'App\Operations',
-
-        /*
-         * `McpError` is the protocol's error and carries its JSON-RPC code and
-         * HTTP status, and `McpUnauthorised` is RFC 6750's two cases; both are
-         * the MCP server's vocabulary, raised and rendered inside it. A shared
-         * App\Exceptions would import the MCP namespace into a namespace
-         * everything depends on. `PrincipalKind` is §8.24.8's three
-         * principals, and lives beside the principal it classifies, for the
-         * reason App\Access's enums do.
-         */
-        'App\Mcp',
     ]);
 
 arch()->preset()->strict()

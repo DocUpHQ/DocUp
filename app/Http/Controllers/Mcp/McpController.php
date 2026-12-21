@@ -7,13 +7,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Mcp;
 
+use App\Exceptions\McpError;
+use App\Exceptions\McpUnauthorised;
 use App\Mcp\AgentAccess;
 use App\Mcp\McpAuthenticator;
 use App\Mcp\McpCall;
-use App\Mcp\McpError;
 use App\Mcp\McpPrincipal;
 use App\Mcp\McpServer;
-use App\Mcp\McpUnauthorised;
 use App\Mcp\Protocol;
 use App\Metrics\MetricStore;
 use App\Metrics\Sli;

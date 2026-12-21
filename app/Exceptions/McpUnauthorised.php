@@ -5,7 +5,7 @@
 
 declare(strict_types=1);
 
-namespace App\Mcp;
+namespace App\Exceptions;
 
 /**
  * No usable credential on an MCP request: the 401 that names, in
