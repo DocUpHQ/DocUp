@@ -14,7 +14,6 @@ import { Head, router, useForm } from '@inertiajs/vue3'
 import CheckField from '@/Components/CheckField.vue'
 import ConfirmButton from '@/Components/ConfirmButton.vue'
 import FormField from '@/Components/FormField.vue'
-import LabelledField from '@/Components/LabelledField.vue'
 import PageBody from '@/Components/PageBody.vue'
 import PageHeader from '@/Components/PageHeader.vue'
 import PageNotice from '@/Components/PageNotice.vue'
@@ -64,22 +63,29 @@ const lift = (row) => router.delete(`/installation/mcp/blocks/${row.id}`, { pres
         <CheckField v-model="form.anonymous" name="anonymous" :help="t.anonymous_help">{{
           t.anonymous
         }}</CheckField>
-        <LabelledField
-          id="mcp-origins"
-          v-slot="{ field }"
-          :label="t.origins"
-          :help="t.origins_help"
-          :error="form.errors.origins"
-        >
+        <div class="flex flex-col gap-1.5">
+          <label for="mcp-origins" class="text-sm font-medium">{{ t.origins }}</label>
           <Textarea
             id="mcp-origins"
-            v-bind="field"
             v-model="form.origins"
             name="origins"
             rows="3"
             class="font-mono"
+            :aria-describedby="
+              form.errors.origins ? 'mcp-origins-help mcp-origins-error' : 'mcp-origins-help'
+            "
+            :aria-invalid="form.errors.origins ? 'true' : undefined"
           />
-        </LabelledField>
+          <p id="mcp-origins-help" class="text-muted-foreground text-sm">{{ t.origins_help }}</p>
+          <p
+            v-if="form.errors.origins"
+            id="mcp-origins-error"
+            role="alert"
+            class="text-destructive text-sm"
+          >
+            {{ form.errors.origins }}
+          </p>
+        </div>
         <div>
           <Button type="submit" :disabled="form.processing">{{ t.save }}</Button>
         </div>

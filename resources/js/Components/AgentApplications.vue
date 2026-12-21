@@ -254,23 +254,34 @@ const day = (value) => new Date(`${value.replace(' ', 'T')}Z`).toLocaleDateStrin
         required
         maxlength="120"
       />
-      <LabelledField
-        id="agent-redirects"
-        v-slot="{ field }"
-        :label="t.redirects"
-        :help="t.redirects_help"
-        :error="register.errors.redirect_uris"
-      >
+      <div class="flex flex-col gap-1.5">
+        <label for="agent-redirects" class="text-sm font-medium">{{ t.redirects }}</label>
         <Textarea
           id="agent-redirects"
-          v-bind="field"
           v-model="register.redirect_uris"
           name="redirect_uris"
           rows="3"
           class="font-mono"
           required
+          :aria-describedby="
+            register.errors.redirect_uris
+              ? 'agent-redirects-help agent-redirects-error'
+              : 'agent-redirects-help'
+          "
+          :aria-invalid="register.errors.redirect_uris ? 'true' : undefined"
         />
-      </LabelledField>
+        <p id="agent-redirects-help" class="text-muted-foreground text-sm">
+          {{ t.redirects_help }}
+        </p>
+        <p
+          v-if="register.errors.redirect_uris"
+          id="agent-redirects-error"
+          role="alert"
+          class="text-destructive text-sm"
+        >
+          {{ register.errors.redirect_uris }}
+        </p>
+      </div>
       <CheckField v-model="register.confidential" name="confidential" :help="t.confidential_help">{{
         t.confidential
       }}</CheckField>
