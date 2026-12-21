@@ -12,6 +12,7 @@ use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
+use App\OAuth\Grants;
 use App\Support\Uuid;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -56,10 +57,12 @@ final class Erasures
     /**
      * @param  OrganisationContext  $context  reads across organisations
      * @param  Notifications  $notifications  sends the receipt (§8.18.1's `erasure.completed`)
+     * @param  Grants  $agentGrants  §8.24.10's grants, revoked when a user is erased
      */
     public function __construct(
         private readonly OrganisationContext $context,
         private readonly Notifications $notifications,
+        private readonly Grants $agentGrants,
     ) {}
 
     /**
@@ -200,6 +203,15 @@ final class Erasures
          * by construction. The subject is the opaque id; the detail is in the
          * tombstone, which is a mutable table.
          */
+        /*
+         * 🛑 §8.24.8 (RM-361): an erased user's agents stop reading as them.
+         * Revoked rather than deleted, so §8.24.14's audit events for each
+         * grant still have a row to name until §20.3's sweep takes it.
+         */
+        if ($subject === DataSubject::User) {
+            $this->agentGrants->revokeForUser($subjectId, null, 'user_erased');
+        }
+
         Audit::record(
             action: 'user.erased',
             actorType: $actorId === null ? ActorType::System : ActorType::User,

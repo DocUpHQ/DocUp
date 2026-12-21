@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Mcp;
 
+use App\Auth\Providers\Bindings;
 use App\Enums\McpPrincipalKind;
 use App\Models\Organisation;
 use App\OAuth\ClientDirectory;
@@ -28,18 +29,20 @@ final readonly class OAuthTokenResolver implements BearerResolver
      * @param  Grants  $grants  the one place an access token is validated
      * @param  OAuthIssuer  $issuer  this endpoint's resource identifier
      * @param  ClientDirectory  $clients  blocked clients
+     * @param  Bindings  $bindings  whether the reader's binding is still active
      * @param  Request  $request  the MCP request, whose issuer the resource is under
      */
     public function __construct(
         private Grants $grants,
         private OAuthIssuer $issuer,
         private ClientDirectory $clients,
+        private Bindings $bindings,
         private Request $request,
     ) {}
 
     public function resolve(string $token, Organisation $organisation): ?McpPrincipal
     {
-        $access = $this->grants->access($token, $organisation, $this->issuer->resourceFor($this->request, $organisation), $this->clients);
+        $access = $this->grants->access($token, $organisation, $this->issuer->resourceFor($this->request, $organisation), $this->clients, $this->bindings);
 
         if ($access === null) {
             return null;

@@ -147,7 +147,7 @@ final class ReaderCredentialsTest extends TestCase
         $this->assertSame($this->organisation->id, $event->organisation_id);
         $this->assertSame('reader_credential', $event->subject_type);
         $this->assertSame(
-            ['expires' => 'set', 'kind' => 'shared_link', 'passworded' => 'yes', 'project' => Uuid::toText($this->project->id)],
+            ['audiences' => 'docs', 'expires' => 'set', 'kind' => 'shared_link', 'passworded' => 'yes', 'project' => Uuid::toText($this->project->id)],
             $this->payloadOf($event),
         );
 
@@ -155,7 +155,7 @@ final class ReaderCredentialsTest extends TestCase
         $this->assertSame('system', $event->actor_type);
         $this->assertNull($event->actor_id);
         $this->assertSame(
-            ['expires' => 'never', 'kind' => 'reader_token', 'passworded' => 'no', 'project' => Uuid::toText($this->project->id)],
+            ['audiences' => 'docs', 'expires' => 'never', 'kind' => 'reader_token', 'passworded' => 'no', 'project' => Uuid::toText($this->project->id)],
             $this->payloadOf($event),
         );
     }

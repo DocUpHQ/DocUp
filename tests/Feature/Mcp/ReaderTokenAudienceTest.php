@@ -16,6 +16,7 @@ use App\Support\Uuid;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\PendingCommand;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\CommitsSearchDocuments;
 use Tests\Support\McpReaderTokens;
@@ -130,13 +131,16 @@ final class ReaderTokenAudienceTest extends TestCase
     {
         [, , $binding] = $this->readerToken($this->fixture);
 
-        $this->artisan('docup:share-links:issue', [
+        $command = $this->artisan('docup:share-links:issue', [
             'project' => $this->fixture->project->id_text ?? $this->fixture->project->slug,
             'binding' => Uuid::toText($binding),
             'label' => 'ci agent',
             '--reader-token' => true,
             '--for-agents' => true,
-        ])->run();
+        ]);
+        $this->assertInstanceOf(PendingCommand::class, $command);
+        // A PendingCommand held in a variable runs only when told to.
+        $command->run();
 
         $this->assertSame('docs,mcp', DB::table('reader_credentials')->where('label', 'ci agent')->value('audiences'));
     }

@@ -492,6 +492,21 @@ final readonly class Bindings
     }
 
     /**
+     * Whether a binding is `active`, reading its state and nothing else.
+     *
+     * §8.24.8 (RM-361): an agent's grant is refused on its next request once
+     * the binding its reader signed in through is disabled, degraded or gone.
+     * Read on every such request, so it touches no secret: one indexed read
+     * of one column.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     */
+    public function isActive(string $bindingId): bool
+    {
+        return DB::table('auth_provider_bindings')->where('id', $bindingId)->value('state') === BindingState::Active->value;
+    }
+
+    /**
      * Run a binding's own probe and record the result. Consecutive failures
      * degrade an active binding, and a pass moves a degraded one back to
      * verifying. A binding that is gone, or has no driver, fails the probe
