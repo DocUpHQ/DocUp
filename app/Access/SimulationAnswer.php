@@ -106,6 +106,11 @@ final readonly class SimulationAnswer
          * count them. Shown beside them so the two agree on the page.
          */
         public bool $identityGroupsLapsed = false,
+        /*
+         * The resolved project's id, raw 16 bytes, so §8.24.7's agent view
+         * can read the project's exposure without resolving the URL again.
+         */
+        public ?string $projectId = null,
     ) {}
 
     /** Whether the URL reached a published version at all. */

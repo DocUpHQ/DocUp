@@ -18,6 +18,7 @@ use App\Audit\Audit;
 use App\Auth\Capability;
 use App\Auth\RoleResolver;
 use App\Http\Middleware\ResolveOrganisation;
+use App\Mcp\AgentSimulation;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ReaderIdentity;
@@ -77,6 +78,7 @@ final class PolicySimulatorController
         string $organisationSlug,
         Project $project,
         PolicySimulator $simulator,
+        AgentSimulation $agents,
     ): Response {
         /** @var Organisation $organisation */
         $organisation = $request->attributes->get('organisation');
@@ -166,7 +168,7 @@ final class PolicySimulatorController
                 'surface' => $validated['surface'] ?? 'proxy',
             ],
             'refused' => $refused,
-            'answer' => $answer === null ? null : Presenter::policySimulation($answer),
+            'answer' => $answer === null ? null : Presenter::policySimulation($answer, $agents->view($answer)),
             // §9.5.2: the page's copy comes from the message file (RM-71).
             't' => __('dashboard.policy_simulator'),
         ]);

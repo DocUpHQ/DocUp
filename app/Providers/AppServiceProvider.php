@@ -20,9 +20,10 @@ use App\Listeners\StampAuthenticatedSession;
 use App\Listeners\StampSecondFactor;
 use App\Listeners\TellAccountHolder;
 use App\Logging\RequestId;
-use App\Mcp\EmptyCatalogue;
 use App\Mcp\McpAuthenticator;
 use App\Mcp\McpCatalogue;
+use App\Mcp\McpTools;
+use App\Mcp\ReaderTokenResolver;
 use App\Metrics\Stopwatch;
 use App\Models\ApiToken;
 use App\Notifications\AttachUnsubscribeHeader;
@@ -64,8 +65,10 @@ final class AppServiceProvider extends ServiceProvider
          * §8.24's MCP server. The catalogue is the tools and resources; the
          * authenticator asks each kind of bearer token in turn (§8.24.8).
          */
-        $this->app->bind(McpCatalogue::class, EmptyCatalogue::class);
-        $this->app->bind(McpAuthenticator::class, static fn (): McpAuthenticator => new McpAuthenticator([]));
+        $this->app->bind(McpCatalogue::class, McpTools::class);
+        $this->app->bind(McpAuthenticator::class, static fn ($app): McpAuthenticator => new McpAuthenticator([
+            $app->make(ReaderTokenResolver::class),
+        ]));
 
         /*
          * 🛑 §20.3's application-log period, enforced by the daily channel's

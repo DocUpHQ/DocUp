@@ -98,6 +98,25 @@ final readonly class AgentAccess
     }
 
     /**
+     * 🛑 §8.24.7's agent channel: an agent may read an item exactly when the
+     * project is exposed AND its reader may read the item. Exposure narrows;
+     * it never stands in for the reader's decision, and the reader's decision
+     * never reaches past exposure.
+     *
+     * Every item an MCP tool returns is decided here, after
+     * {@see self::exposed()} has already filtered the project list, so a path
+     * that skipped the list still cannot admit an unexposed project's item.
+     * The decision-table test sweeps this function against every case of
+     * §12.3's table.
+     *
+     * @param  bool  $readerMayRead  `EffectiveAccess`'s outcome for the reader at this item
+     */
+    public static function admits(string $organisationAccess, string $projectExposure, bool $readerMayRead): bool
+    {
+        return self::exposed($organisationAccess, $projectExposure) && $readerMayRead;
+    }
+
+    /**
      * Change an organisation's agent access, audited.
      *
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it

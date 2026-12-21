@@ -1,0 +1,184 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Mcp;
+
+use App\Access\ReaderContext;
+use App\Auth\OrganisationContext;
+use App\Auth\Providers\ReaderPresentation;
+use App\Enums\McpPrincipalKind;
+use App\Models\Project;
+use App\Readers\ReaderResolver;
+use App\Serving\CanonicalLocations;
+use App\Serving\RoutingSnapshotLoader;
+use App\Serving\SnapshotMount;
+
+/**
+ * 🛑 §8.24.7 and §8.24.8: the projects one MCP call may reach, each with the
+ * mount and the reader its items are decided against.
+ *
+ * In this order, and each step only narrows:
+ *
+ *  1. **The organisation's own projects.** The endpoint is one tenant's, and
+ *     nothing here reads across tenants (§8.2.1).
+ *  2. **Exposure** (§8.24.1): `opt_in` exposes what is marked `exposed`,
+ *     `opt_out` everything not `hidden`. A gate before `EffectiveAccess`,
+ *     never instead of it.
+ *  3. **The principal's reach.** A reader token reaches its own project
+ *     only (§8.24.8).
+ *  4. **The canonical mount**, through the routing snapshot a reader's own
+ *     request to that host loads: the same `SnapshotMount`, so the decision
+ *     an agent gets is the decision a reader's browser would get there
+ *     (§8.24.8: "evaluated exactly as that reader would be on a documentation
+ *     origin"). A project served nowhere is reached by nobody.
+ *  5. **The reader**, established through the same drivers a documentation
+ *     origin runs.
+ *
+ * What a project's reader may then read — every version, page and section —
+ * is decided per item by `EffectiveAccess`, in {@see AgentGate}. A project
+ * this returns is one the principal may *ask about*; whether anything in it
+ * is readable is the next question, and its answer may be no.
+ */
+final readonly class AgentProjects
+{
+    /**
+     * @param  AgentAccess  $access  §8.24.1's gate
+     * @param  CanonicalLocations  $canonical  each project's canonical host and prefix
+     * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, as a reader's request loads it
+     * @param  ReaderResolver  $readers  the reader a credential establishes
+     * @param  OrganisationContext  $context  §8.2.1's tenant scope
+     */
+    public function __construct(
+        private AgentAccess $access,
+        private CanonicalLocations $canonical,
+        private RoutingSnapshotLoader $snapshots,
+        private ReaderResolver $readers,
+        private OrganisationContext $context,
+    ) {}
+
+    /**
+     * Every project the call may ask about, by slug.
+     *
+     * @return list<AgentProject>
+     */
+    public function all(McpCall $call): array
+    {
+        $reachable = [];
+
+        foreach ($this->candidates($call, null) as $project) {
+            $resolved = $this->resolve($call, $project);
+
+            if ($resolved instanceof AgentProject) {
+                $reachable[] = $resolved;
+            }
+        }
+
+        return $reachable;
+    }
+
+    /**
+     * One project by slug, or null — and null for a project that does not
+     * exist, is not exposed, is not this principal's, or is served nowhere,
+     * alike (§8.24.7).
+     */
+    public function named(McpCall $call, string $slug): ?AgentProject
+    {
+        foreach ($this->candidates($call, $slug) as $project) {
+            return $this->resolve($call, $project);
+        }
+
+        return null;
+    }
+
+    /**
+     * The organisation's exposed projects the principal reaches, steps 1–3.
+     *
+     * @return list<Project>
+     */
+    private function candidates(McpCall $call, ?string $slug): array
+    {
+        $organisationAccess = $this->access->organisationAccess($call->organisation);
+
+        /** @var list<Project> $projects */
+        $projects = $this->context->withinOrganisation($call->organisation->id, static function () use ($slug): array {
+            $query = Project::query()->orderBy('slug');
+
+            if ($slug !== null) {
+                $query->where('slug', $slug);
+            }
+
+            return $query->get()->all();
+        });
+
+        return array_values(array_filter($projects, function (Project $project) use ($call, $organisationAccess): bool {
+            if (! AgentAccess::exposed($organisationAccess, $this->access->projectExposure($project))) {
+                return false;
+            }
+
+            $own = $call->principal->projectId;
+
+            return $own === null || hash_equals($own, (string) $project->id);
+        }));
+    }
+
+    /** Steps 4 and 5: the canonical mount and the reader, or null. */
+    private function resolve(McpCall $call, Project $project): ?AgentProject
+    {
+        $location = $this->canonical->for((string) $project->id, (int) $project->routing_epoch);
+
+        if ($location === null) {
+            return null;
+        }
+
+        $host = (string) parse_url($location->origin, PHP_URL_HOST);
+        $snapshot = $this->snapshots->load($host);
+        $mount = null;
+
+        foreach ($snapshot->mounts as $candidate) {
+            if (hash_equals((string) $project->id, $candidate->project->id) && trim($candidate->pathPrefix, '/') === trim($location->pathPrefix, '/')) {
+                $mount = $candidate;
+
+                break;
+            }
+        }
+
+        if (! $mount instanceof SnapshotMount) {
+            return null;
+        }
+
+        $reader = $this->readerFor($call, $mount);
+
+        return $reader === null ? null : new AgentProject(
+            $project,
+            $mount,
+            $location->origin,
+            $reader,
+            $this->access->organisationAccess($call->organisation),
+            $this->access->projectExposure($project),
+        );
+    }
+
+    /**
+     * §8.24.8's principal as `EffectiveAccess`'s reader. A reader token is
+     * presented to the reader-token driver exactly as a documentation origin
+     * presents it; anonymous is anonymous. A reader identity arrives with
+     * the authorization server (§8.24.10) and is refused until then.
+     */
+    private function readerFor(McpCall $call, SnapshotMount $mount): ?ReaderContext
+    {
+        return match ($call->principal->kind) {
+            McpPrincipalKind::Anonymous => ReaderContext::anonymous(),
+            McpPrincipalKind::ReaderToken => $this->readers->establishAs(
+                session: null,
+                project: $mount->project,
+                presented: new ReaderPresentation(bearer: $call->principal->bearer),
+                credentialRejected: false,
+            )->context,
+            McpPrincipalKind::ReaderIdentity => null,
+        };
+    }
+}

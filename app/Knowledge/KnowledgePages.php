@@ -133,4 +133,57 @@ final readonly class KnowledgePages
 
         return $bodies;
     }
+
+    /**
+     * One section of a page, by its anchor: what `fetch` returns for a
+     * search hit's id (§8.24.5). Null when the build holds no such section.
+     *
+     * @param  string  $path  relative to the build's `html/` root
+     */
+    public function section(string $buildIdText, string $path, string $anchor): ?string
+    {
+        $generation = $this->builds->liveGenerationFor($buildIdText);
+
+        if ($generation === null) {
+            return null;
+        }
+
+        $markdown = DB::table('knowledge_sections')
+            ->where('build_id', Uuid::tryToBytes($buildIdText) ?? str_repeat("\xff", 16))
+            ->where('build_generation', $generation)
+            ->whereRaw('path_hash = UNHEX(SHA1(?))', [$path])
+            ->where('path', $path)
+            ->where('anchor', $anchor)
+            ->value('markdown');
+
+        return is_string($markdown) ? $markdown : null;
+    }
+
+    /**
+     * Every page a build holds knowledge for, in path order: the resources
+     * an agent may list (§8.24.5), before each is decided.
+     *
+     * @return list<string> paths relative to the build's `html/` root
+     */
+    public function paths(string $buildIdText): array
+    {
+        $generation = $this->builds->liveGenerationFor($buildIdText);
+
+        if ($generation === null) {
+            return [];
+        }
+
+        $paths = [];
+
+        foreach (DB::table('knowledge_sections')
+            ->where('build_id', Uuid::tryToBytes($buildIdText) ?? str_repeat("\xff", 16))
+            ->where('build_generation', $generation)
+            ->distinct()
+            ->orderBy('path')
+            ->pluck('path') as $path) {
+            $paths[] = (string) $path;
+        }
+
+        return $paths;
+    }
 }

@@ -349,6 +349,49 @@ final readonly class ReaderCredentials
     }
 
     /**
+     * A reader token presented to an agent endpoint (§8.24.8): the live
+     * token of this organisation whose audiences include `$audience`, or null.
+     *
+     * 🛑 Verified by {@see self::resolve()}, so revocation, expiry, use
+     * limits and the binding's state are decided exactly as for a
+     * documentation origin. Here because this class is the sole reader of
+     * the table (§8.12.2): a second reader is a second place a secret can
+     * escape. A token of another organisation is never a candidate, and the
+     * audience is checked on the verified credential, not on a sibling that
+     * shares its hash prefix.
+     *
+     * @param  string  $organisationId  raw 16 bytes, the endpoint's organisation
+     * @param  'mcp'  $audience
+     * @return array{id: string, projectId: string}|null
+     */
+    public function resolveForAudience(
+        #[\SensitiveParameter]
+        string $secret,
+        string $organisationId,
+        string $audience,
+        ?int $now = null,
+    ): ?array {
+        $candidates = DB::table('reader_credentials')
+            ->where('secret_hash_prefix', SecretToken::prefix($secret))
+            ->where('organisation_id', $organisationId)
+            ->where('kind', 'reader_token')
+            ->whereNull('revoked_at')
+            ->whereRaw('FIND_IN_SET(?, audiences) > 0', [$audience])
+            ->limit(8)
+            ->get(['id', 'project_id']);
+
+        foreach ($candidates as $row) {
+            $credential = $this->resolve($secret, 'reader_token', (string) $row->project_id, $now);
+
+            if ($credential !== null && hash_equals((string) $row->id, $credential['id'])) {
+                return ['id' => $credential['id'], 'projectId' => (string) $row->project_id];
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * §8.12.19's human test login for a share-link or reader-token binding:
      * does this secret (and, for a passworded link, this password) belong to
      * a live credential **on this binding**? (RM-2.)

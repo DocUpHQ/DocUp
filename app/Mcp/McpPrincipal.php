@@ -26,12 +26,19 @@ final readonly class McpPrincipal
      *                           an e-mail address (§8.12.1)
      * @param  string|null  $projectId  raw 16 bytes: a reader token's own
      *                                  project, the only one it reaches
+     * @param  string|null  $bearer  🛑 the presented token, held for this
+     *                               request only so the reader can be
+     *                               established through the same drivers a
+     *                               documentation origin uses. Never logged,
+     *                               never stored, never in a cursor
      */
     public function __construct(
         public McpPrincipalKind $kind,
         public string $organisationId,
         public string $subject,
         public ?string $projectId = null,
+        #[\SensitiveParameter]
+        public ?string $bearer = null,
     ) {}
 
     /** The anonymous principal of one organisation's endpoint. */

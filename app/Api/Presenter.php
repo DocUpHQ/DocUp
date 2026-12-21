@@ -14,6 +14,7 @@ use App\Branding\BrandingToken;
 use App\Branding\DeliveredTheme;
 use App\Domains\DnsInstructions;
 use App\Domains\HeaderPolicies;
+use App\Mcp\AgentSimulationView;
 use App\Models\ApiToken;
 use App\Models\AutomationRule;
 use App\Models\BuildSchedule;
@@ -884,11 +885,22 @@ final class Presenter
      *
      * @return array<string, mixed>
      */
-    public static function policySimulation(SimulationAnswer $answer): array
+    public static function policySimulation(SimulationAnswer $answer, ?AgentSimulationView $agent = null): array
     {
         $decision = $answer->decision;
 
         return [
+            /*
+             * §8.24.7: exposure first, then the decision, for an agent acting
+             * as this identity. Null when the URL reached no version.
+             */
+            'agent' => $agent === null ? null : [
+                'state' => $agent->state,
+                'organisation_access' => $agent->organisationAccess,
+                'project_exposure' => $agent->projectExposure,
+                'exposed' => $agent->exposed,
+                'allowed' => $agent->allowed,
+            ],
             'summary' => $answer->summary(),
             'resolved' => $answer->reachedAVersion(),
             'route_rule' => $answer->routeRule,
