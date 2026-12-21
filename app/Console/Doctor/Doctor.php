@@ -36,6 +36,7 @@ use App\Console\Doctor\Checks\HstsCheck;
 use App\Console\Doctor\Checks\InstallationOwnerCheck;
 use App\Console\Doctor\Checks\MailCheck;
 use App\Console\Doctor\Checks\MaintenanceWindowCheck;
+use App\Console\Doctor\Checks\McpCheck;
 use App\Console\Doctor\Checks\MetricsEndpointCheck;
 use App\Console\Doctor\Checks\MetricsStoreCheck;
 use App\Console\Doctor\Checks\OpenApiRenderersCheck;
@@ -112,6 +113,7 @@ final class Doctor
         SearchCheck::class,
         OpenApiRenderersCheck::class,
         AiCrawlerListCheck::class,
+        McpCheck::class,
         AnalyticsCheck::class,
         CompiledAssetsCheck::class,
     ];

@@ -172,6 +172,10 @@ return [
                 'about' => 'When DocUp’s list of AI crawlers and agents, which robots.txt names when a project refuses them, was last reviewed.',
                 'fix' => 'A DocUp release updates the list. Until you upgrade, crawlers newer than the list are not named.',
             ],
+            'mcp_server' => [
+                'about' => 'Whether AI agents can connect to this installation over MCP, and whether they can without signing in.',
+                'fix' => 'Anonymous access lets anyone’s agent read the public pages of exposed projects. Turn DOCUP_MCP_ANONYMOUS off unless you chose that.',
+            ],
             'api_reference_renderers' => [
                 'about' => 'Which versions of the API reference viewers, ReDoc and Swagger UI, this release ships.',
                 'fix' => 'A missing viewer comes with a DocUp release. Until then, references set to it show their download link.',
@@ -513,6 +517,26 @@ return [
     | A project's API references and the viewer that draws each (§8.23.4).
     */
     // §8.24: a project's "AI agents" page (P50).
+    // §8.24.1: an organisation's "AI agents" page (P50).
+    'organisation_agents' => [
+        'title' => 'AI agents',
+        'intro' => 'Whether AI assistants may read the documentation of :organisation, as the people using them may.',
+        'saved' => 'Saved.',
+        'save' => 'Save',
+        'installation_off' => 'This installation’s operator has not turned AI agent access on, so no agent can connect yet, whatever you choose here.',
+        'access_title' => 'Agent access',
+        'access_intro' => 'An AI assistant connects as one of your readers and reads only what that reader may read. What it reads is sent to the assistant’s own service.',
+        'access_label' => 'Which projects agents may read',
+        'access_help' => 'Each project can also be exposed or hidden on its own AI agents page.',
+        'choices' => [
+            'off' => 'None: agents cannot connect',
+            'opt_in' => 'Only projects marked “exposed”',
+            'opt_out' => 'Every project not marked “hidden”',
+        ],
+        'endpoint_title' => 'Connection address',
+        'endpoint_intro' => 'The address an AI assistant connects to, over MCP.',
+        'anonymous_on' => 'The operator allows agents without a sign-in, so anyone’s agent can read the public pages of exposed projects.',
+    ],
     'agents' => [
         'title' => 'AI agents',
         'intro' => 'What AI agents and search read of :name.',
@@ -526,6 +550,16 @@ return [
         'hidden_more' => 'Showing :shown of :total pages.',
         'saved' => 'Saved.',
         'save' => 'Save',
+        'exposure_title' => 'Agent access',
+        'exposure_intro' => 'Whether AI assistants connected to your organisation may read this project. Each still reads only what its reader may read.',
+        'exposed_yes' => 'AI agents can read this project.',
+        'exposed_no' => 'AI agents cannot read this project.',
+        'exposure_label' => 'This project',
+        'exposure_choices' => [
+            'inherit' => 'As the organisation decides',
+            'exposed' => 'Exposed to agents',
+            'hidden' => 'Hidden from agents',
+        ],
         'crawlers_title' => 'AI crawlers',
         'crawlers_intro' => 'Choose which AI crawlers and agents this project’s robots.txt asks to stay away. Refusing training crawlers also marks the project’s pages with the W3C TDMRep text-and-data-mining reservation.',
         'crawlers_honest' => 'These are requests. A crawler may ignore robots.txt and TDMRep, and only access control stops one. To keep documentation from an AI company, make it private.',

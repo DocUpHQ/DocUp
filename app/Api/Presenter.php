@@ -1050,6 +1050,36 @@ final class Presenter
     }
 
     /**
+     * §8.24.1's organisation level, as both of its endpoints answer it.
+     *
+     * @param  array{agent_access: string, installation: array{enabled: bool, anonymous: bool}, endpoint: string}  $access
+     * @return array{agent_access: string, installation: array{enabled: bool, anonymous: bool}, endpoint: string}
+     */
+    public static function agentAccess(array $access): array
+    {
+        return [
+            'agent_access' => $access['agent_access'],
+            'installation' => $access['installation'],
+            'endpoint' => $access['endpoint'],
+        ];
+    }
+
+    /**
+     * §8.24.1's project level, as both of its endpoints answer it.
+     *
+     * @param  array{agent_exposure: string, organisation_access: string, exposed: bool}  $exposure
+     * @return array{agent_exposure: string, organisation_access: string, exposed: bool}
+     */
+    public static function agentExposure(array $exposure): array
+    {
+        return [
+            'agent_exposure' => $exposure['agent_exposure'],
+            'organisation_access' => $exposure['organisation_access'],
+            'exposed' => $exposure['exposed'],
+        ];
+    }
+
+    /**
      * §8.24.17's AI crawler policy, as both of its endpoints answer it.
      *
      * @param  array{kinds: list<array{kind: string, choice: string, effective: string, installation: string, agents: list<string>}>, reviewed: string}  $policy

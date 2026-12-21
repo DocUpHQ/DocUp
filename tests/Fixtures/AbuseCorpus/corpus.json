@@ -4269,6 +4269,33 @@
       "expect": "svg_not_well_formed",
       "note": "RM-307. UTF-7 is valid UTF-8, so the check on the bytes passed, libxml read the declaration, and the logo was accepted. The allowlist copy kept the entity out of the result; the parser should never have seen it.",
       "builder": "doctype_utf7"
+    },
+    {
+      "id": "mcp-001",
+      "category": "mcp",
+      "subject": "cookie-auth",
+      "defends": "8.24.2",
+      "input": "a POST to /mcp/<organisation> carrying the dashboard session cookie and a documentation reader cookie, and no Authorization header, with anonymous agents off",
+      "expect": "mcp.bearer_required",
+      "note": "RM-357. Credentials arrive only as Authorization: Bearer; the routes carry no session or cookie middleware, so a browser cannot be made to call the endpoint with anybody's session."
+    },
+    {
+      "id": "mcp-002",
+      "category": "mcp",
+      "subject": "query-token",
+      "defends": "8.24.2",
+      "input": "a POST to /mcp/<organisation>?access_token=<anything>",
+      "expect": "mcp.query_credential_refused",
+      "note": "RM-357. A credential in a URL is logged by every proxy on the way; any query string is refused before the organisation is looked up."
+    },
+    {
+      "id": "mcp-003",
+      "category": "mcp",
+      "subject": "origin-rebinding",
+      "defends": "8.24.2",
+      "input": "a POST to /mcp/<organisation> with Origin: https://evil.example.test, outside the installation's MCP origin allowlist",
+      "expect": "mcp.origin_refused",
+      "note": "RM-357. DNS rebinding and drive-by pages: a foreign Origin is refused with 403 before anything about the organisation is read, and an allowlisted one gets CORS naming it alone."
     }
   ]
 }

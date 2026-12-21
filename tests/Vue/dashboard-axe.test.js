@@ -914,6 +914,16 @@ const PAGES = {
       },
     },
   },
+  'Organisations/Agents': {
+    t: tWith({ choices: { off: 'None', opt_in: 'Only exposed', opt_out: 'All but hidden' } }),
+    organisation: { slug: 'acme', name: 'Acme' },
+    access: {
+      agent_access: 'opt_in',
+      installation: { enabled: false, anonymous: false },
+      endpoint: 'https://docup.example.test/mcp/acme',
+    },
+    saved: true,
+  },
   'Projects/Agents': {
     // The page reads two nested groups of copy, which the shared proxy has not.
     t: tWith({
@@ -923,6 +933,7 @@ const PAGES = {
         user: 'Agents for a person',
       },
       choices: { allow: 'Allow', refuse: 'Ask them to stay away' },
+      exposure_choices: { inherit: 'As the organisation', exposed: 'Exposed', hidden: 'Hidden' },
     }),
     project,
     nav: projectNav,
@@ -952,6 +963,7 @@ const PAGES = {
         },
       ],
     },
+    exposure: { agent_exposure: 'inherit', organisation_access: 'opt_out', exposed: true },
     saved: true,
     hidden: {
       pages: [{ version: 'latest', path: 'guide/setup.html', flagged: 6, removed: 6 }],

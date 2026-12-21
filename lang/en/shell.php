@@ -33,6 +33,7 @@ return [
     'domains' => 'Domains',
     'teams' => 'Teams',
     'tokens' => 'API tokens',
+    'agents' => 'AI agents',
     'audit' => 'Audit log',
     'installation' => 'Installation',
     'organisations' => 'Organisations',

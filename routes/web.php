@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\Dashboard\ProjectVersionController as ApiProjectVer
 use App\Http\Controllers\BreakGlassController;
 use App\Http\Controllers\ConfirmEmailChangeController;
 use App\Http\Controllers\Dashboard\AccountController;
+use App\Http\Controllers\Dashboard\OrganisationAgentsController;
 use App\Http\Controllers\Dashboard\OrganisationOverviewController;
 use App\Http\Controllers\Dashboard\OrganisationSearchController;
 use App\Http\Controllers\DashboardHomeController;
@@ -411,6 +412,10 @@ Route::middleware(['auth', 'tenant'])
 
         // RM-325 (§17 P48 D2b): the top bar's search, inside this organisation.
         Route::get('search', OrganisationSearchController::class)->name('search');
+
+        // §8.24.1: whether AI agents may read this organisation's documentation.
+        Route::get('agents', [OrganisationAgentsController::class, 'show'])->name('agents');
+        Route::put('agents', [OrganisationAgentsController::class, 'update'])->name('agents.update');
 
         Route::get('projects', [ProjectController::class, 'index'])->name('projects.index');
 

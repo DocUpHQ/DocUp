@@ -30,6 +30,7 @@ return [
     'domains' => 'Domaines',
     'teams' => 'Équipes',
     'tokens' => 'Jetons d’API',
+    'agents' => 'Agents d’IA',
     'audit' => 'Journal d’audit',
     'installation' => 'Installation',
     'organisations' => 'Organisations',
