@@ -1,0 +1,18 @@
+type: object
+title: Snapshot
+description: A copy of a file as it was at one moment.
+required: [id, path, size, created_at]
+properties:
+  id:
+    type: integer
+    description: ID of the snapshot. Use it to restore the file.
+  path:
+    type: string
+    description: The file, as a path from the top of the synced folder.
+  size:
+    type: integer
+    description: Size of the file, in bytes.
+  created_at:
+    type: string
+    format: date-time
+    description: When Ferry made the snapshot, in ISO 8601 and UTC.

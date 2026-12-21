@@ -213,6 +213,62 @@ final class GeneratorConformanceTest extends TestCase
     }
 
     /**
+     * §8.25: the starter site in each documentation skill builds in the real
+     * sandbox with warnings as errors, and works at the address DocUp serves
+     * it from.
+     *
+     * An agent copies a starter and builds on it, so a starter that has gone
+     * stale teaches the same fault to every site made from it.
+     *
+     * 🛑 The second half is RM-388. Docusaurus, VitePress and Astro write
+     * their address into every page, and a site built for `/` is served with
+     * no styles, which `html/index.html` being there does not show.
+     */
+    #[DataProvider('skillStarters')]
+    public function test_a_skills_starter_site_builds_and_works_where_it_is_served(string $toolchain, string $directory): void
+    {
+        $files = [];
+        $entries = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS));
+
+        foreach ($entries as $entry) {
+            $this->assertInstanceOf(\SplFileInfo::class, $entry);
+            $files[str_replace('\\', '/', substr($entry->getPathname(), strlen($directory) + 1))] = (string) file_get_contents($entry->getPathname());
+        }
+
+        if (isset($files['package.json'])) {
+            // As `GeneratorFixtures::NPMRC` does, with a date later than what the starters pin.
+            $files['.npmrc'] = "before=2026-12-14T00:00:00.000Z\n";
+        }
+
+        $archive = $this->buildAndExport($toolchain, $files);
+
+        try {
+            $page = $this->fileFromArchive($archive, 'html/index.html');
+            $this->assertIsString($page, $toolchain.' produced no html/index.html in $DOCUP_OUTPUT (§8.4.5)');
+
+            preg_match_all('#\s(?:href|src)="?(/[^/"\s>][^"\s>]*)#', $page, $fromRoot);
+
+            foreach ($fromRoot[1] as $address) {
+                $this->assertStringStartsWith('/en/main/', $address, $toolchain.' was not built for the address DocUp serves it from');
+            }
+        } finally {
+            @unlink($archive);
+        }
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function skillStarters(): iterable
+    {
+        foreach (glob(dirname(__DIR__, 3).'/skills/*-docs/assets/starter*', GLOB_ONLYDIR) ?: [] as $directory) {
+            $toolchain = substr(basename(dirname($directory, 2)), 0, -strlen('-docs'));
+
+            if ($toolchain !== 'openapi') {
+                yield $toolchain.' '.basename($directory) => [$toolchain, $directory];
+            }
+        }
+    }
+
+    /**
      * 🛑 Phase 12's first exit criterion: "A Sphinx project yields PDF, ePub
      * and zipped HTML at documented URLs".
      *

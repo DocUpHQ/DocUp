@@ -1,0 +1,9 @@
+version: 2
+toolchain: sphinx
+python:
+  install:
+    - requirements: docs/requirements.txt
+sphinx:
+  configuration: docs/conf.py
+  builder: dirhtml
+  fail_on_warning: true

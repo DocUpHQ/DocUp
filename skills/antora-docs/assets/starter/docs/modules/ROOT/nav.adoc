@@ -1,0 +1,8 @@
+* xref:index.adoc[Overview]
+* xref:get-started.adoc[Get started]
+* How-to guides
+** xref:restore-a-file.adoc[Restore a file]
+* Reference
+** xref:ferry-sync.adoc[ferry sync]
+* Help
+** xref:troubleshoot.adoc[Troubleshoot syncing]
