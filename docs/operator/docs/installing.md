@@ -29,11 +29,13 @@ For a real installation, you also need:
   and one for documentation. [Operating DocUp](index.md#docup-needs-two-domains)
   explains why one domain is not enough.
 - **DNS records**: an address for the dashboard host and the documentation
-  apex, and a wildcard record under the documentation and preview apexes,
-  such as `*.docs.example.net`.
-- **A wildcard certificate** for the documentation and preview apexes, and a
-  certificate for the dashboard. DocUp obtains certificates for custom
-  domains, but not for these. [Domains and certificates](tls.md) explains why.
+  apex, and a wildcard record under the apex, such as `*.docs.example.net`.
+- **A certificate** for the dashboard and the documentation apex, with a
+  wildcard for the names below the apex. DocUp obtains certificates for custom
+  domains, but not for these.
+  [The installation's own certificates](tls.md#the-installations-own-certificates)
+  shows how to get one and where it goes. If a proxy, load balancer or tunnel
+  in front of DocUp provides HTTPS, the certificate is its job instead.
 - **Ports 80 and 443** open to the internet, so that certificates can be
   issued and readers can connect.
 
@@ -70,13 +72,28 @@ read it, but anyone who can read it on the host holds every password in it.
 
 For a trial, skip this step.
 
-For a real installation, set your three hostnames in `.env`:
+For a real installation, set your hostnames in `.env`:
 
 ```dotenv
 DOCUP_APP_HOST=docs-admin.example.com
 DOCUP_DOCS_APEX=docs.example.net
-DOCUP_PREVIEW_APEX=previews.example.net
+DOCUP_PREVIEW_APEX=
+DOCUP_ASSET_HOST=assets.docs.example.net
 ```
+
+| Setting | What it is |
+|---|---|
+| `DOCUP_APP_HOST` | The dashboard. |
+| `DOCUP_DOCS_APEX` | The documentation. Each project is served one name below it, such as `handbook.docs.example.net`. It needs a different registrable domain from the dashboard. |
+| `DOCUP_PREVIEW_APEX` | Previews of pull requests. Blank turns them off. They need building, and a hostname on a third registrable domain, such as `previews.example.org`, because they show code that nobody has reviewed. |
+| `DOCUP_ASSET_HOST` | Logos and fonts that people upload. A name directly below the documentation apex needs no DNS record or certificate of its own. |
+
+DocUp refuses to start if two of the first three share a registrable domain.
+The containers then restart over and over, and `docker compose logs app` names
+the two hostnames.
+
+Leave `APP_URL` blank. Links in emails, and passkeys, then use
+`DOCUP_APP_HOST`.
 
 Set `DOCUP_HTTP_PORT=80` and `DOCUP_HTTPS_PORT=443` as well. The stack
 publishes ports 8080 and 8443 until you do.

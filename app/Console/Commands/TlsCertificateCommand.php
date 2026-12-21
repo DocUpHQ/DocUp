@@ -11,6 +11,7 @@ use App\Auth\OrganisationContext;
 use App\Credentials\EnvelopeCipher;
 use App\Egress\HardenedEgressClient;
 use App\Models\AcmeAccount;
+use App\Models\Certificate;
 use App\Models\CertificateIssuanceAttempt;
 use App\Models\Domain;
 use App\Notifications\NotificationEvent;
@@ -28,6 +29,7 @@ use App\Tls\IssuanceBreaker;
 use App\Tls\IssuanceBudgets;
 use App\Tls\RegisteredDomain;
 use App\Tls\UploadedCertificateSource;
+use App\Tls\WildcardZones;
 use Illuminate\Console\Command;
 
 /**
@@ -44,11 +46,18 @@ use Illuminate\Console\Command;
  * and an installation that auto-registered against a public CA on an
  * operator's behalf would be spending that operator's rate limits under an
  * identity they never agreed to.
+ *
+ * 🛑 The installation's own names are imported here too, and only imported
+ * (§8.10.10, as amended): the dashboard, the asset host, and the wildcards for
+ * the documentation and preview apexes. No organisation holds them, so they
+ * have no domain row, and until RM-381 the command refused every one of them:
+ * an operator who brought a wildcard, as the manual asks, had nowhere to put
+ * it, and the dashboard could not be served over HTTPS without a proxy.
  */
 final class TlsCertificateCommand extends Command
 {
     protected $signature = 'docup:tls:certificate
-        {host : The hostname, as it appears in the domains table}
+        {host : The hostname: a domain an organisation added, or one of this installation\'s own names}
         {--source=acme : acme, upload or development}
         {--account= : The acme_accounts label, for --source=acme}
         {--chain= : Path to a PEM chain, for --source=upload}
@@ -64,8 +73,12 @@ final class TlsCertificateCommand extends Command
         IssuanceBreaker $breaker,
         EnvelopeCipher $cipher,
     ): int {
-        $host = $this->hostArgument();
+        $host = strtolower(trim($this->hostArgument(), '.'));
         $context = app(OrganisationContext::class);
+
+        if (in_array($host, WildcardZones::certificateNames(), true)) {
+            return $context->acrossAllOrganisations(fn (): int => $this->importForInstallation($host, $store));
+        }
 
         /*
          * 🛑 RM-312: a command has no organisation, and the host may be
@@ -89,6 +102,40 @@ final class TlsCertificateCommand extends Command
             $domain->organisation_id,
             fn (): int => $this->issueFor($domain, $host, $store, $budgets, $breaker, $cipher),
         );
+    }
+
+    /**
+     * Import a certificate for one of the installation's own names.
+     *
+     * No budget and no circuit breaker: an import spends nothing at a
+     * certificate authority, and both are kept per customer domain.
+     *
+     * @return int the command's exit status
+     */
+    private function importForInstallation(string $host, CertificateStore $store): int
+    {
+        if ($this->text('source', 'acme') !== 'upload') {
+            $this->components->error(
+                $host.' is one of this installation\'s own names, and DocUp does not obtain certificates for those: '
+                .'a wildcard needs a credential that can change your DNS. Obtain one yourself, then import it with '
+                .'--source=upload --chain=<file> --key=<file>.',
+            );
+
+            return self::FAILURE;
+        }
+
+        try {
+            $source = new UploadedCertificateSource($this->read('chain'), $this->read('key'));
+            $stored = $store->store($host, $source->issue($host), $source->kind());
+        } catch (CertificateRefused $refused) {
+            $this->components->error($refused->getMessage());
+
+            return self::FAILURE;
+        }
+
+        $this->reportStored($stored);
+
+        return self::SUCCESS;
     }
 
     /**
@@ -194,14 +241,20 @@ final class TlsCertificateCommand extends Command
 
         $this->record($host, $registered, $source->kind(), 'issued', null, 'expires '.$certificate->notAfter->toDateTimeString());
 
+        $this->reportStored($stored);
+
+        return self::SUCCESS;
+    }
+
+    /** Say what is served now, for how long, and from where. */
+    private function reportStored(Certificate $stored): void
+    {
         $this->components->info(
-            $host.' now serves a '.$source->kind()->value.' certificate from '.
-            $certificate->issuer.', valid until '.$certificate->notAfter->toDateTimeString().'.',
+            $stored->host.' now serves the '.$stored->source->value.' certificate from '.
+            $stored->issuer.', valid until '.$stored->not_after->toDateTimeString().'.',
         );
         $this->components->twoColumnDetail('Fingerprint', $stored->fingerprint);
         $this->components->twoColumnDetail('Served from', 'the database, at handshake time (§8.10.14)');
-
-        return self::SUCCESS;
     }
 
     /** An option as a string, or the default when it is absent or not one. */
@@ -291,10 +344,12 @@ final class TlsCertificateCommand extends Command
     {
         $path = $this->option($option);
 
-        if (! is_string($path) || $path === '' || ! is_file($path)) {
+        // `is_readable` as well: a file copied in as root is there and closed to
+        // this process, and reading it raised a stack trace instead of an answer.
+        if (! is_string($path) || $path === '' || ! is_file($path) || ! is_readable($path)) {
             throw CertificateRefused::of(
-                CertificateRejection::ChainUnreadable,
-                '--'.$option.' must name a readable file',
+                $option === 'key' ? CertificateRejection::KeyUnreadable : CertificateRejection::ChainUnreadable,
+                '--'.$option.' must name a file this command can read, inside the container',
             );
         }
 

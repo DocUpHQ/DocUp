@@ -99,6 +99,44 @@ final class Origins
         return rtrim($host, '.');
     }
 
+    /**
+     * The dashboard's address: `APP_URL`, or the one `DOCUP_APP_HOST` implies.
+     *
+     * RM-387. An email, a command and a passkey take the dashboard's address
+     * from `APP_URL`, and the hostname is already in `DOCUP_APP_HOST`. While
+     * the two were separate settings and the first shipped as localhost, a real
+     * installation invited people to `https://localhost:8000/…`. So a blank
+     * `APP_URL` follows the hostname, and one that is set still wins.
+     *
+     * A `.localhost` name is a trial, which has no certificate and answers on
+     * the port Compose publishes. Every other host is served over HTTPS
+     * (§8.10): on 443, or by the proxy in front.
+     *
+     * @param  mixed  $configured  `APP_URL`, as the environment holds it
+     * @param  mixed  $host  `DOCUP_APP_HOST`
+     * @param  mixed  $port  `DOCUP_HTTP_PORT`, read for a trial only
+     */
+    public static function dashboardUrl(mixed $configured, mixed $host, mixed $port = null): string
+    {
+        if (is_string($configured) && trim($configured) !== '') {
+            return rtrim(trim($configured), '/');
+        }
+
+        $host = is_string($host) ? self::normalise($host) : '';
+
+        if ($host === '') {
+            return 'http://localhost';
+        }
+
+        if (! self::isLoopbackName($host)) {
+            return 'https://'.$host;
+        }
+
+        $port = is_scalar($port) ? (int) $port : 0;
+
+        return 'http://'.$host.(in_array($port, [0, 80], true) ? '' : ':'.$port);
+    }
+
     /** Whether two hosts have the same registrable domain (eTLD+1). */
     public static function shareRegistrableDomain(string $a, string $b): bool
     {

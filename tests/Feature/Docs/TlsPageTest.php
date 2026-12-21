@@ -83,6 +83,29 @@ final class TlsPageTest extends TestCase
         $this->assertStringContainsString('trusted-proxy', $page);
     }
 
+    /**
+     * RM-381: where the installation's own certificates go, and every setting
+     * whose name needs one.
+     *
+     * The page said they were the operator's to provide and gave a command
+     * with no arguments, which refuses to run.
+     */
+    public function test_the_page_says_where_the_installations_certificates_go(): void
+    {
+        $page = $this->page();
+
+        foreach (['DOCUP_APP_HOST', 'DOCUP_DOCS_APEX', 'DOCUP_ASSET_HOST', 'DOCUP_PREVIEW_APEX'] as $setting) {
+            $this->assertStringContainsString('`'.$setting.'`', $page, "{$setting} names a host that needs a certificate");
+        }
+
+        preg_match_all('/docup:tls:certificate +(.*)$/m', $page, $calls);
+        $this->assertCount(2, $calls[1], 'the import is shown for the installation and for a custom domain');
+
+        foreach ($calls[1] as $call) {
+            $this->assertMatchesRegularExpression('/^\S+ --source=upload --chain=\S+ --key=\S+/', $call);
+        }
+    }
+
     /** Registered in all four places a page has to be declared. */
     public function test_the_page_is_registered_everywhere(): void
     {

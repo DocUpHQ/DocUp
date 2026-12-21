@@ -74,13 +74,19 @@ See [Keys, escrow and rotation](docs/operator/docs/keys.md).
 The shipped host names are `docup.localhost` and `docup-docs.localhost`. Those
 are two different registrable domains, every browser resolves `*.localhost` to
 the loopback, and nothing needs editing to try it. For a real installation, set
-these three in `.env`:
+these four in `.env`:
 
 ```dotenv
 DOCUP_APP_HOST=docs-admin.example.com
 DOCUP_DOCS_APEX=docs.example.net
-DOCUP_PREVIEW_APEX=previews.example.net
+DOCUP_PREVIEW_APEX=
+DOCUP_ASSET_HOST=assets.docs.example.net
 ```
+
+A blank `DOCUP_PREVIEW_APEX` turns pull-request previews off. To have them,
+give it a hostname on a **third** registrable domain, such as
+`previews.example.org`: previews show code nobody has reviewed yet, and DocUp
+refuses to boot if they share a domain with either of the other two.
 
 The file ships `APP_ENV=production` and `APP_DEBUG=false`, so an installation
 made from it is safe by default. Leave them that way on any host other people
@@ -148,7 +154,7 @@ hold them. All three are safe to run twice.
 docker compose exec app php artisan docup:doctor
 ```
 
-Fifty-one checks (51). It is meant to be read, not merely to exit zero: it
+Fifty-two checks (52). It is meant to be read, not merely to exit zero: it
 finds a missing DNS wildcard, weak Argon2 parameters, an exposed phpMyAdmin, a
 non-TLS database link, debug mode left on in production, a serving domain with
 no HSTS policy, a shared-origin hostname nobody acknowledged, an unsandboxed build runtime, a missing next-month partition, a

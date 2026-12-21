@@ -137,7 +137,7 @@ setting that does not exist.
 | `DOCUP_ANALYTICS_K_ANONYMITY` | `5` (commented out) | `config/analytics.php` |
 | `DOCUP_ANALYTICS_RETENTION_DAYS` | `90` (commented out) | `config/retention.php` |
 | `DOCUP_ANTORA_UI_BUNDLE` | `https://gitlab.com/antora/antora-ui-default/-/jobs/artifacts/HEAD/raw/build/ui-bundle.zip?job=bundle-stable` (commented out) | `config/builds.php` |
-| `DOCUP_APP_HOST` | `docup.localhost` | `config/docup.php` |
+| `DOCUP_APP_HOST` | `docup.localhost` | `config/app.php`, `config/docup.php` |
 | `DOCUP_ARTIFACT_DRIVER` | `local` (commented out) | `config/artifacts.php` |
 | `DOCUP_ARTIFACT_MAX_ARCHIVE_BYTES` | `1073741824` (commented out) | `config/artifacts.php` |
 | `DOCUP_ARTIFACT_MAX_COMPRESSION_RATIO` | `100` (commented out) | `config/artifacts.php` |
@@ -193,7 +193,7 @@ setting that does not exist.
 | `DOCUP_GC_MARK_DWELL_HOURS` | `24` | `config/artifacts.php` |
 | `DOCUP_GOVERNOR_THRESHOLD` | `25` (commented out) | `config/builds.php` |
 | `DOCUP_HTTPS_PORT` | `8443` | compose and `deploy/` |
-| `DOCUP_HTTP_PORT` | `8080` | `config/tls.php` |
+| `DOCUP_HTTP_PORT` | `8080` | `config/app.php`, `config/tls.php` |
 | `DOCUP_IMAGE_FETCH` | `docup/fetch:1` (commented out) | `config/builds.php` |
 | `DOCUP_IMAGE_FETCH_DIGEST` | *empty* (commented out) | `config/builds.php` |
 | `DOCUP_IMAGE_MDBOOK` | `docup/build-mdbook:1` (commented out) | `config/builds.php` |
