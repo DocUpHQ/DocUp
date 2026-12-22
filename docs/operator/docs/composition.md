@@ -66,10 +66,12 @@ for each path. Projects that serve the component at the same path, each on its
 own host, still share a build.
 
 Docusaurus, VitePress and Starlight always write the path into their pages, so
-DocUp treats them as `injected` whatever the setting says. Three things follow:
+DocUp treats them as `injected` whatever the setting says. Four things follow:
 
-- **A renamed version or a moved project needs a new build.** Until it has one,
-  its pages have no styles. Pushing a commit starts one.
+- **A project moved to another path needs a new build.** Until it has one, its
+  pages have no styles. Pushing a commit starts one.
+- **A renamed version works, at its old address.** DocUp redirects the old
+  address, and the pages go on using it until the next build.
 - **A project served at two paths works at one of them.** The build is made for
   the canonical address.
 - **A preview builds only the components its pull request changes.** Another
