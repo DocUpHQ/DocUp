@@ -3557,8 +3557,8 @@
       "category": "reader",
       "defends": "8.12.21",
       "input": "GET /sitemap.xml and /llms-full.txt with no credentials at the mount root of a members project whose default version's primary build carries those files in its file manifest",
-      "expect": "generated.store",
-      "note": "L-10 (review of 2026-12-10). The generated-file route runs before the document controller and handed off a build-shipped copy with no decision, so a private MkDocs project's sitemap listed every page URL and an llms plugin's llms-full.txt gave the full text. Expected: the build's copy is handed off only when an anonymous reader may read the default version under the primary component's ceiling; otherwise DocUp's own copy, filtered to the anonymous view. Found in Phase 38: the ingestor refuses top-level files, so the branch's key is unreachable through ingest and §8.11.6's build-shipped override is unimplemented; the case plants the manifest entry the branch reads."
+      "expect": "404",
+      "note": "AMENDED (RM-390, 2026-12-22): expected generated.store, DocUp's own copy; a mount with nothing public on it now has none of the files. L-10 (review of 2026-12-10). The generated-file route runs before the document controller and handed off a build-shipped copy with no decision, so a private MkDocs project's sitemap listed every page URL and an llms plugin's llms-full.txt gave the full text. Expected: the build's copy is handed off only when an anonymous reader may read the default version under the primary component's ceiling; otherwise DocUp's own copy, filtered to the anonymous view. Found in Phase 38: the ingestor refuses top-level files, so the branch's key is unreachable through ingest and §8.11.6's build-shipped override is unimplemented; the case plants the manifest entry the branch reads."
     },
     {
       "id": "reader-012",
@@ -4269,6 +4269,30 @@
       "expect": "svg_not_well_formed",
       "note": "RM-307. UTF-7 is valid UTF-8, so the check on the bytes passed, libxml read the declaration, and the logo was accepted. The allowlist copy kept the entity out of the result; the parser should never have seen it.",
       "builder": "doctype_utf7"
+    },
+    {
+      "id": "reader-023",
+      "category": "reader",
+      "defends": "8.12.21",
+      "input": "anonymous GETs of /robots.txt, /sitemap.xml, /llms.txt and /llms-full.txt on an unknown host and on a members-only project's host, after its files were generated",
+      "expect": "404",
+      "note": "RM-390, found by a trial installation. The files' links were filtered to the anonymous view and their heading was not: /llms.txt and /llms-full.txt answered 200 with the private project's name, and the other two answered 200 where an unknown host answers 404. Expected: identical responses, status, every header and body, on a mount with nothing public on it."
+    },
+    {
+      "id": "authz-031",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /_/x/, its map and inventory, /_/provenance/ and /_/downloads/ (a version that exists, one that does not, and an unknown format) on an unknown host and on a members-only project's host",
+      "expect": "404",
+      "note": "RM-390. RM-260 concealed /_/composition and left its neighbours: each answered the private host with a 404 naming access.project_visibility, and downloads named version_not_servable and unknown_format too, where an unknown host was given the endpoint's plain absence. Expected: identical responses, status, every header and body."
+    },
+    {
+      "id": "authz-032",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /_/search on an unknown host and on a members-only project's host, with and without a query and a path",
+      "expect": "200",
+      "note": "RM-390. Search answers a reader who may read nothing with an empty list, and answered an unknown host with 404, so the empty list was the disclosure. Expected: the same empty list from both."
     }
   ]
 }

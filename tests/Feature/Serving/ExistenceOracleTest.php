@@ -15,6 +15,8 @@ use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Seo\GeneratedArtifacts;
+use App\Seo\GeneratedStore;
 use App\Support\Uuid;
 use App\Versions\VersionOperations;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -23,6 +25,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
@@ -537,6 +540,80 @@ final class ExistenceOracleTest extends TestCase
         Cache::flush();
 
         $this->addons($host, '/')->assertOk();
+    }
+
+    /**
+     * 🛑 The generated files at a host's root (RM-390).
+     *
+     * `/llms.txt` answered a private project with a 200 headed by its name,
+     * and the other three with a 200 that said a project was there.
+     */
+    public function test_the_generated_files_answer_an_unknown_host_and_a_private_one_alike(): void
+    {
+        $this->context->spanAllOrganisations();
+        app(GeneratedArtifacts::class)->regenerate(Project::query()->findOrFail($this->privateProjectId));
+        Cache::flush();
+
+        foreach (GeneratedStore::FILES as $file) {
+            $this->assertIndistinguishable(
+                $this->read($this->unknownHost, '/'.$file),
+                $this->read($this->privateHost, '/'.$file),
+                AbuseCorpus::expect('reader-023'),
+                "the /{$file} oracle",
+            );
+        }
+    }
+
+    /**
+     * 🛑 And the other surfaces under `/_/`, which gave a private project's
+     * host a reason and an unknown host none (RM-390). A version that exists
+     * and one that does not are both asked for, because the first must not be
+     * told from the second either.
+     */
+    #[DataProvider('surfacesUnderTheReservedNamespace')]
+    public function test_the_reserved_namespace_answers_an_unknown_host_and_a_private_one_alike(string $path): void
+    {
+        $this->assertIndistinguishable(
+            $this->read($this->unknownHost, $path),
+            $this->read($this->privateHost, $path),
+            AbuseCorpus::expect('authz-031'),
+            "the [{$path}] oracle",
+        );
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function surfacesUnderTheReservedNamespace(): iterable
+    {
+        yield 'a cross-reference' => ['/_/x/guide'];
+        yield 'the cross-reference map' => ['/_/x/guide/_xref.json'];
+        yield 'an inventory' => ['/_/x/guide/objects.inv'];
+        yield 'a provenance document' => ['/_/provenance/01a29b35-3e69-7e0c-a58c-fc2f5c030d41'];
+        yield 'a download of a version that exists' => ['/_/downloads/en/latest/pdf'];
+        yield 'a download of a version that does not' => ['/_/downloads/en/v99/pdf'];
+        yield 'a download in a format there is no such thing as' => ['/_/downloads/en/latest/mobi'];
+    }
+
+    /**
+     * 🛑 Search answers everybody with a list (§8.16.10), so an address that
+     * serves nothing has to as well (RM-390). It answered 404, and a private
+     * project's empty 200 beside it was the disclosure.
+     */
+    public function test_search_answers_an_unknown_host_and_a_private_one_alike(): void
+    {
+        foreach (['/_/search?q=falcon', '/_/search?q=falcon&path=%2Fen%2Flatest%2F', '/_/search'] as $path) {
+            $this->assertIndistinguishable(
+                $this->read($this->unknownHost, $path),
+                $this->read($this->privateHost, $path),
+                AbuseCorpus::expect('authz-032'),
+                "the [{$path}] oracle",
+            );
+        }
+
+        $this->assertSame(
+            400,
+            $this->read($this->unknownHost, '/_/search?path=..%2Fen')->getStatusCode(),
+            'a path that is not one is refused before the host is looked at',
+        );
     }
 
     // --------------------------------------------------------------- helpers

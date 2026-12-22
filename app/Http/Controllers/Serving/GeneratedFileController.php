@@ -16,6 +16,7 @@ use App\Seo\RobotsTxt;
 use App\Serving\ArtifactHandoff;
 use App\Serving\CachePolicy;
 use App\Serving\ManifestReader;
+use App\Serving\PublicExistence;
 use App\Serving\RoutingSnapshot;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
@@ -125,6 +126,25 @@ final class GeneratedFileController
              * here would make these four filenames unservable from any
              * build, for every project, for ever.
              */
+            return $this->documents->__invoke($request);
+        }
+
+        /*
+         * 🛑 §8.12.21, §8.12.23, RM-390: where nothing's existence is public,
+         * these files do not exist either. Filtering their links to the
+         * anonymous view is not enough, because `llms.txt` is headed with the
+         * project's name, and a 200 on any of the four says that a project is
+         * at this address when its pages say that nothing is.
+         *
+         * `robots.txt` too, although a 404 there means "crawl everything":
+         * everything here is a 404. A crawler that knew the pages from before
+         * the project was made private has to be let in to learn that they are
+         * gone, which `Disallow: /` would stop.
+         *
+         * Delegated, so the answer is the document path's one concealed 404
+         * and not a copy of it that could drift.
+         */
+        if (! PublicExistence::onMount($mount)) {
             return $this->documents->__invoke($request);
         }
 

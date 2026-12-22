@@ -16,11 +16,12 @@ namespace App\Serving;
  * cached and whose paths are a pull request's contents: a cached "no such
  * page" on a preview tells anyone watching what the change has not added yet.
  *
- * 🛑 One definition for both doors. The document proxy and the addons payload
- * ask the same question about the same names (RM-240), and two copies of it
- * would be two doors that could disagree about what exists. A class of its
- * own because a controller exposes nothing but its actions (the Laravel
- * architecture preset).
+ * 🛑 One definition for every door. The document proxy, the addons payload
+ * and every other surface on a documentation host ask the same question about
+ * the same names (RM-240, RM-260, RM-390), and two copies of it would be two
+ * doors that could disagree about what exists. A class of its own because a
+ * controller exposes nothing but its actions (the Laravel architecture
+ * preset).
  */
 final class PublicExistence
 {
@@ -35,5 +36,25 @@ final class PublicExistence
             && $mount->project->visibility === 'public'
             && $version->visibility === 'public'
             && ! $version->isPreview();
+    }
+
+    /**
+     * Whether a mount serves anything whose existence is public: the question
+     * for an address that names a mount and no version, as `/robots.txt` and
+     * `/llms.txt` do (RM-390).
+     *
+     * Servable and inside the mount's own version scope, as a page of it would
+     * have to be (§10.5): an unpublished version is as absent here as it is on
+     * the document path.
+     */
+    public static function onMount(SnapshotMount $mount): bool
+    {
+        foreach ($mount->project->versions as $version) {
+            if ($version->isServable() && $mount->exposes($version->slug) && self::of($mount, $version)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

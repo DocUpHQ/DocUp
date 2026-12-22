@@ -966,3 +966,21 @@ manager.
 | `api-036` | A token without `organisation.webhook.manage`, or whose holder no longer holds it, is given the host alone as `url` and `null` as `body`, on all four reads. A manager's token is given both, as before. |
 
 The floor moves from 472 to 473.
+
+### `reader-023`, `authz-031` and `authz-032`: a private project's host, on every surface (RM-390)
+
+S2-08's rule reached the document path first, then `/_/addons` (RM-240) and
+`/_/composition` (RM-260). A trial installation found the four generated files
+outside it, and comparing every address on the two hosts found the rest.
+
+| Case | What it holds |
+|---|---|
+| `reader-023` | `/robots.txt`, `/sitemap.xml`, `/llms.txt` and `/llms-full.txt` answer a private project's host exactly as an unknown host. The two `llms` files used to carry the project's name. |
+| `authz-031` | So do `/_/x/`, `/_/provenance/` and `/_/downloads/`, which named the reason they refused. |
+| `authz-032` | So does `/_/search`, from the other side: a reader who may read nothing gets an empty list, so an unknown host gives the same list. |
+
+`reader-011` expected DocUp's own copy of a private project's sitemap, and now
+expects the absence. `/_/auth/start` still tells the two apart, and has to: it
+is how a reader who has been told the address signs in (§8.12.23, as amended).
+
+The floor moves from 473 to 476.

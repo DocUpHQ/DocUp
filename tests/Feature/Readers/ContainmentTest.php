@@ -175,7 +175,8 @@ final class ContainmentTest extends TestCase
     /**
      * 🛑 RM-254: a private project alone on its host has its composition
      * probed too, because an anonymous reader may read nothing there and a
-     * 200 would be a leak. The endpoint refuses, so the probe would pass.
+     * 200 would be a leak, and so are its generated files (RM-390). Each
+     * refuses, so the probe would pass.
      */
     public function test_a_private_project_alone_on_its_host_has_its_composition_probed(): void
     {
@@ -184,8 +185,31 @@ final class ContainmentTest extends TestCase
         $plan = app(Containment::class)->plan();
 
         $this->assertNotNull($plan);
-        $this->assertSame([...app(Containment::class)->derivedProbes($this->manifestId()), '/_/composition'], $plan['probes']);
-        $this->assertNotSame(200, $this->get('http://'.$this->host.'/_/composition')->getStatusCode());
+        $this->assertSame([
+            ...app(Containment::class)->derivedProbes($this->manifestId()),
+            '/_/composition',
+            '/robots.txt',
+            '/sitemap.xml',
+            '/llms.txt',
+            '/llms-full.txt',
+        ], $plan['probes']);
+
+        foreach (array_slice($plan['probes'], -5) as $path) {
+            $this->assertNotSame(200, $this->get('http://'.$this->host.$path)->getStatusCode(), $path);
+        }
+    }
+
+    /**
+     * RM-390: a public project's generated files are right to answer, so a
+     * private version inside one does not put them in the plan, where a
+     * correct 200 would fail the self-test.
+     */
+    public function test_a_private_version_in_a_public_project_does_not_probe_the_generated_files(): void
+    {
+        $this->assertSame([], array_filter(
+            app(Containment::class)->plan()['probes'] ?? [],
+            static fn (string $path): bool => str_ends_with($path, '.txt') || $path === '/sitemap.xml',
+        ));
     }
 
     /**

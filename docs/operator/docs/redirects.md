@@ -203,7 +203,12 @@ them again when you publish, and when who can read the project changes:
 | `llms.txt` | An index of the project's menu, for AI agents |
 | `llms-full.txt` | The same index, with the Markdown your generator produced |
 
-Four rules decide what these files say:
+Five rules decide what these files say:
+
+- **A project that nobody can read without signing in has none of them.** All
+  four answer with the 404 page its other addresses give, because a file with
+  the project's name in it would tell a stranger that the project exists. The
+  files appear when one published version is public.
 
 - **A file your build ships wins.** If your generator produces a `robots.txt`,
   DocUp serves it and never uses its own.
