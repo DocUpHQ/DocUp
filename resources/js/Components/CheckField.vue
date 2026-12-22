@@ -33,7 +33,12 @@ const fieldId = computed(() => props.id ?? generated)
 </script>
 
 <template>
-  <div :class="['flex items-start gap-3', props.class]">
+  <!--
+    `relative`, because a checkbox with a name brings a hidden input placed
+    absolutely. Without it that input sat in the page's top corner, on the
+    "Skip to content" link.
+  -->
+  <div :class="['relative flex items-start gap-3', props.class]">
     <Checkbox
       :id="fieldId"
       v-model="model"
