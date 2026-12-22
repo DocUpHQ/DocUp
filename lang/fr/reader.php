@@ -15,6 +15,7 @@ return [
         'title' => 'Page introuvable',
         'heading' => 'Cette page n’existe pas ici',
         'body' => 'Le lien est peut-être périmé, ou la page a été retirée dans une version plus récente de cette documentation.',
+        'sign_in_prompt' => 'Vous avez accès à cette documentation ?',
     ],
     'sign_in' => [
         'title' => 'Connectez-vous pour continuer',

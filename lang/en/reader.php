@@ -23,6 +23,7 @@ return [
         'title' => 'Not found',
         'heading' => 'That page is not here',
         'body' => 'The link may be out of date, or the page may have been removed in a newer version of this documentation.',
+        'sign_in_prompt' => 'Have access to this documentation?',
     ],
     'sign_in' => [
         'title' => 'Sign in to continue',

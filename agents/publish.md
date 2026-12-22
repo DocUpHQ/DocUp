@@ -90,7 +90,7 @@ curl -sS -L -o /dev/null -w '%{http_code} %{url_effective}\n' https://handbook.d
 
 Expect `200` and an address that ends in `/en/latest/`.
 
-**A private project answers `404`** to somebody who is not signed in, so `404` is right here. The page says "That page is not here" and offers no way to sign in, so that a stranger learns nothing. Give the person this link instead. It signs them in, then opens the documentation:
+**A private project answers `404`** to somebody who is not signed in, so `404` is right here. The page says "That page is not here", the same as for an address that does not exist, with a **Sign in** link under it. You can also give the person this link, which signs them in and then opens the documentation:
 
 ```text
 https://handbook.docs.example.net/_/auth/start?return=/en/latest/

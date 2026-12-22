@@ -257,6 +257,14 @@ sign-in, before DocUp knows who is asking. So it answers on a private
 project's host and not on a host that nothing uses. It gives away that the
 address is in use, and never the project's name.
 
+So that a reader who has access is never stuck, every 404 page has a **Sign
+in** link to `/_/auth/start`. It is the same link on every 404 page, a host
+that nothing uses included, so the page gives nothing away; only following the
+link tells the two apart, as above. On a private project the reader signs in
+and returns to the page they were on, which their browser names in the
+`Referer` it sends with the click. A browser that sends no `Referer` signs
+them in for the address's root, `/`, instead.
+
 DocUp asks a reader to sign in, with a `401`, in exactly two cases:
 
 1. **A credential was presented and rejected**, because it expired, was
