@@ -29,6 +29,8 @@ vi.mock('@inertiajs/vue3', () => ({
       transform(change) {
         return { put: (url, options) => put(url, change(fields), options) }
       },
+      // RM-367: a form that sends itself, as the composition mode's does.
+      put: (...args) => put(...args),
       reset: () => {},
     })
     return form
@@ -83,6 +85,8 @@ describe('Project page: break-glass', () => {
         min_access: 'The least access a reader needs.',
         base_url_mode: 'How links are written.',
       },
+      composition_modes: { mount: 'Each on its own', single_pass: 'All together' },
+      composition_mode_saved: 'Saved: :mode.',
     },
     {
       get: (messages, key) =>
@@ -136,6 +140,64 @@ describe('Project page: break-glass', () => {
     const described = document.getElementById(access.getAttribute('aria-describedby'))
     expect(described.textContent).toBe('The least access a reader needs.')
     expect(described.className).toContain('sr-only')
+  })
+
+  // RM-367: §8.7.12's mode, chosen on the project page.
+  const composed = {
+    ...base,
+    composition: [
+      {
+        version: 'latest',
+        language: 'en',
+        component: 'api',
+        component_name: 'API reference',
+        mount_path: '',
+        source_path: 'docs',
+        min_access: 'public',
+        base_url_mode: 'relative',
+        reuse_warning: null,
+      },
+    ],
+  }
+
+  it('offers the composition mode only to somebody who may change it', async () => {
+    page = await mount(Show, composed)
+    expect(page.el.querySelector('[data-testid="composition-mode-form"]')).toBeNull()
+    page.unmount()
+
+    page = await mount(Show, { ...composed, mayChangeComposition: true })
+    const select = page.el.querySelector('select[name="merge_policy"]')
+    expect([...select.options].map((option) => [option.value, option.textContent.trim()])).toEqual([
+      ['mount', 'Each on its own'],
+      ['single_pass', 'All together'],
+    ])
+    expect(select.value).toBe('mount')
+    const help = document.getElementById(select.getAttribute('aria-describedby'))
+    expect(help.textContent).toContain('[composition_mode_help]')
+  })
+
+  it('sends a changed mode to the project route, and says what was saved', async () => {
+    page = await mount(Show, { ...composed, mayChangeComposition: true })
+    const save = page.el.querySelector(
+      '[data-testid="composition-mode-form"] button[type="submit"]',
+    )
+    expect(save.disabled).toBe(true)
+
+    const select = page.el.querySelector('select[name="merge_policy"]')
+    select.value = 'single_pass'
+    select.dispatchEvent(new Event('change'))
+    await settle()
+    save.click()
+    await settle()
+
+    expect(put).toHaveBeenCalledTimes(1)
+    expect(put.mock.calls[0][0]).toBe('/o/acme/projects/guide/composition-mode')
+    page.unmount()
+
+    page = await mount(Show, { ...composed, compositionModeSaved: 'single_pass' })
+    expect(page.el.querySelector('[data-testid="composition-mode-saved"]').textContent).toContain(
+      'Saved: All together.',
+    )
   })
 
   it('is not offered to somebody who is not an installation owner', async () => {

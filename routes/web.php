@@ -55,6 +55,7 @@ use App\Http\Controllers\Projects\ApiReferencesController;
 use App\Http\Controllers\Projects\ApiReferenceTryItOutController;
 use App\Http\Controllers\Projects\BuildsController;
 use App\Http\Controllers\Projects\ComponentCeilingController;
+use App\Http\Controllers\Projects\CompositionModeController;
 use App\Http\Controllers\Projects\DomainsController;
 use App\Http\Controllers\Projects\DomainVerificationController;
 use App\Http\Controllers\Projects\ProjectCreationController;
@@ -660,6 +661,10 @@ Route::middleware(['auth', 'tenant'])
             ->name('projects.reader-chrome');
         Route::patch('projects/{project}/reader-chrome', [ReaderChromeController::class, 'update'])
             ->name('projects.reader-chrome.update');
+
+        // §8.7.12's composition mode (RM-367), a project setting like the two above.
+        Route::put('projects/{project}/composition-mode', CompositionModeController::class)
+            ->name('projects.composition-mode.update');
 
         Route::get('projects/{project}/theme', [ThemeController::class, 'show'])
             ->name('projects.theme');

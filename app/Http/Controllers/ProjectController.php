@@ -153,6 +153,11 @@ final class ProjectController
              */
             'composition' => (new CompositionSummary)->forProject($project),
 
+            // §8.7.12's mode, and whether this person may change it (RM-367).
+            'compositionMode' => $project->merge_policy,
+            'mayChangeComposition' => $request->user()->can(Capability::ProjectUpdate->value, $project) === true,
+            'compositionModeSaved' => $request->session()->get('composition_mode_saved'),
+
             // §8.7.7's ceilings that still refuse readers this project admits
             // (RM-278), and whether this person may open them.
             'locked' => (new LockedComponents)->in($project),
