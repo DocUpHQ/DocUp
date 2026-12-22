@@ -830,6 +830,8 @@ const PAGES = {
         is_default: false,
         follows: null,
         url: null,
+        // RM-366: a held change, so the panel that decides it is checked too.
+        held: { mounts_changed: 1, since: '2026-12-22T10:00:00+00:00' },
       },
     ],
   },

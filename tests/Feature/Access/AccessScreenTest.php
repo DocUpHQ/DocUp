@@ -9,6 +9,7 @@ namespace Tests\Feature\Access;
 
 use App\Access\ReaderPolicies;
 use App\Auth\OrganisationContext;
+use App\Auth\Providers\Bindings;
 use App\Auth\Role;
 use App\Auth\SessionStamps;
 use App\Domains\Domains;
@@ -20,7 +21,9 @@ use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -236,6 +239,146 @@ final class AccessScreenTest extends TestCase
         $this->assertStringContainsString($domain->host, $error);
 
         $this->assertNull(app(ReaderPolicies::class)->policyRow($this->project));
+    }
+
+    /**
+     * 🛑 RM-370: a password binding made on the screen has its password, kept
+     * only as a hash. The form had no field for one, so the binding it made
+     * let nobody in.
+     */
+    public function test_a_password_binding_made_on_the_screen_keeps_its_password_as_a_hash(): void
+    {
+        $admin = $this->userWithRole(Role::OrgAdmin);
+
+        $this->as($admin)->post($this->url('/bindings'), [
+            'type' => 'password',
+            'name' => 'handbook',
+            'password' => 'Reading-Room-42',
+            'password_confirmation' => 'Reading-Room-42',
+        ])->assertSessionHasNoErrors();
+
+        $hash = $this->passwordHashOf('handbook');
+        $this->assertNotSame('Reading-Room-42', $hash);
+        $this->assertTrue(Hash::check('Reading-Room-42', $hash));
+    }
+
+    /**
+     * RM-370: the shared password follows the dashboard's policy, length and
+     * the four character types only, and nothing is created when it does not.
+     *
+     * @param  array<string, string>  $fields
+     */
+    #[DataProvider('refusedPasswords')]
+    public function test_a_password_binding_needs_a_password_that_meets_the_policy(array $fields): void
+    {
+        $this->as($this->userWithRole(Role::OrgAdmin))
+            ->post($this->url('/bindings'), ['type' => 'password', 'name' => 'refused', ...$fields])
+            ->assertSessionHasErrors('password');
+
+        $this->assertSame(0, DB::table('auth_provider_bindings')->where('name', 'refused')->count());
+    }
+
+    /** @return array<string, array{array<string, string>}> */
+    public static function refusedPasswords(): array
+    {
+        return [
+            'none' => [[]],
+            'too short' => [['password' => 'Ab1!xyz', 'password_confirmation' => 'Ab1!xyz']],
+            'no symbol' => [['password' => 'ReadingRoom42', 'password_confirmation' => 'ReadingRoom42']],
+            'not confirmed' => [['password' => 'Reading-Room-42', 'password_confirmation' => 'Reading-Room-43']],
+        ];
+    }
+
+    /** RM-370: an administrator gives a password binding a new password; the old one stops working. */
+    public function test_a_password_bindings_password_can_be_changed(): void
+    {
+        $admin = $this->userWithRole(Role::OrgAdmin);
+        $this->as($admin)->post($this->url('/bindings'), [
+            'type' => 'password',
+            'name' => 'handbook',
+            'password' => 'Reading-Room-42',
+            'password_confirmation' => 'Reading-Room-42',
+        ])->assertSessionHasNoErrors();
+        $id = Uuid::toText((string) DB::table('auth_provider_bindings')->where('name', 'handbook')->value('id'));
+
+        $this->as($admin)->put($this->url('/bindings/'.$id.'/password'), [
+            'password' => 'New-Reading-Room-7',
+            'password_confirmation' => 'New-Reading-Room-7',
+        ])->assertSessionHasNoErrors()->assertSessionHas('status', 'binding-password-changed');
+
+        $hash = $this->passwordHashOf('handbook');
+        $this->assertTrue(Hash::check('New-Reading-Room-7', $hash));
+        $this->assertFalse(Hash::check('Reading-Room-42', $hash));
+        $this->assertSame(
+            'password_hash',
+            DB::table('audit_events')->where('action', 'authz.binding.secrets_set')->where('subject_id', Uuid::toBytes($id))->latest('id')->value('payload->keys'),
+            'the change is audited by key, never by value',
+        );
+    }
+
+    /** Only a password binding has a password to change. */
+    public function test_a_binding_of_another_type_has_no_password_to_change(): void
+    {
+        $admin = $this->userWithRole(Role::OrgAdmin);
+        $binding = $this->bindingFor($admin, 'shared_link', 'auditors');
+
+        $this->as($admin)->put($this->url('/bindings/'.$binding.'/password'), [
+            'password' => 'New-Reading-Room-7',
+            'password_confirmation' => 'New-Reading-Room-7',
+        ])->assertNotFound();
+    }
+
+    /**
+     * 🛑 RM-371: each of the OIDC driver's three modes reaches the driver
+     * unchanged. The form offered `existing_only`, which the driver refused,
+     * and could not offer `create_reader_and_map_groups`.
+     */
+    #[DataProvider('provisioningModes')]
+    public function test_each_oidc_provisioning_mode_reaches_the_driver(string $mode): void
+    {
+        $this->as($this->userWithRole(Role::OrgAdmin))->post($this->url('/bindings'), [
+            'type' => 'oidc',
+            'name' => 'staff-'.$mode,
+            'issuer' => 'https://idp.example.test/realms/staff',
+            'client_id' => 'docup',
+            'provisioning' => $mode,
+        ])->assertSessionHasNoErrors();
+
+        $config = json_decode((string) DB::table('auth_provider_bindings')->where('name', 'staff-'.$mode)->value('config'), true);
+        $this->assertIsArray($config);
+        $this->assertSame($mode, $config['provisioning'] ?? null);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function provisioningModes(): array
+    {
+        return [
+            'disabled' => ['disabled'],
+            'create_reader' => ['create_reader'],
+            'create_reader_and_map_groups' => ['create_reader_and_map_groups'],
+        ];
+    }
+
+    /** RM-371: a mode the driver does not know is refused at the form, not deep in the driver. */
+    public function test_an_unknown_provisioning_mode_is_refused_at_the_form(): void
+    {
+        $this->as($this->userWithRole(Role::OrgAdmin))->post($this->url('/bindings'), [
+            'type' => 'oidc',
+            'name' => 'staff',
+            'issuer' => 'https://idp.example.test/realms/staff',
+            'client_id' => 'docup',
+            'provisioning' => 'existing_only',
+        ])->assertSessionHasErrors('provisioning');
+    }
+
+    private function passwordHashOf(string $name): string
+    {
+        $hash = app(Bindings::class)
+            ->byId((string) DB::table('auth_provider_bindings')->where('name', $name)->value('id'))
+            ?->secret('password_hash');
+        $this->assertIsString($hash);
+
+        return $hash;
     }
 
     private function bindingFor(User $admin, string $type, string $name): string

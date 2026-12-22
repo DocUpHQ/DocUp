@@ -74,7 +74,7 @@ while (microtime(true) < $deadline && ! is_file($stop)) {
 
     [$jobId, $spec] = $claim;
 
-    /** @var array{commit_sha: string, files: list<string>, pages: array<string, string>, export: string, build_exit: int} $scenario */
+    /** @var array{commit_sha: string, files: list<string>, pages: array<string, string>, export: string, build_exit: int, config?: array{string, string}} $scenario */
     $scenario = json_decode((string) file_get_contents($scenarioPath), true, 16, JSON_THROW_ON_ERROR);
 
     // Off the channel as the real runner takes it. Only the username is kept:
@@ -114,6 +114,12 @@ while (microtime(true) < $deadline && ! is_file($stop)) {
             'worktree_files' => count($scenario['files']),
             'fetched_bytes' => 4096,
         ];
+
+        // The configuration file the real fetch reads out of the checkout (§8.4.1).
+        if (isset($scenario['config'])) {
+            $result['facts']['config_file'] = $scenario['config'][0];
+            $result['facts']['config_b64'] = base64_encode($scenario['config'][1]);
+        }
     }
 
     if ($spec->stage === Stage::Build) {

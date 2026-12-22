@@ -91,6 +91,6 @@ final class ProjectVisibilityController
         return redirect()->route('organisations.projects.show', [
             'organisation' => $organisationSlug,
             'project' => $project->slug,
-        ]);
+        ])->with('visibility_changed', (string) $validated['visibility']);
     }
 }

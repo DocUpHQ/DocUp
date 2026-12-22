@@ -92,6 +92,25 @@ final readonly class RefResolver
     }
 
     /**
+     * Whether the repository has a branch or tag of this name.
+     *
+     * For a component from another repository than the version's own
+     * (RM-406): a release tagged `v2.0` across several repositories is built
+     * from each one's `v2.0`, and a repository without one falls back to its
+     * default branch rather than failing the whole version.
+     *
+     * @param  GitLogin|null  $login  what a private repository is read with
+     *
+     * @throws BuildFailure when the advertisement cannot be read
+     */
+    public function has(string $cloneUrl, string $ref, ?GitLogin $login = null): bool
+    {
+        $refs = $this->advertise($cloneUrl, $login);
+
+        return isset($refs['refs/heads/'.$ref]) || isset($refs['refs/tags/'.$ref]);
+    }
+
+    /**
      * The repository's default branch, for a component with no ref configured.
      *
      * Read from the `HEAD` symref capability the advertisement carries, which

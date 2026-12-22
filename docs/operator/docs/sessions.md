@@ -101,6 +101,8 @@ Any session can be ended. These are the ways DocUp 1.0 offers:
 | A reader's own session | The reader signs out, with `POST /_/auth/logout`. |
 | Every session that a shared password opened | Change the password. |
 | A reader's sessions, when they leave | Remove them at your identity provider. DocUp revokes the reader identity when it next checks the provider. |
+| One reader's sessions, now | Run `docup:readers:revoke`, naming the reader (below), or send `POST /api/v3/reader-identities/{identity}/sessions/revoke`. |
+| Every reader's session on a project, now | On the project's **Access** page, select **Sign every reader out**. Or run `docup:readers:revoke --project=<project>`, or send `POST /api/v3/projects/{project}/reader-sessions/revoke`. |
 | Every reader's access to a project, at once | Change a policy rule or the project's visibility, to bump the authorisation epoch. |
 | Your own other dashboard sessions | Change your password. |
 
@@ -109,9 +111,26 @@ request, so it takes effect on the **next** request for everyone it applies to.
 Changing a policy or a visibility bumps it by itself. The readers it affects
 are not signed out: DocUp decides their access again on their next request.
 
-DocUp can also revoke the reader identity, or revoke by project, but in 1.0
-those happen only as part of the actions in the table. There is no command or
-page that does either on its own.
+### End a reader's sessions now
+
+You can revoke the reader identity, or revoke by project, on its own, as the
+table shows. If a reader's account is compromised, end their sessions at once. You need
+either the reader identity's id, or the binding they sign in through and the
+subject it knows them by, such as their email address or username. DocUp keeps
+only a keyed digest of the subject, and works it out again from what you type:
+
+```bash
+docker compose exec app php artisan docup:readers:revoke --binding=<binding-id> --subject=reader@example.com
+docker compose exec app php artisan docup:readers:revoke --identity=<identity-id>
+```
+
+Both print `sessions_revoked=` and the number ended, and both are recorded in
+the audit log. Each ended session is refused on the reader's next request.
+
+Ending a session does not stop the reader signing in again. Also remove them at
+the identity provider, or change the binding's password if they knew it. Through
+the API, revoking a reader needs `organisation.update`; signing every reader of
+a project out needs `project.visibility.update`.
 
 ## How fast removing a reader takes effect
 

@@ -66,7 +66,7 @@ How DocUp builds your site: the operating system image, the language runtimes, t
 
 ### `build.os`
 
-Read, then ignored. Each toolchain builds in its own fixed image, so this key changes nothing. DocUp accepts it so that a Read the Docs file works unchanged.
+Read, then ignored. Each toolchain builds in its own fixed image, so this key changes nothing. DocUp accepts it so that a Read the Docs file works unchanged, and the build log says it was ignored.
 
 | Accepts | Default | Required |
 |---|---|---|
@@ -74,7 +74,7 @@ Read, then ignored. Each toolchain builds in its own fixed image, so this key ch
 
 ### `build.tools`
 
-Read, then ignored. Each toolchain's image decides the versions of its language runtimes, so this key changes nothing. DocUp accepts it so that a Read the Docs file works unchanged.
+Read, then ignored. Each toolchain's image decides the versions of its language runtimes, so this key changes nothing. DocUp accepts it so that a Read the Docs file works unchanged, and the build log lists the versions it ignored.
 
 ### `build.tools.python`
 
@@ -128,7 +128,7 @@ Limits: at most 64 characters.
 
 ### `build.apt_packages`
 
-System packages, by name. DocUp reads this key and does not install the packages: build images are fixed, and a build cannot run a package manager. The build log lists the packages it skipped. You cannot combine this key with `build.commands`.
+System packages, by name. DocUp reads this key and does not install the packages: build images are fixed, and a build cannot run a package manager. The build log lists the packages it skipped, and names them again if the build fails. You cannot combine this key with `build.commands`.
 
 | Accepts | Default | Required |
 |---|---|---|

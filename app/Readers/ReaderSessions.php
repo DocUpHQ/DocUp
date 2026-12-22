@@ -12,6 +12,7 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Federation\ReaderProvisioning;
+use App\Auth\Providers\Federation\ReaderSubject;
 use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Auth\Role;
 use App\Auth\RoleAssignments;
@@ -621,9 +622,14 @@ final readonly class ReaderSessions
      * {@see Invalidation::bumpIdentity()} is per project and a reader may hold
      * sessions on several.
      *
+     * RM-373: also an operator's, when a reader's account is compromised:
+     * `docup:readers:revoke`, the API and the dashboard pass `$actorId`, and
+     * the audit names them rather than the system.
+     *
+     * @param  string|null  $actorId  raw 16 bytes; null when the system did it
      * @return int how many sessions were ended
      */
-    public function revokeIdentity(ReaderIdentity $identity, string $reason, ?int $now = null): int
+    public function revokeIdentity(ReaderIdentity $identity, string $reason, ?int $now = null, ?string $actorId = null): int
     {
         $now ??= time();
         $stamp = date('Y-m-d H:i:s.v', $now);
@@ -671,7 +677,8 @@ final readonly class ReaderSessions
 
         Audit::record(
             action: 'reader.session.revoked_identity',
-            actorType: ActorType::System,
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
+            actorId: $actorId,
             /*
              * No `is_string()` guard: `ReaderIdentity::$organisation_id` is
              * declared non-nullable and level 8 proves the narrowing always
@@ -686,6 +693,26 @@ final readonly class ReaderSessions
         );
 
         return $affected;
+    }
+
+    /**
+     * The reader identity a binding knows by this subject, or null (RM-373).
+     *
+     * An identity is stored by a keyed digest of its subject, never the
+     * subject itself (§8.22.7), so an operator who knows the reader as an
+     * email address or a username cannot look it up by that. This digests the
+     * subject under the current key and every previous one, as sign-in does.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     */
+    public function identityBySubject(string $bindingId, string $subject): ?ReaderIdentity
+    {
+        return $this->context->acrossAllOrganisations(
+            static fn (): ?ReaderIdentity => ReaderIdentity::query()
+                ->where('binding_id', $bindingId)
+                ->whereIn('subject_hash', ReaderSubject::candidates($bindingId, $subject))
+                ->first(),
+        );
     }
 
     /**

@@ -155,9 +155,9 @@ The strength column says what an attacker has to defeat.
 | Share password | One factor | Argon2id. A flood of attempts is held back before any hash is computed. |
 | OIDC | Whatever your provider requires | PKCE S256, the nonce checked, the issuer checked twice, and only the signing algorithms both sides allow. |
 | SAML | Whatever your provider requires | Strict mode. Signatures always checked, and each assertion used once within its time window. |
-| LDAP | One factor | LDAPS or StartTLS with a verified certificate, no referrals. An empty password is refused before DocUp asks the directory. Not available to set up in 1.0. |
-| Client certificate (mTLS) | Possession of a key | The TLS proxy's verdict header is required, not only the certificate. Not available to set up in 1.0. |
-| An identity from a trusted proxy (header trust) | Whatever the proxy requires | A shared secret header is required. Not available to set up in 1.0. |
+| LDAP | One factor | LDAPS or StartTLS with a verified certificate, no referrals. An empty password is refused before DocUp asks the directory. Installation-wide only; set up from the command line. |
+| Client certificate (mTLS) | Possession of a key | The TLS proxy's verdict header is required, not only the certificate. Installation-wide only; set up from the command line. |
+| An identity from a trusted proxy (header trust) | Whatever the proxy requires | A shared secret header is required. Installation-wide only; set up from the command line. |
 
 **On strength DocUp cannot see.** For a sign-in through an identity provider,
 DocUp knows that an identity was asserted, not how hard it was to assert. DocUp
@@ -167,7 +167,8 @@ every reader. If you need a particular strength of sign-in,
 enforce it at your identity provider, the one place that knows.
 
 [Directories and edge identity](directories.md) explains why LDAP, client
-certificates and header trust cannot be set up in this release.
+certificates and header trust belong to the whole installation, and how to set
+each one up.
 
 ## What DocUp does not offer
 

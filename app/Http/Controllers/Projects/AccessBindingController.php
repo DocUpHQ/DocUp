@@ -7,9 +7,11 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Projects;
 
+use App\Auth\PasswordPolicy;
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
+use App\Auth\Providers\Federation\ProvisioningMode;
 use App\Http\Controllers\Projects\Concerns\AuthorisesAccessConfiguration;
 use App\Models\Project;
 use Illuminate\Http\RedirectResponse;
@@ -45,7 +47,13 @@ final class AccessBindingController
             'issuer' => ['nullable', 'url:https', 'max:512'],
             'client_id' => ['nullable', 'string', 'max:255'],
             'client_secret' => ['nullable', 'string', 'max:1024'],
-            'provisioning' => ['nullable', 'string', 'in:create_reader,existing_only'],
+            /*
+             * RM-371: exactly the OIDC driver's three modes, so the value the
+             * form sends is the value the driver accepts. The form used to
+             * offer `existing_only`, which no driver knows, and could not
+             * offer `create_reader_and_map_groups` at all.
+             */
+            'provisioning' => ['nullable', 'string', Rule::enum(ProvisioningMode::class)],
             'config' => ['nullable', 'json'],
             'shareable' => ['boolean'],
         ]);
@@ -62,6 +70,16 @@ final class AccessBindingController
         $secrets = is_string($validated['client_secret'] ?? null) && $validated['client_secret'] !== ''
             ? ['client_secret' => $validated['client_secret']]
             : [];
+
+        /*
+         * RM-370: a password binding with no password lets nobody in, and
+         * the form used to make exactly that. The shared password follows
+         * the dashboard's own policy, length and the four character types
+         * only, and {@see Bindings::create()} keeps only its hash.
+         */
+        if ($validated['type'] === 'password') {
+            $secrets = ['password' => (string) $request->validate(['password' => PasswordPolicy::rules()])['password']];
+        }
 
         try {
             /** @var array<string, mixed> $config */

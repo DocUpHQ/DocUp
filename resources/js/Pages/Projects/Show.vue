@@ -9,10 +9,12 @@ import BuildState from '@/Components/BuildState.vue'
 import PageNotice from '@/Components/PageNotice.vue'
 import PageBody from '@/Components/PageBody.vue'
 import InfoTip from '@/Components/InfoTip.vue'
+import LabelledField from '@/Components/LabelledField.vue'
 import PagePanel from '@/Components/PagePanel.vue'
 import ProjectFrame from '@/Components/ProjectFrame.vue'
 import { Button } from '@/Components/ui/button'
 import { Card } from '@/Components/ui/card'
+import { NativeSelect } from '@/Components/ui/native-select'
 import { Table } from '@/Components/ui/table'
 import { Textarea } from '@/Components/ui/textarea'
 import { fill } from '@/messages.js'
@@ -27,6 +29,12 @@ const props = defineProps({
   // it and never recomputes it, so there is one place that knows what
   // `injected` costs.
   composition: { type: Array, default: () => [] },
+
+  // SPEC 8.7.12's composition mode (RM-367): what the project uses, whether
+  // this person may change it, and the mode just saved, for the notice.
+  compositionMode: { type: String, default: 'mount' },
+  mayChangeComposition: { type: Boolean, default: false },
+  compositionModeSaved: { type: String, default: null },
 
   // SPEC 8.7.7: components whose own level still refuses readers this project
   // admits, decided by App\Composition\LockedComponents (RM-278).
@@ -48,6 +56,11 @@ const props = defineProps({
   // the project's administrators (zero for anyone else).
   hiddenText: { type: Number, default: 0 },
 
+  // RM-368: whether this person may change the project's visibility, and
+  // the level it was just changed to, for the notice after a change.
+  mayChangeVisibility: { type: Boolean, default: false },
+  visibilityChanged: { type: String, default: null },
+
   // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
   t: { type: Object, required: true },
 })
@@ -59,7 +72,28 @@ const props = defineProps({
  */
 const tabs = computed(() => Object.fromEntries(props.nav.items.map((item) => [item.key, item])))
 
+// SPEC 8.7.12's two modes, the default first (RM-367).
+const MODES = ['mount', 'single_pass']
+const compositionForm = useForm({ merge_policy: props.compositionMode })
+
+function saveCompositionMode() {
+  compositionForm.put(
+    `/o/${props.organisation.slug}/projects/${props.project.slug}/composition-mode`,
+    { preserveScroll: true },
+  )
+}
+
 const openForm = useForm({ min_access: '' })
+
+// §12.3's four levels, widest first, as the API accepts them.
+const LEVELS = ['public', 'authenticated', 'members', 'restricted']
+const visibilityForm = useForm({ visibility: props.project.visibility })
+
+function saveVisibility() {
+  visibilityForm.patch(`/o/${props.organisation.slug}/projects/${props.project.slug}/visibility`, {
+    preserveScroll: true,
+  })
+}
 const breakGlassForm = useForm({ reason: '' })
 
 function openBreakGlass() {
@@ -278,6 +312,47 @@ function wait(seconds) {
           <dt>{{ t.inherits_roles }}</dt>
           <dd>{{ project.inherits_organisation_roles ? t.yes : t.no }}</dd>
         </dl>
+        <PageNotice
+          v-if="visibilityChanged"
+          tone="success"
+          class="mt-4"
+          data-testid="visibility-changed"
+        >
+          {{
+            fill(t.visibility_changed, {
+              level: t.level_names?.[visibilityChanged] ?? visibilityChanged,
+            })
+          }}
+        </PageNotice>
+        <form
+          v-if="mayChangeVisibility"
+          class="mt-4 flex flex-wrap items-end gap-3"
+          data-testid="visibility-form"
+          @submit.prevent="saveVisibility"
+        >
+          <LabelledField
+            v-slot="{ field }"
+            :label="t.change_visibility"
+            :help="t.change_visibility_help"
+            :error="visibilityForm.errors.visibility"
+            class="min-w-0 flex-[1_1_12rem]"
+          >
+            <NativeSelect v-bind="field" v-model="visibilityForm.visibility" name="visibility">
+              <option v-for="level in LEVELS" :key="level" :value="level">
+                {{ t.level_names?.[level] ?? level }}
+              </option>
+            </NativeSelect>
+          </LabelledField>
+          <Button
+            type="submit"
+            variant="outline"
+            :disabled="
+              visibilityForm.processing || visibilityForm.visibility === project.visibility
+            "
+          >
+            {{ t.save_visibility }}
+          </Button>
+        </form>
         <Button v-if="tabs['policy-simulator']" as-child variant="outline" class="mt-5 w-full">
           <Link :href="tabs['policy-simulator'].href">
             <FlaskConical aria-hidden="true" />
@@ -358,6 +433,45 @@ function wait(seconds) {
           </p>
         </li>
       </ul>
+      <PageNotice
+        v-if="compositionModeSaved"
+        tone="success"
+        class="mt-4"
+        data-testid="composition-mode-saved"
+      >
+        {{
+          fill(t.composition_mode_saved, {
+            mode: t.composition_modes?.[compositionModeSaved] ?? compositionModeSaved,
+          })
+        }}
+      </PageNotice>
+      <form
+        v-if="mayChangeComposition"
+        class="mt-4 flex flex-wrap items-end gap-3"
+        data-testid="composition-mode-form"
+        @submit.prevent="saveCompositionMode"
+      >
+        <LabelledField
+          v-slot="{ field }"
+          :label="t.composition_mode"
+          :help="t.composition_mode_help"
+          :error="compositionForm.errors.merge_policy"
+          class="min-w-0 flex-[1_1_16rem]"
+        >
+          <NativeSelect v-bind="field" v-model="compositionForm.merge_policy" name="merge_policy">
+            <option v-for="mode in MODES" :key="mode" :value="mode">
+              {{ t.composition_modes?.[mode] ?? mode }}
+            </option>
+          </NativeSelect>
+        </LabelledField>
+        <Button
+          type="submit"
+          variant="outline"
+          :disabled="compositionForm.processing || compositionForm.merge_policy === compositionMode"
+        >
+          {{ t.save_composition_mode }}
+        </Button>
+      </form>
     </PagePanel>
 
     <PagePanel

@@ -28,6 +28,7 @@ use App\Builds\Toolchain\ToolchainPlan;
 use App\Composition\CompositionRefused;
 use App\Composition\CompositionRejection;
 use App\Composition\Navigation\NavFragment;
+use App\Composition\SelectorKind;
 use App\Composition\SinglePass\Composer;
 use App\Composition\SinglePass\SourceSlot;
 use App\Config\ConfigDiscovery;
@@ -55,6 +56,7 @@ use App\Search\SearchRanking;
 use App\Source\GitLogin;
 use App\Source\GitLogins;
 use App\Support\Uuid;
+use App\Versions\RefSync;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -175,6 +177,26 @@ final class BuildPipeline
     /** §8.4.6's scoped variables, resolved once per build. See {@see resolveBaseEnvironment()}. */
     private ?BuildEnvironment $baseEnvironment = null;
 
+    /**
+     * The `build.apt_packages` this build listed and DocUp did not install,
+     * so a failing build step can point back at them (RM-369).
+     *
+     * @var list<string>
+     */
+    private array $uninstalledPackages = [];
+
+    /**
+     * Why each source of the plan was built from the ref it was, one line
+     * per source, for the build log (RM-406).
+     *
+     * Kept beside the plan rather than inside it: the plan's sources are
+     * what {@see BuildPlan} digests, and a sentence explaining a ref would
+     * change every digest without changing a single input.
+     *
+     * @var list<string>
+     */
+    private array $plannedFrom = [];
+
     /** §8.5.19's cache. One object, because it is the only reader of `fragments`. */
     private readonly FragmentCache $fragments;
 
@@ -233,7 +255,7 @@ final class BuildPipeline
         // build should exist (§8.5.2).
         try {
             $plan = $slots === []
-                ? $this->resolvePlan($version, $source, $repository, $request)
+                ? $this->resolvePlan($version, $component, $source, $repository, $request)
                 : $this->resolveComposedPlan($version, $slots, $request);
         } catch (BuildFailure $failure) {
             $request->settle('failed', $failure->identifier());
@@ -362,6 +384,11 @@ final class BuildPipeline
          * needs.
          */
         $this->narrate('request '.$this->correlation->value());
+
+        // RM-406: which ref each source is built from, and why, before anything is fetched.
+        foreach ($this->plannedFrom as $line) {
+            $this->narrate($line);
+        }
 
         try {
             $this->stage($recorder, $steps, Stage::Admit, function () use ($build): void {
@@ -890,11 +917,11 @@ final class BuildPipeline
      *
      * @throws BuildFailure
      */
-    private function resolvePlan(ProjectVersion $version, ComponentSource $source, Repository $repository, BuildRequest $request): BuildPlan
+    private function resolvePlan(ProjectVersion $version, Component $component, ComponentSource $source, Repository $repository, BuildRequest $request): BuildPlan
     {
+        $this->plannedFrom = [];
         $login = $this->planningLogin($repository, $request);
-        $ref = $this->refFor($source, $repository, $login);
-        $sha = $this->refs->resolve($repository->clone_url, $ref, $login);
+        ['ref' => $ref, 'sha' => $sha] = $this->pin($version, $component, true, $repository, $login);
 
         return new BuildPlan(
             versionId: $version->id,
@@ -1630,11 +1657,13 @@ final class BuildPipeline
          * refusing the build outright would reject a great many repositories
          * that list packages they do not actually need.
          */
-        if ($config->aptPackages() !== []) {
+        $this->uninstalledPackages = $config->aptPackages();
+
+        if ($this->uninstalledPackages !== []) {
             $this->narrate(
                 'build.apt_packages is accepted but NOT installed: build images are pre-baked (§8.5.14) '
                 .'and run with no capabilities, so no package manager can run inside one. Listed: '
-                .implode(', ', $config->aptPackages()),
+                .implode(', ', $this->uninstalledPackages),
             );
         }
 
@@ -1649,6 +1678,28 @@ final class BuildPipeline
             htmlContext: HtmlContext::fromCloneUrl($repository->clone_url, $plan->sources[0]['ref']),
             semantics: ShellSemantics::fromStored($component?->shell_semantics),
         );
+
+        /*
+         * RM-369: `build.os` and `build.tools` are §8.4.2's Read the Docs
+         * keys, accepted so a repository that carries them still builds, and
+         * they choose nothing: the toolchain's pre-baked image does (§8.5.14).
+         * Said in the log, so an author who pinned `python: "3.12"` is not
+         * left to discover that it was not what ran.
+         */
+        $tools = $config->tools();
+
+        if ($config->os() !== null || $tools !== []) {
+            $listed = array_filter([
+                $config->os() !== null ? 'os '.$config->os() : null,
+                ...array_map(static fn (string $tool, string $version): string => $tool.' '.$version, array_keys($tools), $tools),
+            ]);
+
+            $this->narrate(
+                'build.os and build.tools are accepted for Read the Docs compatibility and do NOT choose what '
+                .'this build runs on: the '.$toolchain->preset->name.' toolchain\'s own image does (§8.5.14). Listed: '
+                .implode(', ', $listed),
+            );
+        }
 
         $this->narrate('toolchain: '.$toolchain->preset->name
             .($config->declaredToolchain() === null && ! $config->hasCommands()
@@ -2350,14 +2401,120 @@ final class BuildPipeline
         return $request->untrustedSource() ? null : $this->logins->for($repository);
     }
 
-    private function refFor(ComponentSource $source, Repository $repository, ?GitLogin $login): string
+    /**
+     * 🛑 §8.5.1, §8.6: the ref a source is built from, pinned to its commit.
+     *
+     * RM-406: this used to answer the repository's default branch for every
+     * version, so a version made from the tag `v1.0`, a `2.x` maintenance
+     * branch and the preview of a pull request all served `main`. The order
+     * below is the fix, and each step says in the build log why it won:
+     *
+     *  1. The mount's own selector, where it names something to build:
+     *     `pinned_commit` (§8.20.1's preview head), `pinned_ref` or
+     *     `track_branch` (§8.7.5). The other selectors choose among builds
+     *     that already exist, and say nothing about what to fetch.
+     *  2. The version's own ref, for its primary source: the branch or tag
+     *     {@see RefSync} made the version from.
+     *  3. For another repository's component, the same name when that
+     *     repository has it (a release tagged across repositories), and
+     *     otherwise
+     *  4. the repository's default branch, which is also what a version with
+     *     no ref of its own (`latest`) has always been built from.
+     *
+     * @return array{ref: string, sha: string}
+     *
+     * @throws BuildFailure when the ref cannot be resolved, or a pinned
+     *                      commit is not the one its ref now names
+     */
+    private function pin(ProjectVersion $version, Component $component, bool $primary, Repository $repository, ?GitLogin $login): array
     {
-        if (is_string($repository->default_branch) && $repository->default_branch !== '') {
-            return $repository->default_branch;
+        $mount = ComponentMount::query()
+            ->where('project_version_id', $version->id)
+            ->where('component_id', $component->id)
+            ->first();
+
+        // A mount-mode build of one component of several is that mount's, primary or not.
+        $primary = $mount instanceof ComponentMount ? $mount->is_primary === true : $primary;
+        $selector = $mount instanceof ComponentMount ? SelectorKind::tryFrom($mount->selector_kind) : null;
+        $value = $mount instanceof ComponentMount && is_string($mount->selector_value) && $mount->selector_value !== ''
+            ? $mount->selector_value
+            : null;
+        $own = is_string($version->ref_name) && $version->ref_name !== '' ? $version->ref_name : null;
+
+        if ($selector === SelectorKind::PinnedCommit && $value !== null) {
+            return $this->pinCommit($component, $repository, $own, strtolower($value), $login);
         }
 
-        return $this->refs->defaultBranch($repository->clone_url, $login)
-            ?? throw BuildFailure::of(FailureClass::Source, 'no_default_branch', Stage::Plan);
+        if (($selector === SelectorKind::PinnedRef || $selector === SelectorKind::TrackBranch) && $value !== null) {
+            return $this->pinned($component, $repository, $value, 'the mount\'s '.$selector->value, $login);
+        }
+
+        if ($own !== null && $primary) {
+            return $this->pinned($component, $repository, $own, 'the version\'s own '.($version->ref_kind ?? 'ref'), $login);
+        }
+
+        if ($own !== null && $this->refs->has($repository->clone_url, $own, $login)) {
+            return $this->pinned($component, $repository, $own, 'the version\'s ref, which this repository also has', $login);
+        }
+
+        $default = is_string($repository->default_branch) && $repository->default_branch !== ''
+            ? $repository->default_branch
+            : $this->refs->defaultBranch($repository->clone_url, $login)
+                ?? throw BuildFailure::of(FailureClass::Source, 'no_default_branch', Stage::Plan);
+
+        return $this->pinned(
+            $component,
+            $repository,
+            $default,
+            $own === null ? 'the repository\'s default branch' : 'the repository\'s default branch, as it has no '.$own,
+            $login,
+        );
+    }
+
+    /**
+     * A ref, resolved, with the line that says why it was chosen.
+     *
+     * @return array{ref: string, sha: string}
+     *
+     * @throws BuildFailure
+     */
+    private function pinned(Component $component, Repository $repository, string $ref, string $why, ?GitLogin $login): array
+    {
+        $sha = $this->refs->resolve($repository->clone_url, $ref, $login);
+        $this->plannedFrom[] = sprintf('source: %s at %s (%s), commit %s', $component->key, $ref, $why, $sha);
+
+        return ['ref' => $ref, 'sha' => $sha];
+    }
+
+    /**
+     * 🛑 §8.20.1's preview: the pull request's head commit, and only that.
+     *
+     * The fetch clones by ref name, so the commit is reached through the
+     * version's ref, the head branch, and the commit that branch names now
+     * must be the one the preview was pinned to. When it is not, the build
+     * stops rather than building whatever the name means here, for the
+     * reason {@see SelectorKind::PinnedCommit} gives: a fork's branch
+     * called `develop` resolved in the base repository is the base's own
+     * `develop`, which the contributor never wrote. A head that has simply
+     * moved on is followed by the next push's own build.
+     *
+     * @return array{ref: string, sha: string}
+     *
+     * @throws BuildFailure
+     */
+    private function pinCommit(Component $component, Repository $repository, ?string $ref, string $commit, ?GitLogin $login): array
+    {
+        if ($ref === null) {
+            throw BuildFailure::of(FailureClass::Source, 'pinned_commit_without_ref', Stage::Plan);
+        }
+
+        $pinned = $this->pinned($component, $repository, $ref, 'the pull request\'s head, pinned at '.$commit, $login);
+
+        if (! str_starts_with($pinned['sha'], $commit)) {
+            throw BuildFailure::of(FailureClass::Source, 'pinned_commit_not_at_ref', Stage::Plan);
+        }
+
+        return $pinned;
     }
 
     /**
@@ -2451,16 +2608,17 @@ final class BuildPipeline
     private function resolveComposedPlan(ProjectVersion $version, array $slots, BuildRequest $request): BuildPlan
     {
         $sources = [];
+        $this->plannedFrom = [];
 
         foreach ($slots as $slot) {
             $login = $this->planningLogin($slot->repository, $request);
-            $ref = $this->refFor($slot->source, $slot->repository, $login);
+            ['ref' => $ref, 'sha' => $sha] = $this->pin($version, $slot->component, $slot->isPrimary, $slot->repository, $login);
 
             $sources[] = [
                 'source_id' => $slot->source->id,
                 'repository_id' => $slot->repository->id,
                 'ref' => $ref,
-                'commit_sha' => $this->refs->resolve($slot->repository->clone_url, $ref, $login),
+                'commit_sha' => $sha,
                 'source_path' => $slot->source->source_path,
             ];
         }
@@ -2510,6 +2668,15 @@ final class BuildPipeline
         } catch (BuildFailure $failure) {
             $recorder->fail($step, $failure);
             $this->narrate($stage->value.': '.$failure->identifier().' — '.$failure->userMessage());
+
+            // RM-369: the failure an uninstalled system package causes is
+            // the generator's, minutes after the line that said so.
+            if ($stage === Stage::Build && $this->uninstalledPackages !== []) {
+                $this->narrate(
+                    'build: this build listed build.apt_packages ('.implode(', ', $this->uninstalledPackages)
+                    .'), which DocUp does not install. If the build needs one of them, that may be why it failed.',
+                );
+            }
 
             throw $failure;
         } catch (\Throwable $unexpected) {

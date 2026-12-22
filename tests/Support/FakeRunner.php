@@ -26,7 +26,7 @@ final class FakeRunner
     private readonly string $directory;
 
     /**
-     * @var array{commit_sha: string, files: list<string>, pages: array<string, string>, export: string, build_exit: int}
+     * @var array{commit_sha: string, files: list<string>, pages: array<string, string>, export: string, build_exit: int, config?: array{string, string}}
      */
     private array $scenario;
 
@@ -67,6 +67,24 @@ final class FakeRunner
      *
      * @param  'tar'|'empty'|'missing'  $how
      */
+    /** The checkout carries this configuration file, as the real fetch reports it (§8.4.1). */
+    public function configures(string $filename, string $contents): self
+    {
+        $this->scenario['config'] = [$filename, $contents];
+        $this->write();
+
+        return $this;
+    }
+
+    /** The build step exits with this code. */
+    public function buildExits(int $code): self
+    {
+        $this->scenario['build_exit'] = $code;
+        $this->write();
+
+        return $this;
+    }
+
     public function exports(string $how): self
     {
         $this->scenario['export'] = $how;
