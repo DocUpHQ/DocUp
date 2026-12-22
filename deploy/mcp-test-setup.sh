@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.."
 DIR=deploy/mcp-tls
 mkdir -p "$DIR"
 
-if [ -f "$DIR/ca.crt" ] && [ -f "$DIR/edge.key" ] \
+if [[ -f "$DIR/ca.crt" ]] && [[ -f "$DIR/edge.key" ]] \
   && openssl x509 -in "$DIR/edge.crt" -noout -checkend 86400 >/dev/null 2>&1; then
   echo 'mcp-setup: the certificate is present and valid'
   exit 0
