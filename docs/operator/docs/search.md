@@ -63,7 +63,7 @@ searches, and every real search is filtered, because DocUp applies access rules
 on the server.
 
 At 500,000 sections, the answer depends on the word. On a GitHub-hosted runner,
-95% of searches of one 10,000-section project finished within:
+95% of searches of one project of 10,000 sections finished within:
 
 | The word appears in | Time |
 |---|--:|
@@ -77,12 +77,32 @@ Meilisearch has not been measured at this size.
 
 MySQL cannot combine a full-text index with any other index, so it reads either
 every section that holds the word, or every section the reader can search.
-DocUp chooses the second when the reader's search covers 10,000 sections or
+DocUp chooses the second when the reader's search covers 20,000 sections or
 fewer, which is the usual search of one project. A wider search, such as one
 across every project a reader can see, reads every section that holds the word,
 however few results it asks for.
 
 `docup:doctor` warns when an installation crosses the threshold.
+
+### Give MySQL enough memory
+
+MySQL searches quickly while its tables and search index fit in memory. Once
+they do not, it reads the disk for each search. In a test with 500,000 short
+sections, a search that took 0.1 s from memory took up to 3 s from disk.
+
+`DB_BUFFER_POOL_SIZE` in `.env` sets how much memory MySQL may use for this. It
+ships as `512M`, which suits up to about 100,000 sections. For 500,000 short
+sections, the tables and index came to about 1.2 GB, so use `2G`. Longer
+sections need more.
+
+To change it, check that the server has that much memory to spare, edit
+`.env`, then recreate the database container:
+
+```bash
+docker compose up -d db
+```
+
+DocUp is unavailable while MySQL restarts, usually for less than a minute.
 
 ### Switch to Meilisearch
 
