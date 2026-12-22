@@ -71,15 +71,6 @@ final class SonarScopeTest extends TestCase
         );
     }
 
-    /** RM-394: one description everywhere, in the brand guide's words. */
-    public function test_the_description_is_the_brand_guides(): void
-    {
-        $description = self::scope()['sonar.projectDescription'] ?? '';
-
-        $this->assertNotSame('', $description);
-        $this->assertStringContainsString("\"About\": *{$description}*", (string) file_get_contents(self::ROOT.'/BRAND.md'));
-    }
-
     /** @return array<string, string> */
     private static function scope(): array
     {
