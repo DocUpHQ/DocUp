@@ -7,10 +7,10 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Projects;
 
-use App\Builds\ManualBuilds;
 use App\Artifacts\IngestCaps;
 use App\Auth\AccessLevel;
 use App\Auth\Capability;
+use App\Builds\ManualBuilds;
 use App\Composition\HeldChanges;
 use App\Http\Controllers\Projects\Concerns\ResolvesProjectSubjects;
 use App\Http\Middleware\ResolveOrganisation;
