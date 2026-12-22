@@ -14,7 +14,7 @@ use App\OAuth\AssertionReplays;
  * against the binding whose provider signed it.
  *
  * MCP's `enterprise-managed-authorization` extension, revision 2026-07-28,
- * and draft-ietf-oauth-identity-assertion-authz-grant-04 §4.4.1.
+ * and draft-ietf-oauth-identity-assertion-authz-grant-04, called draft-04 here (draft-04 §4.4.1).
  *
  * Unlike an id_token, an ID-JAG is not addressed to DocUp's client at the
  * provider. Any application the provider serves may ask it for one, so who may
@@ -25,7 +25,7 @@ use App\OAuth\AssertionReplays;
  */
 final readonly class IdentityAssertionVerifier
 {
-    /** The header `typ` draft §3.1 requires, so no other token the provider signs can stand in for one. */
+    /** The header `typ` draft-04 §3.1 requires, so no other token the provider signs can stand in for one. */
     public const string TYPE = 'oauth-id-jag+jwt';
 
     /** §8.12.18's skew for an assertion: at most 120 seconds. */
@@ -70,7 +70,7 @@ final readonly class IdentityAssertionVerifier
             throw OidcRefused::of(OidcRejection::IssuerMismatch, 'the assertion names another issuer');
         }
 
-        // 🛑 Draft §4.4.1: exactly one audience. A second would be a server that could replay it here.
+        // 🛑 draft-04 §4.4.1: exactly one audience. A second would be a server that could replay it here.
         if (! self::is(self::only($claims['aud'] ?? null), $audience)) {
             throw OidcRefused::of(OidcRejection::AudienceMismatch, 'the assertion is not for this authorization server alone');
         }
@@ -90,7 +90,7 @@ final readonly class IdentityAssertionVerifier
         }
 
         /*
-         * 🛑 Draft §6.3: at an issuer with several tenants a `sub` is unique
+         * 🛑 draft-04 §6.3: at an issuer with several tenants a `sub` is unique
          * only beside its `tenant`, and every tenant's administrator can have
          * assertions issued. A binding names an issuer and no tenant, so
          * accepting one would let another company's people in.
@@ -99,7 +99,7 @@ final readonly class IdentityAssertionVerifier
             throw OidcRefused::of(OidcRejection::TenantUnsupported, 'the issuer serves several tenants');
         }
 
-        // Draft §9.8.1.2.2: bound to a key the client must prove it holds, which DocUp cannot ask for.
+        // draft-04 §9.8.1.2.2: bound to a key the client must prove it holds, which DocUp cannot ask for.
         if (array_key_exists('cnf', $claims)) {
             throw OidcRefused::of(OidcRejection::ProofRequired, 'the assertion requires proof of possession');
         }

@@ -337,7 +337,7 @@ final class IdJagGrantTest extends TestCase
         $this->present($this->assertion())->assertStatus(401)->assertJsonPath('error', 'invalid_client');
     }
 
-    /** 🛑 Draft §9.1: a confidential client must prove it is itself, whatever its assertion says. */
+    /** 🛑 draft-04 §9.1: a confidential client must prove it is itself, whatever its assertion says. */
     public function test_a_confidential_client_must_authenticate(): void
     {
         $client = app(RegisteredClients::class)->create($this->organisation, 'Build bot', [self::REDIRECT], true, null);

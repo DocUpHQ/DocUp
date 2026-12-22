@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
  * 🛑 §8.24.12's "a single-use `jti`": the sole reader and writer of
  * `id_jag_replays`.
  *
- * Stricter than the draft, whose §4.4.3 lets a client present an assertion
+ * Stricter than draft-04 §4.4.3, which lets a client present an assertion
  * again until it expires. An assertion passes through the client and is worth
  * a token to whoever holds it, so here it is worth one.
  */

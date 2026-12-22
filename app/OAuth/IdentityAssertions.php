@@ -33,7 +33,7 @@ final readonly class IdentityAssertions
     /** RFC 7523's grant, which the assertion is presented under. */
     public const string GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
 
-    /** How the server's metadata says it accepts an ID-JAG (draft §7.2). */
+    /** How the server's metadata says it accepts an ID-JAG (draft-04 §7.2). */
     public const string PROFILE = 'urn:ietf:params:oauth:grant-profile:id-jag';
 
     /**
