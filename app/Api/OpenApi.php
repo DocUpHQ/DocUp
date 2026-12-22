@@ -58,6 +58,8 @@ final class OpenApi
         // RM-373: ending sessions creates nothing, so 200 and not 201.
         'api.v3.projects.reader-sessions.revoke' => 200,
         'api.v3.reader-identities.sessions.revoke' => 200,
+        // RM-366: deciding a held change creates nothing, so 200 and not 201.
+        'api.v3.versions.held-change' => 200,
         'api.v3.webhook-endpoints.rotate' => 200,
         'api.v3.webhook-endpoints.deliveries.replay' => 200,
         'api.v3.collections.projects.store' => 201,

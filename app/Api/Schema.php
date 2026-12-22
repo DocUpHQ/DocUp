@@ -265,6 +265,11 @@ final class Schema
         'readerSessionsRevoked' => [
             'sessions_revoked' => 'integer',
         ],
+        // RM-366: §8.8.7's held change, decided; `published` says whether it is served now.
+        'heldChangeDecision' => [
+            'decision' => 'string',
+            'published' => 'boolean',
+        ],
         'versionManifest' => [
             'id' => 'string',
             'project_version_id' => 'string',
@@ -751,6 +756,7 @@ final class Schema
         'api.v3.versions.destroy' => '-',
         'api.v3.projects.reader-sessions.revoke' => 'readerSessionsRevoked',
         'api.v3.reader-identities.sessions.revoke' => 'readerSessionsRevoked',
+        'api.v3.versions.held-change' => 'heldChangeDecision',
         'api.v3.versions.index' => 'version[]',
         'api.v3.versions.manifests.index' => 'versionManifest[]',
         'api.v3.versions.manifests.show' => 'versionManifest',

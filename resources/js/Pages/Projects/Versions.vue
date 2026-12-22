@@ -38,6 +38,7 @@ import {
 } from '@lucide/vue'
 import { computed, nextTick, ref } from 'vue'
 import CodedText from '@/Components/CodedText.vue'
+import ConfirmButton from '@/Components/ConfirmButton.vue'
 import ExternalLink from '@/Components/ExternalLink.vue'
 import FormField from '@/Components/FormField.vue'
 import LabelledField from '@/Components/LabelledField.vue'
@@ -244,6 +245,17 @@ function setListed(version, listed) {
   act('patch', `${base.value}/${version.uuid}`, { listed })
 }
 
+// §8.8.7's held changes (RM-366): a `manual` version's change waits for somebody to decide it.
+const held = computed(() => props.versions.filter((version) => version.held))
+
+function approveHeld(version) {
+  act('post', `${base.value}/${version.uuid}/held-change/approve`)
+}
+
+function rejectHeld(version) {
+  act('post', `${base.value}/${version.uuid}/held-change/reject`)
+}
+
 function destroy() {
   asking.value = false
 
@@ -269,6 +281,43 @@ function destroy() {
       {{ refusal }}
     </PageNotice>
     <PageNotice v-if="!mayAnything" role="note">{{ t.no_changes }}</PageNotice>
+
+    <PagePanel
+      v-if="held.length"
+      :title="t.held_title"
+      :intro="t.held_intro"
+      data-testid="held-changes"
+    >
+      <ul class="flex flex-col gap-3">
+        <li
+          v-for="version in held"
+          :key="version.uuid"
+          class="border-warning/50 bg-warning-subtle flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-sm"
+          :data-held="version.slug"
+        >
+          <span class="min-w-0 break-words">
+            {{ fill(t.held_row, { version: version.slug }) }}
+          </span>
+          <span class="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              :data-held-approve="version.slug"
+              @click="approveHeld(version)"
+            >
+              {{ t.held_approve }}
+            </Button>
+            <ConfirmButton
+              :label="t.held_reject"
+              :question="fill(t.held_reject_question, { version: version.slug })"
+              :cancel="t.cancel"
+              :data-held-reject="version.slug"
+              @confirm="rejectHeld(version)"
+            />
+          </span>
+        </li>
+      </ul>
+    </PagePanel>
 
     <PagePanel :title="t.list" flush>
       <p v-if="versions.length === 0" class="text-muted-foreground p-5">{{ t.empty }}</p>

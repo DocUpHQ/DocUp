@@ -38,6 +38,7 @@ use App\Http\Controllers\Api\DomainController;
 use App\Http\Controllers\Api\DomainMountController;
 use App\Http\Controllers\Api\DomainProofController;
 use App\Http\Controllers\Api\HeaderPolicyController;
+use App\Http\Controllers\Api\HeldChangeController;
 use App\Http\Controllers\Api\HostedOwnerController;
 use App\Http\Controllers\Api\HostedRepositoryController;
 use App\Http\Controllers\Api\InvitationController;
@@ -149,6 +150,16 @@ Route::prefix('api/v3')
             Route::post('uploads', [VersionUploadController::class, 'store'])
                 ->middleware('token.can:project.version.publish')
                 ->name('api.v3.versions.uploads.store');
+
+            /*
+             * §8.8.7's held change (RM-366): a `manual` version's change is
+             * published only when somebody approves it. The capability that
+             * uploaded it decides it.
+             */
+            Route::post('held-change/{decision}', HeldChangeController::class)
+                ->whereIn('decision', ['approve', 'reject'])
+                ->middleware('token.can:project.version.publish')
+                ->name('api.v3.versions.held-change');
 
             Route::post('rollback', VersionRollbackController::class)
                 ->middleware('token.can:project.version.rollback')

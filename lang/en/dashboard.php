@@ -1136,7 +1136,18 @@ return [
         'upload_unreadable' => 'The file could not be read. Choose it again.',
         'upload_published' => 'The build was uploaded and published to “:version”.',
         'upload_stored' => 'The build was uploaded and stored, but a newer build was published first, so “:version” was left as it is.',
-        'upload_awaiting_approval' => 'The build was uploaded and is waiting for approval before it is published to “:version”.',
+        'upload_awaiting_approval' => 'The build was uploaded and is waiting for approval before it is published to “:version”. Approve it under “Waiting for approval”.',
+        // RM-366: §8.8.7's held change, decided on this page.
+        'held_title' => 'Waiting for approval',
+        'held_intro' => 'A release keeps serving what it serves until somebody approves a change to it.',
+        'held_row' => '“:version” has a change waiting for approval.',
+        'held_approve' => 'Approve and publish',
+        'held_reject' => 'Reject',
+        'held_reject_question' => 'Reject the change waiting on “:version”? It is not published, and the version keeps serving what it serves now.',
+        'held_approved' => 'The change was approved, and “:version” now serves it.',
+        'held_approved_later' => 'The change was approved. “:version” publishes it with its next build.',
+        'held_rejected' => 'The change waiting on “:version” was rejected. The version still serves what it served.',
+        'held_missing' => 'Nothing is waiting for approval on “:version” any more.',
     ],
 
     /*

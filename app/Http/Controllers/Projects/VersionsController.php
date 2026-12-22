@@ -10,6 +10,7 @@ namespace App\Http\Controllers\Projects;
 use App\Artifacts\IngestCaps;
 use App\Auth\AccessLevel;
 use App\Auth\Capability;
+use App\Composition\HeldChanges;
 use App\Http\Controllers\Projects\Concerns\ResolvesProjectSubjects;
 use App\Http\Middleware\ResolveOrganisation;
 use App\Models\Project;
@@ -49,11 +50,13 @@ final class VersionsController
      * @param  VersionOperations  $versions  the API's own version operations
      * @param  VersionOrder  $order  §8.6.12's order, so the list reads as the reader's switcher does
      * @param  ProjectAddresses  $addresses  where each version is read
+     * @param  HeldChanges  $held  §8.8.7's changes waiting for approval (RM-366)
      */
     public function __construct(
         private readonly VersionOperations $versions,
         private readonly VersionOrder $order,
         private readonly ProjectAddresses $addresses,
+        private readonly HeldChanges $held,
     ) {}
 
     /**
@@ -70,6 +73,7 @@ final class VersionsController
         $actor = $this->authorised($request, $project, Capability::ProjectView);
 
         $addresses = $this->addresses->of($project);
+        $mayPublish = $actor->can(Capability::ProjectVersionPublish->value, $project) === true;
 
         $versions = $this->order->forDashboard(
             $project,
@@ -95,6 +99,12 @@ final class VersionsController
                 // removed by the repository, so the page says which these are.
                 'follows' => $version->ref_name,
                 'url' => $version->published ? $this->addresses->ofVersion($project, $version, $addresses) : null,
+                /*
+                 * §8.8.7's held change (RM-366): when one is waiting, how many
+                 * mounts it changes and since when, so the page can offer the
+                 * decision. Only to somebody who may make it.
+                 */
+                'held' => $mayPublish ? $this->heldOn($version) : null,
             ], $versions),
 
             // What the page offers. Each action's own route still checks.
@@ -199,5 +209,26 @@ final class VersionsController
         $this->versions->delete($resolved, $actor->id);
 
         return back()->with('status', (string) __('dashboard.versions.deleted', ['version' => $slug]));
+    }
+
+    /**
+     * The change waiting for approval on a version, as the page shows it, or null.
+     *
+     * @return array{mounts_changed: int, since: string|null}|null
+     */
+    private function heldOn(ProjectVersion $version): ?array
+    {
+        $event = $this->held->waiting($version);
+
+        if ($event === null) {
+            return null;
+        }
+
+        $mounts = $event->changes_json['mounts'] ?? [];
+
+        return [
+            'mounts_changed' => is_array($mounts) ? count($mounts) : 0,
+            'since' => $event->created_at?->toIso8601String(),
+        ];
     }
 }

@@ -67,6 +67,7 @@ use App\Http\Controllers\Projects\ThemeAssetUploadController;
 use App\Http\Controllers\Projects\ThemeController;
 use App\Http\Controllers\Projects\ThemePublicationController;
 use App\Http\Controllers\Projects\VersionDefaultController;
+use App\Http\Controllers\Projects\VersionHeldChangeController;
 use App\Http\Controllers\Projects\VersionsController;
 use App\Http\Controllers\Projects\VersionUploadController;
 use App\Http\Controllers\Projects\VersionVisibilityController;
@@ -539,6 +540,12 @@ Route::middleware(['auth', 'tenant'])
         Route::post('projects/{project}/versions/{version}/uploads', VersionUploadController::class)
             ->middleware('stepup:'.Capability::ProjectVersionPublish->value)
             ->name('projects.versions.uploads.store');
+
+        // §8.8.7's held change (RM-366), decided by whoever may publish.
+        Route::post('projects/{project}/versions/{version}/held-change/{decision}', VersionHeldChangeController::class)
+            ->whereIn('decision', ['approve', 'reject'])
+            ->middleware('stepup:'.Capability::ProjectVersionPublish->value)
+            ->name('projects.versions.held-change');
 
         // §8.5.21, §8.5.23: every build, and each build's log. Reading only.
         Route::get('projects/{project}/builds', [BuildsController::class, 'index'])->name('projects.builds.index');
