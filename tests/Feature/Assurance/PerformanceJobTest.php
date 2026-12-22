@@ -369,7 +369,7 @@ final class PerformanceJobTest extends TestCase
             'permission' => ['samples' => 200, 'p50' => 0.0002, 'p95' => 0.0003, 'p99' => 0.0004, 'max' => 0.0006, 'budget' => 0.005, 'gated' => 'p99'],
             'mcp_token' => ['samples' => 200, 'p50' => 0.0009, 'p95' => 0.0011, 'p99' => 0.0014, 'max' => 0.002, 'budget' => 0.003],
             'mcp_fetch' => ['samples' => 200, 'p50' => 0.020, 'p95' => 0.026, 'p99' => 0.035, 'max' => 0.054, 'budget' => 0.050],
-            'mcp_search: rare term' => ['samples' => 100, 'p50' => 0.067, 'p95' => 0.093, 'p99' => 0.101, 'max' => 0.104, 'budget' => 0.220],
+            'mcp_search: rare term' => ['samples' => 100, 'p50' => 0.067, 'p95' => 0.093, 'p99' => 0.101, 'max' => 0.104, 'budget' => 0.500],
             'mcp_search_common: corpus-wide term' => ['samples' => 30, 'p50' => 2.175, 'p95' => 2.511, 'p99' => 2.559, 'max' => 2.559, 'budget' => 5.020],
         ];
     }

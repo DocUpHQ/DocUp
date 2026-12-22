@@ -23,13 +23,13 @@ use Illuminate\Support\Facades\DB;
  * agents would not share. Each call goes through the HTTP kernel: routing,
  * the token check, the limiter, the tool, the usage counters and the JSON.
  *
- * 🛑 **The pace is DocUp's own limiter's.** Fifty people using one AI
- * application may make 1,200 calls a minute between them
- * (`LimiterName::McpClient`), which is one call each every 2.5 seconds. So
- * each client calls every three seconds on average, at random within that,
- * which is as hard as fifty people can press without being refused. A test
- * with no pause at all would time a queue the limiter never lets form, and
- * one paced by a guess would mean whatever the guess did.
+ * 🛑 **The pace is part of the budget** (§9.2, as amended for RM-365, the
+ * maintainer's decision): one call each every ten seconds on average, at
+ * random around that, which is 300 a minute. An assistant answers its reader
+ * between searches. It is not the hardest load DocUp admits: the limiter
+ * lets one application make 1,200 a minute (`LimiterName::McpClient`), and
+ * at 1,000 four virtual processors are full and searches queue for seconds.
+ * Changing the figure changes what the budget says, so it is not an option.
  *
  * 🛑 Every answer is checked, and one wrong answer voids the row: a refusal
  * and an empty result are both fast.
@@ -42,7 +42,7 @@ final readonly class AgentLoad
     public const int CLIENTS = 50;
 
     /** Seconds between one client's calls, on average. */
-    public const float PACE = 3.0;
+    public const float PACE = 10.0;
 
     /** How long one answer may take before the run is abandoned. */
     private const int GIVE_UP_SECONDS = 60;

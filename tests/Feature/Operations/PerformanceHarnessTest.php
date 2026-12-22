@@ -169,7 +169,7 @@ final class PerformanceHarnessTest extends TestCase
                 'search_common' => 5.0,
                 'manifest' => 0.001,
                 'permission' => 0.005,
-                'mcp_search' => 0.220,
+                'mcp_search' => 0.500,
                 'mcp_search_common' => 5.020,
                 'mcp_fetch' => 0.050,
                 'mcp_token' => 0.003,
