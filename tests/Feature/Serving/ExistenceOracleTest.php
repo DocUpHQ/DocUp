@@ -24,6 +24,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
@@ -75,6 +76,8 @@ final class ExistenceOracleTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        Storage::fake('artifacts');
 
         // The routing snapshot is memoised per epoch; a stale one from another
         // test would answer for the wrong fixture.
