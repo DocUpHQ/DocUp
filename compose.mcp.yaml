@@ -1,0 +1,71 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# The MCP conformance job's stack (SPEC 8.24.19): the application, a TLS front,
+# and the official MCP TypeScript client. For tests only; no installation uses
+# this file.
+#
+#   bash deploy/verify-mcp.sh
+#
+# 🛑 Why the network has a public address range. The client identifies itself
+# by a document DocUp fetches (SPEC 8.24.11), and that fetch refuses every
+# private, reserved and documentation address, including ones an operator has
+# allowed for their own services. A rig that switched the refusal off would test
+# a server nobody runs. So the rig gives the document's host an address DocUp
+# accepts. The network is `internal`, so nothing on it is routed anywhere: the
+# range exists only between these containers, and no packet reaches whoever
+# holds it on the internet.
+
+services:
+  app:
+    environment:
+      DB_DATABASE: docup_test
+      DOCUP_MCP_ENABLED: "true"
+      DOCUP_MCP_ANONYMOUS: "false"
+      # The TLS front's address, whose X-Forwarded-Proto is believed (SPEC 9.3.5).
+      DOCUP_TRUSTED_PROXIES: 11.77.0.10/32
+    networks:
+      app:
+      agents:
+
+  mcp-edge:
+    # The application's own image, as compose.source.yaml builds it.
+    image: docup-app:latest
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: source
+    entrypoint: [frankenphp, run, --config, /etc/mcp/Caddyfile, --adapter, caddyfile]
+    user: "0:0"
+    healthcheck:
+      disable: true
+    volumes:
+      - ./deploy/mcp:/etc/mcp:ro
+      - ./deploy/mcp-tls:/etc/mcp-tls:ro
+    networks:
+      agents:
+        ipv4_address: 11.77.0.10
+        aliases:
+          - docup.test
+          - agent.mcp-client.test
+
+  mcp-client:
+    # The digest deploy/Dockerfile.node pins (SPEC 9.3.6).
+    image: node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
+    profiles: [client]
+    working_dir: /app
+    # 🛑 Trusted by certificate, never by switching verification off.
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/mcp-tls/ca.crt
+    volumes:
+      - .:/app:ro
+      - ./deploy/mcp-tls/ca.crt:/etc/mcp-tls/ca.crt:ro
+    networks:
+      agents:
+
+networks:
+  agents:
+    internal: true
+    ipam:
+      config:
+        - subnet: 11.77.0.0/24
