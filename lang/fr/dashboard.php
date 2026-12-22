@@ -1134,6 +1134,11 @@ return [
         'held_approved_later' => 'Le changement a été approuvé. « :version » le publiera à sa prochaine construction.',
         'held_rejected' => 'Le changement en attente sur « :version » a été refusé. La version sert toujours ce qu’elle servait.',
         'held_missing' => 'Plus rien n’attend d’approbation sur « :version ».',
+        'build_now' => 'Construire maintenant',
+        'build_now_label' => 'Construire :version maintenant',
+        'build_started' => 'Une construction de « :version » est en file d’attente. Constructions montre son avancement.',
+        'build_disabled' => 'La construction est désactivée sur cette installation : « :version » se publie par téléversement.',
+        'build_no_source' => 'Rien dans « :version » n’a de dépôt à partir duquel construire. Rattachez-en un à son composant d’abord.',
     ],
 
     /*

@@ -68,6 +68,7 @@ use App\Http\Controllers\Api\ThemeAssetController;
 use App\Http\Controllers\Api\ThemeRevisionController;
 use App\Http\Controllers\Api\ThemeRevisionPreviewController;
 use App\Http\Controllers\Api\ThemeRevisionPublicationController;
+use App\Http\Controllers\Api\VersionBuildController;
 use App\Http\Controllers\Api\VersionController;
 use App\Http\Controllers\Api\VersionManifestController;
 use App\Http\Controllers\Api\VersionPinController;
@@ -161,6 +162,14 @@ Route::prefix('api/v3')
                 ->whereIn('decision', ['approve', 'reject'])
                 ->middleware('token.can:project.version.publish')
                 ->name('api.v3.versions.held-change');
+
+            /*
+             * RM-408: "Build now", for whoever may publish the version. §8.5.3's
+             * `api` trigger, which §8.5.17's governor never refuses.
+             */
+            Route::post('builds', VersionBuildController::class)
+                ->middleware('token.can:project.version.publish')
+                ->name('api.v3.versions.builds.store');
 
             Route::post('rollback', VersionRollbackController::class)
                 ->middleware('token.can:project.version.rollback')
