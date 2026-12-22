@@ -39,6 +39,14 @@ final class OpenApi
     public const string SPECIFICATION = '3.1.0';
 
     /**
+     * The operations that answer 503 when every place for a search is taken
+     * (RM-413, `App\Search\SearchPlaces`).
+     *
+     * @var list<string>
+     */
+    private const array MAY_BE_BUSY = ['api.v3.search'];
+
+    /**
      * Routes whose success status is not what the verb implies.
      *
      * 🛑 Derived first and **verified by the live walk**: `OpenApiTest` asserts
@@ -216,6 +224,17 @@ final class OpenApi
                 ],
                 'content' => $body,
             ],
+            'Busy' => [
+                'description' => 'Every place for a search was taken (`search.busy`). Nothing is '
+                    .'wrong with the request: repeat it after `Retry-After` seconds.',
+                'headers' => [
+                    'Retry-After' => [
+                        'description' => 'Seconds to wait before retrying.',
+                        'schema' => ['type' => 'integer'],
+                    ],
+                ],
+                'content' => $body,
+            ],
         ];
     }
 
@@ -345,6 +364,10 @@ final class OpenApi
         $responses['404'] = ['$ref' => '#/components/responses/NotFound'];
         $responses['422'] = ['$ref' => '#/components/responses/Refused'];
         $responses['429'] = ['$ref' => '#/components/responses/RateLimited'];
+
+        if (in_array($name, self::MAY_BE_BUSY, true)) {
+            $responses['503'] = ['$ref' => '#/components/responses/Busy'];
+        }
 
         return $responses;
     }

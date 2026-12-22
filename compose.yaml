@@ -102,6 +102,7 @@ x-app-environment: &app-environment
   # beside the services that make it so, and the two cannot disagree.
   DOCUP_BUILDS_ENABLED: "false"
   DOCUP_SEARCH_DRIVER: ${DOCUP_SEARCH_DRIVER:-mysql_fulltext}
+  DOCUP_SEARCH_CONCURRENCY: ${DOCUP_SEARCH_CONCURRENCY:-8}
   # Compiled templates, in memory and never in the `storage` volume. Laravel
   # recompiles one when its source is NEWER, and an upgraded image can be
   # older than what the previous one compiled, so a volume would go on serving

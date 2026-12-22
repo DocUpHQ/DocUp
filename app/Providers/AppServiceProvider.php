@@ -30,6 +30,7 @@ use App\Search\Engines\MeilisearchEngine;
 use App\Search\Engines\MysqlFulltextEngine;
 use App\Search\SearchDriver;
 use App\Search\SearchEngine;
+use App\Search\SearchPlaces;
 use App\Search\SearchTransport;
 use App\Session\SessionManager;
 use App\Support\Origins;
@@ -190,6 +191,11 @@ final class AppServiceProvider extends ServiceProvider
             SearchDriver::Meilisearch => $app->make(MeilisearchEngine::class),
             SearchDriver::MysqlFulltext => $app->make(MysqlFulltextEngine::class),
         });
+
+        // RM-413's limit on searches running at once. A binding rather than a
+        // singleton: it holds two integers, and a changed setting is then read
+        // wherever the container builds a `SearchQuery`.
+        $this->app->bind(SearchPlaces::class, static fn (): SearchPlaces => SearchPlaces::fromConfig());
     }
 
     /**

@@ -17,6 +17,8 @@ use App\Models\Organisation;
 use App\Models\User;
 use App\Search\Indexer;
 use App\Search\SearchContract;
+use App\Search\SearchPlaces;
+use App\Search\SearchRejection;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -252,6 +254,37 @@ final class SearchApiTest extends TestCase
     }
 
     // ----------------------------------------------------------- machinery
+
+    /** @return TestResponse<Response> */
+    /**
+     * 🛑 RM-413: with every place for a search taken, the API answers 503
+     * `search.busy` with `Retry-After`, never an empty list that says nothing
+     * matched. On a store of this test's own, because the tests' Valkey is
+     * shared by every test process.
+     */
+    public function test_a_search_with_every_place_taken_answers_503(): void
+    {
+        $this->publish('v1', 'openword');
+
+        config([
+            'cache.default' => 'array',
+            'docup.search.concurrency' => ['places' => 1, 'wait_ms' => 0],
+        ]);
+        $place = Cache::lock(SearchPlaces::LOCK_PREFIX.'0', SearchPlaces::HOLD_SECONDS);
+        $this->assertTrue($place->get());
+
+        $busy = $this->searchAs($this->token);
+
+        $busy->assertStatus(503);
+        $this->assertSame('search.busy', $busy->json('error'));
+        $this->assertSame(SearchRejection::Busy->reason(), $busy->json('message'));
+        $this->assertSame((string) SearchPlaces::RETRY_AFTER_SECONDS, $busy->headers->get('Retry-After'));
+        $this->assertStringContainsString('no-store', (string) $busy->headers->get('Cache-Control'));
+
+        $place->release();
+
+        $this->assertNotSame([], $this->searchAs($this->token)->assertOk()->json('results'), 'a freed place answers again');
+    }
 
     /** @return TestResponse<Response> */
     private function searchAs(string $token, string $query = 'openword'): TestResponse

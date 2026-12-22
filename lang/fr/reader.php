@@ -42,6 +42,7 @@ return [
         'search_prompt' => 'Saisissez votre recherche.',
         'search_not_configured' => 'La recherche n’est pas configurée pour ce projet.',
         'search_unavailable' => 'La recherche est indisponible.',
+        'search_busy' => 'La recherche est occupée. Réessayez dans un instant.',
         'search_one_result' => '1 résultat',
         'search_results' => ':count résultats',
         'version' => 'version',

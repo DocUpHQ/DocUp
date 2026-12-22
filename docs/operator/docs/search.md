@@ -84,6 +84,29 @@ however few results it asks for.
 
 `docup:doctor` warns when an installation crosses the threshold.
 
+### How many searches run at once
+
+While the default engine answers a search, MySQL holds every section the
+search matches in its memory: about 0.7 KB a section. A search for a word in
+nearly every section of 500,000 holds about 360 MB. Fifty such searches at once
+used 18 GB in a test, and on a smaller machine MySQL was stopped.
+
+So DocUp runs at most **8** searches at once on the default engine, across the
+whole installation. A search that finds no free place within two seconds gets
+an answer that search is busy:
+
+- The search box in the reader chrome says **Search is busy. Try again in a
+  moment.**
+- The search API answers `503` with `"error": "search.busy"` and a
+  `Retry-After` header.
+
+To change the number, set `DOCUP_SEARCH_CONCURRENCY` in `.env`, then restart
+DocUp. Allow for the largest search you expect: 8 searches of a word in every
+one of 500,000 sections hold about 2.9 GB, while 8 searches over 10,000
+sections hold about 56 MB. `0` turns the limit off.
+
+Meilisearch is a service with its own limits, and DocUp does not limit it.
+
 ### Switch to Meilisearch
 
 Set these in `.env`, with the address and master key of your Meilisearch
@@ -378,6 +401,11 @@ get a new allowance each time.
 
 Keep a large job under the limit, rather than retrying through it: each retry
 lengthens the wait.
+
+A `503` with `"error": "search.busy"` is different: the installation was
+running as many searches as it allows. Nothing is wrong with the request, and
+repeating it after `Retry-After` seconds works. See
+[How many searches run at once](#how-many-searches-run-at-once).
 
 ## Next steps
 

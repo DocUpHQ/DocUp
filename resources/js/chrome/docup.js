@@ -1189,6 +1189,20 @@ class SearchModal {
                 },
             )
 
+            /*
+             * RM-413: every place for a search was taken. Said as busy, not
+             * as "0 results", which would be false, and not as unavailable,
+             * because trying again in a moment will work.
+             */
+            if (response.status === 503) {
+                if (this.pending === term) {
+                    this.render([])
+                    this.status.textContent = t(this.payload, 'search_busy')
+                }
+
+                return
+            }
+
             const body = response.ok ? await response.json() : null
 
             /*
@@ -1881,6 +1895,7 @@ const STRINGS = {
     search_prompt: 'Type to search.',
     search_not_configured: 'Search is not configured for this project.',
     search_unavailable: 'Search is unavailable.',
+    search_busy: 'Search is busy. Try again in a moment.',
     search_one_result: '1 result',
     search_results: ':count results',
     version: 'version',

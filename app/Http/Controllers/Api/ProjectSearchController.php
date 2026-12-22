@@ -19,6 +19,10 @@ use App\Search\QueryParser;
 use App\Search\SearchContract;
 use App\Search\SearchQuery;
 use App\Search\SearchReach;
+use App\Search\SearchState;
+use App\Search\SearchRejection;
+use App\Search\SearchPlaces;
+use App\Search\SearchOutcome;
 use App\Serving\CachePolicy;
 use App\Serving\CanonicalLocations;
 use App\Serving\RoutingSnapshot;
@@ -120,18 +124,32 @@ final readonly class ProjectSearchController
         $query = $this->queryFrom($request);
         [$snapshot, $mount] = $this->locate($project);
 
-        $results = $mount instanceof SnapshotMount
+        $outcome = $mount instanceof SnapshotMount
             ? $this->organisations->withinOrganisation(
                 (string) $project->organisation_id,
-                fn (): array => $this->search->forMount(
+                fn (): SearchOutcome => $this->search->forMount(
                     $query,
                     $mount,
                     $this->readerFor($request),
                     $this->limitFrom($request),
                     $snapshot,
-                )->toPayload()['results'],
+                ),
             )
-            : [];
+            : null;
+
+        /*
+         * RM-413: every place for a search was taken. A 503 the client can
+         * retry, never an empty list that says nothing matched.
+         */
+        if ($outcome?->state === SearchState::Busy) {
+            return new JsonResponse(
+                ['error' => SearchRejection::Busy->value, 'message' => SearchRejection::Busy->reason()],
+                503,
+                [...CachePolicy::forSearch()->headers(), 'Retry-After' => (string) SearchPlaces::RETRY_AFTER_SECONDS],
+            );
+        }
+
+        $results = $outcome?->toPayload()['results'] ?? [];
 
         return $this->respond([
             'query' => $query,
