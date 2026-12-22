@@ -48,11 +48,12 @@ permission as uploading, and both are recorded in the audit log.
 From your pipeline, approve the held upload with:
 
 ```bash
-curl -s -X POST https://docs-admin.example.com/api/v3/projects/$PROJECT/versions/$VERSION/held-change/approve -H "Authorization: Bearer $DOCUP_TOKEN"
+DECISION=approve
+curl -s -X POST https://docs-admin.example.com/api/v3/projects/$PROJECT/versions/$VERSION/held-change/$DECISION -H "Authorization: Bearer $DOCUP_TOKEN"
 ```
 
-Use `held-change/reject` to reject it. Only the newest held upload is decided:
-an older one still waiting is rejected as superseded.
+Set `DECISION=reject` to reject it instead. Only the newest held upload is
+decided: an older one still waiting is rejected as superseded.
 
 ## Archive formats
 
