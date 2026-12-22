@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Docs;
 
+use App\Support\Origins;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -35,6 +36,32 @@ final class InstallSequenceTest extends TestCase
 
         $this->assertContains('docker compose exec app php artisan docup:install', $guide, 'the guide must prepare the installation with docup:install');
         $this->assertSame($readme, $guide);
+    }
+
+    /**
+     * RM-382: the example hostnames are ones DocUp starts with.
+     *
+     * Both documents put the previews under the documentation's own domain,
+     * which `Origins::assert()` refuses, so an operator who followed the
+     * example got containers that restart for ever.
+     */
+    #[Test]
+    public function the_example_hostnames_are_ones_docup_starts_with(): void
+    {
+        foreach (['README.md', 'docs/operator/docs/installing.md'] as $document) {
+            $text = (string) file_get_contents(base_path($document));
+            $this->assertSame(1, preg_match('/```dotenv\n(DOCUP_APP_HOST=.*?)```/s', $text, $block), "no hostnames in {$document}");
+            preg_match_all('/^(DOCUP_[A-Z_]+)=(.*)$/m', $block[1] ?? '', $pairs);
+            $hosts = array_combine($pairs[1], $pairs[2]);
+
+            $this->assertSame(['DOCUP_APP_HOST', 'DOCUP_DOCS_APEX', 'DOCUP_PREVIEW_APEX', 'DOCUP_ASSET_HOST'], array_keys($hosts), $document);
+            Origins::assert($hosts['DOCUP_APP_HOST'], $hosts['DOCUP_DOCS_APEX'], $hosts['DOCUP_PREVIEW_APEX'], false);
+            $this->assertFalse(Origins::shareRegistrableDomain($hosts['DOCUP_ASSET_HOST'], $hosts['DOCUP_APP_HOST']), $document);
+
+            // The preview hostname the text offers must be on a domain of its own as well.
+            $this->assertSame(1, preg_match('/such as\s+`(previews\.[a-z.]+)`/', $text, $offered), "no preview hostname offered in {$document}");
+            Origins::assert($hosts['DOCUP_APP_HOST'], $hosts['DOCUP_DOCS_APEX'], $offered[1] ?? '', false);
+        }
     }
 
     /** The guard: a sequence that differs, by one dropped command, fails. */

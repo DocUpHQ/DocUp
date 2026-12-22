@@ -37,10 +37,19 @@ final readonly class CertificateStore
     /** @param  EnvelopeCipher  $cipher  seals each private key at rest, and opens it to serve */
     public function __construct(private EnvelopeCipher $cipher) {}
 
-    /** The certificate a handshake for this hostname should present, if any. */
+    /**
+     * The certificate a handshake for this hostname should present, if any.
+     *
+     * A certificate held for the exact name comes first. A project's own
+     * address has none, because §8.10.10 has one wildcard cover them all, so
+     * it is answered with the wildcard the operator imported for its apex.
+     */
     public function activeFor(string $host): ?Certificate
     {
-        return Certificate::query()->where('active_host', $host)->first();
+        $exact = Certificate::query()->where('active_host', $host)->first();
+        $wildcard = $exact === null ? WildcardZones::wildcardFor($host) : null;
+
+        return $wildcard === null ? $exact : Certificate::query()->where('active_host', $wildcard)->first();
     }
 
     /**

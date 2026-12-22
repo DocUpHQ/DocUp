@@ -152,7 +152,7 @@ final class OperatorCommandsTest extends TestCase
     public function every_setting_the_guides_name_is_read(): void
     {
         // Names the reader's own shell or proxy holds, and DocUp never sees.
-        $theirs = ['DOCUP_TOKEN', 'DOCUP_ASSERTION_SECRET'];
+        $theirs = ['DOCUP_TOKEN', 'DOCUP_URL', 'DOCUP_ASSERTION_SECRET'];
         $read = $this->read('.env.example').$this->read('compose.yaml').$this->read('deploy/Dockerfile').$this->read('app/Config/HtmlContext.php');
 
         // The last group sets the variables a build is given, which the author guide names.
@@ -256,12 +256,13 @@ final class OperatorCommandsTest extends TestCase
         return null;
     }
 
-    /** @return array<string, string> the README and every page of both guides, by path */
+    /** @return array<string, string> the README, every page of both guides, and what AI agents are given (§8.25), by path */
     private function guides(): array
     {
         $pages = [];
+        $agents = [base_path('AGENTS.md'), ...glob(base_path('agents/*.md')) ?: [], ...glob(base_path('skills/{,*/,*/references/}*.md'), GLOB_BRACE) ?: []];
 
-        foreach ([base_path('README.md'), ...glob(base_path('docs/*/docs/*.md')) ?: []] as $file) {
+        foreach ([base_path('README.md'), ...glob(base_path('docs/*/docs/*.md')) ?: [], ...$agents] as $file) {
             $pages[substr($file, strlen(base_path()) + 1)] = (string) file_get_contents($file);
         }
 
@@ -270,13 +271,15 @@ final class OperatorCommandsTest extends TestCase
 
     /**
      * An API path as a pattern-free shape: every parameter, whether a guide
-     * writes `{project}`, `<id>` or `$PROJECT`, becomes `{}`.
+     * writes `{project}`, `<id>` or `$PROJECT`, becomes `{}`. So does the
+     * example project and version the agent pages spell out, which are there
+     * so that a command runs as it is written.
      */
     private function shape(string $path): string
     {
         $path = (string) preg_replace('/\?.*$/', '', $path);
 
-        return rtrim((string) preg_replace('#/(?:\{[^/]*\}|<[^/]*>|\$[A-Z_]+)#', '/{}', $path), '/');
+        return rtrim((string) preg_replace('#/(?:\{[^/]*\}|<[^/]*>|\$[A-Z_]+|handbook(?=/|$)|latest(?=/|$))#', '/{}', $path), '/');
     }
 
     /** @return list<string> the lines inside fenced code blocks */

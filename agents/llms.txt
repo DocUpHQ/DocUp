@@ -1,0 +1,25 @@
+# DocUp
+
+> DocUp is a self-hosted documentation portal. It serves many versions of many documentation sites, with access control, search and custom domains. It takes sites built by MkDocs, Sphinx, Docusaurus, Antora, mdBook, VitePress, Astro Starlight or any other generator, and can build them from git repositories. It is Apache-2.0, with no paid tier, and runs with Docker Compose on one x86-64 Linux host.
+
+These pages are written for AI agents: exact commands, the result to expect from each, and what to do when it differs. To install DocUp for somebody, read "Install DocUp" first. It says what to ask them, once, before you start.
+
+DocUp needs two hostnames on two different registrable domains, one for the dashboard and one for the documentation. It does not start without them. A trial on one machine uses `.localhost` names and needs no domain.
+
+## Run DocUp
+
+- [Install DocUp](https://docup.co.uk/agents/install.md): from a bare server, or this machine, to a working installation
+- [Hostnames and HTTPS](https://docup.co.uk/agents/dns-and-tls.md): DNS records, certificates, and a proxy or tunnel in front
+- [Publish documentation](https://docup.co.uk/agents/publish.md): create a project and upload a built site through the API, by hand or from CI
+- [Operate DocUp](https://docup.co.uk/agents/operate.md): settings, mail, people, backups, upgrades, building from repositories
+- [Troubleshoot DocUp](https://docup.co.uk/agents/troubleshoot.md): symptom, cause and fix
+
+## Write documentation
+
+- [Skills for writing documentation](https://docup.co.uk/skills/README.md): one for writing well, one for each toolchain, one for OpenAPI references and one for publishing with DocUp. How to install them in Claude Code, Codex, Gemini CLI and others
+
+## Reference
+
+- [Source code](https://github.com/DocUpHQ/DocUp): `AGENTS.md` at its root says where everything is
+- [Manual for people](https://docs.docup.co.uk/en/latest/): the operator, author and API guides
+- [Security policy](https://github.com/DocUpHQ/DocUp/blob/main/SECURITY.md): how to report a vulnerability

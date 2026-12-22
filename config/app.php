@@ -5,6 +5,8 @@ declare(strict_types=1);
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use App\Support\Origins;
+
 return [
 
     /*
@@ -51,13 +53,15 @@ return [
     | Application URL
     |--------------------------------------------------------------------------
     |
-    | This URL is used by the console to properly generate URLs when using
-    | the Artisan command line tool. You should set this to the root of
-    | the application so that it's available within Artisan commands.
+    | The dashboard's address, for what has no request to read it from: an
+    | email, a command, a passkey. Blank, it follows DOCUP_APP_HOST, so an
+    | installation states its hostname once (RM-387). Set it only when readers
+    | reach the dashboard at an address the hostname does not give, such as a
+    | port of your own.
     |
     */
 
-    'url' => env('APP_URL', 'http://localhost'),
+    'url' => Origins::dashboardUrl(env('APP_URL'), env('DOCUP_APP_HOST'), env('DOCUP_HTTP_PORT')),
 
     /*
     |--------------------------------------------------------------------------

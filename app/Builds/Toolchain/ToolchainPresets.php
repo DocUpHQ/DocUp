@@ -156,6 +156,7 @@ final class ToolchainPresets
             configurationCandidates: self::stringList($configuration['candidates'] ?? null),
             configurationRequired: ($configuration['required'] ?? false) === true,
             strictFlag: self::optionalString($parsed, 'strict_flag') ?? '',
+            virtualenv: ($parsed['virtualenv'] ?? false) === true,
             determinism: self::optionalString($parsed, 'determinism') ?? '',
         );
     }

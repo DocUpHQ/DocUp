@@ -18,7 +18,9 @@ DocUp runs your build in fixed steps, in this order:
    in `build.apt_packages`. DocUp's build images are fixed, so this step
    installs nothing, and the build log lists any packages it skipped.
 3. **Create environment**: the virtual environment or package directory.
-4. **Install**: your project's dependencies.
+4. **Install**: your project's dependencies. For Sphinx and MkDocs, what you
+   list under `python.install` goes into a virtual environment that already
+   sees the generator DocUp ships, so list only what you add to it.
 5. **Build**: your generator builds the site.
 
 The steps use Read the Docs' names, so a `.readthedocs.yaml` file's build jobs

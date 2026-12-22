@@ -1,0 +1,108 @@
+openapi: 3.1.0
+info:
+  title: Ferry server API
+  version: 2.4.0
+  summary: List and restore the snapshots that a Ferry server keeps.
+  description: |
+    Use this API to find the snapshots a Ferry server keeps, and to put a file back as it was.
+
+    Every request needs an API key. Ask the server's administrator for one, and send it as
+    `Authorization: Bearer YOUR_API_KEY`. Requests and responses are JSON, and every time is in UTC.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: https://ferry.example.com/v1
+    description: Your Ferry server. Replace the host with your own.
+security:
+  - apiKey: []
+tags:
+  - name: Snapshots
+    description: A snapshot is a copy of a file as it was before a sync replaced or deleted it.
+paths:
+  /snapshots:
+    get:
+      operationId: listSnapshots
+      tags: [Snapshots]
+      summary: List snapshots
+      description: Returns the snapshots the server keeps, newest first.
+      parameters:
+        - name: path
+          in: query
+          description: Only snapshots of this file, as a path from the top of the synced folder.
+          schema: { type: string }
+          example: photos/beach.jpg
+        - name: limit
+          in: query
+          description: Most snapshots to return, from 1 to 100.
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: The snapshots. The list is empty if none match.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    description: Snapshots, newest first.
+                    items: { $ref: schemas/snapshot.yaml }
+              example:
+                data:
+                  - id: 14
+                    path: photos/beach.jpg
+                    size: 482133
+                    created_at: '2026-10-21T09:30:00Z'
+        '401': { $ref: '#/components/responses/Unauthorised' }
+  /snapshots/{id}/restore:
+    post:
+      operationId: restoreSnapshot
+      tags: [Snapshots]
+      summary: Restore a snapshot
+      description: |
+        Puts the file back as it was. The file that is there now is replaced, and Ferry keeps a snapshot
+        of it first, so you can undo this. Sending the request twice has the same effect as sending it once.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: ID of the snapshot to restore, from [List snapshots](#op/listSnapshots).
+          schema: { type: integer }
+          example: 14
+      responses:
+        '200':
+          description: The snapshot that was restored.
+          content:
+            application/json:
+              schema: { $ref: schemas/snapshot.yaml }
+              example:
+                id: 14
+                path: photos/beach.jpg
+                size: 482133
+                created_at: '2026-10-21T09:30:00Z'
+        '401': { $ref: '#/components/responses/Unauthorised' }
+        '404':
+          description: No snapshot has this ID. Ferry deletes a snapshot when its retention time ends.
+          content:
+            application/json:
+              schema: { $ref: schemas/error.yaml }
+              example:
+                error: snapshot_not_found
+                message: No snapshot has the ID 14.
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: An API key from the server's administrator. Keep it secret, and never put it in a web page.
+  responses:
+    Unauthorised:
+      description: The API key is missing or wrong.
+      content:
+        application/json:
+          schema: { $ref: schemas/error.yaml }
+          example:
+            error: unauthorised
+            message: Send an API key in the Authorization header.

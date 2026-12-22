@@ -298,6 +298,12 @@ jobs:
         run: |
           mysql -h 127.0.0.1 -u root docup_test < deploy/mysql/init/10-audit-append-only.sql
 
+      # The documentation skills (SPEC 8.25) come with Python scripts, which the
+      # PHP suite cannot run: DocUp's images hold no Python, and a test that
+      # skipped there would be no test. They need only the runner's own Python.
+      - name: The scripts in the documentation skills
+        run: python3 -m unittest discover -s tests/Skills
+
       # 🛑 Exit criteria: the architecture suite is what turns a planted second
       # AUTO_INCREMENT, a stray unsafe flag, a reappearing key cast or a missing
       # SPDX header into a red build.

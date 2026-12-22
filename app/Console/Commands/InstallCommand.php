@@ -547,10 +547,12 @@ DOCUP_AUDIT_KEY='.$key.'
         $this->line('    php artisan docup:doctor      check this installation for misconfiguration');
         $this->line('    php artisan docup:classify    confirm every column carries a data classification');
         $this->line('');
+        // A trial answers over plain HTTP, on the port Compose publishes (RM-387).
+        $port = config('tls.published_http_port');
         $this->line(sprintf(
-            '    Dashboard: <fg=cyan>https://%s</>   Documentation: <fg=cyan>https://%s</>',
-            (string) config('docup.origins.app'),
-            (string) config('docup.origins.docs'),
+            '    Dashboard: <fg=cyan>%s</>   Documentation: <fg=cyan>%s</>',
+            Origins::dashboardUrl(config('app.url'), config('docup.origins.app'), $port),
+            Origins::dashboardUrl(null, config('docup.origins.docs'), $port),
         ));
         $this->line('');
     }

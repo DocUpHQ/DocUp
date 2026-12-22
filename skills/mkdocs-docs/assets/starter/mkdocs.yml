@@ -1,0 +1,38 @@
+site_name: Ferry user guide
+site_description: How to install and use Ferry.
+theme:
+  name: material
+  features:
+    - content.code.copy
+    - content.tabs.link
+    - navigation.sections
+
+# Listed here, and nowhere else, so that a page nobody can reach is an error.
+nav:
+  - Overview: index.md
+  - Get started: get-started.md
+  - How-to guides:
+      - Restore a file: restore-a-file.md
+  - Reference:
+      - ferry sync: ferry-sync.md
+  - Help:
+      - Troubleshoot syncing: troubleshoot.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - toc:
+      permalink: true
+
+# What --strict fails on. MkDocs only mentions the last two by default.
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
