@@ -45,10 +45,10 @@ final class NginxAccelHandoff implements ArtifactHandoff
     /**
      * nginx serves an `X-Accel-Redirect` target with the target location's
      * status and ignores the upstream's, so a 404 needs a location of its
-     * own: `/_notfound/` answers `return 404`, and its `error_page 404`
-     * re-enters the internal artifact location keeping the 404 (ADR 0014,
-     * measured on nginx 1.27.5). The status is set here as well, for every
-     * hop that reads it before nginx replaces the response.
+     * own: `/_notfound/` raises 418, which only it can raise, and its
+     * `error_page 418 =404` re-enters the internal artifact location with
+     * status 404 (ADR 0014, as amended by RM-426). The status is set here as
+     * well, for every hop that reads it before nginx replaces the response.
      */
     public function respondNotFound(string $storageKey, array $headers): Response
     {

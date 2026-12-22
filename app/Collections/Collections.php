@@ -9,6 +9,7 @@ namespace App\Collections;
 
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Builds\RebuildAfterMove;
 use App\Domains\DomainRefused;
 use App\Domains\DomainRejection;
 use App\Domains\Domains;
@@ -420,6 +421,9 @@ final readonly class Collections
                 // Through §10.8's one registry: an architecture test asserts
                 // that `Invalidation` is the only thing that moves an epoch.
                 Invalidation::bumpRouting($projectId, 'mount', $organisationId);
+
+                // RM-403: a member's prefix moved with its collection.
+                RebuildAfterMove::schedule($projectId, null);
             }
         }
     }

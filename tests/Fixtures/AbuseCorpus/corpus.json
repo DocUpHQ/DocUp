@@ -4137,6 +4137,14 @@
       "note": "RM-311. The Caddy edge hands a request carrying X-Forwarded-Proto to the application, so that a TLS terminator in front can send plain HTTP without a redirect loop. Expected: only a trusted peer can say the reader used HTTPS; anyone else is redirected as the edge would have redirected them."
     },
     {
+      "id": "header-011",
+      "category": "header",
+      "defends": "8.9.8",
+      "input": "a direct request for a real private artifact through either handoff location: /_internal/builds/<id>/html/index.html and /_notfound/builds/<id>/html/index.html",
+      "expect": "reject",
+      "note": "RM-426. nginx's `internal` refuses by raising a 404 in the location already chosen, and /_notfound/ had an error_page for 404, so the refusal itself was handed into the artifact tree and the page came back with status 404. The body decides, never the status."
+    },
+    {
       "id": "firstrun-006",
       "category": "firstrun",
       "defends": "8.1.3",
@@ -4527,6 +4535,14 @@
       "note": "RM-402. A private project's 404 gave a reader with access no way to sign in from its own address, so every 404 page now links to /_/auth/start, with no path in the link (the start leg reads a same-origin Referer). Expected: the link is in both answers, and they are still the same bytes."
     },
     {
+      "id": "authz-034",
+      "category": "authz",
+      "defends": "12.3",
+      "input": "a signed-in reader with no role opens a restricted version that a rule names, then, with the grant that read set, asks for a members version and another restricted version that only a wildcard rule matches",
+      "expect": "404",
+      "note": "RM-425. The grant carried the level the naming rule gave that one page, so for its lifetime every other version a wildcard rule matched was open. Expected: the answer the session alone gets."
+    },
+    {
       "id": "cache_deception-006",
       "category": "cache_deception",
       "defends": "8.12.22",
@@ -4535,7 +4551,7 @@
       "note": "RM-407. The self-test passes on a refusal, so it proves nothing about an address that is never served. It asked for /{lang}/{version}/ whatever the scheme, which a multi_version or single_version project answers 404 to everybody. Expected: the probed address is a page, and only the reader's lack of access refuses it."
     },
     {
-      "id": "authz-034",
+      "id": "authz-035",
       "category": "authz",
       "defends": "8.12.23",
       "input": "anonymous GETs of /.well-known/tdmrep.json on an unknown host and on a members-only project's host whose project refuses AI training",

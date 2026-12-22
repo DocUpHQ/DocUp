@@ -15,6 +15,7 @@ use App\Audit\Audit;
 use App\Auth\AccessLevel;
 use App\Automation\AutomationAction;
 use App\Automation\AutomationEngine;
+use App\Builds\RebuildAfterMove;
 use App\Domains\DomainRefused;
 use App\Domains\SharedOrigin;
 use App\Models\Build;
@@ -224,7 +225,7 @@ final readonly class VersionOperations
 
         $previous = $version->slug;
 
-        DB::transaction(function () use ($version, $normalised, $previous): void {
+        DB::transaction(function () use ($version, $normalised, $previous, $actorId): void {
             /*
              * 🛑 The history row FIRST, and the unique key is why the order
              * is safe either way: `version_slug_history_unique` is
@@ -273,7 +274,11 @@ final readonly class VersionOperations
                 projectId: $version->project_id,
                 cause: 'version pointer change',
                 organisationId: $version->organisation_id,
+                actorId: $actorId,
             );
+
+            // RM-403: a site built for the old address is built for the new one.
+            RebuildAfterMove::schedule($version->project_id, $actorId);
         });
 
         Audit::record(

@@ -59,9 +59,9 @@ final readonly class GrantMinter
      * Mint a grant for an allowed decision.
      *
      * @param  ReaderContext  $reader  the context the decision was made
-     *                                 against, for the facts the decision does
-     *                                 not carry — currently the satisfied
-     *                                 binding ids
+     *                                 against, for what is true of the reader
+     *                                 and not of the page: their own level and
+     *                                 the satisfied binding ids
      * @param  string  $domainId  raw 16 bytes — 🛑 the audience. §17: "a grant
      *                            minted for domain A is refused on domain B".
      * @param  string  $versionId  raw 16 bytes
@@ -80,7 +80,8 @@ final readonly class GrantMinter
      * @param  int|null  $now  unix seconds; null reads the clock
      * @return string the compact JWS
      *
-     * @throws \InvalidArgumentException when the decision is not an allow
+     * @throws \InvalidArgumentException when the decision is not an allow, or
+     *                                   is a break-glass override
      */
     public function mint(
         AccessDecision $decision,
@@ -103,6 +104,15 @@ final readonly class GrantMinter
              * a call site whose next line sets a cookie.
              */
             throw new \InvalidArgumentException('a grant may only be minted for an allowed decision');
+        }
+
+        if ($decision->reason->isOverride()) {
+            /*
+             * 🛑 §8.12.20: an override is a window that closes, and a grant
+             * cannot carry one. Later requests would be decided from the grant
+             * and never ask whether the window is open.
+             */
+            throw new \InvalidArgumentException('a break-glass override may not be carried by a grant');
         }
 
         $now ??= time();
@@ -137,7 +147,20 @@ final readonly class GrantMinter
             issuedAt: $now,
             expiresAt: $now + $ttl,
             surface: $surface,
-            level: $decision->established,
+            /*
+             * 🛑 §12.3: the READER's level, never `$decision->established`
+             * (RM-425).
+             *
+             * A rule that names a version or a path lifts the reader to
+             * `restricted` for that resource alone, and the decision reports
+             * the lifted level. A grant is presented on every page of the
+             * project. Carrying the lifted level made one named page open
+             * every other `restricted` and `members` version that a wildcard
+             * rule also matched. Nothing is lost by leaving it out:
+             * {@see \App\Access\EffectiveAccess} works it out again from the
+             * matching rule on each request.
+             */
+            level: $reader->level,
             satisfiedBy: $decision->satisfiedBy,
             /*
              * 🛑 Carried even when empty — see {@see Grant}

@@ -364,6 +364,59 @@ final class HandoffHeaderParityTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 §8.9.8, abuse corpus `header-011` (RM-426): the not-found location
+     * must be `internal`, and must never answer a **404** of its own from the
+     * artifact tree.
+     *
+     * `internal` refuses an outside request by raising a 404 inside the
+     * location nginx has already chosen, so an `error_page 404` there catches
+     * the refusal. It once re-entered /_internal/ with it, and served any
+     * stored artifact to anyone who could name a build. The location raises a
+     * status an outside request cannot raise instead, and maps only that.
+     *
+     * `verify-edge.sh` asks a running edge for a private artifact and reads
+     * the body. This is the half every pull request runs.
+     */
+    public function test_the_nginx_not_found_location_cannot_answer_its_own_refusal(): void
+    {
+        $this->assertSame('reject', AbuseCorpus::expect('header-011'));
+
+        $config = (string) file_get_contents(base_path('deploy/nginx.conf'));
+
+        $this->assertSame(
+            1,
+            preg_match('/^    location [^{\n]*\/_notfound[^\n]*\{\n(.*?)^    \}/ms', $config, $matches),
+            'deploy/nginx.conf must declare exactly one not-found handoff location',
+        );
+
+        $directives = array_values(array_filter(
+            array_map(trim(...), explode("\n", $matches[1] ?? '')),
+            static fn (string $line): bool => $line !== '' && ! str_starts_with($line, '#'),
+        ));
+
+        $this->assertSame(
+            [
+                'internal;',
+                'error_page 418 =404 /_internal$docup_notfound_key;',
+                'return 418;',
+            ],
+            $directives,
+            '🛑 the not-found location must be internal and must map only the status it raises itself',
+        );
+
+        /*
+         * An `error_page` set on the server is inherited by a location that
+         * sets none, /_internal/ among them, so a 404 one there would open
+         * the same hole from outside the block above.
+         */
+        $this->assertSame(
+            1,
+            preg_match_all('/^\s*error_page\s/m', $config),
+            '🛑 deploy/nginx.conf must hold no error_page but the not-found location\'s own',
+        );
+    }
+
     /** 🛑 §9.3.8 and §8.9.8: nginx defaults `disable_symlinks` to off. */
     public function test_the_nginx_config_disables_symlink_resolution(): void
     {

@@ -129,6 +129,12 @@ pages:
 - An [AI application](agents.md) is told that search is busy and to try again
   in a few seconds.
 
+While searches are being refused, DocUp logs a warning, at most once a
+minute: `Searches are being answered busy: every place for one was taken
+(RM-413).` Its `identifier` is `search.busy`. Seen now and then, it is a burst
+passing. Seen every minute, the limit is too low for your readers, or one
+reader is searching far more than the others.
+
 To change the number, set `DOCUP_SEARCH_CONCURRENCY` in `.env`, then restart
 DocUp. Allow for the largest search you expect: 8 searches of a word in every
 one of 500,000 sections hold about 2.9 GB, while 8 searches over 10,000
