@@ -18,7 +18,7 @@ declare(strict_types=1);
 | It fails when:
 | - a budget is breached;
 | - a row was measured with no samples;
-| - resolution, authorisation or any search band is missing;
+| - any budget's row, or any search band, is missing;
 | - the output holds no JSON.
 | A figure nobody measured must not read as a pass.
 |
@@ -46,7 +46,7 @@ final class PerfJudge
     public const array KNOWN_BREACHES = [];
 
     /** The rows every run must carry by name; search is checked by its band prefix. */
-    private const array REQUIRED = ['resolution', 'authorisation', 'manifest', 'permission'];
+    private const array REQUIRED = ['resolution', 'authorisation', 'manifest', 'permission', 'mcp_fetch', 'mcp_token'];
 
     /**
      * The JSON object `docup:perf:measure --json` prints last.
@@ -126,8 +126,9 @@ final class PerfJudge
             }
         }
 
-        // §9.2 gives search two budgets, each measured by its own bands.
-        foreach (['search', 'search_common'] as $budget) {
+        // §9.2 gives search two budgets, each measured by its own bands, and
+        // an agent's search the same two plus 20 ms.
+        foreach (['search', 'search_common', 'mcp_search', 'mcp_search_common'] as $budget) {
             if (array_filter(array_keys($rows), static fn (string $name): bool => str_starts_with($name, $budget.': ')) === []) {
                 $failures[] = "no {$budget} band was measured";
             }

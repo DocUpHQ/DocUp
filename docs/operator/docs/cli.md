@@ -102,7 +102,7 @@ list of commands, so it cannot miss one.
 | `docup:organisations:create` | Create an organisation and its first administrator | yes |
 | `docup:organisations:inheritance-approval` | Require a second approver for role-inheritance changes | no — writes |
 | `docup:partitions:maintain` | Keep the partition horizon ahead of now, retire the audit log past retention, and alert when either cannot | yes |
-| `docup:perf:measure` | Measure the resolution, authorisation, search, manifest and permission budgets at seeded scale | yes |
+| `docup:perf:measure` | Measure the resolution, authorisation, search, manifest, permission and agent budgets at seeded scale | yes |
 | `docup:perf:seed` | Seed the measurement scale: 500 projects, 10,000 versions, 2,000 domains | no — writes |
 | `docup:policy:create` | Give a project a reader policy | no — writes |
 | `docup:policy:lint` | Re-validate every reader access rule and alert on reachability changes | yes |
