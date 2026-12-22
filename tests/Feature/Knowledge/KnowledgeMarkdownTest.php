@@ -91,6 +91,53 @@ final class KnowledgeMarkdownTest extends TestCase
         $this->assertStringContainsString('return None', $content);
     }
 
+    /**
+     * 🛑 §8.16.4 (RM-421): MkDocs' own search plugin writes a file of the same name and
+     * shape as Material's, with every tag taken out. Read as Material's, it
+     * gave DocUp's own manual to agents with no list, table or command in it.
+     *
+     * The index and the page are what MkDocs 1.6.1 wrote for one small site.
+     */
+    public function test_a_plain_mkdocs_site_is_read_from_its_pages_and_not_its_text_index(): void
+    {
+        $page = <<<'HTML'
+            <html><body><div class="navbar"><ul class="nav"><li>Elsewhere</li></ul></div><div class="col-md-9" role="main">
+            <h1 id="guide">Guide</h1>
+            <p>Use <code>&lt;project&gt;</code> here.</p>
+            <h2 id="install">Install</h2>
+            <p>Run:</p>
+            <pre><code class="language-bash">if true; then
+                ls -la
+            fi
+            </code></pre>
+            <ul>
+            <li>one</li>
+            <li>two</li>
+            </ul>
+            <table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table></div></body></html>
+            HTML;
+        $index = '{"config":{"indexing":"full","lang":["en"],"min_search_length":3,"prebuild_index":false,"separator":"[\\\\s\\\\-]+"},"docs":['
+            .'{"location":"guide/","text":"Guide Use <project> here. Install Run: if true; then ls -la fi one two A B 1 2","title":"Guide"},'
+            .'{"location":"guide/#guide","text":"Use <project> here.","title":"Guide"},'
+            .'{"location":"guide/#install","text":"Run: if true; then ls -la fi one two A B 1 2","title":"Install"}]}';
+
+        $this->assertJson($index, 'an unreadable index would be passed over for that alone');
+
+        $sections = $this->publishAndRead([
+            'html/guide/index.html' => $page,
+            'html/404.html' => '<html><body><div role="main"><h1 id="404-page-not-found">404</h1><p>Page not found</p></div></body></html>',
+            'html/search/search_index.json' => $index,
+        ]);
+
+        $this->assertSame("# Guide\n\nUse `<project>` here.", $sections['guide/index.html#guide']);
+        $this->assertStringContainsString("Run:\n\n```bash\nif true; then\n    ls -la\nfi\n```\n\n- one\n- two", $sections['guide/index.html#install']);
+        $this->assertStringContainsString('| 1 | 2 |', $sections['guide/index.html#install']);
+        $this->assertSame(['guide/index.html#guide', 'guide/index.html#install', 'index.html#home'], array_keys($sections), 'no entry repeats a whole page, and the 404 page is not one');
+
+        $this->assertSame(['html'], $this->knowledge()->distinct()->pluck('source')->all());
+        $this->assertStringContainsString('<project>', (string) $this->search()->where('anchor', 'guide')->value('content'), 'a placeholder is text, and can be searched for');
+    }
+
     public function test_a_docusaurus_code_block_drawn_line_by_line_is_fenced_exactly(): void
     {
         $lines = '';

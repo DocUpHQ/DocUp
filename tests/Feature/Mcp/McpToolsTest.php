@@ -189,6 +189,39 @@ final class McpToolsTest extends TestCase
         $this->assertFalse($outline['truncated']);
     }
 
+    /**
+     * RM-423: a version with no stored navigation is outlined by its pages.
+     * "No pages." told an agent that DocUp's own manual was empty.
+     */
+    public function test_a_version_with_no_navigation_is_outlined_by_its_pages(): void
+    {
+        $this->storeNavigation($this->public, []);
+        $this->storeNavigation($this->private, []);
+        $outline = $this->tool('get_outline', ['project' => $this->public->project->slug]);
+
+        $this->assertSame(['Home', 'Guide', 'Long'], array_column($outline['nodes'], 'title'), '🛑 Secret is under /internal, and the home page is first');
+        $this->assertStringEndsWith('/en/v1/', $outline['nodes'][0]['url']);
+        $this->assertStringEndsWith('/en/v1/guide.html', $outline['nodes'][1]['url']);
+        $this->assertFalse($outline['truncated']);
+
+        // Each id is one that fetch takes.
+        foreach ($outline['nodes'] as $node) {
+            $this->assertStringContainsString('# '.$node['title'], $this->tool('fetch', ['id' => $node['id']])['markdown']);
+        }
+
+        // An API reference puts itself in the tree (§8.23.10), which is still no menu: the pages come first.
+        $this->storeNavigation($this->public, [['label' => 'Pets', 'href' => 'openapi/pets/', 'children' => []], ['label' => 'Reference', 'href' => 'openapi/guide/', 'children' => []]]);
+        $this->assertSame(['Home', 'Guide', 'Long', 'Pets', 'Reference'], array_column($this->tool('get_outline', ['project' => $this->public->project->slug])['nodes'], 'title'));
+
+        // And one page named by an author is a menu, which leaves out what its author left out.
+        $this->storeNavigation($this->public, [['label' => 'Start', 'href' => 'guide.html', 'children' => []]]);
+        $this->assertSame(['Start'], array_column($this->tool('get_outline', ['project' => $this->public->project->slug])['nodes'], 'title'));
+
+        // 🛑 And a project this reader may read none of is still one that does not exist.
+        $refused = array_map(fn (string $slug): string => $this->raw('tools/call', ['name' => 'get_outline', 'arguments' => ['project' => $slug]]), [$this->private->project->slug, 'no-such-project']);
+        $this->assertSame($refused[0], $refused[1]);
+    }
+
     public function test_a_resource_reads_as_fetch_reads_and_lists_only_what_may_be_read(): void
     {
         $listed = array_column($this->rpc('resources/list')['result']['resources'], 'uri');
@@ -414,5 +447,18 @@ final class McpToolsTest extends TestCase
             ->where('project_version_id', DB::table('project_versions')->where('project_id', $fixture->project->id)->value('id'))
             ->orderByDesc('id')
             ->value('id');
+    }
+
+    /**
+     * A project's published versions as if they had been published with this tree.
+     *
+     * @param  list<array<string, mixed>>  $nodes
+     */
+    private function storeNavigation(SearchFixture $fixture, array $nodes): void
+    {
+        DB::table('project_version_manifests')
+            ->whereIn('id', DB::table('project_versions')->where('project_id', $fixture->project->id)->pluck('published_manifest_id'))
+            ->update(['nav_json' => json_encode(['schema' => 'docup.version-nav/1', 'nodes' => $nodes], JSON_THROW_ON_ERROR)]);
+        Cache::flush();
     }
 }

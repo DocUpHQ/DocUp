@@ -160,12 +160,13 @@ final readonly class KnowledgePages
     }
 
     /**
-     * Every page a build holds knowledge for, in path order: the resources
-     * an agent may list (§8.24.5), before each is decided.
+     * Every page a build holds knowledge for, in path order, with its title:
+     * the resources and the outline an agent may list (§8.24.5), before each
+     * is decided.
      *
-     * @return list<string> paths relative to the build's `html/` root
+     * @return array<string, string> path relative to the build's `html/` root → title
      */
-    public function paths(string $buildIdText): array
+    public function titles(string $buildIdText): array
     {
         $generation = $this->builds->liveGenerationFor($buildIdText);
 
@@ -173,17 +174,18 @@ final readonly class KnowledgePages
             return [];
         }
 
-        $paths = [];
+        $titles = [];
 
         foreach (DB::table('knowledge_sections')
             ->where('build_id', Uuid::tryToBytes($buildIdText) ?? str_repeat("\xff", 16))
             ->where('build_generation', $generation)
-            ->distinct()
+            ->groupBy('path')
             ->orderBy('path')
-            ->pluck('path') as $path) {
-            $paths[] = (string) $path;
+            ->selectRaw('path, MAX(page_title) AS title')
+            ->get() as $row) {
+            $titles[(string) $row->path] = (string) $row->title;
         }
 
-        return $paths;
+        return $titles;
     }
 }

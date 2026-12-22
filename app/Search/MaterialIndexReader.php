@@ -45,6 +45,18 @@ use App\Versions\PageExistence;
  */
 final readonly class MaterialIndexReader
 {
+    /**
+     * 🛑 The setting only MkDocs' own search plugin writes into its index.
+     *
+     * That plugin writes a file of the same name and shape, for every theme
+     * but Material, and it is not a structured index: its text has every tag
+     * taken out and every space collapsed, so lists, tables and code blocks
+     * are gone (§8.24.9), a literal `<project>` reads as markup and vanishes,
+     * and each page's first entry repeats the whole page (RM-421). Material's
+     * plugin writes `lang`, `separator` and `pipeline`, and never this.
+     */
+    private const string MKDOCS_SETTING = 'prebuild_index';
+
     /** The most entries read from one index. */
     public const int MAX_ENTRIES = 200_000;
 
@@ -59,11 +71,11 @@ final readonly class MaterialIndexReader
     /**
      * Read the index, or null when there is none to read.
      *
-     * Null means "no structured index here" — absent, oversized, unparseable or
-     * empty — and the caller falls back to §8.16.3's HTML extraction. An empty
-     * **list** would mean "a structured index saying there is nothing to
-     * index", which is a different and much less likely claim, so it is not
-     * what absence returns.
+     * Null means "no structured index here" — absent, oversized, unparseable,
+     * empty, or MkDocs' own plain-text one — and the caller falls back to
+     * §8.16.3's HTML extraction. An empty **list** would mean "a structured
+     * index saying there is nothing to index", which is a different and much
+     * less likely claim, so it is not what absence returns.
      *
      * @return list<Section>|null
      */
@@ -101,6 +113,10 @@ final readonly class MaterialIndexReader
         unset($raw);
 
         if (! is_array($decoded) || ! is_array($decoded['docs'] ?? null)) {
+            return null;
+        }
+
+        if (is_array($decoded['config'] ?? null) && array_key_exists(self::MKDOCS_SETTING, $decoded['config'])) {
             return null;
         }
 

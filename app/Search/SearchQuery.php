@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Search;
 
 use App\Access\ReaderContext;
+use App\Search\Engines\MysqlVocabulary;
 use App\Serving\RoutingSnapshot;
 use App\Serving\SnapshotMount;
 
@@ -86,6 +87,7 @@ final readonly class SearchQuery
      * @param  SearchUrls  $urls  a result's URL, computed at query time (§8.16.5)
      * @param  SearchReach  $reach  which mounts a query may look at (§8.16.10)
      * @param  SearchPlaces  $places  how many searches the default engine runs at once (RM-413)
+     * @param  MysqlVocabulary  $vocabulary  the words the default engine cannot look up (RM-422)
      */
     public function __construct(
         private SearchEngine $engine,
@@ -94,6 +96,7 @@ final readonly class SearchQuery
         private SearchUrls $urls,
         private SearchReach $reach,
         private SearchPlaces $places,
+        private MysqlVocabulary $vocabulary,
     ) {}
 
     /**
@@ -233,6 +236,11 @@ final readonly class SearchQuery
     {
         if (! $this->engine->isReachable()) {
             return new SearchOutcome([], SearchState::EngineUnavailable, $this->engine->driver());
+        }
+
+        // Here and not in the engine, so that the excerpts are made from the words that were looked for.
+        if ($this->engine->driver() === SearchDriver::MysqlFulltext) {
+            $query = $this->vocabulary->searchable($query);
         }
 
         /*
