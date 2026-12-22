@@ -178,6 +178,14 @@ final class BuildPipeline
     private ?BuildEnvironment $baseEnvironment = null;
 
     /**
+     * The `build.apt_packages` this build listed and DocUp did not install,
+     * so a failing build step can point back at them (RM-369).
+     *
+     * @var list<string>
+     */
+    private array $uninstalledPackages = [];
+
+    /**
      * Why each source of the plan was built from the ref it was, one line
      * per source, for the build log (RM-406).
      *
@@ -1649,11 +1657,13 @@ final class BuildPipeline
          * refusing the build outright would reject a great many repositories
          * that list packages they do not actually need.
          */
-        if ($config->aptPackages() !== []) {
+        $this->uninstalledPackages = $config->aptPackages();
+
+        if ($this->uninstalledPackages !== []) {
             $this->narrate(
                 'build.apt_packages is accepted but NOT installed: build images are pre-baked (§8.5.14) '
                 .'and run with no capabilities, so no package manager can run inside one. Listed: '
-                .implode(', ', $config->aptPackages()),
+                .implode(', ', $this->uninstalledPackages),
             );
         }
 
@@ -1668,6 +1678,28 @@ final class BuildPipeline
             htmlContext: HtmlContext::fromCloneUrl($repository->clone_url, $plan->sources[0]['ref']),
             semantics: ShellSemantics::fromStored($component?->shell_semantics),
         );
+
+        /*
+         * RM-369: `build.os` and `build.tools` are §8.4.2's Read the Docs
+         * keys, accepted so a repository that carries them still builds, and
+         * they choose nothing: the toolchain's pre-baked image does (§8.5.14).
+         * Said in the log, so an author who pinned `python: "3.12"` is not
+         * left to discover that it was not what ran.
+         */
+        $tools = $config->tools();
+
+        if ($config->os() !== null || $tools !== []) {
+            $listed = array_filter([
+                $config->os() !== null ? 'os '.$config->os() : null,
+                ...array_map(static fn (string $tool, string $version): string => $tool.' '.$version, array_keys($tools), $tools),
+            ]);
+
+            $this->narrate(
+                'build.os and build.tools are accepted for Read the Docs compatibility and do NOT choose what '
+                .'this build runs on: the '.$toolchain->preset->name.' toolchain\'s own image does (§8.5.14). Listed: '
+                .implode(', ', $listed),
+            );
+        }
 
         $this->narrate('toolchain: '.$toolchain->preset->name
             .($config->declaredToolchain() === null && ! $config->hasCommands()
@@ -2636,6 +2668,15 @@ final class BuildPipeline
         } catch (BuildFailure $failure) {
             $recorder->fail($step, $failure);
             $this->narrate($stage->value.': '.$failure->identifier().' — '.$failure->userMessage());
+
+            // RM-369: the failure an uninstalled system package causes is
+            // the generator's, minutes after the line that said so.
+            if ($stage === Stage::Build && $this->uninstalledPackages !== []) {
+                $this->narrate(
+                    'build: this build listed build.apt_packages ('.implode(', ', $this->uninstalledPackages)
+                    .'), which DocUp does not install. If the build needs one of them, that may be why it failed.',
+                );
+            }
 
             throw $failure;
         } catch (\Throwable $unexpected) {

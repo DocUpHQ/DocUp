@@ -80,8 +80,8 @@ differently:
 | Difference | Why |
 |---|---|
 | Build commands run under `set -euo pipefail`. | A command that fails part-way stops the build, instead of publishing an empty site. |
-| `build.apt_packages` is read, and the packages are not installed. | Build images are fixed, and a build cannot run a package manager. The build log lists what it skipped. |
-| `build.os` and `build.tools` are read, then ignored. | Each toolchain builds in its own fixed image, which decides the system and the runtime versions. |
+| `build.apt_packages` is read, and the packages are not installed. | Build images are fixed, and a build cannot run a package manager. The build log lists what it skipped, and names the packages again if the build fails. |
+| `build.os` and `build.tools` are read, then ignored. | Each toolchain builds in its own fixed image, which decides the system and the runtime versions. The build log lists what it ignored. |
 | `conda` is read, then refused. | The build's error can then say what is wrong, instead of `unknown key: conda`. |
 | Translations are versions of one project, not projects of their own. | One project has one set of domains, one access policy, one brand and a real language menu. |
 

@@ -67,6 +67,9 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
 
     private const string TOKEN = 'test-token-for-a-private-repository';
 
+    /** §8.4.2's Read the Docs build keys, which DocUp accepts and does not act on (RM-369). */
+    private const string RTD_BUILD_KEYS = "version: 2\nbuild:\n  os: ubuntu-24.04\n  tools:\n    python: \"3.12\"\n  apt_packages:\n    - graphviz\n";
+
     /** What the tag `v1.0` and the branch `my-change` name, apart from `main`. */
     private const string OTHER_COMMIT = 'f0e1d2c3b4a5968778695a4b3c2d1e0f11223344';
 
@@ -801,6 +804,39 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         ComponentMount::query()
             ->where('project_version_id', $this->version->id)
             ->update(['selector_kind' => 'pinned_commit', 'selector_value' => $commit]);
+    }
+
+    /**
+     * RM-369: the Read the Docs build keys DocUp accepts and does not act on
+     * are named at the top of the log, so an author who pinned a Python
+     * version or listed a system package is told it was not what ran.
+     */
+    public function test_build_keys_docup_does_not_act_on_are_named_in_the_log(): void
+    {
+        $this->runner->configures('.docup.yaml', self::RTD_BUILD_KEYS);
+
+        [, $build] = $this->build();
+        $log = $this->log($build);
+
+        $this->assertSame('published', $build->state, $this->explain($build));
+        $this->assertStringContainsString('build.os and build.tools are accepted for Read the Docs compatibility and do NOT choose', $log);
+        $this->assertStringContainsString('Listed: os ubuntu-24.04, python 3.12', $log);
+        $this->assertStringContainsString('build.apt_packages is accepted but NOT installed', $log);
+        $this->assertStringNotContainsString('that may be why it failed', $log, 'a build that passed is not told it may have failed');
+    }
+
+    /** RM-369: a failed build step points back at the packages it listed and DocUp did not install. */
+    public function test_a_failed_build_points_back_at_the_packages_docup_did_not_install(): void
+    {
+        $this->runner->configures('.docup.yaml', self::RTD_BUILD_KEYS)->buildExits(1);
+
+        [, $build] = $this->build();
+
+        $this->assertSame('failed', $build->state);
+        $this->assertStringContainsString(
+            'this build listed build.apt_packages (graphviz), which DocUp does not install. If the build needs one of them, that may be why it failed.',
+            $this->log($build),
+        );
     }
 
     /** @param  array<string, mixed>  $change  more of the repository's columns */
