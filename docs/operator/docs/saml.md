@@ -75,9 +75,9 @@ The binding starts as `draft`. Then:
 1. Move it to `verifying`, with `docup:auth:transition`.
 2. Probe it:
 
-   ```bash
-   docker compose exec app php artisan docup:auth:probe "Engineering sign-in"
-   ```
+    ```bash
+    docker compose exec app php artisan docup:auth:probe "Engineering sign-in"
+    ```
 
 3. Complete a test login yourself, with `docup:auth:test-login`.
 4. Move it to `active`, with `docup:auth:transition`.

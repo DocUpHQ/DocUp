@@ -65,35 +65,35 @@ record, and never decrypts or changes the secret itself.
 
 2. **Make a new key:**
 
-   ```bash
-   docker compose exec app php artisan key:generate --show
-   ```
+    ```bash
+    docker compose exec app php artisan key:generate --show
+    ```
 
-   In `.env`, put the new value in `APP_KEY`, and the **old** value at the
-   **front** of `APP_PREVIOUS_KEYS`, which is a comma-separated list, newest
-   first. Then run `docker compose up -d`.
+    In `.env`, put the new value in `APP_KEY`, and the **old** value at the
+    **front** of `APP_PREVIOUS_KEYS`, which is a comma-separated list, newest
+    first. Then run `docker compose up -d`.
 
 3. **Check what the rotation would do:**
 
-   ```bash
-   docker compose exec app php artisan docup:keys:rotate
-   ```
+    ```bash
+    docker compose exec app php artisan docup:keys:rotate
+    ```
 
-   Read the table. `already current` and `would re-wrap` together should cover
-   every sealed record, and `stranded` must be zero. If everything is
-   `stranded`, one of the two settings almost certainly has a typing mistake:
-   stop and check them.
+    Read the table. `already current` and `would re-wrap` together should cover
+    every sealed record, and `stranded` must be zero. If everything is
+    `stranded`, one of the two settings almost certainly has a typing mistake:
+    stop and check them.
 
 4. **Rotate:**
 
-   ```bash
-   docker compose exec app php artisan docup:keys:rotate --confirm
-   ```
+    ```bash
+    docker compose exec app php artisan docup:keys:rotate --confirm
+    ```
 
-   It is safe to run while DocUp is serving, and safe to run again: a record
-   already under the new key is counted and skipped. A record that someone
-   changes during the run is reported as `contended` and left alone. Run the
-   command again, and it will be done.
+    It is safe to run while DocUp is serving, and safe to run again: a record
+    already under the new key is counted and skipped. A record that someone
+    changes during the run is reported as `contended` and left alone. Run the
+    command again, and it will be done.
 
 5. **Only now, remove the old key from `APP_PREVIOUS_KEYS`.** 🛑 The command exits
    with an error while anything is `stranded`: check that before you remove the
