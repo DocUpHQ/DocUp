@@ -370,6 +370,12 @@ surface, the reader's level and the current change counter, so a grant for one
 domain is refused on another, and a grant for reading a page does not allow a
 search.
 
+The level in a grant is the reader's own: `public`, `authenticated` or
+`members`. It is never `restricted`. A rule that names a version or a path
+opens only what it names, and DocUp checks that rule again on every request.
+
+A read under [break-glass](#emergency-read-access) carries no grant.
+
 ### Rotate the grant keys
 
 A grant key moves through four states:

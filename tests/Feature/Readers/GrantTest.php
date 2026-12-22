@@ -167,6 +167,9 @@ final class GrantTest extends TestCase
          */
         $context = $grant->readerContext();
 
+        /* 🛑 RM-425: the reader's own level, not the one this page's rule gave. */
+        $this->assertSame(AccessLevel::Authenticated, $context->level);
+
         $this->assertTrue(
             $context->satisfies(AccessLeaf::Binding, $asText),
             '🛑 §8.12.6: a rule naming this binding must be satisfiable from a grant',
@@ -332,6 +335,34 @@ final class GrantTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 §8.12.20: nor may an override. The window it came from closes, and a
+     * grant would go on without it.
+     */
+    public function test_a_break_glass_override_cannot_be_minted(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('a break-glass override may not be carried by a grant');
+
+        $this->minter->mint(
+            decision: new AccessDecision(
+                allowed: true,
+                reason: AccessReason::BreakGlass,
+                status: 200,
+                required: AccessLevel::Restricted,
+                established: AccessLevel::Restricted,
+            ),
+            reader: ReaderContext::member(bin2hex($this->session->id)),
+            session: $this->session,
+            domainId: $this->domainA,
+            versionId: $this->versionId,
+            versionSlug: 'latest',
+            authzEpoch: 4,
+            identityEpoch: 3,
+            permissionEpoch: 0,
+        );
+    }
+
     // ------------------------------------------------------ forgery and shape
 
     /** 🛑 A tampered payload fails the signature. */
@@ -444,6 +475,7 @@ final class GrantTest extends TestCase
             'no level' => ['lvl', null],
             'an unknown level' => ['lvl', 'superuser'],
             'a level that is not text' => ['lvl', 3],
+            'the level only a rule confers (RM-425)' => ['lvl', 'restricted'],
         ];
 
         foreach ($broken as $case => [$claim, $value]) {
