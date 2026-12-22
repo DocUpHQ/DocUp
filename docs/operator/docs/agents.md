@@ -254,6 +254,7 @@ delete it from the application's service.
 | The address answers "not found" | Agents are off for the installation or the organisation, or the organisation's name in the address is wrong. All three look the same on purpose. |
 | **Waiting for approval** | An administrator has not approved the application yet. |
 | **This application is not allowed** | An administrator refused it, or an operator blocked it. |
+| **This sign-in link is not valid (invalid_client)** | DocUp could not fetch the description at the application's address, or does not accept what it says. Check that the server can reach the internet, then update DocUp. If it still happens, [register the application](#register-an-application-that-cannot-identify-itself). |
 | It connects but finds nothing | No project is exposed, or this person may read none of the exposed ones. |
 | It says search covers too many projects | One search covers up to 25 projects. Ask it to name a project. |
 | Every application fails to sign in | Something in front of DocUp is in the way. See [Behind a proxy or a tunnel](#behind-a-proxy-or-a-tunnel). |

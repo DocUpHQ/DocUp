@@ -61,6 +61,9 @@ final class ClientIdMetadataDocumentTest extends TestCase
         yield 'a javascript redirect' => [['redirect_uris' => ['javascript:alert(1)', self::REDIRECT]]];
         yield 'a redirect with credentials' => [['redirect_uris' => ['https://user:pw@agent.example.test/callback', self::REDIRECT]]];
         yield 'an authentication method not offered here' => [['token_endpoint_auth_method' => 'private_key_jwt']];
+        yield 'a list of methods without the one offered here' => [['token_endpoint_auth_methods_supported' => ['private_key_jwt'], 'token_endpoint_auth_method' => 'none']];
+        yield 'an empty list of methods' => [['token_endpoint_auth_methods_supported' => []]];
+        yield 'a list of methods that is no list' => [['token_endpoint_auth_methods_supported' => 'none']];
     }
 
     /** @param  array<string, mixed>  $overrides */
@@ -73,6 +76,29 @@ final class ClientIdMetadataDocumentTest extends TestCase
 
         $this->assertStringContainsString(AbuseCorpus::expect('oauth-008'), (string) $refused->getContent());
         $this->assertSame(0, DB::table('oauth_clients')->count(), 'nothing of it is kept');
+    }
+
+    /**
+     * A client that prefers a signed assertion and supports none connects as
+     * the public client it says it can be, all the way to its tokens.
+     *
+     * The fields are ChatGPT's, as it published them on 2026-12-22, when
+     * DocUp refused it with `invalid_client` (RM-365, §18.31).
+     */
+    public function test_a_client_that_can_connect_without_a_credential_may_whatever_it_prefers(): void
+    {
+        $this->publish([
+            'token_endpoint_auth_method' => 'private_key_jwt',
+            'token_endpoint_auth_methods_supported' => ['none', 'private_key_jwt'],
+            'token_endpoint_auth_signing_alg' => 'RS256',
+            'jwks_uri' => 'https://agent.example.test/jwks.json',
+            'client_ip_ranges_uri' => 'https://agent.example.test/ranges.json',
+        ]);
+
+        $tokens = $this->connect($this->member());
+
+        $this->assertNotSame('', $tokens['access_token']);
+        $this->assertSame(0, $this->transport->callsFor('https://agent.example.test/jwks.json'), 'no key is fetched for a method that is not offered');
     }
 
     public function test_a_document_that_is_not_served_plainly_is_refused(): void
