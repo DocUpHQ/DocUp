@@ -34,7 +34,8 @@ namespace App\Tls;
  * rewrite the operator's DNS, which DocUp does not hold (§8.10.10, amended).
  * {@see WildcardExpiry} warns before it expires. The operator obtains it (`certbot --manual`,
  * `lego`, their DNS provider's console, or whatever their organisation
- * already uses) and uploads it through §8.10.14's third source. That is a
+ * already uses) and uploads it through §8.10.14's third source, under each of
+ * {@see self::certificateNames()} with `docup:tls:certificate`. That is a
  * documented operator step, not a gap: an installation with one wildcard to
  * renew every sixty days is a different operational problem from one with
  * two thousand.
@@ -103,6 +104,65 @@ final class WildcardZones
         }
 
         return $hosts;
+    }
+
+    /**
+     * Every name the installation's own certificates are imported under.
+     *
+     * The dashboard and the assets are one host each. The documentation and
+     * preview apexes are two names each: the apex itself, and the wildcard
+     * for every project under it. None of them belongs to an organisation,
+     * so none has a row in `domains` to import a certificate against.
+     *
+     * @return list<string>
+     */
+    public static function certificateNames(): array
+    {
+        $names = [];
+
+        foreach (['app' => false, 'docs' => true, 'preview' => true, 'assets' => false] as $key => $wildcard) {
+            $zone = self::host($key);
+
+            if ($zone === null) {
+                continue;
+            }
+
+            $names[] = $zone;
+
+            if ($wildcard) {
+                $names[] = '*.'.$zone;
+            }
+        }
+
+        return array_values(array_unique($names));
+    }
+
+    /**
+     * The wildcard that covers a project's or preview's own address, or null.
+     *
+     * 🛑 The documentation and preview apexes only, and one label deep. A
+     * customer's custom domain must never be answered with a certificate
+     * somebody imported for the installation.
+     */
+    public static function wildcardFor(string $host): ?string
+    {
+        $host = strtolower(trim($host, '.'));
+
+        foreach (['docs', 'preview'] as $key) {
+            $zone = self::host($key);
+
+            if ($zone === null || ! str_ends_with($host, '.'.$zone)) {
+                continue;
+            }
+
+            $label = substr($host, 0, -strlen($zone) - 1);
+
+            if ($label !== '' && ! str_contains($label, '.')) {
+                return '*.'.$zone;
+            }
+        }
+
+        return null;
     }
 
     /**

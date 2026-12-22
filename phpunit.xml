@@ -152,6 +152,7 @@
             DB_HOST stays environment-provided: "db" in the container,
             127.0.0.1 in CI.
         -->
+        <env name="APP_URL" value="http://localhost:8000"/>
         <env name="DOCUP_APP_HOST" value="docup.test"/>
         <env name="DOCUP_DOCS_APEX" value="docup-docs.test"/>
         <env name="DOCUP_PREVIEW_APEX" value="docup-previews.test"/>

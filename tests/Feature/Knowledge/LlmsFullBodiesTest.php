@@ -9,13 +9,17 @@ namespace Tests\Feature\Knowledge;
 
 use App\Access\ReaderPolicies;
 use App\Auth\OrganisationContext;
+use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Search\Indexer;
+use App\Seo\GeneratedArtifacts;
 use App\Seo\GeneratedStore;
 use App\Seo\LlmsTxt;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CommitsSearchDocuments;
 use Tests\Support\SearchFixture;
 use Tests\TestCase;
@@ -115,6 +119,36 @@ final class LlmsFullBodiesTest extends TestCase
 
         $this->assertStringContainsString('[Guide]('.$origin.'/_/md/en/v1/guide.html)', $index);
         $this->assertStringContainsString('[Notes]('.$origin.'/en/v1/notes.md)', $index, "the generator's own .md sibling wins");
+    }
+
+    /**
+     * RM-407, for the links §8.24.16 adds: they carry the address in force, or
+     * an agent is sent to a page that answers 404.
+     */
+    #[DataProvider('schemes')]
+    public function test_markdown_links_follow_the_projects_address_scheme(string $scheme, string $root): void
+    {
+        DB::table('projects')->where('id', $this->fixture->project->id)->update(['versioning_scheme' => $scheme]);
+        DB::table('projects')->where('id', $this->fixture->project->id)->increment('routing_epoch');
+        Cache::flush();
+        GeneratedArtifacts::forProject(Project::withoutGlobalScopes()->findOrFail($this->fixture->project->id));
+
+        $address = 'https://'.$this->fixture->host.'/_/md'.$root.'guide.html';
+
+        $this->assertStringContainsString('[Guide]('.$address.')', $this->read('llms.txt'));
+        $this->assertStringContainsString("# Guide\n\nUse `pip`.", $this->read('llms-full.txt'));
+
+        $answer = $this->app->handle(Request::create($address, 'GET'));
+        $this->assertSame(200, $answer->getStatusCode());
+        $this->assertSame("# Guide\n\nUse `pip`.", trim((string) $answer->getContent()));
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function schemes(): iterable
+    {
+        yield 'language, then version' => ['lang_and_version', '/en/v1/'];
+        yield 'version alone' => ['multi_version', '/v1/'];
+        yield 'neither' => ['single_version', '/'];
     }
 
     public function test_bodies_stop_at_ten_mebibytes_with_a_note(): void

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Versions;
 
 use App\Artifacts\ArtifactReaper;
+use App\Artifacts\LiveBuilds;
 use App\Artifacts\Quotas;
 use App\Audit\ActorType;
 use App\Audit\Audit;
@@ -503,6 +504,9 @@ final readonly class VersionOperations
      * artifacts are not there — a 502 from the edge rather than a 404,
      * because the handoff points at a file the store no longer has.
      *
+     * A build another project's version serves is kept. This version stops
+     * serving it either way, and the collector takes it once nothing does.
+     *
      * @param  string|null  $actorId  raw 16 bytes
      * @return int how many builds' artifacts were discarded
      */
@@ -523,7 +527,10 @@ final readonly class VersionOperations
             ])->save();
         });
 
-        $discarded = $this->reaper->discardAll($builds);
+        // 🛑 Not the ones another version serves: a component's build is every
+        // project's that mounts it, and its row names only the first (§8.7.9).
+        $live = LiveBuilds::ids(exceptVersions: [$version->id]);
+        $discarded = $this->reaper->discardAll($builds->reject(static fn (Build $build): bool => isset($live[$build->id])));
 
         Audit::record(
             action: 'version.wiped',

@@ -9,9 +9,11 @@ namespace Tests\Feature\Operations;
 
 use App\Console\Commands\DoctorCommand;
 use App\Domains\AgreeingResolvers;
+use App\Egress\DnsResolver;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Tests\Support\FakeDnsRecords;
+use Tests\Support\FakeDnsResolver;
 use Tests\TestCase;
 
 /**
@@ -45,6 +47,9 @@ final class DoctorClockAndDnsTest extends TestCase
             'one' => 'https://dns.example.test/one',
             'two' => 'https://dns.example.test/two',
         ]);
+
+        // This network's own resolver (RM-391), which knows nothing. Never the machine's.
+        $this->app->instance(DnsResolver::class, new FakeDnsResolver);
     }
 
     // ------------------------------------------------------- §8.1.9, the wildcard

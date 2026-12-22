@@ -128,7 +128,7 @@ final class MarkdownController
         }
 
         $rules = $this->redirects->setFor((string) $mount->project->id, $mount->project->routingEpoch);
-        $forced = $this->engine->follow($rules, VersionUrl::within($mount, $page), $route->language, $version->slug, forced: true);
+        $forced = $this->engine->follow($rules, VersionUrl::within($mount, $page), $route->language, $version->slug, forced: true, scheme: $mount->versioningScheme());
         $shadowed = isset($this->manifests->shadowRedirects($version->publishedManifestId)[$route->remainder]);
 
         if ($forced !== null || $shadowed) {

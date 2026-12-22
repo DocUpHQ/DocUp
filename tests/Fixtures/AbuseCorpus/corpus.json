@@ -3557,8 +3557,8 @@
       "category": "reader",
       "defends": "8.12.21",
       "input": "GET /sitemap.xml and /llms-full.txt with no credentials at the mount root of a members project whose default version's primary build carries those files in its file manifest",
-      "expect": "generated.store",
-      "note": "L-10 (review of 2026-12-10). The generated-file route runs before the document controller and handed off a build-shipped copy with no decision, so a private MkDocs project's sitemap listed every page URL and an llms plugin's llms-full.txt gave the full text. Expected: the build's copy is handed off only when an anonymous reader may read the default version under the primary component's ceiling; otherwise DocUp's own copy, filtered to the anonymous view. Found in Phase 38: the ingestor refuses top-level files, so the branch's key is unreachable through ingest and §8.11.6's build-shipped override is unimplemented; the case plants the manifest entry the branch reads."
+      "expect": "404",
+      "note": "AMENDED (RM-390, 2026-12-22): expected generated.store, DocUp's own copy; a mount with nothing public on it now has none of the files. L-10 (review of 2026-12-10). The generated-file route runs before the document controller and handed off a build-shipped copy with no decision, so a private MkDocs project's sitemap listed every page URL and an llms plugin's llms-full.txt gave the full text. Expected: the build's copy is handed off only when an anonymous reader may read the default version under the primary component's ceiling; otherwise DocUp's own copy, filtered to the anonymous view. Found in Phase 38: the ingestor refuses top-level files, so the branch's key is unreachable through ingest and §8.11.6's build-shipped override is unimplemented; the case plants the manifest entry the branch reads."
     },
     {
       "id": "reader-012",
@@ -4253,6 +4253,14 @@
       "note": "RM-296. The navigation filter judged links, and a component with no menu was a name without one, so its name passed. The cross-reference map was not filtered at all, and gave its name and its address. Expected: neither list holds a component the reader may not open, and both still hold the ones they may."
     },
     {
+      "id": "composition-018",
+      "category": "composition",
+      "defends": "8.7.9",
+      "input": "a project composes several components in one build (8.7.12), and a second project mounts only the first of them at the same commit",
+      "expect": "not_reused",
+      "note": "The composed build was looked up under 8.7.12's key for the whole set and stored under the first component's own, so it was offered as that component's build. A composed build holds every contributor's pages, so its reader is decided by more than one component. Expected: it satisfies the same composition and nothing else."
+    },
+    {
       "id": "saml-040",
       "category": "saml",
       "defends": "8.12.18",
@@ -4476,6 +4484,46 @@
       "input": "an ID-JAG from an issuer that serves several tenants, issued by another tenant's administrator for a person of theirs",
       "expect": "invalid_grant",
       "note": "RM-363. Refused on the tenant claim: a binding names an issuer and cannot say which tenant it trusts."
+    },
+    {
+      "id": "reader-023",
+      "category": "reader",
+      "defends": "8.12.21",
+      "input": "anonymous GETs of /robots.txt, /sitemap.xml, /llms.txt and /llms-full.txt on an unknown host and on a members-only project's host, after its files were generated",
+      "expect": "404",
+      "note": "RM-390, found by a trial installation. The files' links were filtered to the anonymous view and their heading was not: /llms.txt and /llms-full.txt answered 200 with the private project's name, and the other two answered 200 where an unknown host answers 404. Expected: identical responses, status, every header and body, on a mount with nothing public on it."
+    },
+    {
+      "id": "authz-031",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /_/x/, its map and inventory, /_/provenance/ and /_/downloads/ (a version that exists, one that does not, and an unknown format) on an unknown host and on a members-only project's host",
+      "expect": "404",
+      "note": "RM-390. RM-260 concealed /_/composition and left its neighbours: each answered the private host with a 404 naming access.project_visibility, and downloads named version_not_servable and unknown_format too, where an unknown host was given the endpoint's plain absence. Expected: identical responses, status, every header and body."
+    },
+    {
+      "id": "authz-032",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /_/search on an unknown host and on a members-only project's host, with and without a query and a path",
+      "expect": "200",
+      "note": "RM-390. Search answers a reader who may read nothing with an empty list, and answered an unknown host with 404, so the empty list was the disclosure. Expected: the same empty list from both."
+    },
+    {
+      "id": "cache_deception-006",
+      "category": "cache_deception",
+      "defends": "8.12.22",
+      "input": "the address the containment self-test probes, under each URL versioning scheme and each mount override, asked for once the version is public",
+      "expect": "200",
+      "note": "RM-407. The self-test passes on a refusal, so it proves nothing about an address that is never served. It asked for /{lang}/{version}/ whatever the scheme, which a multi_version or single_version project answers 404 to everybody. Expected: the probed address is a page, and only the reader's lack of access refuses it."
+    },
+    {
+      "id": "authz-033",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /.well-known/tdmrep.json on an unknown host and on a members-only project's host whose project refuses AI training",
+      "expect": "404",
+      "note": "RM-401. The file lists the mounts that reserve their rights and did not ask whether anything on them is public, so a private project that refused training answered 200 where an unknown host answers 404. Expected: identical responses, status, every header and body."
     }
   ]
 }

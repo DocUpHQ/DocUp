@@ -22,6 +22,7 @@ use App\Console\Doctor\Checks\ClockSkewCheck;
 use App\Console\Doctor\Checks\CompiledAssetsCheck;
 use App\Console\Doctor\Checks\ContainmentCheck;
 use App\Console\Doctor\Checks\DashboardDnsCheck;
+use App\Console\Doctor\Checks\DashboardUrlCheck;
 use App\Console\Doctor\Checks\DatabaseCheck;
 use App\Console\Doctor\Checks\DatabaseCredentialsCheck;
 use App\Console\Doctor\Checks\DatabaseTransportCheck;
@@ -76,6 +77,7 @@ final class Doctor
         ApplicationKeyCheck::class,
         OriginsCheck::class,
         DashboardDnsCheck::class,
+        DashboardUrlCheck::class,
         DnsWildcardCheck::class,
         ClockSkewCheck::class,
         UnsafeModesCheck::class,

@@ -1,0 +1,13 @@
+[book]
+title = "Ferry user guide"
+description = "How to install and use Ferry."
+authors = ["The Ferry team"]
+language = "en"
+src = "src"
+
+[build]
+# A page that SUMMARY.md names and nobody wrote is an error, not an empty page.
+create-missing = false
+
+[output.html]
+no-section-label = true

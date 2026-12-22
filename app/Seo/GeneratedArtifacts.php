@@ -20,6 +20,8 @@ use App\Serving\FileKind;
 use App\Serving\Hreflang;
 use App\Serving\ManifestReader;
 use App\Serving\Resolver;
+use App\Serving\VersionUrl;
+use App\Versions\VersioningScheme;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -115,12 +117,12 @@ final readonly class GeneratedArtifacts
         $bodies = [];
 
         foreach ($versions as $version) {
-            $root = $prefix.'/'.$version->language.'/'.$version->slug.'/';
+            $root = $this->rootOf($project, $mount, $version);
 
             $entries[] = new SitemapEntry(
                 location: $origin.$root,
                 lastModified: $version->updated_at instanceof Carbon ? $version->updated_at : null,
-                alternates: $this->alternatesFor($origin, $prefix, $versions, $version),
+                alternates: $this->alternatesFor($project, $mount, $origin, $versions, $version),
             );
 
             $links = $this->navigationLinks($project, $mount, $version, $origin.$root);
@@ -220,8 +222,13 @@ final readonly class GeneratedArtifacts
      * @param  list<ProjectVersion>  $versions
      * @return array<string, string>
      */
-    private function alternatesFor(string $origin, string $prefix, array $versions, ProjectVersion $version): array
-    {
+    private function alternatesFor(
+        Project $project,
+        DomainMount $mount,
+        string $origin,
+        array $versions,
+        ProjectVersion $version,
+    ): array {
         $pages = [];
 
         foreach ($versions as $candidate) {
@@ -237,7 +244,7 @@ final readonly class GeneratedArtifacts
 
             $pages[] = [
                 'language' => (string) $candidate->language,
-                'path' => $prefix.'/'.$candidate->language.'/'.$candidate->slug.'/',
+                'path' => $this->rootOf($project, $mount, $candidate),
             ];
         }
 
@@ -497,6 +504,15 @@ final readonly class GeneratedArtifacts
             ->where('published', true)
             ->where('visibility', 'public')
             ->whereNotNull('published_manifest_id')
+            /*
+             * §8.6.9: `single_version` serves the default version at the mount
+             * root and gives the others no address, so listing one would put
+             * its links at the default's pages (RM-407).
+             */
+            ->when(
+                VersioningScheme::inForce($project, $mount) === VersioningScheme::SingleVersion,
+                static fn ($versions) => $versions->where('id', $project->default_version_id),
+            )
             ->orderBy('slug')
             ->get()
             ->all();
@@ -530,6 +546,21 @@ final readonly class GeneratedArtifacts
         }
 
         return $versions;
+    }
+
+    /**
+     * Where a version starts on this mount, by the scheme in force there
+     * (§8.6.9, RM-407). The resolver answers 404 at any other address.
+     */
+    private function rootOf(Project $project, DomainMount $mount, ProjectVersion $version): string
+    {
+        return VersionUrl::path(
+            pathPrefix: (string) $mount->path_prefix,
+            urlPrefix: (string) $project->url_prefix,
+            scheme: VersioningScheme::inForce($project, $mount)->value,
+            language: (string) $version->language,
+            slug: (string) $version->slug,
+        );
     }
 
     /** `scheme://host` for a mount, from the domain row it belongs to. */

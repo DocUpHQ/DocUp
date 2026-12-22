@@ -47,6 +47,10 @@ final readonly class ToolchainPreset
      * @param  string  $configurationKey  the `.docup.yaml` section holding `configuration`
      * @param  list<string>  $configurationCandidates  looked for when the key is absent
      * @param  string  $strictFlag  what `fail_on_warning: true` adds
+     * @param  bool  $virtualenv  whether this generator is a Python package, whose extensions are too (RM-389)
+     * @param  bool  $writesItsAddress  whether this generator writes the address it is served
+     *                                  from into every page, so that a build needs to be told it
+     *                                  and works nowhere else (§8.7.11, RM-388)
      * @param  string  $determinism  §18.13's per-preset note
      */
     public function __construct(
@@ -61,6 +65,8 @@ final readonly class ToolchainPreset
         public array $configurationCandidates,
         public bool $configurationRequired,
         public string $strictFlag,
+        public bool $virtualenv,
+        public bool $writesItsAddress,
         public string $determinism,
     ) {}
 

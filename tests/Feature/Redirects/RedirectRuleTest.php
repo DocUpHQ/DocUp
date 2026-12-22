@@ -515,6 +515,34 @@ final class RedirectRuleTest extends TestCase
     }
 
     /**
+     * RM-407: §8.6.9's other two schemes put fewer segments in a path, or none,
+     * and a rule for every version has to fire under each. It never did: the
+     * engine looked for a language and a version whatever the project's scheme.
+     */
+    public function test_a_version_agnostic_rule_fires_under_every_address_scheme(): void
+    {
+        $this->redirects->create($this->project, RedirectKind::VersionAgnostic, '/old.html', '/new.html');
+        $this->redirects->create($this->project, RedirectKind::VersionAgnostic, '/api/:splat', '/api/v1/:splat');
+
+        $set = $this->redirects->setFor((string) $this->project->id, 1);
+        $to = static fn (string $path, string $scheme, string $language = 'en', string $version = 'v2'): ?string => (new RedirectEngine)
+            ->follow($set, $path, $language, $version, scheme: $scheme)?->to;
+
+        $this->assertSame('/en/v2/new.html', $to('/en/v2/old.html', 'lang_and_version'));
+        $this->assertSame('/v2/new.html', $to('/v2/old.html', 'multi_version'));
+        $this->assertSame('/v2/api/v1/page.html', $to('/v2/api/page.html', 'multi_version', language: ''));
+        $this->assertSame('/new.html', $to('/old.html', 'single_version'));
+        $this->assertSame('/api/v1/page.html', $to('/api/page.html', 'single_version', language: '', version: ''));
+
+        // A path of another shape is not the rule's, and neither is one whose
+        // segments are not known.
+        $this->assertNull($to('/en/v2/old.html', 'multi_version'));
+        $this->assertNull($to('/old.html', 'lang_and_version'));
+        $this->assertNull($to('/en/v2/old.html', 'lang_and_version', language: ''));
+        $this->assertNull($to('/v2/old.html', 'multi_version', version: ''));
+    }
+
+    /**
      * 🛑 And the non-splat form still means **exactly** that page.
      *
      * A version-agnostic rule without a splat is Read the Docs' plain page

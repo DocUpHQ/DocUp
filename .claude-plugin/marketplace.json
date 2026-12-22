@@ -1,0 +1,32 @@
+{
+  "name": "docup",
+  "owner": {
+    "name": "The DocUp contributors",
+    "url": "https://docup.co.uk"
+  },
+  "description": "Skills for writing documentation, from DocUp.",
+  "plugins": [
+    {
+      "name": "documentation-skills",
+      "description": "Write clear documentation, and build it with MkDocs, Sphinx, Docusaurus, Antora, mdBook, VitePress or Starlight.",
+      "source": "./skills",
+      "strict": false,
+      "homepage": "https://docup.co.uk/skills/README.md",
+      "license": "Apache-2.0",
+      "category": "documentation",
+      "keywords": ["documentation", "technical-writing", "mkdocs", "sphinx", "docusaurus", "openapi"],
+      "skills": [
+        "./writing-docs",
+        "./mkdocs-docs",
+        "./sphinx-docs",
+        "./docusaurus-docs",
+        "./antora-docs",
+        "./mdbook-docs",
+        "./vitepress-docs",
+        "./starlight-docs",
+        "./openapi-docs",
+        "./publishing-to-docup"
+      ]
+    }
+  ]
+}

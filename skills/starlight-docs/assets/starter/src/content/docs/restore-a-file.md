@@ -1,0 +1,40 @@
+---
+title: Restore a file from a snapshot
+description: Get back a file that a sync deleted or replaced.
+---
+
+Before Ferry deletes or replaces a file, it keeps a **snapshot**: a copy of the file as it was. Restore a snapshot to get the file back.
+
+## Before you begin
+
+- You need the folder that the file was in.
+- Ferry keeps each snapshot for 30 days, unless `retention.days` in `ferry.yaml` says otherwise.
+
+## Restore the file
+
+1. List the snapshots of the file:
+
+   ```bash
+   ferry snapshot list photos/beach.jpg
+   ```
+
+2. Restore the one you want, by its number:
+
+   ```bash
+   ferry snapshot restore 14
+   ```
+
+3. Open the file to check that it is the version you wanted.
+
+:::caution
+Restoring replaces the file that is there now. To keep both, add `--to beach-old.jpg` to the command in step 2.
+:::
+
+## If the file is not in the list
+
+Its snapshots are older than the retention time, and Ferry has removed them. Look in your own backups instead.
+
+## Related tasks
+
+- [Troubleshoot syncing](../troubleshoot/): when a sync stops before it finishes.
+- [ferry sync](../ferry-sync/#options): preview a sync with `--dry-run`.

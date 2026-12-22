@@ -28,6 +28,7 @@ use App\Seo\Sitemap;
 use App\Seo\SitemapEntry;
 use App\Support\Invalidation;
 use App\Support\Uuid;
+use App\Versions\DefaultVersionPointer;
 use App\Versions\VersionOperations;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -37,6 +38,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\PendingCommand;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
@@ -395,6 +397,69 @@ final class GeneratedArtifactsTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 RM-407: every link is an address the resolver serves. These files wrote
+     * `/{lang}/{version}/` for every project, so one served at `/{version}/` or
+     * at `/` sent search engines and AI agents to pages that answer 404.
+     */
+    #[DataProvider('schemes')]
+    public function test_the_links_follow_the_projects_address_scheme(string $scheme, ?string $override, string $root): void
+    {
+        $version = $this->version('v2');
+        $this->navigationFor($version, [['title' => 'Start', 'href' => 'start/']]);
+        $this->project->forceFill(['versioning_scheme' => $scheme, 'default_version_id' => $version->id])->save();
+
+        $mount = $this->mount('docs.example.test', indexable: true);
+        $mount->forceFill(['versioning_scheme_override' => $override])->save();
+
+        app(GeneratedArtifacts::class)->regenerate($this->project->refresh());
+
+        $this->assertSame(
+            ['https://docs.example.test'.$root, 'https://docs.example.test'.$root.'start/'],
+            $this->locations($this->read($mount, 'sitemap.xml')),
+        );
+        $this->assertStringContainsString('(https://docs.example.test'.$root.'start/)', $this->read($mount, 'llms.txt'));
+        $this->assertStringContainsString('https://docs.example.test'.$root.'start/', $this->read($mount, 'llms-full.txt'));
+    }
+
+    /** @return iterable<string, array{string, string|null, string}> */
+    public static function schemes(): iterable
+    {
+        yield 'language, then version' => ['lang_and_version', null, '/en/v2/'];
+        yield 'version alone' => ['multi_version', null, '/v2/'];
+        yield 'neither' => ['single_version', null, '/'];
+        yield 'the mount has its own scheme' => ['lang_and_version', 'multi_version', '/v2/'];
+    }
+
+    /**
+     * RM-407: with no version in its address a project serves its default one
+     * only, so the others are not listed, and choosing another default rebuilds
+     * the files.
+     */
+    public function test_a_single_version_project_lists_its_default_version_only(): void
+    {
+        $one = $this->version('v1');
+        $two = $this->version('v2');
+        $this->navigationFor($one, [['title' => 'One', 'href' => 'one/']]);
+        $this->navigationFor($two, [['title' => 'Two', 'href' => 'two/']]);
+        $this->project->forceFill(['versioning_scheme' => 'single_version', 'default_version_id' => $one->id])->save();
+
+        $mount = $this->mount('docs.example.test', indexable: true);
+        app(GeneratedArtifacts::class)->regenerate($this->project->refresh());
+
+        $this->assertSame(
+            ['https://docs.example.test/', 'https://docs.example.test/one/'],
+            $this->locations($this->read($mount, 'sitemap.xml')),
+        );
+
+        app(DefaultVersionPointer::class)->set($this->project, $two);
+
+        $this->assertSame(
+            ['https://docs.example.test/', 'https://docs.example.test/two/'],
+            $this->locations($this->read($mount, 'sitemap.xml')),
+        );
+    }
+
     /** A URL with an ampersand does not make the sitemap unparseable. */
     public function test_the_sitemap_escapes_its_urls(): void
     {
@@ -423,6 +488,18 @@ final class GeneratedArtifactsTest extends TestCase
     public function test_robots_disallows_the_reserved_namespace(): void
     {
         $this->assertStringContainsString('Disallow: /_/', RobotsTxt::render(true, null));
+    }
+
+    /** @return list<string> every address a sitemap lists */
+    private function locations(string $sitemap): array
+    {
+        $found = [];
+
+        foreach ($this->parse($sitemap)->getElementsByTagName('loc') as $location) {
+            $found[] = $location->textContent;
+        }
+
+        return $found;
     }
 
     private function parse(string $xml): \DOMDocument

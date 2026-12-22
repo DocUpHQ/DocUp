@@ -10,6 +10,7 @@ namespace Tests\Feature\Composition;
 use App\Access\AccessReason;
 use App\Composition\CompositionRejection;
 use Tests\Feature\Access\PolicyCorpusTest;
+use Tests\Feature\Builds\BuildIdentityTest;
 use Tests\Feature\Serving\ComponentCeilingServingTest;
 use Tests\TestCase;
 
@@ -113,6 +114,10 @@ final class ComponentCeilingCorpusTest extends TestCase
             ComponentCeilingServingTest::class,
             'test_the_page_data_names_no_component_the_reader_may_not_open',
         ],
+        'composition-018' => [
+            BuildIdentityTest::class,
+            'test_a_composed_build_is_never_reused_as_one_components',
+        ],
     ];
 
     /** 🛑 Every case's `expect` is something this product can actually answer. */
@@ -144,6 +149,9 @@ final class ComponentCeilingCorpusTest extends TestCase
             /* And the page data leaves one out of its navigation and its
              * cross-reference map (RM-296). */
             'absent_from_page_data',
+            /* §8.7.9's reuse has no status: a build is offered to a version or
+             * it is not. */
+            'not_reused',
             /* And the reason the gate reports when the ceiling is the conjunct
              * that refused, in case a later case asserts on it directly. */
             AccessReason::ComponentMinAccess->value,

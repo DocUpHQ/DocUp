@@ -1,0 +1,16 @@
+site:
+  title: Ferry user guide
+  # Without this there is no page at the top of the site, and DocUp refuses it.
+  start_page: ferry::index.adoc
+content:
+  sources:
+    - url: .
+      start_path: docs
+ui:
+  bundle:
+    url: https://gitlab.com/antora/antora-ui-default/-/jobs/artifacts/HEAD/raw/build/ui-bundle.zip?job=bundle-stable
+    snapshot: true
+runtime:
+  log:
+    # An xref or an image that goes nowhere stops the build.
+    failure_level: warn

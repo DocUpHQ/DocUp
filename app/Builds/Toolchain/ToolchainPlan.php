@@ -63,6 +63,15 @@ final readonly class ToolchainPlan
     ) {}
 
     /**
+     * The virtual environment a Python toolchain installs into (RM-389).
+     *
+     * It sees the image's packages, so a repository that lists `sphinx` beside
+     * its extensions downloads only the extensions, and one that asks for
+     * another version of it gets that version.
+     */
+    private const string CREATE_VIRTUALENV = 'python -m venv --system-site-packages "$DOCUP_VIRTUALENV_PATH"';
+
+    /**
      * The same plan, composed from several sources (§8.7.12).
      *
      * A separate method rather than a constructor argument because the
@@ -269,17 +278,29 @@ final readonly class ToolchainPlan
             'system_dependencies',
             $this->jobs->stepsFor('system_dependencies', []),
         ));
-        $lines = array_merge($lines, $this->section(
-            'create_environment',
-            $this->preset->stepCommands('create_environment', $this->jobs),
+
+        $install = $this->jobs->stepsFor('install', array_merge(
+            $this->preset->steps['install'] ?? [],
+            $this->pythonInstallCommands(),
         ));
-        $lines = array_merge($lines, $this->section(
-            'install',
-            $this->jobs->stepsFor('install', array_merge(
-                $this->preset->steps['install'] ?? [],
-                $this->pythonInstallCommands(),
-            )),
-        ));
+        $create = $this->preset->stepCommands('create_environment', $this->jobs);
+
+        // Only when there is something to put in it: an empty environment
+        // would cost every Python build a container it does not need.
+        if ($this->preset->virtualenv && ($install !== [] || $create !== [])) {
+            $create = $this->jobs->stepsFor('create_environment', [
+                ...($this->preset->steps['create_environment'] ?? []),
+                self::CREATE_VIRTUALENV,
+            ]);
+        }
+
+        $lines = array_merge($lines, $this->section('create_environment', $create));
+
+        if ($create !== []) {
+            $lines = array_merge($lines, $this->useVirtualenv());
+        }
+
+        $lines = array_merge($lines, $this->section('install', $install));
 
         return $lines === [] ? null : $this->wrap($lines);
     }
@@ -293,10 +314,10 @@ final readonly class ToolchainPlan
              * per-format wrapper, and `$DOCUP_OUTPUT/html` is theirs to
              * create — `collect` will tell them if they did not (§8.4.5).
              */
-            return $this->wrap($this->section('commands', $this->config->commands()));
+            return $this->wrap([...$this->useVirtualenv(), ...$this->section('commands', $this->config->commands())]);
         }
 
-        $lines = $this->section('pre_build', $this->jobs->hook('pre_build'));
+        $lines = [...$this->useVirtualenv(), ...$this->section('pre_build', $this->jobs->hook('pre_build'))];
 
         foreach ($this->formats() as $format) {
             $lines = array_merge($lines, $this->section(
@@ -329,6 +350,39 @@ final readonly class ToolchainPlan
         }
 
         return $formats;
+    }
+
+    /**
+     * Use the virtual environment, in a stage that finds one (RM-389).
+     *
+     * 🛑 The install stage and the build stage are two containers, and all
+     * they share is the workspace. The build user cannot write to the image's
+     * own packages, so without this pip installs into `$HOME`, which is a
+     * tmpfs that ends with the first container: the install succeeds, and the
+     * build cannot import what it installed.
+     *
+     * Tested for rather than assumed, because the author may have replaced
+     * `create_environment`, as Read the Docs' own guide for uv does.
+     *
+     * `PYTHONPATH` as well as `PATH`, because the image's `sphinx-build` and
+     * `mkdocs` name the image's interpreter in their first line. It would run
+     * them without looking in the environment at all.
+     *
+     * @return list<string>
+     */
+    private function useVirtualenv(): array
+    {
+        if (! $this->preset->virtualenv) {
+            return [];
+        }
+
+        return [
+            'if [ -x "$DOCUP_VIRTUALENV_PATH/bin/python" ]; then',
+            '  export VIRTUAL_ENV="$DOCUP_VIRTUALENV_PATH" PATH="$DOCUP_VIRTUALENV_PATH/bin:$PATH"',
+            '  PYTHONPATH="$(python -c \'import sysconfig; print(sysconfig.get_path("purelib"))\')"',
+            '  export PYTHONPATH',
+            'fi',
+        ];
     }
 
     /**

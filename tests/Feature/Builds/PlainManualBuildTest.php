@@ -76,10 +76,13 @@ final class PlainManualBuildTest extends TestCase
             '--network', 'none',
             'docup/build-mkdocs:1',
             'sh', '-c',
-            'mkdocs build --strict --site-dir /tmp/site && cd /tmp/site && find . -name index.html | sort',
+            // The last command names any page where a code block came out as
+            // running text, which `--strict` does not notice.
+            'mkdocs build --strict --site-dir /tmp/site && cd /tmp/site && find . -name index.html | sort'
+                ." && ! find . -name index.html -exec grep -HnE '<code>(bash|dotenv|ini|json|php|promql|text|yaml)$' {} + | grep .",
         ]);
 
-        $this->assertSame(0, $status, "mkdocs build --strict failed:\n".$output);
+        $this->assertSame(0, $status, "the plain build failed, or rendered code as text:\n".$output);
 
         /*
          * RM-315: the root page. DocUp's upload path refuses an output with no

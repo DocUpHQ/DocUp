@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Composition;
 
+use App\Builds\ServedAddress;
 use App\Models\Component;
 use App\Models\ComponentMount;
 use App\Models\ComponentSource;
@@ -80,7 +81,12 @@ final readonly class CompositionSummary
     /** @return array<string, mixed> */
     private function describe(ProjectVersion $version, ComponentMount $mount, Component $component): array
     {
-        $mode = $mount->base_url_mode ?? $component->default_base_url_mode;
+        // §8.7.11: what the build really does. Three generators write their
+        // address into every page whatever was declared (RM-388), and showing
+        // those as `relative` would promise a sharing they do not have.
+        $mode = ServedAddress::wasWrittenInto($component)
+            ? 'injected'
+            : $mount->base_url_mode ?? $component->default_base_url_mode;
         $source = ComponentSource::query()
             ->where('component_id', $component->id)
             ->where('state', 'active')
@@ -114,9 +120,9 @@ final readonly class CompositionSummary
              */
             'shares_builds' => $mode !== 'injected',
             'reuse_warning' => $mode === 'injected'
-                ? 'This mount uses base_url_mode: injected, so its mount path is part of the build'
-                    .' identity (§8.7.9). This component is rebuilt separately for every project and'
-                    .' every mount path that uses it, and cannot share a build with any of them.'
+                ? 'This component\'s pages are built for the address they are served from, which is part'
+                    .' of the build identity (§8.7.9). It is rebuilt separately for every address that uses'
+                    .' it, and shares a build only with a mount at the same address.'
                 : null,
 
             'repository' => $source instanceof ComponentSource

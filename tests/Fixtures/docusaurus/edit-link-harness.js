@@ -24,13 +24,15 @@ function site(name, files) {
   return dir;
 }
 
-async function load(dir, config, template) {
+async function load(dir, config, template, address) {
   const copy = path.join(dir, 'node_modules/.cache/docup/docusaurus.config.cjs');
   fs.mkdirSync(path.dirname(copy), { recursive: true });
   fs.copyFileSync(wrapper, copy);
   process.env.DOCUP_CONFIGURATION = path.join(dir, config);
-  process.env.DOCUP_EDIT_URL_TEMPLATE = template || 'https://github.com/docup/fixture/edit/release/$HOME/{path}';
+  process.env.DOCUP_EDIT_URL_TEMPLATE = template === undefined
+    ? 'https://github.com/docup/fixture/edit/release/$HOME/{path}' : template;
   process.env.DOCUP_REPOSITORY_PATH = path.dirname(dir);
+  process.env.DOCUP_BASE_PATH = address || '';
   process.chdir(dir);
   for (const key of Object.keys(require.cache)) {
     if (key.startsWith(base)) delete require.cache[key];
@@ -148,6 +150,32 @@ const LINK = 'https://github.com/docup/fixture/edit/release/$HOME/docs-site/docs
     const config = await load(dir, 'docusaurus.config.mjs');
     assert.strictEqual(config.title, 'Module');
     assert.strictEqual(config.presets[0][1].docs.editUrl(DOC), LINK);
+  });
+
+  await check('§8.7.11: the address wins over the baseUrl the repository wrote, and only where there is one', async () => {
+    const dir = site('address', { 'package.json': '{}', 'docusaurus.config.js': "module.exports = { baseUrl: '/elsewhere/', presets: ['classic'] };" });
+    const told = await load(dir, 'docusaurus.config.js', undefined, '/handbook/en/main/');
+    assert.strictEqual(told.baseUrl, '/handbook/en/main/');
+    assert.strictEqual(told.presets[0][1].docs.editUrl(DOC), LINK);
+    assert.strictEqual((await load(dir, 'docusaurus.config.js')).baseUrl, '/elsewhere/');
+    // A repository on no known host has an address and no edit links.
+    const plain = await load(dir, 'docusaurus.config.js', '', '/en/main/');
+    assert.strictEqual(plain.baseUrl, '/en/main/');
+    assert.deepStrictEqual(plain.presets, ['classic']);
+  });
+
+  await check('the address is set although the edit links could not be', async () => {
+    const dir = site('address-throws', {
+      'package.json': '{}',
+      'docusaurus.config.js': "module.exports = { presets: [['classic', { get docs() { throw new Error('boom'); } }]] };",
+    });
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      assert.strictEqual((await load(dir, 'docusaurus.config.js', undefined, '/en/main/')).baseUrl, '/en/main/');
+    } finally {
+      console.warn = warn;
+    }
   });
 
   await check('a page path is never read as a replacement pattern', async () => {

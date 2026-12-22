@@ -14,6 +14,13 @@ use_directory_urls: false
 # Notes and warnings are written as `!!!` admonitions, which Python-Markdown
 # renders only with this extension; without it they reach the reader as
 # literal exclamation marks.
+#
+# Code inside a numbered step needs `superfences`: Python-Markdown's own code
+# blocks work only at the left margin. Pygments is off because the theme
+# colours code in the browser, from the language each block names.
 markdown_extensions:
   - admonition
   - tables
+  - pymdownx.highlight:
+      use_pygments: false
+  - pymdownx.superfences

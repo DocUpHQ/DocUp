@@ -8,11 +8,15 @@ declare(strict_types=1);
 namespace Tests\Feature\Knowledge;
 
 use App\Auth\OrganisationContext;
+use App\Redirects\RedirectKind;
+use App\Redirects\Redirects;
 use App\Search\Indexer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\CommitsSearchDocuments;
 use Tests\Support\SearchFixture;
@@ -106,6 +110,33 @@ final class MarkdownAlternateTest extends TestCase
         $this->assertSame(302, $redirect->getStatusCode());
         $this->assertSame('/_/md/en/v1/topic/', $redirect->headers->get('Location'));
         $this->assertSame("# Topic\n\nA directory page.", $this->request('/_/md/en/v1/topic/')->getContent());
+    }
+
+    /**
+     * A forced rule retires a page, and its Markdown with it, under every
+     * address scheme (§8.6.9, RM-407): a rule for every version matches a path
+     * by the segments its scheme puts there.
+     */
+    #[DataProvider('schemes')]
+    public function test_a_page_a_forced_rule_retired_has_no_markdown(string $scheme, string $root): void
+    {
+        DB::table('projects')->where('id', $this->fixture->project->id)->update(['versioning_scheme' => $scheme]);
+        DB::table('projects')->where('id', $this->fixture->project->id)->increment('routing_epoch');
+        $this->assertSame(200, $this->request('/_/md'.$root.'guide.html')->getStatusCode());
+
+        app(OrganisationContext::class)->for($this->fixture->organisation->id);
+        app(Redirects::class)->create($this->fixture->project->refresh(), RedirectKind::VersionAgnostic, '/guide.html', '/topic/', forced: true);
+
+        $this->assertSame(301, $this->request($root.'guide.html')->getStatusCode(), 'the page itself redirects');
+        $this->assertSame(404, $this->request('/_/md'.$root.'guide.html')->getStatusCode());
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function schemes(): iterable
+    {
+        yield 'language, then version' => ['lang_and_version', '/en/v1/'];
+        yield 'version alone' => ['multi_version', '/v1/'];
+        yield 'neither' => ['single_version', '/'];
     }
 
     public function test_a_page_with_no_markdown_is_a_404(): void

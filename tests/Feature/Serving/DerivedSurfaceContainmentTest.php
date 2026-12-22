@@ -335,7 +335,16 @@ final class DerivedSurfaceContainmentTest extends TestCase
         $refused = $this->read('/_/provenance/'.$build->uuid, $member);
 
         $this->assertNotSame(200, $refused->getStatusCode());
-        $this->assertSame('deny:component_min_access', $refused->headers->get(ReaderGate::DECISION_HEADER));
+
+        // The refusal of a private version names nothing (RM-390), so its reason is read where it is public.
+        $this->project->forceFill(['visibility' => AccessLevel::Public->value])->save();
+        $this->version->forceFill(['visibility' => AccessLevel::Public->value])->save();
+        Cache::flush();
+
+        $this->assertSame(
+            'deny:component_min_access',
+            $this->read('/_/provenance/'.$build->uuid, $this->asMember())->headers->get(ReaderGate::DECISION_HEADER),
+        );
     }
 
     // --------------------------------- L-10: the build's own generated files
@@ -366,8 +375,8 @@ final class DerivedSurfaceContainmentTest extends TestCase
 
         $this->assertSame(
             AbuseCorpus::expect('reader-011'),
-            $this->read('/sitemap.xml')->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER),
-            'the fallback is DocUp\'s own copy, already filtered to the anonymous view',
+            (string) $this->read('/sitemap.xml')->getStatusCode(),
+            'nothing on the mount is public, so the file does not exist (RM-390)',
         );
     }
 

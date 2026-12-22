@@ -35,6 +35,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
@@ -783,6 +784,34 @@ final class DocumentServingTest extends TestCase
 
             $this->getExactly("{$origin}{$prefix}/en/latest/assets/site.css")->assertOk();
         }
+    }
+
+    /**
+     * RM-407: a rule for every version fires on a request, whichever of
+     * §8.6.9's schemes the mount uses, and in both of §8.11.1's passes.
+     */
+    #[DataProvider('addressSchemes')]
+    public function test_a_rule_for_every_version_fires_under_each_scheme(string $scheme, string $root): void
+    {
+        DB::table('domain_mounts')->where('project_id', $this->project->id)->update(['versioning_scheme_override' => $scheme]);
+
+        $this->context->for($this->organisation->id);
+        $redirects = new Redirects;
+        $redirects->create($this->project, RedirectKind::VersionAgnostic, '/old.html', '/setup/', 302);
+        $redirects->create($this->project, RedirectKind::VersionAgnostic, '/guide.html', '/setup/', 301, forced: true);
+        $this->context->forget();
+        $this->publish();
+
+        $this->getExactly("http://{$this->host}{$root}old.html")->assertStatus(302)->assertHeader('Location', $root.'setup/');
+        $this->getExactly("http://{$this->host}{$root}guide.html")->assertStatus(301)->assertHeader('Location', $root.'setup/');
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function addressSchemes(): iterable
+    {
+        yield 'language, then version' => ['lang_and_version', '/en/latest/'];
+        yield 'version alone' => ['multi_version', '/latest/'];
+        yield 'neither' => ['single_version', '/'];
     }
 
     /**
