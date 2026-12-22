@@ -47,14 +47,17 @@ project's binding only ever replaces another binding of its own type.
    **Share link**, **Reader token** or **Password**.
 3. Enter a **Name**. For a share link or reader token, select
    **Shareable across the organisation** if other projects should use it.
-4. Select **Create binding**. The binding starts as `draft`, and the dashboard
+4. For **Password**, enter the **Shared password** and type it again. It needs
+   at least 10 characters, with a lower-case letter, an upper-case letter, a
+   number and a symbol. DocUp keeps only its hash.
+5. Select **Create binding**. The binding starts as `draft`, and the dashboard
    shows **Binding created. It starts as a draft: verify it before readers can
    use it.**
-5. In the binding's row, select **verifying**, then **Probe**, then
+6. In the binding's row, select **verifying**, then **Probe**, then
    **Test login**. When both pass, select **active**.
 
-The dashboard's form has no field for a password, so create a password
-binding from the command line instead.
+To change a password binding's password, select **Change password** in its
+row. Every reader who signed in with the old password is signed out.
 
 ### From the command line
 

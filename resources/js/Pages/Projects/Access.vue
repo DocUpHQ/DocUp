@@ -70,9 +70,15 @@ const bindingForm = useForm({
   client_id: '',
   client_secret: '',
   provisioning: 'create_reader',
+  // RM-370: a password binding's shared password, sent once and stored only as a hash.
+  password: '',
+  password_confirmation: '',
   config: '',
   shareable: false,
 })
+
+// RM-371: exactly the OIDC driver's three modes, in the order they let more in.
+const PROVISIONING_MODES = ['disabled', 'create_reader', 'create_reader_and_map_groups']
 const ruleForm = useForm({
   label: '',
   effect: 'allow',
@@ -103,6 +109,20 @@ function createBinding() {
   bindingForm.post(`${base.value}/bindings`, {
     preserveScroll: true,
     onSuccess: () => bindingForm.reset(),
+    // A password is never kept in the page longer than one attempt.
+    onFinish: () => bindingForm.reset('password', 'password_confirmation'),
+  })
+}
+
+// RM-370: a new shared password for a password binding.
+const passwordForm = useForm({ password: '', password_confirmation: '' })
+const changingPassword = ref(null)
+
+function changePassword(binding) {
+  passwordForm.put(`${base.value}/bindings/${binding.id}/password`, {
+    preserveScroll: true,
+    onSuccess: () => (changingPassword.value = null),
+    onFinish: () => passwordForm.reset(),
   })
 }
 
@@ -269,6 +289,16 @@ const nextStates = {
                   {{ t.test_login }}
                 </Button>
                 <Button
+                  v-if="binding.type === 'password'"
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  :data-testid="`change-password-${binding.name}`"
+                  @click="changingPassword = binding.id"
+                >
+                  {{ t.change_password }}
+                </Button>
+                <Button
                   v-for="next in nextStates[binding.state] ?? []"
                   :key="next"
                   type="button"
@@ -343,6 +373,57 @@ const nextStates = {
           />
         </LabelledField>
         <Button type="submit" :disabled="credentialTest.processing">{{ t.test }}</Button>
+      </form>
+
+      <form
+        v-for="binding in bindings.filter((b) => b.id === changingPassword)"
+        :key="`password-${binding.id}`"
+        class="bg-primary-subtle flex flex-wrap items-end gap-4 border-t p-5 text-sm"
+        data-testid="change-password-form"
+        @submit.prevent="changePassword(binding)"
+      >
+        <p class="w-full">{{ fill(t.change_password_intro, { binding: binding.name }) }}</p>
+        <LabelledField
+          v-slot="{ field }"
+          :label="t.new_password"
+          :help="t.password_rules"
+          :error="passwordForm.errors.password"
+          error-id="change-password-error"
+          class="min-w-0 flex-[1_1_14rem]"
+        >
+          <Input
+            v-bind="field"
+            v-model="passwordForm.password"
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            required
+            data-1p-ignore
+            data-lpignore="true"
+            data-bwignore
+            class="bg-card"
+          />
+        </LabelledField>
+        <LabelledField
+          v-slot="{ field }"
+          :label="t.confirm_password"
+          error-id="change-password-confirmation-error"
+          class="min-w-0 flex-[1_1_14rem]"
+        >
+          <Input
+            v-bind="field"
+            v-model="passwordForm.password_confirmation"
+            name="password_confirmation"
+            type="password"
+            autocomplete="new-password"
+            required
+            data-1p-ignore
+            data-lpignore="true"
+            data-bwignore
+            class="bg-card"
+          />
+        </LabelledField>
+        <Button type="submit" :disabled="passwordForm.processing">{{ t.save_password }}</Button>
       </form>
 
       <form
@@ -427,9 +508,48 @@ const nextStates = {
             error-id="binding-provisioning-error"
           >
             <NativeSelect v-bind="field" v-model="bindingForm.provisioning" name="provisioning">
-              <option value="create_reader">{{ t.create_readers }}</option>
-              <option value="existing_only">{{ t.existing_only }}</option>
+              <option v-for="mode in PROVISIONING_MODES" :key="mode" :value="mode">
+                {{ t.provisioning_modes?.[mode] ?? mode }}
+              </option>
             </NativeSelect>
+          </LabelledField>
+        </template>
+        <template v-if="bindingForm.type === 'password'">
+          <LabelledField
+            v-slot="{ field }"
+            :label="t.shared_password"
+            :help="t.password_rules"
+            :error="bindingForm.errors.password"
+            error-id="binding-password-error"
+          >
+            <Input
+              v-bind="field"
+              v-model="bindingForm.password"
+              name="password"
+              type="password"
+              autocomplete="new-password"
+              required
+              data-1p-ignore
+              data-lpignore="true"
+              data-bwignore
+            />
+          </LabelledField>
+          <LabelledField
+            v-slot="{ field }"
+            :label="t.confirm_password"
+            error-id="binding-password-confirmation-error"
+          >
+            <Input
+              v-bind="field"
+              v-model="bindingForm.password_confirmation"
+              name="password_confirmation"
+              type="password"
+              autocomplete="new-password"
+              required
+              data-1p-ignore
+              data-lpignore="true"
+              data-bwignore
+            />
           </LabelledField>
         </template>
         <LabelledField
