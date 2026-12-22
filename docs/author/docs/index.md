@@ -62,10 +62,11 @@ You set it yourself in two cases:
 - **`.docup.yaml` replaces the build command.** Pass on `$DOCUP_BASE_PATH`, as
   in `npx vitepress build docs --base "$DOCUP_BASE_PATH"`.
 
-The address is part of the build. After you move the project to another path,
-select **Build now** on the **Versions** page, or push a commit, so that DocUp
-builds the site again: until then, its pages have no styles. A renamed version
-keeps working, but its pages use the old address until the next build.
+The address is part of the build. When you rename a version or move the
+project to another path, DocUp builds the site again by itself, for its new
+address, as long as it builds the site from your repository. Until that build
+is published, the pages have no styles. If you publish by uploading, upload a
+build made for the new address.
 
 ## Coming from Read the Docs
 

@@ -12,6 +12,7 @@ use App\Access\ReaderPolicies;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
+use App\Builds\RebuildAfterMove;
 use App\Collections\MountExposure;
 use App\Models\Domain;
 use App\Models\DomainClaim;
@@ -690,6 +691,7 @@ final readonly class Domains
          * that appears to do nothing.
          */
         Invalidation::bumpRouting($projectId, 'domain', $mount->organisation_id);
+        RebuildAfterMove::schedule($projectId, $actorId);
 
         $this->bumpRouting($domain);
 
@@ -904,6 +906,9 @@ final readonly class Domains
                 // column here: an architecture test asserts that
                 // `Invalidation` is the only thing that moves an epoch.
                 Invalidation::bumpRouting($projectId, 'domain', $domain->organisation_id);
+
+                // RM-403: a mount that moved leaves a site built for its old address.
+                RebuildAfterMove::schedule($projectId, null);
             }
         }
 
