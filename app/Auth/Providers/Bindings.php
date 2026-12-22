@@ -783,6 +783,62 @@ final readonly class Bindings
     }
 
     /**
+     * One of the installation's own bindings, or null (RM-372).
+     *
+     * Installation scope only, so an id that names an organisation's or a
+     * project's binding is null here.
+     */
+    public function rowForInstallation(string $reference): ?\stdClass
+    {
+        $id = Uuid::tryToBytes($reference);
+
+        return $id === null ? null : DB::table('auth_provider_bindings')
+            ->where('id', $id)
+            ->where('scope_type', 'installation')
+            ->first();
+    }
+
+    /**
+     * The bindings an organisation holds for every one of its projects
+     * (RM-372), oldest first.
+     *
+     * Organisation scope only: a project's own bindings and the installation's
+     * are listed where they are configured, so each is changed in one place.
+     *
+     * @param  string  $organisationId  raw 16 bytes
+     * @return list<\stdClass>
+     */
+    public function rowsForOrganisation(string $organisationId): array
+    {
+        return array_values(DB::table('auth_provider_bindings')
+            ->where('scope_type', 'organisation')
+            ->where('scope_id', $organisationId)
+            ->orderBy('created_at')
+            ->get()
+            ->all());
+    }
+
+    /**
+     * One of an organisation's own bindings, or null (RM-372).
+     *
+     * 🛑 Organisation scope and this organisation only: an id that names a
+     * project's binding, the installation's or another organisation's is
+     * null, as if it did not exist.
+     *
+     * @param  string  $organisationId  raw 16 bytes
+     */
+    public function rowForOrganisation(string $organisationId, string $reference): ?\stdClass
+    {
+        $id = Uuid::tryToBytes($reference);
+
+        return $id === null ? null : DB::table('auth_provider_bindings')
+            ->where('id', $id)
+            ->where('scope_type', 'organisation')
+            ->where('scope_id', $organisationId)
+            ->first();
+    }
+
+    /**
      * One of a project's own bindings, by its textual id, or null — so another
      * project's binding, or another organisation's, is "not found".
      */

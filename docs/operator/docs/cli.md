@@ -66,7 +66,7 @@ list of commands, so it cannot miss one.
 | `docup:audit:anchor` | Write daily signed anchors over the audit chains | yes |
 | `docup:audit:export` | Export the audit log as NDJSON | no — writes |
 | `docup:audit:verify` | Verify the audit hash chains and daily anchors | yes |
-| `docup:auth:create` | Create an authentication binding for a project, in draft | yes |
+| `docup:auth:create` | Create an authentication binding for a project, an organisation or the installation, in draft | yes |
 | `docup:auth:delete` | Delete an authentication binding nothing depends on | no — writes |
 | `docup:auth:list` | List every authentication binding, its state and its warnings | yes |
 | `docup:auth:probe` | Probe authentication bindings and record the verdict | yes |

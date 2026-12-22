@@ -11,8 +11,8 @@ use App\Api\Presenter;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
 use App\Http\Controllers\Api\Concerns\ResolvesApiSubjects;
+use App\Http\Controllers\Api\Concerns\ResolvesBindingRow;
 use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
-use App\Models\Project;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -26,20 +26,24 @@ use Illuminate\Validation\Rule;
  *
  * One action, so one controller (RM-2, RM-26), as the resource
  * verbs leave no name for it ({@see ProjectBindingController} has the rest).
+ *
+ * RM-372: for a project's binding at `projects/{project}/bindings/…` and for
+ * the organisation's own at `organisation/bindings/…`, each found only in the
+ * scope its path names ({@see ResolvesBindingRow}).
  */
 final class BindingTransitionController
 {
     use ResolvesApiSubjects;
+    use ResolvesBindingRow;
     use ResolvesTokenActor;
 
     /** @param  Bindings  $bindings  the project's authentication bindings */
     public function __construct(private readonly Bindings $bindings) {}
 
     /** Move the binding to the state asked for, when §8.12.6's state machine allows it. */
-    public function __invoke(Request $request, string $project, string $binding): JsonResponse
+    public function __invoke(Request $request): JsonResponse
     {
-        $resolved = $this->locate(Project::class, $project);
-        $row = $this->found($resolved, $binding);
+        $row = $this->bindingRow($request);
 
         $validated = $request->validate([
             'state' => ['required', 'string', Rule::enum(BindingState::class)],
@@ -51,11 +55,6 @@ final class BindingTransitionController
             actorId: $this->actor($request),
         );
 
-        return new JsonResponse(['data' => Presenter::binding($this->found($resolved, $binding))]);
-    }
-
-    private function found(Project $project, string $binding): \stdClass
-    {
-        return $this->bindings->rowForProject($project, $binding) ?? throw $this->notFound();
+        return new JsonResponse(['data' => Presenter::binding($this->bindingRow($request))]);
     }
 }

@@ -676,6 +676,20 @@ final class OpenApiTest extends TestCase
             'state' => 'verifying',
         ]));
 
+        // RM-372: the organisation's own bindings, the same lifecycle at organisation scope.
+        $orgBinding = $this->created('api.v3.organisation.bindings.store', '/api/v3/organisation/bindings', [
+            'type' => 'shared_link',
+            'name' => 'organisation link',
+        ], $token);
+        $orgBindingUrl = '/api/v3/organisation/bindings/'.$orgBinding;
+        $this->assertResponse('api.v3.organisation.bindings.secrets', 'PUT', $this->withToken($token)->putJson($orgBindingUrl.'/secrets', [
+            'secrets' => ['note' => 'walked'],
+        ]));
+        $this->assertResponse('api.v3.organisation.bindings.probe', 'POST', $this->withToken($token)->postJson($orgBindingUrl.'/probe'));
+        $this->assertResponse('api.v3.organisation.bindings.transition', 'POST', $this->withToken($token)->postJson($orgBindingUrl.'/transition', [
+            'state' => 'verifying',
+        ]));
+
         $this->created('api.v3.projects.reader-policy.store', '/api/v3/projects/'.$project.'/reader-policy', [], $token);
         $this->created('api.v3.projects.reader-policy.rules.store', '/api/v3/projects/'.$project.'/reader-policy/rules', [
             'label' => 'everyone',
@@ -755,6 +769,7 @@ final class OpenApiTest extends TestCase
              * contract failure.
              */
             'api.v3.automation-rules.show' => ['rule' => $automation],
+            'api.v3.organisation.bindings.show' => ['binding' => $orgBinding],
             'api.v3.projects.redirects.show' => ['rule' => $redirect],
         ]);
 

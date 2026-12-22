@@ -36,14 +36,14 @@ final class AuthDeleteCommand extends Command
         $actor = $this->actorId($this->option('as'));
         $binding = $id === null ? null : $bindings->byId($id);
 
-        if ($id === null || $binding === null || $binding->organisationId === null || $actor === false) {
+        if ($id === null || $binding === null || $actor === false) {
             $this->components->error('no binding '.$this->argument('binding'));
 
             return self::FAILURE;
         }
 
         try {
-            $context->withinOrganisation($binding->organisationId, fn () => $bindings->delete($id, $actor));
+            $this->inBindingScope($context, $binding->organisationId, fn () => $bindings->delete($id, $actor));
         } catch (BindingRefused $refused) {
             $this->components->error($refused->identifier().': '.$refused->getMessage());
 

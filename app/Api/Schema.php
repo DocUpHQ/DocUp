@@ -626,6 +626,15 @@ final class Schema
         'api.v3.projects.api-references.renderer' => 'apiReferenceSettings',
         'api.v3.projects.api-references.try-it-out' => 'apiReferenceSettings',
         'api.v3.projects.bindings.destroy' => '-',
+        // RM-372: the organisation's own bindings, the project family's shapes.
+        'api.v3.organisation.bindings.destroy' => '-',
+        'api.v3.organisation.bindings.index' => 'binding[]',
+        'api.v3.organisation.bindings.probe' => 'binding',
+        'api.v3.organisation.bindings.secrets' => 'binding',
+        'api.v3.organisation.bindings.show' => 'binding',
+        'api.v3.organisation.bindings.store' => 'binding',
+        'api.v3.organisation.bindings.test-login' => 'binding',
+        'api.v3.organisation.bindings.transition' => 'binding',
         'api.v3.projects.bindings.index' => 'binding[]',
         'api.v3.projects.bindings.probe' => 'binding',
         'api.v3.projects.bindings.secrets' => 'binding',
@@ -805,6 +814,7 @@ final class Schema
         'api.v3.invitations.store' => ['url'],
         // §8.12.19: the provider URL a person opens to finish the test login.
         'api.v3.projects.bindings.test-login' => ['test_login'],
+        'api.v3.organisation.bindings.test-login' => ['test_login'],
         // §8.22.1: the cursor for the next page of the chain.
         'api.v3.audit-events.index' => ['next_after'],
         // §8.12.14: the share credential's secret, answered once.

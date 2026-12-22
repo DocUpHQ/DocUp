@@ -64,7 +64,7 @@ final class AuthTestLoginCommand extends Command
 
         $binding = $bindings->byId($id);
 
-        if ($binding === null || $binding->organisationId === null) {
+        if ($binding === null) {
             $this->components->error('no binding '.$this->argument('binding'));
 
             return self::FAILURE;
@@ -75,7 +75,8 @@ final class AuthTestLoginCommand extends Command
             $password = $this->option('password') ? $this->readSecret('password') : null;
 
             try {
-                $context->withinOrganisation(
+                $this->inBindingScope(
+                    $context,
                     $binding->organisationId,
                     fn () => $credentialTests->attempt($id, $operator, $credential, $password, null),
                 );
@@ -91,7 +92,8 @@ final class AuthTestLoginCommand extends Command
         }
 
         try {
-            $started = $context->withinOrganisation(
+            $started = $this->inBindingScope(
+                $context,
                 $binding->organisationId,
                 fn (): array => $testLogins->begin($id, $operator),
             );

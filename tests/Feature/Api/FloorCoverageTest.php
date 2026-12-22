@@ -93,6 +93,13 @@ final class FloorCoverageTest extends TestCase
         'repository-credentials/*/owners' => '§8.3.7 the organisations or workspaces an account reaches',
         'repository-credentials/*/repositories' => '§8.3.7 the repositories an account reaches',
         'projects/*/policy-simulations' => "§8.12.25's simulator, which §8.19.1's parity clause required",
+        // RM-372: §8.12.3's organisation-wide bindings, the project family at organisation scope.
+        'organisation/bindings' => "§8.12.3's organisation-wide bindings",
+        'organisation/bindings/*' => "§8.12.3's organisation-wide binding",
+        'organisation/bindings/*/probe' => "§8.12.19's probe, of an organisation-wide binding",
+        'organisation/bindings/*/secrets' => "an organisation-wide binding's secrets",
+        'organisation/bindings/*/test-login' => "§8.12.19's test login, of an organisation-wide binding",
+        'organisation/bindings/*/transition' => "§8.12.6's state machine, for an organisation-wide binding",
         // §8.23.4: "in the dashboard and the API (§8.19.1)".
         'projects/*/api-references' => "§8.23.4's renderer setting, and the references it applies to",
         'projects/*/api-references/renderer' => "§8.23.4's project default renderer",

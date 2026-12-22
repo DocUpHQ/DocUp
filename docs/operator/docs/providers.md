@@ -69,6 +69,13 @@ a password binding for the `handbook` project:
 printf '%s' "$READER_PASSWORD" | docker compose exec -T app php artisan docup:auth:create handbook password "Handbook password" --secret=password
 ```
 
+For a binding every project in an organisation uses, add `--scope=organisation`
+and give the organisation's slug in place of the project. For one the whole
+installation uses, add `--scope=installation` and write `installation` in place
+of the project; [Directories and edge identity](directories.md) has an example.
+Through the API, an organisation's own bindings are at
+`/api/v3/organisation/bindings`, and need `organisation.update` to change.
+
 Then move the binding to `active`, using the identifier the command printed:
 
 ```bash
