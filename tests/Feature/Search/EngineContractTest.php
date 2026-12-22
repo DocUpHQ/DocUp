@@ -382,8 +382,8 @@ final class EngineContractTest extends TestCase
          * 🛑 And a word that **looks** like an operator is a term, which is the
          * honest half of the rule rather than the convenient one.
          *
-         * `nuterm OR missingterm` becomes three ANDed terms and `nuterm^5`
-         * becomes two — and `missingterm` and `5` are not in the corpus, so the
+         * `nuterm OR missingterm` becomes three terms and `nuterm^500`
+         * becomes two — and `missingterm` and `500` are not in the corpus, so the
          * answer is no results. §8.16.12 asks for degradation "to a literal
          * term rather than erroring", not for an engine to grow an `OR` or a
          * boost it does not have; and the test asserts the **state**, because
@@ -392,8 +392,12 @@ final class EngineContractTest extends TestCase
          *
          * 🛑 Both engines agree on this, which they did not at first:
          * {@see \App\Search\LiteralTerm::wordsOf()} records the divergence.
+         *
+         * `500` and not `5`: the default engine leaves out a word it could never
+         * have indexed (RM-422), so there `nuterm^5` is `nuterm`.
+         * MysqlVocabularyTest has that half.
          */
-        foreach (['nuterm OR missingterm', 'nuterm^5'] as $query) {
+        foreach (['nuterm OR missingterm', 'nuterm^500'] as $query) {
             $degraded = $this->search($query);
 
             $this->assertSame([], $degraded->results, $query.' requires every word it reduces to');

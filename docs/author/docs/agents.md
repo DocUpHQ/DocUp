@@ -58,6 +58,9 @@ it, and help people who arrive from a search:
   platform, say so in that section.
 - **Put facts in text.** A limit shown only in a diagram cannot be quoted.
 - **Name a code block's language**, so that the agent knows what it holds.
+- **Declare your menu** under `nav:` in `.docup.yaml`. An agent asks DocUp for
+  a version's outline and follows that order. Without a menu, it gets a plain
+  list of your pages, in the order of their addresses.
 
 ## Hidden characters are removed
 

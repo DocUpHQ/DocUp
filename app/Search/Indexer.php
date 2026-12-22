@@ -88,6 +88,13 @@ final class Indexer
      */
     public const int BATCH_SECTIONS = 500;
 
+    /**
+     * The page a generator writes for an address that is not there. It is in
+     * no generator's own index, and as a search result it would send a reader
+     * to "Page not found".
+     */
+    private const string NOT_FOUND_PAGE = '404.html';
+
     /** Rows deleted per statement by the generation sweep. */
     public const int SWEEP_BATCH = 1_000;
 
@@ -498,7 +505,7 @@ final class Indexer
         $documents = $apiDocuments;
 
         foreach ($files->documents() as $path) {
-            if ($ranking->ignores($path) || isset($referencePages[$path])) {
+            if ($ranking->ignores($path) || isset($referencePages[$path]) || $path === self::NOT_FOUND_PAGE) {
                 continue;
             }
 

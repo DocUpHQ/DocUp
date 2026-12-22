@@ -23,6 +23,12 @@ On the default engine, these searches behave as follows:
 | `deploying` | No match for `deploy` | There is no stemming: a word matches only itself. |
 | `api` | About 100,000 results at 200,000 sections | Three characters is long enough, so a common word matches half the index. |
 
+**In a longer search, such words are left out.** `how do I back up DocUp` finds
+the sections that hold both `back` and `DocUp`, because `how`, `do`, `I` and
+`up` are too short or too common to look up. A search made only of such words
+still finds nothing. Every other word must be in the section, or it is not a
+result.
+
 Each project's **Search** page in the dashboard shows these limits, read from
 the running database server rather than from this page. The shortest word is a
 MySQL setting, so changing it changes the answer.
@@ -176,7 +182,11 @@ section, not to the top of the page.
   every search.
 - **Your generator's own index, where it has one.** DocUp reads it instead of
   the HTML. Material for MkDocs' `search/search_index.json` is read
-  automatically.
+  automatically. MkDocs with any other theme writes a file of the same name,
+  but it holds plain text with no lists, tables or code blocks, so DocUp reads
+  the pages instead.
+- **No `404.html`.** It is what a reader sees for an address that does not
+  exist, not a page of your documentation.
 
 ### Sphinx's JSON output
 
@@ -304,10 +314,12 @@ component cheap.
 
 ## Search syntax
 
-Both engines use the same syntax, so switching engines changes speed, not
-results:
+Both engines use the same syntax:
 
 - **Words are combined with AND.** `access token` finds pages with both words.
+  The default engine leaves out [words it cannot
+  find](#what-the-default-engine-cannot-find). Meilisearch has no such words,
+  so it needs every one.
 - **A phrase in double quotes is matched exactly.** `"access token"` finds the
   words in that order.
 - **Filters narrow a search**: `project:my-docs`, `project:my-docs/v2`,
@@ -317,8 +329,9 @@ Everything else is searched for as text. `OR`, `~`, `*`, a leading `-` and a
 trailing `^5` are not operators, so a search never fails with a syntax error. A
 reader searching for `C++` gets a search for `C++`. Two results of that:
 
-- **`foo OR bar` finds nothing**, because `OR` is a word, and no page contains
-  it next to both of the others.
+- **`foo OR bar` does not find pages with only one of them.** `OR` is a word
+  like any other. The default engine leaves it out and finds pages with both
+  `foo` and `bar`. Meilisearch finds pages with all three words.
 - **A leading `-` cannot leave anything out.** That is deliberate: DocUp filters
   results by access on the server, and a minus sign would let a reader subtract
   from a result set the access filter had just defined.

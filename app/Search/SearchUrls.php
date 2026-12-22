@@ -224,13 +224,13 @@ final readonly class SearchUrls
          * the reader a round trip and making every search result's URL differ
          * from the one in their address bar afterwards.
          */
-        if (str_ends_with($path, '/index.html')) {
-            $path = substr($path, 0, -strlen('index.html'));
-        } elseif ($path === 'index.html') {
-            $path = '';
-        }
+        return self::encoded(($mountPath === '' ? '' : $mountPath.'/').self::directory($path));
+    }
 
-        return self::encoded(($mountPath === '' ? '' : $mountPath.'/').$path);
+    /** A page's file as the address a reader lands on: `guide/index.html` is `guide/`. */
+    public static function directory(string $path): string
+    {
+        return (string) preg_replace('#(^|/)index\.html$#', '$1', $path);
     }
 
     /**

@@ -8,11 +8,13 @@ declare(strict_types=1);
 namespace App\Mcp;
 
 use App\Analytics\AnalyticsTarget;
+use App\Artifacts\OpenApi\OpenApiIngest;
 use App\Exceptions\McpError;
 use App\Knowledge\KnowledgePages;
 use App\Search\SearchQuery;
 use App\Search\SearchResult;
 use App\Search\SearchState;
+use App\Search\SearchUrls;
 use App\Serving\ManifestReader;
 use App\Serving\SnapshotVersion;
 use App\Serving\VersionUrl;
@@ -445,6 +447,12 @@ final readonly class McpTools implements McpCatalogue
      * decided, at most {@see self::OUTLINE_DEPTH} deep and
      * {@see self::OUTLINE_NODES} nodes.
      *
+     * A version with no menu, which is one whose build brought none and whose
+     * `.docup.yaml` declares none, is outlined by its pages instead (RM-423):
+     * "No pages." would tell an agent that there is nothing to read. An API
+     * reference adds itself to the stored tree (§8.23.10), so a tree of
+     * nothing else is no menu either, and follows the pages.
+     *
      * @param  array<string, mixed>  $arguments
      * @return array{0: array<string, mixed>, 1: string}
      */
@@ -466,13 +474,17 @@ final readonly class McpTools implements McpCatalogue
             $hrefs,
         ))));
 
-        if (! $this->agentGate->mayRead($project, $version, '') && ! in_array(true, $readable, true)) {
+        $menu = array_filter($hrefs, static fn (string $href): bool => ! str_starts_with($href, OpenApiIngest::DIRECTORY));
+        $pages = $menu === [] ? $this->pagesOutside($readable, $project, $version, (string) $call->organisation->slug) : [];
+
+        if ($pages === [] && ! $this->agentGate->mayRead($project, $version, '') && ! in_array(true, $readable, true)) {
             throw McpError::notFound();
         }
 
-        $count = 0;
-        $truncated = false;
-        $nodes = $this->outline($tree, $project, $version, $readable, 0, $count, $truncated, (string) $call->organisation->slug);
+        $truncated = count($pages) > self::OUTLINE_NODES;
+        $pages = array_slice($pages, 0, self::OUTLINE_NODES);
+        $count = count($pages);
+        $nodes = [...$pages, ...$this->outline($tree, $project, $version, $readable, 0, $count, $truncated, (string) $call->organisation->slug)];
 
         $lines = [];
         self::render($nodes, $lines, 0);
@@ -481,6 +493,34 @@ final readonly class McpTools implements McpCatalogue
         $call->tally->found($count);
 
         return [['nodes' => $nodes, 'truncated' => $truncated], $lines === [] ? 'No pages.' : implode("\n", $lines)];
+    }
+
+    /**
+     * The readable pages that a stored tree does not name, as outline nodes:
+     * the home page first and then in the order of their addresses.
+     *
+     * @param  array<string, bool>  $named  the paths the tree names
+     * @return list<array{title: string, id: string, url: string}>
+     */
+    private function pagesOutside(array $named, AgentProject $project, SnapshotVersion $version, string $organisation): array
+    {
+        $pages = [];
+
+        foreach ($this->readableTitles($project, $version) as $path => $title) {
+            $within = SearchUrls::directory($path);
+
+            if (! isset($named[$within]) && ! isset($named[$path])) {
+                $pages[$within] = [
+                    'title' => $title === '' ? $path : $title,
+                    'id' => McpUris::of($organisation, $project->slug(), $version, $within),
+                    'url' => $project->url($version, $within),
+                ];
+            }
+        }
+
+        ksort($pages, SORT_STRING);
+
+        return array_values($pages);
     }
 
     /**
@@ -555,11 +595,21 @@ final readonly class McpTools implements McpCatalogue
      */
     private function readablePages(AgentProject $project, SnapshotVersion $version): array
     {
+        return array_keys($this->readableTitles($project, $version));
+    }
+
+    /**
+     * The same pages, each with its title.
+     *
+     * @return array<string, string>
+     */
+    private function readableTitles(AgentProject $project, SnapshotVersion $version): array
+    {
         if ($version->publishedManifestId === null) {
             return [];
         }
 
-        $paths = [];
+        $titles = [];
 
         foreach ($this->manifests->mounts($version->publishedManifestId) as $mount) {
             if ($mount['build_id'] === null) {
@@ -568,14 +618,14 @@ final readonly class McpTools implements McpCatalogue
 
             $prefix = trim($mount['mount_path'], '/');
 
-            foreach ($this->knowledge->paths($mount['build_id']) as $path) {
-                $paths[] = ($prefix === '' ? '' : $prefix.'/').$path;
+            foreach ($this->knowledge->titles($mount['build_id']) as $path => $title) {
+                $titles[($prefix === '' ? '' : $prefix.'/').$path] = $title;
             }
         }
 
-        $readable = $this->agentGate->mayReadEach($project, $version, $paths);
+        $readable = $this->agentGate->mayReadEach($project, $version, array_keys($titles));
 
-        return array_values(array_filter($paths, static fn (string $path): bool => $readable[$path] ?? false));
+        return array_filter($titles, static fn (string $path): bool => $readable[$path] ?? false, ARRAY_FILTER_USE_KEY);
     }
 
     /**

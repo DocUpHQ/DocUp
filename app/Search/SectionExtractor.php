@@ -81,8 +81,11 @@ final readonly class SectionExtractor
      * invisible code points removed from both. Every build is re-extracted on
      * its next pass, which is how a build published before this version gains
      * its knowledge sections.
+     *
+     * 3 (RM-421): a plain MkDocs site is read from its pages and not from
+     * its plain-text search file, and a build's `404.html` is not a page.
      */
-    public const int VERSION = 2;
+    public const int VERSION = 3;
 
     /**
      * 🛑 The largest document parsed, in bytes.
