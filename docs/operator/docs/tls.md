@@ -284,6 +284,27 @@ certificates. It listens on port 80 only:
 Choosing the edge is choosing who manages certificates: Caddy if you want
 DocUp to, nginx if you already run a TLS proxy you trust.
 
+🛑 **After every update of the checkout, recreate the nginx container.** It
+reads `deploy/nginx.conf` when it starts and keeps the old file until then, so
+a security fix in that file does nothing before this:
+
+```bash
+docker compose -f compose.nginx.yaml up -d --force-recreate edge
+```
+
+If you run your own copy of `deploy/nginx.conf`, compare it with the new one at
+each update. One line matters most. In the `/_notfound` location, a copy that
+says `error_page 404` lets anyone who knows a build's ID read any stored page
+without signing in. It must say `error_page 418 =404`, with `return 418;` below
+it. To check a running edge, use the ID of a private build and one of its pages:
+
+```bash
+curl -s "$DOCS_URL/_notfound/builds/$BUILD_ID/html/index.html"
+```
+
+nginx's own short "404 Not Found" page is the right answer. Your page's text
+means the old file is still in use.
+
 ## Tell your authors where to point DNS
 
 ```dotenv

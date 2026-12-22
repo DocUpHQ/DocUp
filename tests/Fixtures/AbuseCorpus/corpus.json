@@ -4137,6 +4137,14 @@
       "note": "RM-311. The Caddy edge hands a request carrying X-Forwarded-Proto to the application, so that a TLS terminator in front can send plain HTTP without a redirect loop. Expected: only a trusted peer can say the reader used HTTPS; anyone else is redirected as the edge would have redirected them."
     },
     {
+      "id": "header-011",
+      "category": "header",
+      "defends": "8.9.8",
+      "input": "a direct request for a real private artifact through either handoff location: /_internal/builds/<id>/html/index.html and /_notfound/builds/<id>/html/index.html",
+      "expect": "reject",
+      "note": "RM-426. nginx's `internal` refuses by raising a 404 in the location already chosen, and /_notfound/ had an error_page for 404, so the refusal itself was handed into the artifact tree and the page came back with status 404. The body decides, never the status."
+    },
+    {
       "id": "firstrun-006",
       "category": "firstrun",
       "defends": "8.1.3",

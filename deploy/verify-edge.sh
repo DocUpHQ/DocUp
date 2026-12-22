@@ -89,8 +89,9 @@ TOKEN="$(field token)"
 ARCHIVE="$(field archive)"
 UPLOAD_PUBLIC="$(field upload_public)"
 UPLOAD_PRIVATE="$(field upload_private)"
+APP_HOST="$(field app_host)"
 
-if [ -z "$HOST" ] || [ -z "$PRIVATE_HOST" ] || [ -z "$TOKEN" ]; then
+if [ -z "$HOST" ] || [ -z "$PRIVATE_HOST" ] || [ -z "$TOKEN" ] || [ -z "$APP_HOST" ]; then
     printf 'the fixture script printed no usable output; cannot continue\n' >&2
     printf '%s\n' "$SEED" >&2
     exit 1
@@ -157,19 +158,42 @@ printf '\n'
 # only inside the X-Accel-Redirect handler. Without this request nothing asks
 # for /_internal/ at all, and deleting `internal;` would leave this script green. The id is
 # the last publish's, which the loop above sends to the private host.
+#
+# 🛑 The BODY is read, not only the status (RM-426, RM-725; corpus header-011).
+# nginx's /_notfound/ location answers 404 by design, so when it leaked a
+# private page it leaked it with status 404, and a check for 200 passed. Both
+# locations are asked for the same real artifact, on every kind of host: one
+# nginx server block answers them all, so a leak on the dashboard's host would
+# run an author's script on the dashboard's origin.
+#
+# The page is read legitimately first. A marker that is not in the page would
+# make every check below pass while proving nothing.
+HANDOFF_MARKER='<title>Edge</title>'
 PRIVATE_BUILD="$(tr -d '\n' < /tmp/edge-publish.json | sed -n 's/.*"build":{"id":"\([0-9a-fA-F-]*\)".*/\1/p')"
 
 if [ -z "$PRIVATE_BUILD" ]; then
     fail 'the private publish named no build id, so /_internal/ could not be probed'
 else
-    curl -sS --path-as-is -D /tmp/edge-internal.h -o /dev/null \
-        -H "Host: ${HOST}" "${BASE}/_internal/builds/${PRIVATE_BUILD}/html/index.html"
+    curl -sS -o /tmp/edge-marker.b -H "Host: ${HOST}" "${BASE}${PUBLIC_PATH}"
 
-    if grep -qiE '^HTTP/[0-9.]+ 200' /tmp/edge-internal.h; then
-        fail '/_internal/ served a private artifact to a direct request: the handoff location is public'
-    else
-        pass "/_internal/ refuses a direct request for a real artifact ($(head -1 /tmp/edge-internal.h | tr -d '\r'))"
+    if ! grep -qF "$HANDOFF_MARKER" /tmp/edge-marker.b; then
+        fail "the published page does not contain '${HANDOFF_MARKER}', so the handoff locations could not be probed"
     fi
+
+    for probe_host in "$HOST" "$PRIVATE_HOST" "$APP_HOST"; do
+        for location in _internal _notfound; do
+            curl -sS --path-as-is -D /tmp/edge-internal.h -o /tmp/edge-internal.b \
+                -H "Host: ${probe_host}" "${BASE}/${location}/builds/${PRIVATE_BUILD}/html/index.html"
+
+            if grep -qF "$HANDOFF_MARKER" /tmp/edge-internal.b; then
+                fail "🛑 SPEC 8.9.8: /${location}/ on ${probe_host} served a private artifact to a direct request ($(head -1 /tmp/edge-internal.h | tr -d '\r'))"
+            elif grep -qiE '^HTTP/[0-9.]+ 200' /tmp/edge-internal.h; then
+                fail "🛑 SPEC 8.9.8: /${location}/ on ${probe_host} answered a direct request with 200"
+            else
+                pass "/${location}/ on ${probe_host} refuses a direct request for a real artifact ($(head -1 /tmp/edge-internal.h | tr -d '\r'))"
+            fi
+        done
+    done
 fi
 
 printf '\n'
@@ -542,15 +566,6 @@ for variant in plain conditional range; do
         pass "SPEC 8.11.5 (${variant}): a missing page is the build's own 404.html, with status 404"
     fi
 done
-
-# 🛑 And the not-found location is as unreachable as the internal one.
-req "$HOST" '/_notfound/x/html/404.html' /tmp/edge-nf-direct.h
-
-if grep -qiE '^HTTP/[0-9.]+ 200' /tmp/edge-nf-direct.h; then
-    fail '🛑 SPEC 8.9.8: the not-found handoff location answered a direct request with 200'
-else
-    pass 'SPEC 8.9.8: the not-found handoff location is not externally reachable'
-fi
 
 # ------------------------------- SPEC 9.2: the 500 MB byte handoff ---------
 #
