@@ -296,7 +296,7 @@ DocUp has twelve performance budgets. Two CI jobs measure eleven of them on ever
 | `search_common` | p95 < 5000 ms | `docup:perf:measure` | p95 995 ms |
 | `manifest` | p99 < 1 ms | `docup:perf:measure` | p99 0.072 ms |
 | `permission` | p99 < 5 ms | `docup:perf:measure` | p99 0.042 ms |
-| `mcp_search` | p95 < 220 ms | `docup:perf:measure` | Not met, see below |
+| `mcp_search` | p95 < 500 ms | `docup:perf:measure` | Not met, see below |
 | `mcp_search_common` | p95 < 5020 ms | `docup:perf:measure` | Not met, see below |
 | `mcp_fetch` | p95 < 50 ms | `docup:perf:measure` | p95 25.8 ms |
 | `mcp_token` | p95 < 3 ms | `docup:perf:measure` | p95 1.6 ms |

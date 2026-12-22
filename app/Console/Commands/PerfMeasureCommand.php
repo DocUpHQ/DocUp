@@ -95,8 +95,10 @@ final class PerfMeasureCommand extends Command
         'search_common' => 5.0,
         'manifest' => 0.001,
         'permission' => 0.005,
-        // The search budgets plus 20 ms, with 25 projects in scope and 50 agents calling.
-        'mcp_search' => 0.220,
+        // 25 projects in scope, 50 agents, a call each every ten seconds. The
+        // first is §9.2 as amended (RM-365): MySQL's match over the whole
+        // index does not leave room for the 220 ms it was, on four vCPUs.
+        'mcp_search' => 0.500,
         'mcp_search_common' => 5.020,
         'mcp_fetch' => 0.050,
         'mcp_token' => 0.003,
