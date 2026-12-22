@@ -249,7 +249,13 @@ return [
                 ],
                 'ingestor' => [
                     'classes' => ['App\Artifacts\ArtifactIngestor'],
-                    'tests' => ['tests/Feature/Artifacts'],
+                    /*
+                     * OpenApiIngestTest because the ingestor writes the API
+                     * reference's bundle and pages (§8.23.2), and only that
+                     * file ingests an `openapi/` tree. Without it the job
+                     * found 22 mutants on lines no test it ran reached (RM-414).
+                     */
+                    'tests' => ['tests/Feature/Artifacts', 'tests/Feature/OpenApi/OpenApiIngestTest.php'],
                 ],
             ],
         ],
