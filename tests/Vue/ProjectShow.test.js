@@ -7,6 +7,7 @@ import { mount, projectNav, settle } from './mount.js'
 
 const post = vi.fn()
 const put = vi.fn()
+const patch = vi.fn()
 const destroy = vi.fn()
 let form
 
@@ -26,6 +27,7 @@ vi.mock('@inertiajs/vue3', () => ({
       errors: {},
       processing: false,
       post: (...args) => post(...args),
+      patch: (...args) => patch(...args),
       transform(change) {
         return { put: (url, options) => put(url, change(fields), options) }
       },
@@ -49,6 +51,7 @@ describe('Project page: break-glass', () => {
   beforeEach(() => {
     post.mockClear()
     put.mockClear()
+    patch.mockClear()
     destroy.mockClear()
   })
   afterEach(() => page?.unmount())
@@ -73,6 +76,13 @@ describe('Project page: break-glass', () => {
       locked_opened: ':name is open.',
       locked_taken_down: 'Taken down: :versions.',
       states: { failed: 'Failed' },
+      level_names: {
+        public: 'Public',
+        authenticated: 'Signed in',
+        members: 'Members',
+        restricted: 'Restricted',
+      },
+      visibility_changed: 'Visibility changed to :level.',
       build_named: ':state: open the build of :version',
       about_field: 'About :field',
       min_access: 'Minimum access',
@@ -303,5 +313,62 @@ describe('Project page: break-glass', () => {
     expect(status.getAttribute('role')).toBe('status')
     expect(status.textContent).toContain('Handbook is open.')
     expect(status.textContent).toContain('Taken down: latest.')
+  })
+
+  // RM-368: the project's visibility is changed here, as the create form promises.
+  it('offers the visibility control only to somebody who may change it', async () => {
+    page = await mount(Show, { ...base, project: { ...base.project, visibility: 'members' } })
+    expect(page.el.querySelector('[data-testid="visibility-form"]')).toBeNull()
+    page.unmount()
+
+    page = await mount(Show, {
+      ...base,
+      project: { ...base.project, visibility: 'members' },
+      mayChangeVisibility: true,
+    })
+    const select = page.el.querySelector(
+      '[data-testid="visibility-form"] select[name="visibility"]',
+    )
+    expect([...select.options].map((option) => option.value)).toEqual([
+      'public',
+      'authenticated',
+      'members',
+      'restricted',
+    ])
+    expect(select.value).toBe('members')
+    const help = document.getElementById(select.getAttribute('aria-describedby'))
+    expect(help.textContent).toContain('[change_visibility_help]')
+  })
+
+  it('sends a changed visibility to the project route, and not an unchanged one', async () => {
+    page = await mount(Show, {
+      ...base,
+      project: { ...base.project, visibility: 'members' },
+      mayChangeVisibility: true,
+    })
+    const save = page.el.querySelector('[data-testid="visibility-form"] button[type="submit"]')
+    expect(save.disabled).toBe(true)
+
+    const select = page.el.querySelector(
+      '[data-testid="visibility-form"] select[name="visibility"]',
+    )
+    select.value = 'public'
+    select.dispatchEvent(new Event('change'))
+    await settle()
+    expect(save.disabled).toBe(false)
+
+    save.click()
+    await settle()
+
+    expect(patch).toHaveBeenCalledTimes(1)
+    expect(patch.mock.calls[0][0]).toBe('/o/acme/projects/guide/visibility')
+  })
+
+  it('says what the visibility was changed to', async () => {
+    page = await mount(Show, { ...base, visibilityChanged: 'public' })
+
+    expect(page.el.querySelector('[data-testid="visibility-changed"]').textContent).toContain(
+      'Visibility changed to Public.',
+    )
   })
 })

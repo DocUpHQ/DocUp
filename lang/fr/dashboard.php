@@ -731,6 +731,11 @@ return [
         'visibility' => 'Visibilité',
         'who_can_read' => 'Qui peut le lire',
         'change_access' => 'Modifier',
+        // RM-368 : la visibilité du projet, modifiée sur sa propre page.
+        'change_visibility' => 'Modifier la visibilité',
+        'change_visibility_help' => 'Qui peut lire la documentation de ce projet.',
+        'save_visibility' => 'Enregistrer la visibilité',
+        'visibility_changed' => 'Visibilité modifiée : :level.',
         'open_simulator' => 'Ouvrir le simulateur de politique',
         'levels' => [
             'public' => 'tout le monde',

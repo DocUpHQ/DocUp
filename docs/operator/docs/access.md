@@ -36,7 +36,7 @@ Four settings carry an access level, and the strongest of them applies:
 
 | Setting | Where to change it |
 |---|---|
-| **The project's visibility** | Chosen when you create the project. To change it later, use `PUT /api/v3/projects/{project}/visibility`. |
+| **The project's visibility** | Chosen when you create the project. To change it later, use **Change visibility** on the project's **Overview** page, or `PUT /api/v3/projects/{project}/visibility`. |
 | **Each version's visibility** | The project's **Versions** page: select **⋯**, then **Change who can read it**. |
 | **A domain's exposure** | A mount on one domain can narrow access for that domain. Its default, `inherit`, takes the project's level. |
 | **A component's minimum access** | The least access a reader needs to see one component's pages, for projects built from several repositories. |
