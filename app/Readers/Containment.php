@@ -12,6 +12,8 @@ use App\Metrics\SwallowedErrors;
 use App\Metrics\SwallowSite;
 use App\Serving\ManifestReader;
 use App\Serving\RoutingSnapshotLoader;
+use App\Serving\VersionUrl;
+use App\Versions\VersioningScheme;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -127,6 +129,21 @@ final readonly class Containment
                     ->orWhere('project_versions.visibility', '!=', 'public');
             })
             ->where('domain_mounts.path_prefix', '')
+            /*
+             * 🛑 Only a version that has an address (§8.6.9, RM-407). Under
+             * `single_version` that is the default one; a probe for another
+             * would be a probe of the default, which may be public.
+             */
+            ->where(function ($query): void {
+                $single = VersioningScheme::SingleVersion->value;
+
+                $query->where('domain_mounts.versioning_scheme_override', '!=', $single)
+                    ->orWhere(static function ($query) use ($single): void {
+                        $query->whereNull('domain_mounts.versioning_scheme_override')
+                            ->where('projects.versioning_scheme', '!=', $single);
+                    })
+                    ->orWhereColumn('projects.default_version_id', 'project_versions.id');
+            })
             ->orderBy('projects.created_at')
             ->first([
                 'domains.id as domain_id',
@@ -134,6 +151,9 @@ final readonly class Containment
                 'domains.kind',
                 'domains.state',
                 'domains.verified_at',
+                'domain_mounts.versioning_scheme_override',
+                'projects.versioning_scheme',
+                'projects.url_prefix',
                 'project_versions.slug as version_slug',
                 'project_versions.language',
                 'project_versions.published_manifest_id',
@@ -197,7 +217,23 @@ final readonly class Containment
 
         return [
             'host' => $row->host,
-            'path' => '/'.$language.'/'.$slug.'/',
+            /*
+             * 🛑 The address the resolver serves it at, by the scheme in force
+             * (RM-407). Written as `/{lang}/{version}/` for every project, this
+             * named a page that `/{version}/` and `/` projects never serve, and
+             * the self-test passed there whatever the edge did.
+             */
+            'path' => VersionUrl::path(
+                pathPrefix: '',
+                urlPrefix: is_string($row->url_prefix) ? $row->url_prefix : '',
+                scheme: VersioningScheme::of(match (true) {
+                    is_string($row->versioning_scheme_override) => $row->versioning_scheme_override,
+                    is_string($row->versioning_scheme) => $row->versioning_scheme,
+                    default => null,
+                })->value,
+                language: $language,
+                slug: $slug,
+            ),
             'probes' => $probes,
         ];
     }

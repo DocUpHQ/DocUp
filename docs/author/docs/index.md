@@ -63,7 +63,7 @@ You set it yourself in two cases:
   in `npx vitepress build docs --base "$DOCUP_BASE_PATH"`.
 
 The address is part of the build. After you rename a version, or move the
-project to another address, build it again.
+project to another address, push a commit so that DocUp builds the site again.
 
 ## Coming from Read the Docs
 

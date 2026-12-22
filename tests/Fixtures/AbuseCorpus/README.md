@@ -997,3 +997,16 @@ the key of the first component alone.
 | `composition-018` | A composed build is not offered to a project that mounts one of its components, and is offered to one that composes the same set. |
 
 The floor moves from 476 to 477.
+
+### `cache_deception-006`: the self-test probes a page that exists (RM-407)
+
+The containment self-test passes when it is refused, so it must ask for an
+address that is served to those who may read it. It asked for
+`/{lang}/{version}/` whatever the project's URL versioning scheme, and under
+the other two that address is a 404 for everybody.
+
+| Case | What it holds |
+|---|---|
+| `cache_deception-006` | Under each scheme and each mount override, the probed address answers 200 once the version is public. |
+
+The floor moves from 477 to 478.

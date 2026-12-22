@@ -69,7 +69,7 @@ Docusaurus, VitePress and Starlight always write the path into their pages, so
 DocUp treats them as `injected` whatever the setting says. Three things follow:
 
 - **A renamed version or a moved project needs a new build.** Until it has one,
-  its pages have no styles.
+  its pages have no styles. Pushing a commit starts one.
 - **A project served at two paths works at one of them.** The build is made for
   the canonical address.
 - **A preview builds only the components its pull request changes.** Another

@@ -11,6 +11,7 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Seo\RegenerateAfterAuthorisation;
 use App\Support\Invalidation;
 
 /**
@@ -141,6 +142,10 @@ final readonly class DefaultVersionPointer
             actorId: $actorId,
         );
 
+        // §8.11.6: under `single_version` the default is the only version with an
+        // address, so it decides what the sitemap and `llms.txt` list (RM-407).
+        RegenerateAfterAuthorisation::schedule($project->id);
+
         return true;
     }
 
@@ -204,6 +209,10 @@ final readonly class DefaultVersionPointer
             organisationId: $project->organisation_id,
             actorId: $actorId,
         );
+
+        // §8.11.6: under `single_version` the default is the only version with an
+        // address, so it decides what the sitemap and `llms.txt` list (RM-407).
+        RegenerateAfterAuthorisation::schedule($project->id);
 
         return true;
     }

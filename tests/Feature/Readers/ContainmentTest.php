@@ -18,10 +18,13 @@ use App\Readers\Containment;
 use App\Support\Uuid;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
@@ -149,6 +152,54 @@ final class ContainmentTest extends TestCase
 
         $this->assertNotSame([], $probes, 'a published build has derived surfaces to probe');
         $this->assertSame(['host' => $this->host, 'path' => '/fr/v1/', 'probes' => $probes], $containment->plan());
+    }
+
+    /**
+     * 🛑 RM-407: the address the resolver serves, whatever the project's scheme.
+     * Under the other two schemes nothing is ever served at `/fr/v1/`, so a
+     * probe of it passed whatever the edge did.
+     */
+    #[DataProvider('schemes')]
+    public function test_the_plan_names_an_address_that_is_served(string $scheme, ?string $override, string $expected): void
+    {
+        DB::table('projects')->where('id', $this->version->project_id)->update(['versioning_scheme' => $scheme]);
+        DB::table('domain_mounts')->where('domain_id', $this->domainId)->update(['versioning_scheme_override' => $override]);
+
+        $plan = app(Containment::class)->plan();
+
+        $this->assertSame($expected, $plan['path'] ?? null);
+
+        // And served: opened to the public, the same address is a page.
+        DB::table('project_versions')->where('id', $this->version->id)->update(['visibility' => 'public', 'published' => true]);
+        DB::table('projects')->where('id', $this->version->project_id)->increment('routing_epoch');
+        DB::table('projects')->where('id', $this->version->project_id)->increment('authz_epoch');
+
+        // Through the kernel: the test client drops a path's last slash.
+        $answer = $this->app->handle(Request::create('http://'.$this->host.$expected));
+        $this->assertSame((int) AbuseCorpus::expect('cache_deception-006'), $answer->getStatusCode());
+    }
+
+    /** @return iterable<string, array{string, string|null, string}> */
+    public static function schemes(): iterable
+    {
+        yield 'language, then version' => ['lang_and_version', null, '/fr/v1/'];
+        yield 'version alone' => ['multi_version', null, '/v1/'];
+        yield 'neither' => ['single_version', null, '/'];
+        yield 'the mount has its own scheme' => ['single_version', 'multi_version', '/v1/'];
+        yield 'and the project another' => ['lang_and_version', 'single_version', '/'];
+    }
+
+    /**
+     * RM-407: with no version in its address, a project serves its default one
+     * only. A private version beside a public default has no address to probe,
+     * and `/` answering 200 would be the default's own page.
+     */
+    public function test_a_private_version_with_no_address_is_not_probed(): void
+    {
+        DB::table('projects')->where('id', $this->version->project_id)
+            ->update(['versioning_scheme' => 'single_version', 'default_version_id' => null]);
+
+        $this->assertNotSame($this->host, app(Containment::class)->plan()['host'] ?? null);
     }
 
     /**

@@ -4301,6 +4301,14 @@
       "input": "anonymous GETs of /_/search on an unknown host and on a members-only project's host, with and without a query and a path",
       "expect": "200",
       "note": "RM-390. Search answers a reader who may read nothing with an empty list, and answered an unknown host with 404, so the empty list was the disclosure. Expected: the same empty list from both."
+    },
+    {
+      "id": "cache_deception-006",
+      "category": "cache_deception",
+      "defends": "8.12.22",
+      "input": "the address the containment self-test probes, under each URL versioning scheme and each mount override, asked for once the version is public",
+      "expect": "200",
+      "note": "RM-407. The self-test passes on a refusal, so it proves nothing about an address that is never served. It asked for /{lang}/{version}/ whatever the scheme, which a multi_version or single_version project answers 404 to everybody. Expected: the probed address is a page, and only the reader's lack of access refuses it."
     }
   ]
 }

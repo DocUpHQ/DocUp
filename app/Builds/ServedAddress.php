@@ -14,6 +14,7 @@ use App\Models\DomainMount;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Serving\VersionUrl;
+use App\Versions\VersioningScheme;
 
 /**
  * The path a component of a version is served from, as a build is told it
@@ -46,7 +47,7 @@ final class ServedAddress
         $root = VersionUrl::path(
             pathPrefix: $domain instanceof DomainMount ? (string) $domain->path_prefix : '',
             urlPrefix: $project instanceof Project ? (string) $project->url_prefix : '',
-            scheme: self::schemeOf($project, $domain),
+            scheme: VersioningScheme::inForce($project, $domain)->value,
             language: (string) $version->language,
             slug: (string) $version->slug,
         );
@@ -95,19 +96,5 @@ final class ServedAddress
             ->orderBy('position')
             ->orderBy('id')
             ->first();
-    }
-
-    /** §10.5: the mount's override, or the project's own scheme. */
-    private static function schemeOf(?Project $project, ?DomainMount $domain): string
-    {
-        $override = $domain?->getAttribute('versioning_scheme_override');
-
-        if (is_string($override) && $override !== '') {
-            return $override;
-        }
-
-        $scheme = $project?->getAttribute('versioning_scheme');
-
-        return is_string($scheme) && $scheme !== '' ? $scheme : 'lang_and_version';
     }
 }
