@@ -199,7 +199,7 @@ put-downs of other projects.
 
 **README:**
 - the logo, with its dark version through `<picture>`, then the tagline;
-- at most three badges: build status, licence and latest release.
+- at most three badges, chosen from test coverage, code quality, code review, build status, licence and latest release.
 
 **GitHub:**
 - the avatar as the organisation picture;
