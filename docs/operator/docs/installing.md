@@ -425,4 +425,5 @@ which means the clock has gone backwards since that entry was written.
 - [Domains and certificates](tls.md): set up HTTPS for a real installation.
 - [Back up and restore](backup.md): schedule backups before you rely on the
   installation.
+- [Let AI agents read your documentation](agents.md): off until you turn it on.
 - [Configuration reference](configuration.md): every setting in `.env`.

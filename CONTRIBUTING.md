@@ -311,6 +311,9 @@ Dependabot opens its pull requests into `development`.
 - 🛑 **Never commit secrets** — no `.env`, no keys, no certificates, no tokens.
   Not in fixtures, not in test data, not commented out. Use the project's seed
   and example-config files for test values.
+- **Documentation is part of the change.** Update the guides for people (`docs/`,
+  `README.md`) and the pages for AI agents (`AGENTS.md`, `agents/`, `skills/`)
+  in the same pull request, or say why they need no change.
 - Keep pull requests to one concern. Say what you verified and what you could
   not. "I could not test the nginx profile" is useful; silence is not.
 

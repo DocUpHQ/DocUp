@@ -267,6 +267,9 @@ from anywhere else is redirected to HTTPS, whatever the header says.
 If every page redirects to itself, the proxy's address is not in
 `DOCUP_TRUSTED_PROXIES`.
 
+If it also asks people to sign in, as Cloudflare Access does, it stops programs
+too. That includes the API and [AI agents](agents.md#behind-a-proxy-or-a-tunnel).
+
 ## The nginx edge terminates no TLS
 
 The nginx edge (`compose.nginx.yaml` and `deploy/nginx.conf`) serves

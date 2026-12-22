@@ -38,6 +38,8 @@ docker compose exec -T app php artisan docup:doctor </dev/null | grep -E 'FAIL|w
 | The connection times out | A firewall, at the host or at the hosting provider | Ask the person to open ports 80 and 443 |
 | Every page redirects to itself, or `308` behind a proxy | DocUp does not trust the proxy's address | Set `DOCUP_TRUSTED_PROXIES`, and check that the proxy sends `X-Forwarded-Proto: https` |
 | `404` on the dashboard's hostname | The request arrives with another `Host` | Compare it with `DOCUP_APP_HOST`. Have the proxy keep the `Host` header |
+| The dashboard redirects to another sign-in page, such as one at `cloudflareaccess.com` | A gateway asks people to sign in first | That is right for people. For programs, read [When a gateway asks people to sign in](dns-and-tls.md#when-a-gateway-asks-people-to-sign-in) |
+| An AI assistant cannot connect, or no page to allow it ever opens | A gateway stopped it, or assistants are off | [Check it from outside](operate.md#check-it-from-outside): the code says which |
 | Links in emails go to another address | `APP_URL` is set to something else | Leave `APP_URL` empty, then `docker compose up -d` |
 
 ## A document is not there

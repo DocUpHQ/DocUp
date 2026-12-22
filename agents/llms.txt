@@ -9,9 +9,9 @@ DocUp needs two hostnames on two different registrable domains, one for the dash
 ## Run DocUp
 
 - [Install DocUp](https://docup.co.uk/agents/install.md): from a bare server, or this machine, to a working installation
-- [Hostnames and HTTPS](https://docup.co.uk/agents/dns-and-tls.md): DNS records, certificates, and a proxy or tunnel in front
+- [Hostnames and HTTPS](https://docup.co.uk/agents/dns-and-tls.md): DNS records, certificates, and a proxy, tunnel or sign-in gateway in front
 - [Publish documentation](https://docup.co.uk/agents/publish.md): create a project and upload a built site through the API, by hand or from CI
-- [Operate DocUp](https://docup.co.uk/agents/operate.md): settings, mail, people, backups, upgrades, building from repositories
+- [Operate DocUp](https://docup.co.uk/agents/operate.md): settings, mail, people, letting AI assistants read the documentation, backups, upgrades, building from repositories
 - [Troubleshoot DocUp](https://docup.co.uk/agents/troubleshoot.md): symptom, cause and fix
 
 ## Write documentation

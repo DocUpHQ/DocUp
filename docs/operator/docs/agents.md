@@ -64,13 +64,15 @@ somebody saves the page or runs the command, that choice is used instead.
 
 ### Behind a proxy or a tunnel
 
-Agents use three groups of addresses, all on the dashboard's domain:
+AI applications call five addresses themselves, all on the dashboard's domain:
 
-| Address | What it is for |
+| Address | What an application does there |
 |---|---|
-| `/mcp/` and the organisation's short name | The endpoint itself |
-| `/oauth/` | Signing in, and exchanging and ending tokens |
-| `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource/mcp/` followed by the short name | Two public descriptions an application reads to find out how to sign in |
+| `/mcp/*` | Searches and reads |
+| `/oauth/token` | Gets and renews its access |
+| `/oauth/revoke` | Ends its access |
+| `/.well-known/oauth-authorization-server` | Finds out how to sign in |
+| `/.well-known/oauth-protected-resource/*` | Finds out which address its access is for |
 
 A proxy in front of DocUp needs the settings in
 [A proxy, load balancer or tunnel in front](tls.md#a-proxy-load-balancer-or-tunnel-in-front).
@@ -82,8 +84,22 @@ For agents, check two more things:
   An AI application cannot answer one. The person still signs in to DocUp in
   their own browser.
 
-To test it from outside your network, open the second description in a browser,
-with your own domain and short name. It is a short JSON document:
+If a gateway such as Cloudflare Access asks people to sign in before they reach
+the dashboard, let those five addresses past it, and nothing else. In
+Cloudflare Access, add another self-hosted application for the dashboard's
+domain with these five paths, and give it one policy: the action **Bypass**,
+including **Everyone**. The rest of the dashboard stays behind the gateway, and
+that includes the page where a reader signs in. So a reader who cannot get past
+the gateway cannot connect an application.
+
+🛑 Anybody on the internet can then reach the five addresses. DocUp's own checks
+protect them: without signing in, nobody can read anything there unless you
+turned on **Let agents read public pages without signing in**.
+
+To test it from outside your network, open the last address in a private
+browser window, with your own domain and short name. It is a short JSON
+document. If you see a sign-in page instead, a gateway is still in the way.
+`docup:doctor` cannot detect that:
 
 ```text
 https://docs-admin.example.com/.well-known/oauth-protected-resource/mcp/acme

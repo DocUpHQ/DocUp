@@ -336,7 +336,119 @@ final class AgentDocsTest extends TestCase
         $this->withUnencryptedCookie(ReaderCookies::SESSION, (string) $session['handle'])->get($address)->assertOk();
     }
 
+    /**
+     * 🛑 Letting assistants read is on once the page's commands have run, and
+     * its check tells that apart from off (§8.24.2, §8.25).
+     *
+     * The check is how an agent finds a gateway standing in front of DocUp,
+     * which `docup:doctor` cannot see from inside. It is worth having only if
+     * the codes it says to expect are the ones DocUp gives.
+     */
+    #[Test]
+    public function letting_assistants_read_works_as_the_page_says(): void
+    {
+        config(['docup.mcp.enabled' => false, 'docup.mcp.anonymous' => false, 'docup.origins.app' => null]);
+        ['slug' => $slug, 'email' => $email] = $this->publish('public');
+        $organisation = 'acme'.substr($slug, strlen('handbook'));
+        $page = strtr($this->section('agents/operate.md', 'Let AI assistants read the documentation'), [
+            'grace@example.com' => $email,
+            'docup:agents acme' => 'docup:agents '.$organisation,
+            '--project=handbook' => '--project='.$slug,
+            '/mcp/acme' => '/mcp/'.$organisation,
+        ]);
+
+        preg_match_all('/^curl .* -w \'(\w+) %\{http_code\}\\\\n\'(?: -X (POST))?(?: -d (\S+))? "\$DOCUP(\/[^"]+)"$/m', $page, $calls, PREG_SET_ORDER);
+        preg_match_all('/^\| `(\w+)` \| `(\d{3})` \|/m', $page, $rows);
+        $expected = array_combine($rows[1], array_map(intval(...), $rows[2]));
+        $this->assertCount(5, $calls);
+        $this->assertSame(array_column($calls, 1), array_keys($expected));
+
+        $answers = function () use ($calls): array {
+            $codes = [];
+
+            foreach ($calls as [, $label, $method, $form, $path]) {
+                parse_str($form, $fields);
+                $server = $form === '' ? [] : ['CONTENT_TYPE' => 'application/x-www-form-urlencoded'];
+                $codes[$label] = $this->call($method !== '' || $form !== '' ? 'POST' : 'GET', $path, $fields, [], [], $server, $form)->getStatusCode();
+            }
+
+            return $codes;
+        };
+
+        // Off, as it is installed: what the page says a `404` means.
+        $this->assertSame([404, 404, 404], array_values(array_intersect_key($answers(), ['server' => 0, 'organisation' => 0, 'endpoint' => 0])));
+
+        preg_match_all('/php artisan (docup:(?:mcp|agents) .*?) <\/dev\/null/', $page, $commands);
+        $this->assertCount(3, $commands[1]);
+
+        foreach ($commands[1] as $i => $command) {
+            $exit = Artisan::call($command);
+            $output = Artisan::output();
+            $this->assertSame(0, $exit, $command."\n".$output);
+            $i === 0 && $this->assertMatchesRegularExpression('/enabled +on/', $output);
+        }
+
+        $this->assertSame($expected, $answers());
+    }
+
+    /**
+     * 🛑 The paths a person lets past their gateway are exactly the ones an
+     * application calls: one too few and nothing connects, one too many and
+     * the gateway is open where it need not be.
+     */
+    #[Test]
+    public function the_paths_for_a_gateway_are_the_ones_an_application_calls(): void
+    {
+        config(['docup.mcp.enabled' => true, 'docup.origins.app' => null]);
+        $rows = static function (string $section): array {
+            preg_match_all('/^\| (`\/.*) \|$/m', $section, $rows);
+
+            return $rows[1];
+        };
+        $agent = $rows($this->section('agents/dns-and-tls.md', 'When a gateway asks people to sign in'));
+
+        $this->assertSame($rows($this->section('docs/operator/docs/agents.md', 'Turn it on for the installation')), $agent, 'the two guides give different paths');
+        $listed = array_map(static fn (string $row): string => explode('`', $row)[1], $agent);
+
+        // Every address DocUp gives an application, but the one a browser opens.
+        $metadata = $this->getJson('/.well-known/oauth-authorization-server')->assertOk()->json();
+        $this->assertIsArray($metadata);
+        $called = ['/mcp/acme', '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource/mcp/acme'];
+
+        foreach ($metadata as $name => $address) {
+            if (str_ends_with((string) $name, '_endpoint') && $name !== 'authorization_endpoint') {
+                $this->assertIsString($address);
+                $called[] = (string) parse_url($address, PHP_URL_PATH);
+            }
+        }
+
+        $matches = static fn (string $pattern, string $path): bool => str_ends_with($pattern, '*')
+            ? str_starts_with($path, substr($pattern, 0, -1))
+            : $path === $pattern;
+
+        foreach ($called as $path) {
+            $this->assertNotEmpty(array_filter($listed, static fn (string $pattern): bool => $matches($pattern, $path)), "{$path} is not let past the gateway");
+        }
+
+        foreach ($listed as $pattern) {
+            $this->assertNotEmpty(array_filter($called, static fn (string $path): bool => $matches($pattern, $path)), "{$pattern} is let past the gateway and nothing calls it");
+
+            foreach (['/oauth/authorize', '/login', '/api/v3/projects'] as $kept) {
+                $this->assertFalse($matches($pattern, $kept), "{$pattern} opens {$kept}");
+            }
+        }
+    }
+
     // ------------------------------------------------------------- helpers
+
+    /** One `##` section of a page, to the next. */
+    private function section(string $page, string $heading): string
+    {
+        $found = preg_match('/^## '.preg_quote($heading, '/').'\n(.*?)(?=^## |\z)/ms', str_replace("\r\n", "\n", $this->read($page)), $section);
+        $this->assertSame(1, $found, "{$page} has no section '{$heading}'");
+
+        return $section[1];
+    }
 
     /**
      * Do what the publish page says, call by call, with its project for `$visibility`.
