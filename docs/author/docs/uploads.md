@@ -34,6 +34,27 @@ An upload to a channel version, such as `latest`, is published straight
 away. The dashboard's **Versions** page can upload the same archive by hand:
 select **Upload** in the version's row.
 
+### Approve an upload to a release
+
+A release, such as `v2.1`, keeps serving what it serves until somebody
+approves a change. Its first upload is published straight away. A later upload
+is held, and the upload answers that it is waiting for approval.
+
+To publish it, open the project's **Versions** page. Under
+**Waiting for approval**, select **Approve and publish** beside the version.
+To keep the version as it is, select **Reject**. Either needs the same
+permission as uploading, and both are recorded in the audit log.
+
+From your pipeline, approve the held upload with:
+
+```bash
+DECISION=approve
+curl -s -X POST https://docs-admin.example.com/api/v3/projects/$PROJECT/versions/$VERSION/held-change/$DECISION -H "Authorization: Bearer $DOCUP_TOKEN"
+```
+
+Set `DECISION=reject` to reject it instead. Only the newest held upload is
+decided: an older one still waiting is rejected as superseded.
+
 ## Archive formats
 
 An upload must be a **zip, a tar, or a gzipped tar** file. DocUp accepts no

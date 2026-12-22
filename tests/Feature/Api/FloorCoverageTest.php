@@ -93,6 +93,7 @@ final class FloorCoverageTest extends TestCase
         'repository-credentials/*/owners' => '§8.3.7 the organisations or workspaces an account reaches',
         'repository-credentials/*/repositories' => '§8.3.7 the repositories an account reaches',
         'projects/*/policy-simulations' => "§8.12.25's simulator, which §8.19.1's parity clause required",
+        'projects/*/versions/*/held-change/*' => "§8.8.7's held change, approved or rejected (RM-366)",
         // §8.23.4: "in the dashboard and the API (§8.19.1)".
         'projects/*/api-references' => "§8.23.4's renderer setting, and the references it applies to",
         'projects/*/api-references/renderer' => "§8.23.4's project default renderer",
