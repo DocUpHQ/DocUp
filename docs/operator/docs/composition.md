@@ -28,8 +28,11 @@ DocUp can combine components in two ways:
 content sources, and building them apart would lose the cross-source features
 you chose Antora for. For every other generator, use `mount`.
 
-DocUp 1.0 has no setting for the mode in the dashboard or the API, so every
-project uses `mount`.
+Every project starts in `mount`. To change it, open the project's
+**Overview** page and choose under **How the sources are put together**, or
+send `merge_policy` to `PATCH /api/v3/projects/{project}`. You need to be
+able to change the project's settings. The new mode applies from each
+version's next build; what is published now does not change.
 
 !!! note "The modes behave differently, not only build differently"
 

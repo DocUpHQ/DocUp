@@ -788,6 +788,15 @@ return [
             'base_url_mode' => 'How its links are written so they keep working where it is mounted: “relative” links work anywhere; “injected” means the build is told the address it is published at.',
         ],
         'composition' => 'Composition',
+        // RM-367: §8.7.12's composition mode, by value.
+        'composition_mode' => 'How the sources are put together',
+        'composition_mode_help' => 'Only Antora needs “built together”. A change applies from each version’s next build; what is published now does not change.',
+        'composition_modes' => [
+            'mount' => 'Each built on its own, then combined (the default)',
+            'single_pass' => 'All built together in one run',
+        ],
+        'save_composition_mode' => 'Save',
+        'composition_mode_saved' => 'Saved: :mode.',
         'mount_version' => 'Version',
         'mounted_at' => 'Mounted at',
         'primary' => '/ (primary)',

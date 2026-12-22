@@ -138,6 +138,8 @@ final class ProjectController
             'pin_channels_to_top' => ['sometimes', 'boolean'],
             'version_order' => ['sometimes', 'array', 'max:500'],
             'version_order.*' => ['string', 'max:255'],
+            // §8.7.12's composition mode (RM-367); Projects refuses a value outside the two.
+            'merge_policy' => ['sometimes', 'string', 'max:16'],
         ]);
 
         $changes = [];

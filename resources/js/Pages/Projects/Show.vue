@@ -30,6 +30,12 @@ const props = defineProps({
   // `injected` costs.
   composition: { type: Array, default: () => [] },
 
+  // SPEC 8.7.12's composition mode (RM-367): what the project uses, whether
+  // this person may change it, and the mode just saved, for the notice.
+  compositionMode: { type: String, default: 'mount' },
+  mayChangeComposition: { type: Boolean, default: false },
+  compositionModeSaved: { type: String, default: null },
+
   // SPEC 8.7.7: components whose own level still refuses readers this project
   // admits, decided by App\Composition\LockedComponents (RM-278).
   locked: { type: Array, default: () => [] },
@@ -61,6 +67,17 @@ const props = defineProps({
  * answers 403.
  */
 const tabs = computed(() => Object.fromEntries(props.nav.items.map((item) => [item.key, item])))
+
+// SPEC 8.7.12's two modes, the default first (RM-367).
+const MODES = ['mount', 'single_pass']
+const compositionForm = useForm({ merge_policy: props.compositionMode })
+
+function saveCompositionMode() {
+  compositionForm.put(
+    `/o/${props.organisation.slug}/projects/${props.project.slug}/composition-mode`,
+    { preserveScroll: true },
+  )
+}
 
 const openForm = useForm({ min_access: '' })
 
@@ -395,6 +412,45 @@ function wait(seconds) {
           </p>
         </li>
       </ul>
+      <PageNotice
+        v-if="compositionModeSaved"
+        tone="success"
+        class="mt-4"
+        data-testid="composition-mode-saved"
+      >
+        {{
+          fill(t.composition_mode_saved, {
+            mode: t.composition_modes?.[compositionModeSaved] ?? compositionModeSaved,
+          })
+        }}
+      </PageNotice>
+      <form
+        v-if="mayChangeComposition"
+        class="mt-4 flex flex-wrap items-end gap-3"
+        data-testid="composition-mode-form"
+        @submit.prevent="saveCompositionMode"
+      >
+        <LabelledField
+          v-slot="{ field }"
+          :label="t.composition_mode"
+          :help="t.composition_mode_help"
+          :error="compositionForm.errors.merge_policy"
+          class="min-w-0 flex-[1_1_16rem]"
+        >
+          <NativeSelect v-bind="field" v-model="compositionForm.merge_policy" name="merge_policy">
+            <option v-for="mode in MODES" :key="mode" :value="mode">
+              {{ t.composition_modes?.[mode] ?? mode }}
+            </option>
+          </NativeSelect>
+        </LabelledField>
+        <Button
+          type="submit"
+          variant="outline"
+          :disabled="compositionForm.processing || compositionForm.merge_policy === compositionMode"
+        >
+          {{ t.save_composition_mode }}
+        </Button>
+      </form>
     </PagePanel>
 
     <PagePanel

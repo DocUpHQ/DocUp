@@ -186,10 +186,18 @@ final class Projects
         'version_comparator',
         'pin_channels_to_top',
         'version_order',
+        'merge_policy',
     ];
 
     /** §8.15.7's three modes. */
     public const array CHROME_MODES = ['injected', 'api_only', 'off'];
+
+    /**
+     * §8.7.12's two composition modes, `mount` the default (§10.4's
+     * `merge_policy`). RM-367: nothing could set the column, so no project
+     * could use `single_pass` however much it needed Antora.
+     */
+    public const array MERGE_POLICIES = ['mount', 'single_pass'];
 
     /**
      * 🛑 §8.15.12's takeover selector, by a conservative grammar: a list of
@@ -237,6 +245,9 @@ RE;
                     VersionComparator::cases(),
                 ))),
             'version_order' => self::versionOrder($project, $value) ?? throw $refuse('a list of this project\'s version slugs'),
+            'merge_policy' => is_string($value) && in_array($value, self::MERGE_POLICIES, true)
+                ? $value
+                : throw $refuse('one of '.implode(', ', self::MERGE_POLICIES)),
             default => throw $refuse('not a setting'),
         };
     }
