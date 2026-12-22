@@ -192,6 +192,32 @@ enum OidcRejection: string
      */
     case DashboardRoleNotPermitted = 'oidc.dashboard_role_not_permitted';
 
+    // ------------------------------------------------ §8.24.12: an agent's ID-JAG
+
+    /** 🛑 The assertion's `jti` was used already. It is good for one token. */
+    case AssertionReplayed = 'oidc.assertion_replayed';
+
+    /** The header's `typ` is not an ID-JAG's: an id_token, say, sent in its place. */
+    case AssertionTypeMismatch = 'oidc.assertion_type_mismatch';
+
+    /** `exp` is more than five minutes after `iat`. */
+    case LifetimeTooLong = 'oidc.lifetime_too_long';
+
+    /** 🛑 `client_id` is not the client that presented it, so it was issued to another one. */
+    case ClientMismatch = 'oidc.client_mismatch';
+
+    /** `resource` does not name the endpoint the token was asked for. */
+    case ResourceMismatch = 'oidc.resource_mismatch';
+
+    /** `scope` does not include `docs:read`: the provider's policy did not grant reading. */
+    case ScopeMissing = 'oidc.scope_missing';
+
+    /** 🛑 The issuer serves several tenants, and a binding cannot say which of them is trusted. */
+    case TenantUnsupported = 'oidc.tenant_unsupported';
+
+    /** The assertion is bound to a key (`cnf`), and DocUp has no way to ask for proof of it. */
+    case ProofRequired = 'oidc.proof_required';
+
     /**
      * The audit action for this rejection.
      *

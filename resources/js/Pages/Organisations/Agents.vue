@@ -30,6 +30,8 @@ const props = defineProps({
   access: { type: Object, required: true },
   // SPEC 8.24.11 and 8.24.13, for AgentApplications.
   policy: { type: Object, required: true },
+  // SPEC 8.24.12: the provider that may connect applications, and what to tell it.
+  identity_provider: { type: Object, required: true },
   approvals: { type: Array, required: true },
   clients: { type: Array, required: true },
   connections: { type: Array, required: true },
@@ -108,6 +110,7 @@ function save() {
     <AgentApplications
       :base="`/o/${organisation.slug}/agents`"
       :policy="policy"
+      :identity-provider="identity_provider"
       :approvals="approvals"
       :clients="clients"
       :connections="connections"

@@ -88,6 +88,18 @@ final class OAuthError extends \RuntimeException
         return new self('temporarily_unavailable', 'The client could not be checked just now. Try again shortly.', 503);
     }
 
+    /** RFC 6749 §5.2's `unauthorized_client`: a known client the organisation has not approved (§8.24.11). */
+    public static function unapprovedClient(): self
+    {
+        return new self('unauthorized_client', 'An administrator of this organisation has not approved the client.', 400);
+    }
+
+    /** §8.24.12: the organisation's identity provider did not answer, so its assertion cannot be checked yet. */
+    public static function providerUnavailable(): self
+    {
+        return new self('temporarily_unavailable', 'The identity provider could not be reached just now. Try again shortly.', 503);
+    }
+
     /** `access_denied`: the reader, or the absence of a way to ask one, said no. */
     public static function accessDenied(string $description): self
     {

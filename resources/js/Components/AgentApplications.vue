@@ -12,6 +12,7 @@
 <script setup>
 import { router, useForm } from '@inertiajs/vue3'
 import { CircleCheck, CircleX, Clock } from '@lucide/vue'
+import AgentIdentityProvider from '@/Components/AgentIdentityProvider.vue'
 import CheckField from '@/Components/CheckField.vue'
 import ConfirmButton from '@/Components/ConfirmButton.vue'
 import FormField from '@/Components/FormField.vue'
@@ -28,6 +29,8 @@ import { fill } from '@/messages.js'
 const props = defineProps({
   base: { type: String, required: true },
   policy: { type: Object, required: true },
+  // SPEC 8.24.12, for AgentIdentityProvider.
+  identityProvider: { type: Object, required: true },
   approvals: { type: Array, required: true },
   clients: { type: Array, required: true },
   connections: { type: Array, required: true },
@@ -112,6 +115,8 @@ const day = (value) => new Date(`${value.replace(' ', 'T')}Z`).toLocaleDateStrin
     </form>
   </PagePanel>
 
+  <AgentIdentityProvider :base="base" :provider="identityProvider" :t="t" />
+
   <PagePanel :title="t.approvals_title" data-testid="client-approvals" flush>
     <p v-if="approvals.length === 0" class="text-muted-foreground p-5 text-sm">
       {{ t.approvals_none }}
@@ -191,7 +196,9 @@ const day = (value) => new Date(`${value.replace(' ', 'T')}Z`).toLocaleDateStrin
           <td>
             {{ row.reader }}
             <span v-if="row.binding" class="text-muted-foreground block text-xs">{{
-              fill(t.via, { binding: row.binding })
+              fill(row.agreed_by === 'identity_provider' ? t.by_provider : t.via, {
+                binding: row.binding,
+              })
             }}</span>
           </td>
           <td>{{ day(row.granted_at) }}</td>
@@ -200,7 +207,14 @@ const day = (value) => new Date(`${value.replace(' ', 'T')}Z`).toLocaleDateStrin
           <td class="text-right">
             <ConfirmButton
               :label="t.disconnect"
-              :question="fill(t.disconnect_question, { name: row.client })"
+              :question="
+                fill(
+                  row.agreed_by === 'identity_provider'
+                    ? t.disconnect_provider_question
+                    : t.disconnect_question,
+                  { name: row.client },
+                )
+              "
               :cancel="t.cancel"
               :aria-label="fill(t.disconnect_named, { name: `${row.client}, ${row.reader}` })"
               @confirm="disconnect(row)"

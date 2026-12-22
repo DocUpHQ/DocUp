@@ -249,6 +249,7 @@ The defaults are below. The report shows what your settings put in force.
 | `oauth_grants` | 30 days | fixed | `docup:purge` | `oauth_grants`, `oauth_tokens` |
 | `oauth_codes` | 10 minutes | at most 10 minutes | `docup:readers:maintain` | `oauth_authorization_codes` |
 | `oauth_pending` | 60 minutes | fixed | `docup:readers:maintain` | `oauth_pending_authorizations` |
+| `id_jag_replays` | 7 minutes | at most 7 minutes | `docup:readers:maintain` | `id_jag_replays` |
 | `oauth_client_metadata` | 24 hours | at most 24 hours | `docup:readers:maintain` | `oauth_clients` |
 
 <!-- END GENERATED: retention-owners -->

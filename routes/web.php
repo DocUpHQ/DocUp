@@ -31,6 +31,7 @@ use App\Http\Controllers\Organisations\AgentApprovalsController;
 use App\Http\Controllers\Organisations\AgentClientPolicyController;
 use App\Http\Controllers\Organisations\AgentClientsController;
 use App\Http\Controllers\Organisations\AgentConnectionsController;
+use App\Http\Controllers\Organisations\AgentIdentityProviderController;
 use App\Http\Controllers\Organisations\AgentUsageController;
 use App\Http\Controllers\Organisations\ApiTokenRotationController;
 use App\Http\Controllers\Organisations\ApiTokensController;
@@ -452,6 +453,7 @@ Route::middleware(['auth', 'tenant'])
          */
         Route::middleware('stepup:'.Capability::OrganisationUpdate->value)->group(function (): void {
             Route::put('agents/policy', [AgentClientPolicyController::class, 'update'])->name('agents.policy.update');
+            Route::put('agents/identity-provider', [AgentIdentityProviderController::class, 'update'])->name('agents.identity-provider.update');
             Route::put('agents/approvals/{approval}', [AgentApprovalsController::class, 'update'])->name('agents.approvals.update');
             Route::post('agents/clients', [AgentClientsController::class, 'store'])->name('agents.clients.store');
         });

@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\AgentClientPolicyController;
 use App\Http\Controllers\Api\AgentClientsController;
 use App\Http\Controllers\Api\AgentConnectionsController;
 use App\Http\Controllers\Api\AgentExposureController;
+use App\Http\Controllers\Api\AgentIdentityProviderController;
 use App\Http\Controllers\Api\AgentUsageController;
 use App\Http\Controllers\Api\AiCrawlerPolicyController;
 use App\Http\Controllers\Api\ApiReferenceRendererController;
@@ -253,6 +254,15 @@ Route::prefix('api/v3')
         Route::put('organisation/agent-client-policy', [AgentClientPolicyController::class, 'update'])
             ->middleware('token.can:'.Capability::OrganisationUpdate->value)
             ->name('api.v3.organisation.agent-client-policy.update');
+
+        // §8.24.12: names the organisation's identity providers, so for the same administrators as the connections.
+        Route::get('organisation/agent-identity-provider', [AgentIdentityProviderController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-identity-provider');
+
+        Route::put('organisation/agent-identity-provider', [AgentIdentityProviderController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-identity-provider.update');
 
         Route::get('organisation/agent-clients', [AgentClientsController::class, 'index'])
             ->middleware('token.can:'.Capability::OrganisationView->value)

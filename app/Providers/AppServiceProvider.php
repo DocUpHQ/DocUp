@@ -9,6 +9,7 @@ namespace App\Providers;
 
 use App\Api\RateLimits;
 use App\Auth\OrganisationContext;
+use App\Auth\Providers\Oidc\IdentityAssertionVerifier;
 use App\Branding\Assets\AssetStore;
 use App\Branding\StylesheetStore;
 use App\Domains\DomainVerifier;
@@ -388,7 +389,10 @@ final class AppServiceProvider extends ServiceProvider
          */
         RateLimiter::for('oauth_token', static function (Request $request): array {
             $clientId = $request->request->get('client_id');
-            $organisationId = self::requestedOrganisation($request, $request->request->get('resource'));
+            $assertion = $request->request->get('assertion');
+            // §8.24.12: an assertion names the endpoint inside itself. As unverified here as the parameter is.
+            $organisationId = self::requestedOrganisation($request, $request->request->get('resource')
+                ?? (is_string($assertion) ? IdentityAssertionVerifier::claimedResource($assertion) : null));
             $limits = app(LimiterRegistry::class);
 
             return [

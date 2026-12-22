@@ -96,6 +96,7 @@ final class FloorCoverageTest extends TestCase
         // §8.23.4: "in the dashboard and the API (§8.19.1)".
         'organisation/agent-access' => "§8.24.1's organisation level of agent access, and the MCP endpoint's address",
         'organisation/agent-client-policy' => "§8.24.11's client policy, and §8.24.10's grant lifetime",
+        'organisation/agent-identity-provider' => "§8.24.12's identity provider that may connect applications",
         'organisation/agent-clients' => "§8.24.11's pre-registered clients",
         'organisation/agent-clients/*' => "§8.24.11's pre-registered clients",
         'organisation/agent-approvals' => "§8.24.11's requests, and the administrators' decisions",

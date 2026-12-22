@@ -67,6 +67,7 @@ describe('AgentApplications', () => {
     page = await mount(AgentApplications, {
       base: '/o/acme/agents',
       policy: { client_policy: 'approved', grant_days: 30, grant_days_max: 90 },
+      identityProvider: { binding_id: null, active: false, choices: [] },
       approvals: ['pending', 'approved', 'refused'].map(approval),
       clients: [],
       connections: [],
@@ -136,6 +137,29 @@ describe('AgentApplications', () => {
     expect(router.delete).toHaveBeenCalledWith('/o/acme/agents/connections/c1', {
       preserveScroll: true,
     })
+  })
+
+  it('says that a connection the identity provider made can come back', async () => {
+    const el = await render({
+      connections: [
+        {
+          id: 'c2',
+          client: 'Example Agent',
+          host: 'agent.example.com',
+          reader: '3f2a91bc',
+          binding: 'Acme SSO',
+          agreed_by: 'identity_provider',
+          granted_at: '2026-12-21 09:00:00.000',
+          last_used_at: null,
+          expires_at: '2026-12-21 10:00:00.000',
+        },
+      ],
+    })
+
+    expect(el.querySelector('[data-connection="c2"]').textContent).toContain('[by_provider]')
+    expect(await confirm(el.querySelector('[data-connection="c2"] button'))).toContain(
+      'disconnect_provider_question',
+    )
   })
 
   it('shows a secret only when the server has just sent one', async () => {

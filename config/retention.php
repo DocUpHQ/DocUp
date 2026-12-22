@@ -461,6 +461,21 @@ return [
             'note' => 'after its ten minutes run out: a reader who left before consenting (§8.24.8)',
         ],
 
+        /*
+         * Not a figure anybody sets: the assertion's own five minutes and two
+         * of clock skew, after which it is refused as expired without asking.
+         */
+        'id_jag_replays' => [
+            'minutes' => null,
+            'default' => 7,
+            'min' => null,
+            'max' => 7,
+            'variable' => null,
+            'tables' => ['id_jag_replays'],
+            'owner' => 'docup:readers:maintain',
+            'note' => 'that an identity provider\'s assertion was used, as a hash, until it would be refused as expired (§8.24.12). Swept hourly',
+        ],
+
         'oauth_client_metadata' => [
             'hours' => 24,
             'default' => 24,

@@ -87,6 +87,11 @@ final readonly class ReaderProvisioning
      *
      * @param  array<string, mixed>  $claims  the **verified** facts: an id_token's
      *                                        claims, or an assertion's subject and attributes
+     * @param  bool  $groupsAsserted  🛑 false when these facts say nothing about
+     *                                groups, which only an ID-JAG may (§8.24.12). The
+     *                                groups of the last sign-in are then left alone:
+     *                                silence is not "none", and an agent must not take
+     *                                away what its reader's own session relies on
      * @return ReaderIdentity the identity this reader is
      *
      * @throws ProvisioningRefused
@@ -97,6 +102,7 @@ final readonly class ReaderProvisioning
         array $claims,
         string $groupsClaim,
         ?int $now = null,
+        bool $groupsAsserted = true,
     ): ReaderIdentity {
         $now ??= time();
 
@@ -112,10 +118,10 @@ final readonly class ReaderProvisioning
 
         $identity = $this->findOrCreate($binding, $mode, $subject, $claims, $now);
 
-        if ($mode->mapsGroups()) {
-            $this->reconcile($binding, $identity, $claims, $groupsClaim, $now);
-        } else {
+        if (! $mode->mapsGroups()) {
             $this->writeGroups($binding, $identity, [], $now);
+        } elseif ($groupsAsserted) {
+            $this->reconcile($binding, $identity, $claims, $groupsClaim, $now);
         }
 
         return $identity;

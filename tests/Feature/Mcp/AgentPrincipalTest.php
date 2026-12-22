@@ -12,6 +12,7 @@ use App\Access\ReaderPolicies;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
+use App\Auth\Providers\Federation\GroupMappings;
 use App\Auth\Role;
 use App\Auth\RoleAssignments;
 use App\Auth\Scope;
@@ -26,6 +27,8 @@ use App\OAuth\AuthorizationRequest;
 use App\OAuth\ClientDirectory;
 use App\OAuth\ConnectedAgents;
 use App\OAuth\ConsentScreen;
+use App\OAuth\EnterpriseAuthorization;
+use App\OAuth\IdentityAssertions;
 use App\OAuth\PendingAuthorization;
 use App\OAuth\PendingAuthorizations;
 use App\OAuth\SignInPages;
@@ -155,6 +158,8 @@ final class AgentPrincipalTest extends TestCase
             DB::table($table)->whereIn('organisation_id', $organisations)->delete();
         }
 
+        // A used assertion names no organisation, on purpose, so there is nothing to select by.
+        DB::table('id_jag_replays')->delete();
         DB::table('reader_identities')->whereIn('binding_id', array_values($this->bindings))->delete();
         $this->cleanUpCommittedSearchData();
 
@@ -234,6 +239,54 @@ final class AgentPrincipalTest extends TestCase
         $this->assertSame('The realm', app(ConnectedAgents::class)->ofOrganisation($this->fixture->organisation)[0]['binding'], '§8.24.13: shown by the binding they came through');
         $this->assertNull($grant->user_id);
         $this->assertLessThanOrEqual(86_400, strtotime((string) $grant->expires_at) - time(), '🛑 §8.24.10: a provider reader\'s grant ends with the session they would hold');
+    }
+
+    /**
+     * 🛑 §8.24.12: an identity provider's word gets an agent in, and each
+     * project's rules still say what it reads.
+     */
+    public function test_an_agent_connected_by_the_identity_provider_reads_what_its_readers_rules_allow_and_nothing_else(): void
+    {
+        $this->admit($this->fixture, 'oidc');
+        app(EnterpriseAuthorization::class)->configure($this->fixture->organisation, $this->bindings['oidc'], null);
+
+        $token = $this->connectByAssertion('reader-four');
+        $this->assertReads($token, $this->fixture, 'Members of Fixture only.');
+        $this->assertRefused($token, $this->sibling, 'a rule on one project is not a rule on another');
+    }
+
+    /**
+     * 🛑 §8.24.12: groups count for an agent only when its provider vouched for
+     * them just now. An organisation's agents reconnect with no sign-in, so
+     * those on record could be from months ago.
+     */
+    public function test_the_groups_on_record_do_not_count_for_an_agent_whose_provider_did_not_name_them(): void
+    {
+        $mapped = $this->bindings['oidc'];
+        $config = json_decode((string) DB::table('auth_provider_bindings')->where('id', $mapped)->value('config'), true);
+        DB::table('auth_provider_bindings')->where('id', $mapped)->update(['config' => json_encode(['provisioning' => 'create_reader_and_map_groups'] + $config)]);
+        $context = app(OrganisationContext::class);
+        $context->for($this->fixture->organisation->id);
+        app(GroupMappings::class)->add($mapped, 'organisation', $this->fixture->organisation->id, 'docs-writers', 'group', 'writers');
+        $context->forget();
+        app(EnterpriseAuthorization::class)->configure($this->fixture->organisation, $mapped, null);
+        $recorded = static fn (): mixed => DB::table('reader_identities')->where('binding_id', $mapped)->value('reader_groups');
+
+        // Named: §12.3's members rung, as at a sign-in.
+        $named = $this->connectByAssertion('reader-five', ['groups' => ['docs-writers', 'unmapped']]);
+        $this->assertReads($named, $this->sibling, 'Members of Sibling only.');
+        $this->assertSame('["writers"]', $recorded());
+
+        // Not named: this connection reads as somebody in no group, and nobody else's changes.
+        $silent = $this->connectByAssertion('reader-five');
+        $this->assertRefused($silent, $this->sibling, 'the provider said nothing about groups');
+        $this->assertSame('["writers"]', $recorded(), '🛑 the reader\'s own session still relies on these');
+        $this->assertReads($named, $this->sibling, 'Members of Sibling only.');
+
+        // Named as none: removed, and every connection of theirs reads so.
+        $this->connectByAssertion('reader-five', ['groups' => []]);
+        $this->assertSame('[]', $recorded());
+        $this->assertRefused($named, $this->sibling);
     }
 
     public function test_the_readers_groups_and_deprovisioning_are_read_on_every_request(): void
@@ -416,6 +469,16 @@ final class AgentPrincipalTest extends TestCase
         $signedIn = $this->actingAs($user)->get($this->host.'/oauth/authorize/docup');
 
         return $this->exchangeCode($this->follow($signedIn));
+    }
+
+    /** @param  array<string, mixed>  $claims */
+    private function connectByAssertion(string $subject, array $claims = []): string
+    {
+        $assertion = $this->provider->assertion($this->realm, $this->host, FakeOAuthClients::PUBLIC, $this->host.'/mcp/'.$this->fixture->organisation->slug, ['sub' => $subject] + $claims);
+
+        return (string) $this->post($this->host.'/oauth/token', ['grant_type' => IdentityAssertions::GRANT_TYPE, 'assertion' => $assertion, 'client_id' => FakeOAuthClients::PUBLIC], ['Content-Type' => 'application/x-www-form-urlencoded'])
+            ->assertOk()
+            ->json('access_token');
     }
 
     /** @param  array<string, mixed>  $claims */
