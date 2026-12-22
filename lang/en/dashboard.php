@@ -730,6 +730,11 @@ return [
         'visibility' => 'Visibility',
         'who_can_read' => 'Who can read it',
         'change_access' => 'Change',
+        // RM-368: the project's visibility, changed on its own page.
+        'change_visibility' => 'Change visibility',
+        'change_visibility_help' => 'Who may read this project’s documentation.',
+        'save_visibility' => 'Save visibility',
+        'visibility_changed' => 'Visibility changed to :level.',
         'open_simulator' => 'Open the policy simulator',
         'levels' => [
             'public' => 'everyone',

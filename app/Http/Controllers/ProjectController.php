@@ -163,6 +163,15 @@ final class ProjectController
             // as the API (RM-110), from the object the API serialises.
             'builds' => (new RecentBuilds)->forProject($project),
 
+            /*
+             * RM-368: the project's visibility, changed here as the create form
+             * promises. Offered only to somebody who may change it, so the
+             * control is never a door that answers 404, and the change itself
+             * goes through the same capability, step-up and audit as the API.
+             */
+            'mayChangeVisibility' => $request->user()->can(Capability::ProjectVisibilityUpdate->value, $project) === true,
+            'visibilityChanged' => $request->session()->get('visibility_changed'),
+
             // §8.12.20's break-glass control (RM-239), for installation owners only.
             'breakGlass' => $this->breakGlassFor($request->user(), $project),
             // §9.5.2: the page's copy comes from the message file (RM-71).
