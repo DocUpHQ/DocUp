@@ -1107,7 +1107,18 @@ return [
         'upload_unreadable' => 'Le fichier n’a pas pu être lu. Choisissez-le de nouveau.',
         'upload_published' => 'Le build a été envoyé et publié sur « :version ».',
         'upload_stored' => 'Le build a été envoyé et conservé, mais un build plus récent a été publié avant lui : « :version » n’a pas changé.',
-        'upload_awaiting_approval' => 'Le build a été envoyé et attend une approbation avant d’être publié sur « :version ».',
+        'upload_awaiting_approval' => 'Le build a été envoyé et attend une approbation avant d’être publié sur « :version ». Approuvez-le sous « En attente d’approbation ».',
+        // RM-366 : le changement retenu du §8.8.7, décidé sur cette page.
+        'held_title' => 'En attente d’approbation',
+        'held_intro' => 'Une version publiée continue de servir ce qu’elle sert jusqu’à ce que quelqu’un approuve un changement.',
+        'held_row' => '« :version » a un changement en attente d’approbation.',
+        'held_approve' => 'Approuver et publier',
+        'held_reject' => 'Refuser',
+        'held_reject_question' => 'Refuser le changement en attente sur « :version » ? Il n’est pas publié, et la version continue de servir ce qu’elle sert.',
+        'held_approved' => 'Le changement a été approuvé et « :version » le sert désormais.',
+        'held_approved_later' => 'Le changement a été approuvé. « :version » le publiera à sa prochaine construction.',
+        'held_rejected' => 'Le changement en attente sur « :version » a été refusé. La version sert toujours ce qu’elle servait.',
+        'held_missing' => 'Plus rien n’attend d’approbation sur « :version ».',
     ],
 
     /*

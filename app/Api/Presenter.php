@@ -146,6 +146,18 @@ final class Presenter
         ];
     }
 
+    /**
+     * §8.8.7's held change, decided (RM-366): what was decided, and whether
+     * the version serves the change now.
+     *
+     * @param  string  $decision  `approved` or `rejected`
+     * @return array{decision: string, published: bool}
+     */
+    public static function heldChangeDecision(string $decision, bool $published): array
+    {
+        return ['decision' => $decision, 'published' => $published];
+    }
+
     /** @return array<string, mixed> */
     public static function version(ProjectVersion $version): array
     {

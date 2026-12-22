@@ -261,6 +261,11 @@ final class Schema
             'position' => 'integer',
             'domain_mount_id' => 'string',
         ],
+        // RM-366: §8.8.7's held change, decided; `published` says whether it is served now.
+        'heldChangeDecision' => [
+            'decision' => 'string',
+            'published' => 'boolean',
+        ],
         'versionManifest' => [
             'id' => 'string',
             'project_version_id' => 'string',
@@ -745,6 +750,7 @@ final class Schema
         'api.v3.tokens.show' => 'apiToken',
         'api.v3.tokens.store' => 'apiToken',
         'api.v3.versions.destroy' => '-',
+        'api.v3.versions.held-change' => 'heldChangeDecision',
         'api.v3.versions.index' => 'version[]',
         'api.v3.versions.manifests.index' => 'versionManifest[]',
         'api.v3.versions.manifests.show' => 'versionManifest',
