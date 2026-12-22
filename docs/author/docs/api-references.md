@@ -13,12 +13,12 @@ or YAML.
 1. Put the document in a folder called `openapi` at the top of your upload,
    beside `html`:
 
-   ```text
-   html/
-     index.html
-   openapi/
-     petstore.yaml
-   ```
+    ```text
+    html/
+      index.html
+    openapi/
+      petstore.yaml
+    ```
 
 2. Name the file `<name>.json`, `<name>.yaml` or `<name>.yml`. The name is
    lowercase letters, digits and hyphens, such as `petstore` or `orders-v2`.

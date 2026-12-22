@@ -58,6 +58,62 @@ final class DogfoodManualTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 Code inside a numbered step renders as code, in every build.
+     *
+     * `mkdocs build --strict` passes without this extension: the block comes
+     * out as a line of running text beginning with the word `bash`, and the
+     * steps after it start again at 1. The upgrade guide was published so.
+     */
+    public function test_every_build_renders_code_inside_a_step(): void
+    {
+        $directories = ['.', ...array_column(DogfoodPlan::guides(), 'directory')];
+
+        foreach ($directories as $directory) {
+            /** @var array{markdown_extensions?: list<string|array<string, mixed>>} $config */
+            $config = Yaml::parseFile(base_path($directory.'/mkdocs.yml'));
+
+            $this->assertContains('pymdownx.superfences', $config['markdown_extensions'] ?? [], $directory);
+        }
+    }
+
+    /**
+     * 🛑 What continues a step after a blank line is indented by four spaces.
+     *
+     * CommonMark takes the width of the marker, so three look right on GitHub.
+     * Python-Markdown takes four, and ends the list at anything less.
+     */
+    public function test_what_continues_a_step_is_indented_by_four_spaces(): void
+    {
+        $offenders = [];
+
+        foreach ([...DogfoodPlan::sourcePages(), 'docs/index.md'] as $page) {
+            $fence = null;
+            $blank = true;
+
+            foreach (explode("\n", (string) file_get_contents(base_path($page))) as $number => $line) {
+                if ($fence !== null) {
+                    $fence = trim($line) === $fence ? null : $fence;
+                    $blank = false;
+
+                    continue;
+                }
+
+                if ($blank && preg_match('/^ {1,3}\S/', $line) === 1) {
+                    $offenders[] = $page.':'.($number + 1);
+                }
+
+                if (preg_match('/^ *(`{3,}|~{3,})/', $line, $opening) === 1) {
+                    $fence = $opening[1];
+                }
+
+                $blank = trim($line) === '';
+            }
+        }
+
+        $this->assertSame([], $offenders, 'these lines end the list they are meant to continue');
+    }
+
     /** And every page named actually exists. */
     public function test_every_page_in_the_plan_exists(): void
     {

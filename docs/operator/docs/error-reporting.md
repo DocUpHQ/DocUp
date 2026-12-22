@@ -22,22 +22,22 @@ and a place to see each error once; it replaces neither. See
 
 2. Add it to `.env`:
 
-   ```dotenv
-   DOCUP_SENTRY_DSN=https://<key>@o123456.ingest.sentry.io/4507654321
-   ```
+    ```dotenv
+    DOCUP_SENTRY_DSN=https://<key>@o123456.ingest.sentry.io/4507654321
+    ```
 
 3. Optional: name this installation in Sentry, so you can tell production from
    staging. Empty means DocUp's `APP_ENV`.
 
-   ```dotenv
-   DOCUP_SENTRY_ENVIRONMENT=production
-   ```
+    ```dotenv
+    DOCUP_SENTRY_ENVIRONMENT=production
+    ```
 
 4. Apply the change:
 
-   ```bash
-   docker compose up -d
-   ```
+    ```bash
+    docker compose up -d
+    ```
 
 The web app, the queue worker and the scheduler all read the same settings, so
 errors from all three now reach Sentry.
@@ -46,20 +46,20 @@ errors from all three now reach Sentry.
 
 1. Run the health check:
 
-   ```bash
-   docker compose exec app php artisan docup:doctor
-   ```
+    ```bash
+    docker compose exec app php artisan docup:doctor
+    ```
 
-   The **Error reporting** row says `on: unhandled errors are sent to` and the
-   host from your DSN.
+    The **Error reporting** row says `on: unhandled errors are sent to` and the
+    host from your DSN.
 
 2. Send a test event:
 
-   ```bash
-   docker compose exec app php artisan docup:error-reporting:test
-   ```
+    ```bash
+    docker compose exec app php artisan docup:error-reporting:test
+    ```
 
-   It prints `sent` and an event ID.
+    It prints `sent` and an event ID.
 
 3. In Sentry, open the project's **Issues**. Within a minute it shows
    `DocUp error reporting test, sent by docup:error-reporting:test`.
@@ -114,9 +114,9 @@ than from your server.
 
 2. Add it to `.env`, then run `docker compose up -d`:
 
-   ```dotenv
-   DOCUP_SENTRY_BROWSER_DSN=https://<key>@o123456.ingest.sentry.io/4507654322
-   ```
+    ```dotenv
+    DOCUP_SENTRY_BROWSER_DSN=https://<key>@o123456.ingest.sentry.io/4507654322
+    ```
 
 `docup:doctor`'s **Browser error reporting** row then says `on`, and names the
 host.

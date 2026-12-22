@@ -62,12 +62,12 @@ scheme nobody checked.
 2. Under **Draft a revision**, enter **Tokens** as a JSON object of token names
    and values. A colour token takes one value, or a pair:
 
-   ```json
-   {
-     "color.brand.primary": {"light": "#0b5cd5", "dark": "#7aa7ff"},
-     "font.body": "system-ui"
-   }
-   ```
+    ```json
+    {
+      "color.brand.primary": {"light": "#0b5cd5", "dark": "#7aa7ff"},
+      "font.body": "system-ui"
+    }
+    ```
 
 3. Choose the version to preview on, under **Preview on version**.
 4. Select **Save draft and preview**. The preview shows exactly what a reader of

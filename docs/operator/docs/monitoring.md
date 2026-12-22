@@ -16,28 +16,28 @@ down, so `docup:doctor` reminds you until you set one.
 
 1. Make a token:
 
-   ```bash
-   openssl rand -base64 32
-   ```
+    ```bash
+    openssl rand -base64 32
+    ```
 
 2. Set it in `.env`, then run `docker compose up -d`:
 
-   ```dotenv
-   DOCUP_METRICS_TOKEN=YOUR_METRICS_TOKEN
-   ```
+    ```dotenv
+    DOCUP_METRICS_TOKEN=YOUR_METRICS_TOKEN
+    ```
 
 3. Give Prometheus the same token:
 
-   ```yaml
-   scrape_configs:
-     - job_name: docup
-       scheme: https
-       authorization:
-         type: Bearer
-         credentials: YOUR_METRICS_TOKEN
-       static_configs:
-         - targets: ['docs-admin.example.com']
-   ```
+    ```yaml
+    scrape_configs:
+      - job_name: docup
+        scheme: https
+        authorization:
+          type: Bearer
+          credentials: YOUR_METRICS_TOKEN
+        static_configs:
+          - targets: ['docs-admin.example.com']
+    ```
 
 The token is an operator's secret, like `APP_KEY` and `DOCUP_AUDIT_KEY`, and
 `docup:backup` accounts for it. It is not a credential for one tenant: there is
