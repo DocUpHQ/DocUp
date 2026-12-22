@@ -321,6 +321,22 @@ test('§8.16.10: a failed query says so rather than showing an empty list', asyn
     context.close()
 })
 
+test('RM-413: a busy search says so, not "0 results" and not unavailable', async () => {
+    const { context, input, status } = await open({
+        data: searchable(),
+        respond: (url) => url.includes('/_/search')
+            ? Promise.resolve({ ok: false, status: 503, json: () => Promise.resolve({ query: 'install', results: [] }) })
+            : null,
+    })
+
+    await typeSearch(context, input, 'install')
+
+    assert.equal(status.textContent, 'Search is busy. Try again in a moment.')
+    assert.equal(context.shadow.querySelector('#docup-result-0'), null)
+
+    context.close()
+})
+
 test('§8.16.10: a superseded query does not report search as unavailable', async () => {
     /*
      * 🛑 An abort is this code deciding the answer no longer matters, not a

@@ -85,6 +85,7 @@ final readonly class SearchQuery
      * @param  SearchScopes  $scopes  the visibility filter, applied server-side only (§8.16.6)
      * @param  SearchUrls  $urls  a result's URL, computed at query time (§8.16.5)
      * @param  SearchReach  $reach  which mounts a query may look at (§8.16.10)
+     * @param  SearchPlaces  $places  how many searches the default engine runs at once (RM-413)
      */
     public function __construct(
         private SearchEngine $engine,
@@ -92,6 +93,7 @@ final readonly class SearchQuery
         private SearchScopes $scopes,
         private SearchUrls $urls,
         private SearchReach $reach,
+        private SearchPlaces $places,
     ) {}
 
     /**
@@ -183,9 +185,13 @@ final readonly class SearchQuery
          * nowhere.
          */
         try {
-            $hits = $this->engine->search($query, $scope, $limit);
-        } catch (SearchRefused) {
-            return new SearchOutcome([], SearchState::EngineUnavailable, $this->engine->driver());
+            $hits = $this->hits($query, $scope, $limit);
+        } catch (SearchRefused $refused) {
+            return new SearchOutcome(
+                [],
+                $refused->rejection === SearchRejection::Busy ? SearchState::Busy : SearchState::EngineUnavailable,
+                $this->engine->driver(),
+            );
         }
 
         $candidates = $this->urls->candidates($hits, $scope);
@@ -205,11 +211,11 @@ final readonly class SearchQuery
          */
         if (count($readable) < $limit && count($readable) < count($candidates) && count($hits) >= $limit) {
             try {
-                $wider = $this->engine->search($query, $scope, self::REFILL_LIMIT);
+                $wider = $this->hits($query, $scope, self::REFILL_LIMIT);
                 $candidates = $this->urls->candidates($wider, $scope);
                 $readable = $this->scopes->readable($candidates, $reader);
             } catch (SearchRefused) {
-                // The first, decided answer stands.
+                // The first, decided answer stands, busy or not.
             }
         }
 
@@ -218,5 +224,27 @@ final readonly class SearchQuery
             SearchState::Answered,
             $this->engine->driver(),
         );
+    }
+
+    /**
+     * The engine's hits, in one of {@see SearchPlaces}' places on the default
+     * engine.
+     *
+     * 🛑 Only there. The cost RM-413 limits is InnoDB holding a `MATCH`'s whole
+     * match set in the database's memory; Meilisearch is a service of its own
+     * with its own limits, and making its searches queue here would slow them
+     * for nothing.
+     *
+     * @return list<DocumentHit>
+     *
+     * @throws SearchRefused when the engine refuses, or no place came free ({@see SearchRejection::Busy})
+     */
+    private function hits(ParsedQuery $query, AuthorisedScope $scope, int $limit): array
+    {
+        if ($this->engine->driver() !== SearchDriver::MysqlFulltext) {
+            return $this->engine->search($query, $scope, $limit);
+        }
+
+        return $this->places->run(fn (): array => $this->engine->search($query, $scope, $limit));
     }
 }

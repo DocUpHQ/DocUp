@@ -56,6 +56,7 @@ return [
         'search_prompt' => 'Type to search.',
         'search_not_configured' => 'Search is not configured for this project.',
         'search_unavailable' => 'Search is unavailable.',
+        'search_busy' => 'Search is busy. Try again in a moment.',
         'search_one_result' => '1 result',
         'search_results' => ':count results',
         'version' => 'version',

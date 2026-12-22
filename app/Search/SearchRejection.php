@@ -47,6 +47,17 @@ enum SearchRejection: string
      */
     case StructuredIndexUnusable = 'search.structured_index_unusable';
 
+    /**
+     * Every place for a search on the default engine stayed taken for the
+     * whole wait ({@see SearchPlaces}, RM-413).
+     *
+     * Its own identifier rather than `EngineRefused`, because the answer to
+     * it is different: the engine is well and the caller should come back in
+     * a moment, so the reader's search and the API say so with a 503 and
+     * `Retry-After` instead of an empty list.
+     */
+    case Busy = 'search.busy';
+
     /** One line, for the operator. */
     public function reason(): string
     {
@@ -56,6 +67,7 @@ enum SearchRejection: string
             self::FilterSetChanged => 'the index declares a different filterable attribute set; a full reindex is required (§8.16.8)',
             self::ArtifactUnreadable => "the build's artifact could not be read",
             self::StructuredIndexUnusable => "the generator's structured index could not be parsed",
+            self::Busy => 'every place for a search was taken; try again shortly',
         };
     }
 }
