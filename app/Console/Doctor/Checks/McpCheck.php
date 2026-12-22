@@ -15,6 +15,8 @@ use App\OAuth\MetadataDocuments;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Facade;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * §8.24.18: "`docup:doctor` MUST report MCP enabled with anonymous access."
@@ -125,7 +127,7 @@ final class McpCheck implements DoctorCheck
         }
 
         $issuer = 'https://'.strtolower(trim($origin));
-        $response = app(Kernel::class)->handle(Request::create($issuer.'/.well-known/oauth-authorization-server', 'GET', server: ['HTTPS' => 'on']));
+        $response = self::fetch($issuer.'/.well-known/oauth-authorization-server');
         $metadata = json_decode((string) $response->getContent(), true);
 
         if ($response->getStatusCode() !== 200 || ! is_array($metadata) || ($metadata['issuer'] ?? null) !== $issuer) {
@@ -139,5 +141,29 @@ final class McpCheck implements DoctorCheck
         }
 
         $report->pass('MCP authorization server', 'issuer '.$issuer.'; metadata answers', 'SPEC 8.24.10');
+    }
+
+    /**
+     * Answer an address through the HTTP kernel, and leave the request being
+     * served as it was.
+     *
+     * 🛑 The kernel makes the request it handles the application's current
+     * one, and the URL generator follows it. The Health page runs these checks
+     * while it is being served, so without the second half its own scripts were
+     * linked at this address: `https`, and no port. Where the dashboard is on
+     * neither, the page was blank.
+     */
+    private static function fetch(string $url): Response
+    {
+        $serving = app()->bound('request') ? app('request') : null;
+
+        try {
+            return app(Kernel::class)->handle(Request::create($url, 'GET', server: ['HTTPS' => 'on']));
+        } finally {
+            if ($serving instanceof Request) {
+                app()->instance('request', $serving);
+                Facade::clearResolvedInstance('request');
+            }
+        }
     }
 }
