@@ -12,6 +12,7 @@ use App\Auth\TenancyPosture;
 use App\Concerns\BelongsToOrganisation;
 use App\Concerns\HasUuidKey;
 use App\Previews\PreviewVersions;
+use App\Source\Provider;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -109,5 +110,25 @@ final class VersionPreview extends Model
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
+    }
+
+    /**
+     * 🛑 The ref the base repository keeps a preview version's pull request
+     * head under, where its provider keeps one (RM-409); null for a version
+     * that is no preview, and for a provider with no such ref.
+     *
+     * A fork's branch is in the fork, so its name finds nothing in the base
+     * repository, or finds the base's own branch of that name: content the
+     * contributor never wrote, which the plan refuses
+     * (`pinned_commit_not_at_ref`). The provider's pull request ref holds the
+     * head commit for a fork's pull request and a same-repository one alike,
+     * so it is used for both, and `from_fork` decides credentials (§8.20.2)
+     * and nothing else.
+     */
+    public static function pullRequestRefOf(ProjectVersion $version): ?string
+    {
+        $preview = self::query()->where('project_version_id', $version->id)->first();
+
+        return $preview instanceof self ? Provider::tryFrom($preview->provider)?->pullRequestRef($preview->number) : null;
     }
 }

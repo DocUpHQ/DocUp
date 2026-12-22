@@ -48,6 +48,19 @@ enum SearchState: string
      */
     case EngineUnavailable = 'engine_unavailable';
 
+    /**
+     * Every place for a search on the default engine was taken
+     * ({@see SearchPlaces}, RM-413).
+     *
+     * 🛑 The one state a reader is told about, as a 503 with `Retry-After`
+     * rather than an empty list, because an empty list would say "nothing
+     * matched", which is false. It is no oracle: a search only waits for a
+     * place once the reader's scope holds something they may search, so a
+     * reader who may search nothing here gets the same empty list as before
+     * however busy the installation is.
+     */
+    case Busy = 'busy';
+
     /** One line, for `doctor` and the operator UI. */
     public function reason(): string
     {
@@ -58,6 +71,7 @@ enum SearchState: string
             self::NotIndexed => 'this project has never been indexed',
             self::NotAuthorised => 'this reader may search nothing here',
             self::EngineUnavailable => 'the configured search engine did not answer',
+            self::Busy => 'every place for a search was taken; the reader was asked to try again',
         };
     }
 
@@ -65,7 +79,7 @@ enum SearchState: string
     public function isOperatorConcern(): bool
     {
         return match ($this) {
-            self::GenerationStale, self::NotIndexed, self::EngineUnavailable => true,
+            self::GenerationStale, self::NotIndexed, self::EngineUnavailable, self::Busy => true,
             default => false,
         };
     }

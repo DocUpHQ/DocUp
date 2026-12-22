@@ -14,6 +14,7 @@ use App\Auth\ApiTokens;
 use App\Auth\Capability;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Builds\Jobs\RunBuild;
 use App\Domains\AgreeingResolvers;
 use App\Domains\DnsInstructions;
 use App\Domains\DomainVerifier;
@@ -33,6 +34,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\Route as RouteDefinition;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
@@ -586,6 +588,31 @@ final class OpenApiTest extends TestCase
         $this->assertResponse('api.v3.versions.held-change', 'POST', $this->withToken($token)->postJson(
             $releaseUrl.'/held-change/reject',
         ));
+
+        /*
+         * RM-408: "Build now". A version of its own, mounting the component
+         * that has a repository, with building on for the one call. Only the
+         * build job is faked: the walk proves the answer, not the build.
+         */
+        config(['builds.enabled' => true]);
+        Queue::fake([RunBuild::class]);
+        $nightly = $this->created(
+            'api.v3.versions.store',
+            '/api/v3/projects/'.$project.'/versions',
+            ['slug' => 'nightly'],
+            $token,
+        );
+        $this->created(
+            'api.v3.mounts.store',
+            '/api/v3/projects/'.$project.'/versions/'.$nightly.'/mounts',
+            ['component' => $component],
+            $token,
+        );
+        $this->assertResponse('api.v3.versions.builds.store', 'POST', $this->withToken($token)->postJson(
+            '/api/v3/projects/'.$project.'/versions/'.$nightly.'/builds',
+        ));
+        Queue::assertPushed(RunBuild::class, 1);
+        config(['builds.enabled' => false]);
 
         // ---- the per-project configuration surfaces
 

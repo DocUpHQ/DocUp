@@ -77,7 +77,9 @@ final readonly class AuthStartController
          * row at redemption and is never carried here at all. A `return`
          * given as a list is read as none (§8.12.23), never cast.
          */
-        $returnPath = ReaderHandoff::safeReturnPath(ReaderInput::string($request->query('return')) ?? '/');
+        $returnPath = ReaderHandoff::safeReturnPath(
+            ReaderInput::string($request->query('return')) ?? self::cameFrom($request) ?? '/',
+        );
 
         /*
          * Which project? The one whose mount covers the path the reader was
@@ -187,5 +189,35 @@ final readonly class AuthStartController
                 'Vary' => 'Cookie',
                 'X-Robots-Tag' => 'noindex, nofollow',
             ]);
+    }
+
+    /**
+     * The path of the page the reader clicked "Sign in" on, where no `return`
+     * was given (RM-402).
+     *
+     * Every 404 page links here with no path, so that the page is the same
+     * bytes for every missing address and for a private one (§8.12.23). The
+     * browser says where the click came from in `Referer`, and that is read
+     * only when it is this origin: another origin's page has no say in where
+     * a sign-in on this one returns. Its path is a path on this origin, the
+     * same thing `return` carries, and {@see ReaderHandoff::safeReturnPath()}
+     * holds it to the same rules. A browser that sends no `Referer` returns
+     * the reader to `/`, as before.
+     */
+    private static function cameFrom(Request $request): ?string
+    {
+        $referer = ReaderInput::string($request->headers->get('referer'));
+        $parts = $referer === null ? false : parse_url($referer);
+
+        if (! is_array($parts)) {
+            return null;
+        }
+
+        $port = (int) $request->getPort();
+        $sameOrigin = ($parts['scheme'] ?? null) === $request->getScheme()
+            && strtolower($parts['host'] ?? '') === strtolower($request->getHost())
+            && ($parts['port'] ?? null) === (in_array($port, [80, 443], true) ? null : $port);
+
+        return $sameOrigin ? ($parts['path'] ?? '/') : null;
     }
 }

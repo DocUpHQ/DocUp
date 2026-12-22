@@ -12,6 +12,7 @@ use App\Models\Organisation;
 use App\OAuth\ClientDirectory;
 use App\OAuth\Grants;
 use App\OAuth\RedeemedCode;
+use App\Search\SearchPlaces;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
@@ -32,7 +33,9 @@ use Illuminate\Support\Facades\DB;
  * Changing the figure changes what the budget says, so it is not an option.
  *
  * 🛑 Every answer is checked, and one wrong answer voids the row: a refusal
- * and an empty result are both fast.
+ * and an empty result are both fast. The one exception is an agent told that
+ * search is busy, which asks again, and whose wait is in its time
+ * ({@see self::drive()}).
  *
  * @phpstan-type Call array{label: string, tool: string, arguments: array<string, string>}
  */
@@ -43,6 +46,9 @@ final readonly class AgentLoad
 
     /** Seconds between one client's calls, on average. */
     public const float PACE = 10.0;
+
+    /** What a client answers when search had no free place (`SearchState::Busy`). */
+    public const string BUSY = 'busy';
 
     /** How long one answer may take before the run is abandoned. */
     private const int GIVE_UP_SECONDS = 60;
@@ -121,7 +127,7 @@ final readonly class AgentLoad
      * @param  list<string>  $tokens  one per client
      * @param  Call  $warmUp  what every client asks once first, all together: never an expensive call
      * @param  list<Call>  $calls
-     * @return array<string, list<float>> seconds, by the calls' labels
+     * @return array<string, array{seconds: list<float>, busy: int}> by the calls' labels, as {@see self::drive()} gives them
      *
      * @throws \RuntimeException when a client refuses, fails, or answers wrongly
      */
@@ -135,15 +141,10 @@ final readonly class AgentLoad
 
         try {
             // Each makes one call first, untimed: a serving process has its classes loaded.
-            foreach ($clients as $client) {
-                fwrite($client['in'], json_encode($warmUp, JSON_THROW_ON_ERROR)."\n");
-            }
+            // All at once is more searches than there are places, so some ask again.
+            self::drive($clients, array_fill(0, count($clients), $warmUp), 0.0);
 
-            foreach ($clients as $client) {
-                self::answer($client);
-            }
-
-            return self::drive($clients, $calls);
+            return self::drive($clients, $calls, self::PACE);
         } finally {
             foreach ($clients as $client) {
                 fclose($client['in']);
@@ -162,34 +163,58 @@ final readonly class AgentLoad
     }
 
     /**
-     * @param  list<array{process: resource, in: resource, out: resource}>  $clients
+     * Give the calls to the clients as each falls due, and collect the answers.
+     *
+     * 🛑 A client told that search is busy asks the same thing again after
+     * {@see SearchPlaces::RETRY_AFTER_SECONDS}, and its sample is the whole
+     * time from first asking, the wait included (RM-417). That is how long
+     * the person waited. Leaving a busy answer out would make the budget
+     * easier to meet the busier the server was, and timing the refusal alone
+     * would count the fastest answer DocUp gives as a search.
+     *
+     * Public for its test, which drives it with clients of its own.
+     *
+     * @param  list<array{in: resource, out: resource, ...}>  $clients
      * @param  list<Call>  $calls
-     * @return array<string, list<float>>
+     * @param  float  $pace  seconds between one client's calls, on average; 0 has every client ask at once
+     * @return array<string, array{seconds: list<float>, busy: int}> by the calls' labels: the samples, and how many busy answers they include
+     *
+     * @throws \RuntimeException when a client refuses, fails, answers wrongly, or is still told busy after {@see self::GIVE_UP_SECONDS}
      */
-    private static function drive(array $clients, array $calls): array
+    public static function drive(array $clients, array $calls, float $pace): array
     {
         $now = microtime(true);
-        $due = array_map(static fn (): float => $now + self::PACE * random_int(0, 1_000) / 1_000, $clients);
-        /** @var array<int, string> $waiting the label each busy client is answering */
+        $due = array_map(static fn (): float => $now + $pace * random_int(0, 1_000) / 1_000, $clients);
+        /** @var array<int, array{call: Call, began: float, sent: float, next: float}> $asked what each client is on, until it has a real answer */
+        $asked = [];
+        /** @var array<int, true> $waiting the clients whose answer has not come yet */
         $waiting = [];
-        $samples = [];
+        $results = [];
 
-        while ($calls !== [] || $waiting !== []) {
+        while ($calls !== [] || $asked !== []) {
             $now = microtime(true);
 
             foreach ($due as $i => $at) {
-                if ($calls === [] || isset($waiting[$i]) || $at > $now) {
+                if (isset($waiting[$i]) || $at > $now) {
                     continue;
                 }
 
-                $call = array_shift($calls);
-                $waiting[$i] = $call['label'];
-                $due[$i] = $now + self::PACE * random_int(500, 1_500) / 1_000;
-                fwrite($clients[$i]['in'], json_encode($call, JSON_THROW_ON_ERROR)."\n");
+                if (! isset($asked[$i])) {
+                    if ($calls === []) {
+                        continue;
+                    }
+
+                    $asked[$i] = ['call' => array_shift($calls), 'began' => $now, 'sent' => $now, 'next' => $now + $pace * random_int(500, 1_500) / 1_000];
+                }
+
+                $asked[$i]['sent'] = $now;
+                $waiting[$i] = true;
+                fwrite($clients[$i]['in'], json_encode($asked[$i]['call'], JSON_THROW_ON_ERROR)."\n");
             }
 
-            $idle = array_diff_key($due, $waiting);
-            $wait = $calls === [] || $idle === [] ? (float) self::GIVE_UP_SECONDS : max(0.0, min($idle) - microtime(true));
+            // With no calls left, only a client that must ask again has anything to do.
+            $idle = array_diff_key($calls === [] ? array_intersect_key($due, $asked) : $due, $waiting);
+            $wait = $idle === [] ? (float) self::GIVE_UP_SECONDS : max(0.0, min($idle) - microtime(true));
             $ready = array_map(static fn (int $i) => $clients[$i]['out'], array_combine(array_keys($waiting), array_keys($waiting)));
 
             if ($ready === []) {
@@ -205,24 +230,50 @@ final readonly class AgentLoad
             }
 
             foreach (array_keys($changed > 0 ? $ready : []) as $i) {
-                $samples[$waiting[$i] ?? ''][] = self::answer($clients[$i]);
+                if (! isset($asked[$i])) {
+                    throw new \RuntimeException('a client answered without being asked');
+                }
+
+                $elapsed = self::answer($clients[$i]);
                 unset($waiting[$i]);
+                ['call' => $call, 'began' => $began, 'sent' => $sent, 'next' => $next] = $asked[$i];
+                $results[$call['label']] ??= ['seconds' => [], 'busy' => 0];
+
+                if ($elapsed !== null) {
+                    $results[$call['label']]['seconds'][] = $sent - $began + $elapsed;
+                    $due[$i] = $next;
+                    unset($asked[$i]);
+
+                    continue;
+                }
+
+                $results[$call['label']]['busy']++;
+                $due[$i] = microtime(true) + SearchPlaces::RETRY_AFTER_SECONDS;
+
+                if ($due[$i] - $began > self::GIVE_UP_SECONDS) {
+                    throw new \RuntimeException('search was still busy after '.self::GIVE_UP_SECONDS.' s');
+                }
             }
         }
 
-        return $samples;
+        return $results;
     }
 
     /**
-     * @param  array{process: resource, in: resource, out: resource}  $client
+     * @param  array{in: resource, out: resource, ...}  $client
+     * @return float|null the seconds the answer took, or null when search was busy
      *
      * @throws \RuntimeException with what the client said went wrong
      */
-    private static function answer(array $client): float
+    private static function answer(array $client): ?float
     {
         $line = trim((string) fgets($client['out']));
 
-        return is_numeric($line) ? (float) $line : throw new \RuntimeException($line === '' ? 'a client stopped' : $line);
+        return match (true) {
+            is_numeric($line) => (float) $line,
+            $line === self::BUSY => null,
+            default => throw new \RuntimeException($line === '' ? 'a client stopped' : $line),
+        };
     }
 
     /** @return array{process: resource, in: resource, out: resource} */

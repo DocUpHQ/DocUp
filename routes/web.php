@@ -76,6 +76,7 @@ use App\Http\Controllers\Projects\SearchSettingsController;
 use App\Http\Controllers\Projects\ThemeAssetUploadController;
 use App\Http\Controllers\Projects\ThemeController;
 use App\Http\Controllers\Projects\ThemePublicationController;
+use App\Http\Controllers\Projects\VersionBuildController;
 use App\Http\Controllers\Projects\VersionDefaultController;
 use App\Http\Controllers\Projects\VersionHeldChangeController;
 use App\Http\Controllers\Projects\VersionsController;
@@ -595,6 +596,11 @@ Route::middleware(['auth', 'tenant'])
             ->whereIn('decision', ['approve', 'reject'])
             ->middleware('stepup:'.Capability::ProjectVersionPublish->value)
             ->name('projects.versions.held-change');
+
+        // RM-408: "Build now", by whoever may publish (§8.5.3's `manual` trigger).
+        Route::post('projects/{project}/versions/{version}/build', VersionBuildController::class)
+            ->middleware('stepup:'.Capability::ProjectVersionPublish->value)
+            ->name('projects.versions.build');
 
         // §8.5.21, §8.5.23: every build, and each build's log. Reading only.
         Route::get('projects/{project}/builds', [BuildsController::class, 'index'])->name('projects.builds.index');

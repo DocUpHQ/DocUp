@@ -15,6 +15,7 @@ return [
         'title' => 'Page introuvable',
         'heading' => 'Cette page n’existe pas ici',
         'body' => 'Le lien est peut-être périmé, ou la page a été retirée dans une version plus récente de cette documentation.',
+        'sign_in_prompt' => 'Vous avez accès à cette documentation ?',
     ],
     'sign_in' => [
         'title' => 'Connectez-vous pour continuer',
@@ -42,6 +43,7 @@ return [
         'search_prompt' => 'Saisissez votre recherche.',
         'search_not_configured' => 'La recherche n’est pas configurée pour ce projet.',
         'search_unavailable' => 'La recherche est indisponible.',
+        'search_busy' => 'La recherche est occupée. Réessayez dans un instant.',
         'search_one_result' => '1 résultat',
         'search_results' => ':count résultats',
         'version' => 'version',

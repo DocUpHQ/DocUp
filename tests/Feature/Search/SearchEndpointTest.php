@@ -11,6 +11,7 @@ use App\Access\ReaderContext;
 use App\Addons\AddonsContract;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Http\Controllers\Serving\DocumentController;
 use App\Http\Controllers\Serving\SearchController;
 use App\Http\Middleware\TrustEdgeProxies;
 use App\Models\Project;
@@ -21,9 +22,13 @@ use App\Readers\ReaderResolver;
 use App\Readers\ReaderSessions;
 use App\Search\Indexer;
 use App\Search\SearchContract;
+use App\Search\SearchDriver;
+use App\Search\SearchEngine;
+use App\Search\SearchPlaces;
 use App\Search\SearchQuery;
 use App\Serving\PenaltyBox;
 use App\Support\Uuid;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -568,7 +573,104 @@ final class SearchEndpointTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 RM-413: with every place for a search taken, the reader is told the
+     * search is busy, as a 503 with `Retry-After`, and not given an empty list
+     * that would say nothing matched. A freed place answers again.
+     */
+    public function test_a_search_with_every_place_taken_answers_busy(): void
+    {
+        $open = $this->fixture->version('v-open');
+        $this->fixture->publish($open, $this->page('openword', 'open'));
+        $this->fixture->channels(default: $open, stable: $open, latest: $open);
+        app(Indexer::class)->indexProject($this->fixture->project);
+
+        $places = $this->takeEveryPlace();
+        $busy = $this->search('openword');
+
+        $this->assertSame(503, $busy->getStatusCode());
+        $this->assertSame((string) SearchPlaces::RETRY_AFTER_SECONDS, $busy->headers->get('Retry-After'));
+        $this->assertSame('search.busy', $busy->headers->get(DocumentController::NOTICE_HEADER));
+        $this->assertSame('openword', $busy->json('query'), 'echoed, so the runtime knows which query is busy');
+        $this->assertSame(SearchContract::VERSION, $busy->json('version'));
+        $this->assertSame([], $this->resultsOf($busy));
+        $this->assertStringContainsString('no-store', (string) $busy->headers->get('Cache-Control'));
+        $this->assertSame('nosniff', $busy->headers->get('X-Content-Type-Options'));
+
+        $places[0]->release();
+
+        $this->assertNotSame([], $this->resultsOf($this->search('openword')->assertOk()), 'a freed place answers again');
+    }
+
+    /**
+     * 🛑 RM-413, and §8.12.23's reason for the empty list: a reader who may
+     * search nothing here gets the same empty 200 however busy the
+     * installation is. A 503 for them would say there was something to search.
+     */
+    public function test_a_reader_who_may_search_nothing_is_never_told_search_is_busy(): void
+    {
+        $shut = $this->fixture->version('v-shut', visibility: 'members');
+        $this->fixture->publish($shut, $this->page('shutword', 'shut'));
+        $this->fixture->channels(default: $shut, stable: $shut, latest: $shut);
+        app(Indexer::class)->indexProject($this->fixture->project);
+
+        $this->takeEveryPlace();
+        $response = $this->search('shutword');
+
+        $response->assertOk();
+        $this->assertSame([], $this->resultsOf($response));
+        $this->assertNull($response->headers->get('Retry-After'));
+    }
+
+    /**
+     * RM-413 limits the default engine only: Meilisearch is a service with
+     * limits of its own, and its searches do not wait for a place here.
+     */
+    public function test_the_optional_engine_does_not_wait_for_a_place(): void
+    {
+        $open = $this->fixture->version('v-open');
+        $this->fixture->publish($open, $this->page('openword', 'open'));
+        $this->fixture->channels(default: $open, stable: $open, latest: $open);
+        app(Indexer::class)->indexProject($this->fixture->project);
+
+        $engine = \Mockery::mock(SearchEngine::class);
+        $engine->allows('driver')->andReturn(SearchDriver::Meilisearch);
+        $engine->allows('isReachable')->andReturn(true);
+        $engine->expects('search')->once()->andReturn([]);
+        $this->app->instance(SearchEngine::class, $engine);
+
+        $this->takeEveryPlace();
+
+        $this->search('openword')->assertOk();
+    }
+
     // ----------------------------------------------------------- machinery
+
+    /**
+     * Take every place for a search, on a store of this test's own.
+     *
+     * 🛑 Not on the tests' Valkey, which every test process shares: a place
+     * held there would make another process's search busy.
+     *
+     * @return list<Lock>
+     */
+    private function takeEveryPlace(): array
+    {
+        config([
+            'cache.default' => 'array',
+            'docup.search.concurrency' => 2,
+        ]);
+
+        $places = [];
+
+        foreach ([0, 1] as $number) {
+            $place = Cache::lock(SearchPlaces::LOCK_PREFIX.$number, SearchPlaces::HOLD_SECONDS);
+            $this->assertTrue($place->get());
+            $places[] = $place;
+        }
+
+        return $places;
+    }
 
     /**
      * 🛑 Run the limiter on a store of this test's own, by a clock that does not move (RM-166).

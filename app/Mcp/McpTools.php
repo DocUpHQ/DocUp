@@ -42,6 +42,16 @@ final readonly class McpTools implements McpCatalogue
     private const int OUTLINE_NODES = 2000;
 
     /**
+     * What `search` says when every place for a search was taken
+     * ({@see SearchState::Busy}, RM-413).
+     *
+     * 🛑 A notice beside an empty list, and never an error: an application
+     * shows its person an error as DocUp being broken, and an empty list
+     * alone would say that the documentation has no answer.
+     */
+    public const string BUSY = 'Search is busy right now, so this is not an answer. Try again in a few seconds.';
+
+    /**
      * @param  AgentProjects  $projects  what the call may ask about
      * @param  AgentGate  $agentGate  the per-item decision. Named `agentGate`, not
      *                                `gate`: the component-ceiling architecture
@@ -195,7 +205,9 @@ final readonly class McpTools implements McpCatalogue
             // A search that did not run found nothing because it did not look.
             $answered = $outcome->state === SearchState::Answered;
 
-            if ($outcome->state === SearchState::EngineUnavailable) {
+            if ($outcome->state === SearchState::Busy) {
+                $notice = self::BUSY;
+            } elseif ($outcome->state === SearchState::EngineUnavailable) {
                 $notice = 'Search is unavailable right now, so this is not an answer. Try again shortly.';
             } elseif ($outcome->state === SearchState::GenerationStale && $projectSlug !== null) {
                 $notice = 'Search is briefly unavailable for this project while its index catches up with a change to who may read it. Try again shortly.';

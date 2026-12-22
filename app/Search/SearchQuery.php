@@ -85,6 +85,7 @@ final readonly class SearchQuery
      * @param  SearchScopes  $scopes  the visibility filter, applied server-side only (§8.16.6)
      * @param  SearchUrls  $urls  a result's URL, computed at query time (§8.16.5)
      * @param  SearchReach  $reach  which mounts a query may look at (§8.16.10)
+     * @param  SearchPlaces  $places  how many searches the default engine runs at once (RM-413)
      */
     public function __construct(
         private SearchEngine $engine,
@@ -92,6 +93,7 @@ final readonly class SearchQuery
         private SearchScopes $scopes,
         private SearchUrls $urls,
         private SearchReach $reach,
+        private SearchPlaces $places,
     ) {}
 
     /**
@@ -171,60 +173,13 @@ final readonly class SearchQuery
             return new SearchOutcome([], $state, $this->engine->driver());
         }
 
-        if (! $this->engine->isReachable()) {
-            return new SearchOutcome([], SearchState::EngineUnavailable, $this->engine->driver());
-        }
-
-        /*
-         * 🛑 A refusal from the engine is an empty result set, never an
-         * exception on a reader's path. `SearchRefused`'s own docblock states
-         * the reason: §8.16.1 makes the default engine serviceless so that the
-         * optional one's outage is survivable, and that promise is kept here or
-         * nowhere.
-         */
-        try {
-            $hits = $this->engine->search($query, $scope, $limit);
-        } catch (SearchRefused) {
-            return new SearchOutcome([], SearchState::EngineUnavailable, $this->engine->driver());
-        }
-
-        $candidates = $this->urls->candidates($hits, $scope);
-        $readable = $this->scopes->readable($candidates, $reader);
-
-        /*
-         * 🛑 One wider fetch, and only when path rules cost the reader part of
-         * a full page. Nothing withheld means the engines see exactly the
-         * query they always did. Withheld hits on a page the engine filled
-         * mean there may be readable matches beyond it, so the query runs once
-         * more at {@see self::REFILL_LIMIT} and every hit is decided again.
-         * Once, not until full: a loop would let a reader with no grant make
-         * the engine walk every protected match in the index.
-         *
-         * A refusal on the second fetch keeps the first answer, which was
-         * already decided and is still correct, only shorter.
-         */
-        if (count($readable) < $limit && count($readable) < count($candidates) && count($hits) >= $limit) {
-            try {
-                $wider = $this->engine->search($query, $scope, self::REFILL_LIMIT);
-                $candidates = $this->urls->candidates($wider, $scope);
-                $readable = $this->scopes->readable($candidates, $reader);
-            } catch (SearchRefused) {
-                // The first, decided answer stands.
-            }
-        }
-
-        return new SearchOutcome(
-            $this->urls->resultsFor($readable, $limit, $query),
-            SearchState::Answered,
-            $this->engine->driver(),
-        );
+        return $this->answer($query, $scope, $reader, $limit);
     }
 
     /**
      * §8.24.5's agent search: one query over several projects' canonical
      * mounts, for one reader, answered with the same pipeline as
-     * {@see self::forMount()} — the §8.12.21 gate, the engine, the per-hit
-     * decision (§8.12.9) and the one refill.
+     * {@see self::forMount()} — the §8.12.21 gate, then {@see self::answer()}.
      *
      * One engine query rather than one per project, because §9.2's MCP
      * search budget is the search budget plus 20 ms and a query per project
@@ -261,27 +216,64 @@ final readonly class SearchQuery
             return new SearchOutcome([], SearchState::NotAuthorised, $this->engine->driver());
         }
 
+        return $this->answer($query, $scope, $reader, $limit);
+    }
+
+    /**
+     * What the engine finds in an authorised scope, each hit decided for this
+     * reader (§8.12.9), with one refill.
+     *
+     * 🛑 Shared by {@see self::forMount()} and {@see self::forMounts()}, so
+     * that a limit on the engine is a limit on both. Agents' searches had
+     * their own copy of this and would have run outside
+     * {@see SearchPlaces}: fifty agents could still have stopped MySQL after
+     * RM-413 limited everybody else (RM-417).
+     */
+    private function answer(ParsedQuery $query, AuthorisedScope $scope, ?ReaderContext $reader, int $limit): SearchOutcome
+    {
         if (! $this->engine->isReachable()) {
             return new SearchOutcome([], SearchState::EngineUnavailable, $this->engine->driver());
         }
 
+        /*
+         * 🛑 A refusal from the engine is an empty result set, never an
+         * exception on a reader's path. `SearchRefused`'s own docblock states
+         * the reason: §8.16.1 makes the default engine serviceless so that the
+         * optional one's outage is survivable, and that promise is kept here or
+         * nowhere.
+         */
         try {
-            $hits = $this->engine->search($query, $scope, $limit);
-        } catch (SearchRefused) {
-            return new SearchOutcome([], SearchState::EngineUnavailable, $this->engine->driver());
+            $hits = $this->hits($query, $scope, $limit);
+        } catch (SearchRefused $refused) {
+            return new SearchOutcome(
+                [],
+                $refused->rejection === SearchRejection::Busy ? SearchState::Busy : SearchState::EngineUnavailable,
+                $this->engine->driver(),
+            );
         }
 
         $candidates = $this->urls->candidates($hits, $scope);
         $readable = $this->scopes->readable($candidates, $reader);
 
-        // The one wider fetch, for the reason forMount() gives.
+        /*
+         * 🛑 One wider fetch, and only when path rules cost the reader part of
+         * a full page. Nothing withheld means the engines see exactly the
+         * query they always did. Withheld hits on a page the engine filled
+         * mean there may be readable matches beyond it, so the query runs once
+         * more at {@see self::REFILL_LIMIT} and every hit is decided again.
+         * Once, not until full: a loop would let a reader with no grant make
+         * the engine walk every protected match in the index.
+         *
+         * A refusal on the second fetch keeps the first answer, which was
+         * already decided and is still correct, only shorter.
+         */
         if (count($readable) < $limit && count($readable) < count($candidates) && count($hits) >= $limit) {
             try {
-                $wider = $this->engine->search($query, $scope, self::REFILL_LIMIT);
+                $wider = $this->hits($query, $scope, self::REFILL_LIMIT);
                 $candidates = $this->urls->candidates($wider, $scope);
                 $readable = $this->scopes->readable($candidates, $reader);
             } catch (SearchRefused) {
-                // The first, decided answer stands.
+                // The first, decided answer stands, busy or not.
             }
         }
 
@@ -290,5 +282,27 @@ final readonly class SearchQuery
             SearchState::Answered,
             $this->engine->driver(),
         );
+    }
+
+    /**
+     * The engine's hits, in one of {@see SearchPlaces}' places on the default
+     * engine.
+     *
+     * 🛑 Only there. The cost RM-413 limits is InnoDB holding a `MATCH`'s whole
+     * match set in the database's memory; Meilisearch is a service of its own
+     * with its own limits, and making its searches queue here would slow them
+     * for nothing.
+     *
+     * @return list<DocumentHit>
+     *
+     * @throws SearchRefused when the engine refuses, or no place came free ({@see SearchRejection::Busy})
+     */
+    private function hits(ParsedQuery $query, AuthorisedScope $scope, int $limit): array
+    {
+        if ($this->engine->driver() !== SearchDriver::MysqlFulltext) {
+            return $this->engine->search($query, $scope, $limit);
+        }
+
+        return $this->places->run(fn (): array => $this->engine->search($query, $scope, $limit));
     }
 }

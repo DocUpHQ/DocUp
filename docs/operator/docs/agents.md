@@ -258,6 +258,7 @@ delete it from the application's service.
 | It says search covers too many projects | One search covers up to 25 projects. Ask it to name a project. |
 | Every application fails to sign in | Something in front of DocUp is in the way. See [Behind a proxy or a tunnel](#behind-a-proxy-or-a-tunnel). |
 | A search takes several seconds | It asked for a word that is on nearly every page. [Monitoring](monitoring.md#performance-as-measured) has the measured times. |
+| It says search is busy | As many searches were running as DocUp allows at once. The same question works a few seconds later. If it happens often, see [How many searches run at once](search.md#how-many-searches-run-at-once). |
 | "Too many requests" | A limit was reached. `docup:limits` shows them. |
 
 To see what an agent would be told about one page, use the

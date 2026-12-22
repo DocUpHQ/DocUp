@@ -26,6 +26,27 @@ DocUp runs your build in fixed steps, in this order:
 The steps use Read the Docs' names, so a `.readthedocs.yaml` file's build jobs
 work unchanged.
 
+## Build again without a push
+
+A push, a schedule, or DocUp's check for new commits starts a build. To build
+a version at any other time, such as after a build that failed for a reason
+outside your repository, select **Build now** in the version's row on the
+project's **Versions** page. The build appears under **Builds**.
+
+**Build now** appears only to somebody who may publish the project's versions,
+and only when building is on and the version's component has a repository.
+
+From the API, with a token that may publish:
+
+```bash
+curl -s -X POST https://docs-admin.example.com/api/v3/projects/$PROJECT/versions/$VERSION/builds -H "Authorization: Bearer $DOCUP_TOKEN"
+```
+
+Replace `docs-admin.example.com` with your dashboard's hostname. DocUp answers
+`202` with the build request, before the build runs. It answers `422` with
+`build.disabled` when building is off, and with `build.no_source` when the
+version has nothing to build from.
+
 ## Add your own steps
 
 Add commands to a step with the `build.jobs` key. A name that starts with

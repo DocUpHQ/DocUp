@@ -58,6 +58,20 @@ the server you named, and records each use in the audit log as
 `credential.opened`. A build started by a pull request, or from a fork, never
 gets the token.
 
+A pull request's preview is built from the commit the pull request names, and
+DocUp fetches it through the ref the provider keeps the pull request under:
+
+| Provider | Ref |
+|---|---|
+| GitHub, Gitea and Forgejo | `refs/pull/<number>/head` |
+| GitLab | `refs/merge-requests/<number>/head` |
+| Bitbucket Data Center | `refs/pull-requests/<number>/from` |
+
+That ref holds the commit even when the pull request comes from a fork, whose
+branch is not in your repository. Bitbucket Cloud keeps no such ref, so there
+DocUp uses the pull request's branch, and a pull request from a fork gets no
+preview.
+
 ## Connect an account
 
 1. In the dashboard's sidebar, select **Repositories**.

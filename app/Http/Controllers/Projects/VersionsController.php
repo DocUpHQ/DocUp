@@ -10,6 +10,7 @@ namespace App\Http\Controllers\Projects;
 use App\Artifacts\IngestCaps;
 use App\Auth\AccessLevel;
 use App\Auth\Capability;
+use App\Builds\ManualBuilds;
 use App\Composition\HeldChanges;
 use App\Http\Controllers\Projects\Concerns\ResolvesProjectSubjects;
 use App\Http\Middleware\ResolveOrganisation;
@@ -51,12 +52,14 @@ final class VersionsController
      * @param  VersionOrder  $order  §8.6.12's order, so the list reads as the reader's switcher does
      * @param  ProjectAddresses  $addresses  where each version is read
      * @param  HeldChanges  $held  §8.8.7's changes waiting for approval (RM-366)
+     * @param  ManualBuilds  $builds  whether "Build now" can start (RM-408)
      */
     public function __construct(
         private readonly VersionOperations $versions,
         private readonly VersionOrder $order,
         private readonly ProjectAddresses $addresses,
         private readonly HeldChanges $held,
+        private readonly ManualBuilds $builds,
     ) {}
 
     /**
@@ -105,6 +108,8 @@ final class VersionsController
                  * decision. Only to somebody who may make it.
                  */
                 'held' => $mayPublish ? $this->heldOn($version) : null,
+                // RM-408: "Build now", offered only where it can start.
+                'buildable' => $mayPublish && $this->builds->refusal($version) === null,
             ], $versions),
 
             // What the page offers. Each action's own route still checks.

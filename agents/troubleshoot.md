@@ -40,6 +40,7 @@ docker compose exec -T app php artisan docup:doctor </dev/null | grep -E 'FAIL|w
 | `404` on the dashboard's hostname | The request arrives with another `Host` | Compare it with `DOCUP_APP_HOST`. Have the proxy keep the `Host` header |
 | The dashboard redirects to another sign-in page, such as one at `cloudflareaccess.com` | A gateway asks people to sign in first | That is right for people. For programs, read [When a gateway asks people to sign in](dns-and-tls.md#when-a-gateway-asks-people-to-sign-in) |
 | An AI assistant cannot connect, or no page to allow it ever opens | A gateway stopped it, or assistants are off | [Check it from outside](operate.md#check-it-from-outside): the code says which |
+| An AI assistant's search says that search is busy | As many searches were running as `DOCUP_SEARCH_CONCURRENCY` allows, 8 unless it is set. It does not mean that nothing was found | Search again in a few seconds. If it happens often, show the person "How many searches run at once" in `docs/operator/docs/search.md`, in the checkout. A higher number needs more memory for MySQL, so they decide |
 | Links in emails go to another address | `APP_URL` is set to something else | Leave `APP_URL` empty, then `docker compose up -d` |
 
 ## A document is not there

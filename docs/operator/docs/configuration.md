@@ -86,6 +86,7 @@ certificates.
 | `DOCUP_BUILD_ISOLATION` | What separates a build from the host: `runc`, or the stronger `gvisor`. | `runc` |
 | `DOCUP_ARTIFACT_DRIVER` | Where built documentation is stored: `local`, or `s3` for object storage. | `local` |
 | `DOCUP_SEARCH_DRIVER` | The search engine: `mysql_fulltext`, or `meilisearch`. | `mysql_fulltext` |
+| `DOCUP_SEARCH_CONCURRENCY` | How many searches the default engine runs at once. `0` means no limit. | `8` |
 
 [Install DocUp](installing.md#building-from-repositories) covers building, and
 [Search](search.md#choose-a-search-engine) covers choosing a search engine.
@@ -261,6 +262,7 @@ setting that does not exist.
 | `DOCUP_RUNNER_SPOOL` | `/var/lib/docup/spool` (commented out) | `config/builds.php` |
 | `DOCUP_SANDBOX_EGRESS` | `allowlist` | `config/builds.php` |
 | `DOCUP_SANDBOX_NETWORK` | `docup_sandboxes` (commented out) | `config/builds.php` |
+| `DOCUP_SEARCH_CONCURRENCY` | `8` | `config/docup.php` |
 | `DOCUP_SEARCH_DRIVER` | `mysql_fulltext` | `config/docup.php` |
 | `DOCUP_SEARCH_QUERY_RETENTION_DAYS` | `90` (commented out) | `config/retention.php` |
 | `DOCUP_SECURITY_EVENT_RETENTION_DAYS` | `7` (commented out) | `config/retention.php` |

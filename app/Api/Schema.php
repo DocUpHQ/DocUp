@@ -265,6 +265,15 @@ final class Schema
         'readerSessionsRevoked' => [
             'sessions_revoked' => 'integer',
         ],
+        // RM-408: a build somebody asked for; `build_id` is null until a worker starts it.
+        'buildRequest' => [
+            'id' => 'string',
+            'project_version_id' => 'string',
+            'trigger' => 'string',
+            'state' => 'string',
+            'build_id' => 'string',
+            'created_at' => 'string',
+        ],
         // RM-366: §8.8.7's held change, decided; `published` says whether it is served now.
         'heldChangeDecision' => [
             'decision' => 'string',
@@ -871,6 +880,7 @@ final class Schema
         'api.v3.projects.reader-sessions.revoke' => 'readerSessionsRevoked',
         'api.v3.reader-identities.sessions.revoke' => 'readerSessionsRevoked',
         'api.v3.versions.held-change' => 'heldChangeDecision',
+        'api.v3.versions.builds.store' => 'buildRequest',
         'api.v3.versions.index' => 'version[]',
         'api.v3.versions.manifests.index' => 'versionManifest[]',
         'api.v3.versions.manifests.show' => 'versionManifest',

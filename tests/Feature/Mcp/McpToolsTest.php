@@ -9,10 +9,13 @@ namespace Tests\Feature\Mcp;
 
 use App\Access\ReaderPolicies;
 use App\Auth\OrganisationContext;
+use App\Console\Commands\PerfAgentClientCommand;
+use App\Mcp\McpTools;
 use App\Mcp\Protocol;
 use App\Mcp\ToolDefinitions;
 use App\Models\Project;
 use App\Search\Indexer;
+use App\Search\SearchPlaces;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -307,6 +310,43 @@ final class McpToolsTest extends TestCase
 
         $named = $this->tool('search', ['query' => 'zephyrword', 'project' => $this->public->project->slug]);
         $this->assertNotSame([], $named['results'], 'naming a project still searches it');
+    }
+
+    /**
+     * 🛑 mcp-012: an agent's search takes a place like everybody's, and is told
+     * when there is none (RM-417).
+     *
+     * The control is the same search once the place is free: without it, a
+     * search that never matched anything would pass for one that was stopped.
+     */
+    public function test_a_search_that_finds_every_place_taken_says_search_is_busy(): void
+    {
+        // An array store of this test's own: a place held in the shared Valkey would make other processes' searches busy.
+        config(['cache.default' => 'array', 'docup.search.concurrency' => 1]);
+        $place = Cache::lock(SearchPlaces::LOCK_PREFIX.'0', SearchPlaces::HOLD_SECONDS);
+        $this->assertTrue($place->get());
+
+        $request = ['name' => 'search', 'arguments' => ['query' => 'zephyrword']];
+        $body = $this->raw('tools/call', $request);
+        $result = json_decode($body, true)['result'];
+
+        $this->assertSame(['results' => [], 'notice' => McpTools::BUSY], $result['structuredContent']);
+        $this->assertSame([['type' => 'text', 'text' => McpTools::BUSY]], $result['content'], 'said in the text too, for an application that shows only that');
+        $this->assertFalse($result['isError'], 'DocUp is working, so this is no error');
+        $this->assertSame(AbuseCorpus::expect('mcp-012'), PerfAgentClientCommand::problem('search', 200, $body), 'and the load measurement knows it');
+
+        // Busy or not, a project this reader may not read is one that does not exist.
+        $refused = array_map(fn (string $slug): string => $this->raw('tools/call', ['name' => 'search', 'arguments' => ['query' => 'zephyrword', 'project' => $slug]]), [$this->private->project->slug, 'no-such-project']);
+        $this->assertSame($refused[0], $refused[1]);
+        $this->assertStringNotContainsString('busy', $refused[0]);
+
+        $place->release();
+        $body = $this->raw('tools/call', $request);
+        $found = json_decode($body, true)['result']['structuredContent'];
+
+        $this->assertNotSame([], $found['results']);
+        $this->assertArrayNotHasKey('notice', $found);
+        $this->assertNull(PerfAgentClientCommand::problem('search', 200, $body));
     }
 
     public function test_list_projects_lists_only_what_agents_may_read(): void

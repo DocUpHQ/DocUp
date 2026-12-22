@@ -163,7 +163,46 @@ tree_prefix() {
 # ---------------------------------------------------------------------------
 if [ "$MODE" = "full" ] || [ "$MODE" = "probe" ]; then
     mkdir -p "$TARGET"
+fi
 
+# 🛑 A full ref, such as a pull request's `refs/pull/7/head` or a merge
+# request's `refs/merge-requests/7/head` (RM-409). A pull request from a fork
+# has its branch in the fork, so the base repository holds its commit only
+# under that ref, and `clone --branch` takes a branch or tag name and nothing
+# else. So the clone is made the long way: an empty repository, configured as
+# `clone --filter=blob:none` would configure it, and one fetch of that ref.
+# Still credential-free and through the same safety flags (SPEC 8.20.2).
+# `check-ref-format` first: the value becomes a refspec, and nothing that is
+# not a well-formed ref may reach one.
+if { [ "$MODE" = "full" ] || [ "$MODE" = "probe" ]; } && [ "${REF#refs/}" != "$REF" ]; then
+    if ! git check-ref-format "$REF"; then
+        echo "docup-fetch: '${REF}' is not a ref" >&2
+        exit 2
+    fi
+
+    git init --quiet --initial-branch=docup-head "$TARGET"
+    git -C "$TARGET" config core.repositoryformatversion 1
+    git -C "$TARGET" config extensions.partialclone origin
+    git -C "$TARGET" remote add origin "$CLONE_URL"
+    git -C "$TARGET" config remote.origin.promisor true
+    git -C "$TARGET" config remote.origin.partialclonefilter blob:none
+    git "$@" -C "$TARGET" fetch \
+        --quiet \
+        --depth=1 \
+        --filter=blob:none \
+        --no-tags \
+        origin "+${REF}:refs/remotes/origin/docup-head"
+
+    # HEAD is the unborn `docup-head`, and fetch refuses to write the branch
+    # HEAD names, so the ref lands beside it and the branch is pointed at it.
+    git -C "$TARGET" update-ref refs/heads/docup-head refs/remotes/origin/docup-head
+
+    # `full` checks out at once, as `clone` would have; `probe` leaves the
+    # working tree empty, and `checkout` fills it later, from HEAD.
+    if [ "$MODE" = "full" ]; then
+        git "$@" -C "$TARGET" reset --hard --quiet HEAD
+    fi
+elif [ "$MODE" = "full" ] || [ "$MODE" = "probe" ]; then
     # ADR 0010: `--depth=1 --single-branch` is what makes this cheap; the
     # filter is near-free and becomes load-bearing the moment depth is lifted.
     # Measured on all five providers, none of which silently ignored it.
