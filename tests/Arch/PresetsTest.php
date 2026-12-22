@@ -586,26 +586,9 @@ arch()->preset()->strict()
          *
          * Bounded (30 seconds, 50 ms apart) and on the INDEXING path only:
          * a reader's search never waits on a task. One named class, not the
-         * namespace — nothing else in App\Search may sleep but the places
-         * below.
+         * namespace — nothing else in App\Search may sleep.
          */
         'App\Search\Engines\MeilisearchEngine',
-        /*
-         * 🛑 The same rule and a sixth genuine wait (RM-413). A search on the
-         * default engine first takes one of a fixed number of places, so that
-         * fifty searches for a common word queue instead of exhausting
-         * MySQL's memory, which once stopped the database. A place is a lock
-         * in the shared cache, and a cache lock cannot tell a waiter that it
-         * came free, so waiting for one is a poll: every place, then 50 ms.
-         *
-         * The one wait on a reader's search, bounded by
-         * `docup.search.concurrency.wait_ms` (two seconds), after which the
-         * reader is told the search is busy. Laravel's `Lock::block()` would
-         * hide the sleep but reads Carbon's clock, which a test that freezes
-         * time stops, so a busy search there would wait for ever. One named
-         * class: nothing else in App\Search may sleep.
-         */
-        'App\Search\SearchPlaces',
         /*
          * 🛑 The same rule and a fifth genuine wait. Read the Docs
          * API v3 rate-limits at sixty requests a minute authenticated and
@@ -731,7 +714,7 @@ arch('nothing in App compares loosely')
     ->expect('App')
     ->toUseStrictEquality();
 
-arch('nothing sleeps but the six waits the strict list names')
+arch('nothing sleeps but the five waits the strict list names')
     ->expect(['sleep', 'usleep'])
     ->not->toBeUsed()
     ->ignoring([
@@ -740,7 +723,6 @@ arch('nothing sleeps but the six waits the strict list names')
         'App\Builds\Runner\Warden',
         'App\Tls\Acme\AcmeClient',
         'App\Search\Engines\MeilisearchEngine',
-        'App\Search\SearchPlaces',
         'App\Portability\RtdApiSource',
     ]);
 
@@ -751,7 +733,6 @@ arch('a class exempt from strict because it waits is held to the rest of strict'
         'App\Builds\Runner\Warden',
         'App\Tls\Acme\AcmeClient',
         'App\Search\Engines\MeilisearchEngine',
-        'App\Search\SearchPlaces',
         'App\Portability\RtdApiSource',
     ])
     ->toBeFinal()

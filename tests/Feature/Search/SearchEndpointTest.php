@@ -658,7 +658,7 @@ final class SearchEndpointTest extends TestCase
     {
         config([
             'cache.default' => 'array',
-            'docup.search.concurrency' => ['places' => 2, 'wait_ms' => 0],
+            'docup.search.concurrency' => 2,
         ]);
 
         $places = [];

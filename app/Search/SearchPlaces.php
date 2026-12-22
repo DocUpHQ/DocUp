@@ -22,8 +22,14 @@ use Illuminate\Support\Facades\Cache;
  * machine, and on a smaller one MySQL was killed and every caller got a 500.
  *
  * So each search takes one of a fixed number of places first, and a caller
- * that finds none free within a short wait is told the search is busy (a 503
- * with `Retry-After` on the web and in the API) instead of joining the pile.
+ * that finds none free is told at once that the search is busy (a 503 with
+ * `Retry-After` on the web and in the API) instead of joining the pile.
+ *
+ * 🛑 At once, with no wait. A search waiting here would hold a web worker
+ * doing nothing, and the workers are a limited pool too: a pile of waiting
+ * searches would stop pages being served. The caller waits instead, for
+ * `Retry-After`. And it keeps the request path free of sleeps, which the
+ * strict architecture preset forbids outside its named list.
  *
  * A place is a lock in the shared cache, so every web and queue process on
  * every machine counts against the same places. It holds for at most
@@ -52,23 +58,11 @@ final class SearchPlaces
      */
     public const int RETRY_AFTER_SECONDS = 2;
 
-    /** How long one round of trying every place waits before the next, in microseconds. */
-    private const int POLL_MICROSECONDS = 50_000;
-
-    /**
-     * @param  int  $places  how many searches may run at once; 0 turns the limit off
-     * @param  int  $waitMilliseconds  how long a search waits for a place before it is busy
-     */
-    public function __construct(
-        private readonly int $places,
-        private readonly int $waitMilliseconds,
-    ) {}
-
     /** How many places there are when the setting is absent or unreadable. */
     public const int DEFAULT_PLACES = 8;
 
-    /** How long a search waits for a place, in milliseconds, unless configured. */
-    public const int DEFAULT_WAIT_MILLISECONDS = 2_000;
+    /** @param  int  $places  how many searches may run at once; 0 turns the limit off */
+    public function __construct(private readonly int $places) {}
 
     /**
      * The installation's places, from `docup.search.concurrency`.
@@ -78,13 +72,9 @@ final class SearchPlaces
      */
     public static function fromConfig(): self
     {
-        $places = config('docup.search.concurrency.places');
-        $wait = config('docup.search.concurrency.wait_ms');
+        $places = config('docup.search.concurrency');
 
-        return new self(
-            is_numeric($places) ? max(0, (int) $places) : self::DEFAULT_PLACES,
-            is_numeric($wait) ? max(0, (int) $wait) : self::DEFAULT_WAIT_MILLISECONDS,
-        );
+        return new self(is_numeric($places) ? max(0, (int) $places) : self::DEFAULT_PLACES);
     }
 
     /** How many searches may run at once; 0 when there is no limit. */
@@ -101,7 +91,7 @@ final class SearchPlaces
      * @param  callable(): T  $search
      * @return T
      *
-     * @throws SearchRefused {@see SearchRejection::Busy} when every place stayed taken for the whole wait
+     * @throws SearchRefused {@see SearchRejection::Busy} when every place is taken
      */
     public function run(callable $search): mixed
     {
@@ -121,33 +111,25 @@ final class SearchPlaces
     }
 
     /**
-     * A free place, or a refusal once the wait is over.
+     * A free place, or a refusal.
      *
-     * Each round starts at a random place, so that processes waiting together
-     * do not all queue on place 0 while the others are free.
+     * Starts at a random place, so that searches arriving together spread over
+     * the places instead of all trying place 0 first.
      *
      * @throws SearchRefused
      */
     private function take(): Lock
     {
-        $deadline = hrtime(true) + $this->waitMilliseconds * 1_000_000;
+        $first = random_int(0, $this->places - 1);
 
-        while (true) {
-            $first = random_int(0, $this->places - 1);
+        for ($i = 0; $i < $this->places; $i++) {
+            $place = Cache::lock(self::LOCK_PREFIX.(($first + $i) % $this->places), self::HOLD_SECONDS);
 
-            for ($i = 0; $i < $this->places; $i++) {
-                $place = Cache::lock(self::LOCK_PREFIX.(($first + $i) % $this->places), self::HOLD_SECONDS);
-
-                if ($place->get()) {
-                    return $place;
-                }
+            if ($place->get()) {
+                return $place;
             }
-
-            if (hrtime(true) >= $deadline) {
-                throw new SearchRefused(SearchRejection::Busy, ['places' => $this->places]);
-            }
-
-            usleep(self::POLL_MICROSECONDS);
         }
+
+        throw new SearchRefused(SearchRejection::Busy, ['places' => $this->places]);
     }
 }

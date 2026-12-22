@@ -268,7 +268,7 @@ final class SearchApiTest extends TestCase
 
         config([
             'cache.default' => 'array',
-            'docup.search.concurrency' => ['places' => 1, 'wait_ms' => 0],
+            'docup.search.concurrency' => 1,
         ]);
         $place = Cache::lock(SearchPlaces::LOCK_PREFIX.'0', SearchPlaces::HOLD_SECONDS);
         $this->assertTrue($place->get());

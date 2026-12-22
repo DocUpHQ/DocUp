@@ -92,8 +92,9 @@ nearly every section of 500,000 holds about 360 MB. Fifty such searches at once
 used 18 GB in a test, and on a smaller machine MySQL was stopped.
 
 So DocUp runs at most **8** searches at once on the default engine, across the
-whole installation. A search that finds no free place within two seconds gets
-an answer that search is busy:
+whole installation. A search that finds no free place is told at once that
+search is busy, rather than waiting and keeping a web worker from serving
+pages:
 
 - The search box in the reader chrome says **Search is busy. Try again in a
   moment.**
