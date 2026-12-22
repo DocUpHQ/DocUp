@@ -43,6 +43,7 @@ use App\Http\Controllers\Organisations\WebhookSecretController;
 use App\Http\Controllers\PolicySimulatorController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\Projects\AccessBindingController;
+use App\Http\Controllers\Projects\AccessBindingPasswordController;
 use App\Http\Controllers\Projects\AccessBindingProbeController;
 use App\Http\Controllers\Projects\AccessBindingTestLoginController;
 use App\Http\Controllers\Projects\AccessController;
@@ -688,7 +689,7 @@ Route::middleware(['auth', 'tenant'])
         Route::patch('projects/{project}/access/bindings/{binding}', [AccessBindingController::class, 'update'])
             ->middleware('stepup:project.visibility.update')
             ->name('projects.access.bindings.update');
-        Route::put('projects/{project}/access/bindings/{binding}/password', [AccessBindingController::class, 'password'])
+        Route::put('projects/{project}/access/bindings/{binding}/password', AccessBindingPasswordController::class)
             ->middleware('stepup:project.visibility.update')
             ->name('projects.access.bindings.password');
         Route::delete('projects/{project}/access/bindings/{binding}', [AccessBindingController::class, 'destroy'])

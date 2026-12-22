@@ -17,8 +17,6 @@ use App\Models\Project;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Create, move and delete a project's bindings from the Access screen (Phase
@@ -80,7 +78,7 @@ final class AccessBindingController
          * only, and {@see Bindings::create()} keeps only its hash.
          */
         if ($validated['type'] === 'password') {
-            $secrets = ['password' => self::sharedPassword($request)];
+            $secrets = ['password' => (string) $request->validate(['password' => PasswordPolicy::rules()])['password']];
         }
 
         try {
@@ -101,30 +99,6 @@ final class AccessBindingController
         }
 
         return back()->with('status', 'binding-created');
-    }
-
-    /**
-     * Give a password binding a new shared password (RM-370).
-     *
-     * 🛑 {@see Bindings::setSecrets()} stores only the hash, audits the
-     * change by key and never by value, and ends every reader session the
-     * old password opened: whoever is being shut out by a new password is
-     * shut out now, not when their session runs out.
-     *
-     * @throws NotFoundHttpException when the binding is not this project's, or not a password binding
-     */
-    public function password(Request $request, string $organisationSlug, Project $project, string $binding): RedirectResponse
-    {
-        $actor = $this->authoriseAccess($request, $project);
-        $row = $this->bindings->rowForProject($project, $binding) ?? abort(404);
-
-        if ($row->type !== 'password') {
-            abort(404);
-        }
-
-        $this->bindings->setSecrets((string) $row->id, ['password' => self::sharedPassword($request)], $actor->id);
-
-        return back()->with('status', 'binding-password-changed');
     }
 
     /** Move the binding to another state (§8.12.6). */
@@ -159,17 +133,5 @@ final class AccessBindingController
         }
 
         return back()->with('status', 'binding-deleted');
-    }
-
-    /**
-     * The shared password, checked against the dashboard's password policy.
-     *
-     * @throws ValidationException when it breaks a rule or its confirmation differs
-     */
-    private static function sharedPassword(Request $request): string
-    {
-        $validated = $request->validate(['password' => PasswordPolicy::rules()]);
-
-        return (string) $validated['password'];
     }
 }
