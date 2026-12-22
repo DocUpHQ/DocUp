@@ -86,11 +86,20 @@ For agents, check two more things:
 
 If a gateway such as Cloudflare Access asks people to sign in before they reach
 the dashboard, let those five addresses past it, and nothing else. In
-Cloudflare Access, add another self-hosted application for the dashboard's
-domain with these five paths, and give it one policy: the action **Bypass**,
-including **Everyone**. The rest of the dashboard stays behind the gateway, and
-that includes the page where a reader signs in. So a reader who cannot get past
-the gateway cannot connect an application.
+Cloudflare Access:
+
+1. Under **Zero Trust** > **Access controls** > **Applications**, edit the
+   application that covers the dashboard.
+2. Go to **Destinations**. Under **Public path overrides**, select **Manage
+   public paths**.
+3. Enter each of the five addresses as it is written above, with its star if
+   it has one, and select **Add path pattern** after each.
+4. Select **Apply**, then **Save** on the application. Nothing changes until
+   you save.
+
+The rest of the dashboard stays behind the gateway, and that includes the page
+where a reader signs in. So a reader who cannot get past the gateway cannot
+connect an application.
 
 🛑 Anybody on the internet can then reach the five addresses. DocUp's own checks
 protect them: without signing in, nobody can read anything there unless you
