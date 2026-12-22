@@ -11,6 +11,7 @@
 **Your docs, your servers, nothing held back.**
 
 [![Test coverage](https://codecov.io/gh/DocUpHQ/DocUp/branch/development/graph/badge.svg)](https://app.codecov.io/gh/DocUpHQ/DocUp)
+[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=DocUpHQ_DocUp&metric=alert_status)](https://sonarcloud.io/project/overview?id=DocUpHQ_DocUp)
 
 A self-hosted documentation portal. Upload the site your own CI builds, or let
 DocUp build it from your repository, and it is served on your own domains:
