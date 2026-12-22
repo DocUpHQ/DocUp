@@ -4253,6 +4253,14 @@
       "note": "RM-296. The navigation filter judged links, and a component with no menu was a name without one, so its name passed. The cross-reference map was not filtered at all, and gave its name and its address. Expected: neither list holds a component the reader may not open, and both still hold the ones they may."
     },
     {
+      "id": "composition-018",
+      "category": "composition",
+      "defends": "8.7.9",
+      "input": "a project composes several components in one build (8.7.12), and a second project mounts only the first of them at the same commit",
+      "expect": "not_reused",
+      "note": "The composed build was looked up under 8.7.12's key for the whole set and stored under the first component's own, so it was offered as that component's build. A composed build holds every contributor's pages, so its reader is decided by more than one component. Expected: it satisfies the same composition and nothing else."
+    },
+    {
       "id": "saml-040",
       "category": "saml",
       "defends": "8.12.18",

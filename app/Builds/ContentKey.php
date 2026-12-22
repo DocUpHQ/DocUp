@@ -7,8 +7,10 @@ declare(strict_types=1);
 
 namespace App\Builds;
 
+use App\Builds\Toolchain\ToolchainPreset;
 use App\Models\Component;
 use App\Models\ComponentMount;
+use App\Models\ProjectVersion;
 
 /**
  * §8.7.9's content key — the one value that makes "build once" true.
@@ -29,13 +31,14 @@ use App\Models\ComponentMount;
  * mistake is worse and quieter: an input that genuinely changes the output
  * and is NOT in the key means one project serves another project's bytes.
  *
- * 🛑 **The mount path is in the key only under `injected`.** Under
- * `relative` — the default — the build emits root-relative hrefs and the
- * same bytes work at any prefix, so the mount path changes nothing and must
- * not enter. Under `injected` the prefix is baked into the output, so it
- * changes everything and must. §8.7.11 calls the second case out as a loss
- * of cross-project reuse, and this is where that loss happens: a different
- * mount path is a different key is a different build.
+ * 🛑 **The address is in the key only under `injected`.** Under `relative`,
+ * the default, the build writes relative links and the same bytes work at any
+ * prefix, so the address changes nothing and must not enter. Under `injected`
+ * it is baked into the output, so it changes everything and must. §8.7.11
+ * calls the second case out as a loss of cross-project reuse, and this is
+ * where that loss happens: a different address is a different key is a
+ * different build. Two projects that serve a component at the same path, each
+ * on its own host, still share one.
  *
  * The key is a hex SHA-256 because `builds.content_key` is `CHAR(64)` under
  * a `UNIQUE` index, and the uniqueness is what enforces the rule — not a
@@ -55,7 +58,7 @@ final readonly class ContentKey
      * Bumping this is how that is made safe, and it costs one full rebuild
      * of everything, once.
      */
-    private const SCHEMA = 'docup.content-key/2';
+    private const SCHEMA = 'docup.content-key/3';
 
     /**
      * Compute the key for one component build.
@@ -66,7 +69,7 @@ final readonly class ContentKey
      * @param  string  $configDigest  the `.docup.yaml` digest
      * @param  string  $envDigest  §8.5.2's, which §8.5.14 makes carry the image digest
      * @param  int  $pipelineVersion  the "builder version" of §8.7.9
-     * @param  string|null  $mountPath  🛑 ONLY under `base_url_mode: injected`
+     * @param  string|null  $servedPath  🛑 the address, ONLY where {@see self::servedPathFor()} gives one
      * @param  bool  $untrustedSource  §8.5.10: whether this build was withheld credentials and variables
      */
     public static function compute(
@@ -77,7 +80,7 @@ final readonly class ContentKey
         string $envDigest,
         int $pipelineVersion,
         bool $untrustedSource,
-        ?string $mountPath = null,
+        ?string $servedPath = null,
     ): string {
         return hash('sha256', (string) json_encode([
             'schema' => self::SCHEMA,
@@ -102,14 +105,12 @@ final readonly class ContentKey
             'pipeline_version' => $pipelineVersion,
 
             /*
-             * Null under `relative`, and null is not the empty string: a
-             * component mounted at the root under `injected` has a mount
-             * path of `''`, and that is a different build from the same
-             * component built `relative`. Encoding both as `''` would make
-             * them one key and serve prefix-baked HTML at a prefix it was
-             * not built for.
+             * Null for a build that works wherever it is mounted, and null is
+             * not `/`: a site built for the root of its host is a different
+             * build from one built for anywhere. One key for the two would
+             * serve prefix-baked HTML at a prefix it was not built for.
              */
-            'mount_path' => $mountPath,
+            'served_path' => $servedPath,
 
             /*
              * 🛑 §8.5.10's trust level, and leaving it out was a real
@@ -147,27 +148,29 @@ final readonly class ContentKey
     }
 
     /**
-     * The mount path to put in the key, or null when it does not belong.
+     * The address to put in the key, or null when the build does not depend on one.
      *
-     * 🛑 The MOUNT's mode decides, falling back to the component's default.
-     * §8.7.11 makes `base_url_mode` a component declaration and §8.7.9 puts
-     * "the mount path" in the key — and the mount path is the mount's, so
-     * the two have to be read together or a component whose default is
-     * `relative` could never have an `injected` mount at all.
+     * 🛑 Two things decide it. `base_url_mode: injected` is somebody's
+     * declaration, on the mount or, failing that, the component (§8.7.11). The
+     * generator is the other: three of them write their address into every page
+     * whatever anybody declared, so a component declared `relative` that is
+     * built with one of those is `injected` in fact (RM-388).
+     *
+     * The whole address and not the component's mount path alone, which is what
+     * this used to be. The generators need the whole of it, and a key that held
+     * the last part would let two versions share a build made for one of them.
+     *
+     * @param  bool  $writesItsAddress  {@see ToolchainPreset::$writesItsAddress}, or false
+     *                                  while the repository has not been read
      */
-    public static function mountPathFor(?ComponentMount $mount, Component $component): ?string
-    {
-        if (! $mount instanceof ComponentMount) {
-            // No mount yet — a build triggered before the version was
-            // composed. The component's default decides, and with no mount
-            // path to put in the key the only honest answer under
-            // `injected` is the root, which is where a single primary mount
-            // sits (§8.7.3).
-            return $component->default_base_url_mode === 'injected' ? '' : null;
-        }
-
+    public static function servedPathFor(
+        ProjectVersion $version,
+        ?ComponentMount $mount,
+        Component $component,
+        bool $writesItsAddress = false,
+    ): ?string {
         $mode = $mount->base_url_mode ?? $component->default_base_url_mode;
 
-        return $mode === 'injected' ? $mount->mount_path : null;
+        return $writesItsAddress || $mode === 'injected' ? ServedAddress::of($version, $mount) : null;
     }
 }

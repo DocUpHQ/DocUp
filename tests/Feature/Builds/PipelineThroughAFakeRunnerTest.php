@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Builds;
 
+use App\Artifacts\ArtifactReaper;
 use App\Auth\OrganisationContext;
 use App\Builds\BuildPipeline;
 use App\Builds\BuildTrigger;
@@ -15,6 +16,7 @@ use App\Builds\Runner\Spool;
 use App\Builds\Stage;
 use App\Composition\Components;
 use App\Composition\CompositionRejection;
+use App\Composition\SelectorResolver;
 use App\Credentials\CredentialKind;
 use App\Credentials\CredentialVault;
 use App\Egress\DnsResolver;
@@ -31,6 +33,7 @@ use App\Models\Repository;
 use App\Source\Provider;
 use App\Source\RepositoryConnector;
 use App\Support\Uuid;
+use App\Versions\VersionOperations;
 use App\Webhooks\IntegrationSecrets;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
@@ -335,6 +338,176 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
     }
 
     /**
+     * 🛑 RM-388, §8.7.11: a generator that writes its address into every page is
+     * told the address, on the first build, with nothing declared anywhere. A
+     * site built for `/` and served at `/en/latest/` has no styles.
+     */
+    public function test_a_generator_that_writes_its_address_is_told_it(): void
+    {
+        $this->runner->has(['package.json', 'docusaurus.config.js']);
+
+        [, $build] = $this->build();
+
+        $this->assertSame('published', $build->state, $this->explain($build));
+        $this->assertSame('/en/latest/', $build->base_path);
+        $this->assertSame(['/en/latest/'], $this->basePathsBuiltFor());
+        $this->assertStringContainsString('served from: /en/latest/ (Docusaurus writes this into every page', $this->log($build));
+    }
+
+    /**
+     * 🛑 §8.7.10: every other generator's build is told nothing about where it
+     * goes, because one build serves every address that mounts it.
+     */
+    public function test_a_generator_with_relative_links_is_told_no_address(): void
+    {
+        [, $build] = $this->build();
+
+        $this->assertNull($build->base_path);
+        $this->assertSame([null], $this->basePathsBuiltFor());
+        $this->assertStringNotContainsString('served from:', $this->log($build));
+    }
+
+    /**
+     * 🛑 §8.7.9 and RM-388: two versions of one commit, at two addresses, are
+     * two builds, and each version serves its own. The first build's pages sent
+     * to the second version would load no styles.
+     */
+    public function test_two_addresses_of_one_commit_are_two_builds_and_each_version_serves_its_own(): void
+    {
+        $this->runner->has(['package.json', 'docusaurus.config.js']);
+        $release = $this->versionMounting($this->version->project_id, 'v1');
+
+        [, $latest] = $this->build();
+        [$request, $tagged] = $this->build($release);
+
+        $this->assertNotSame($latest->id, $tagged->id, 'the second address reused the first one\'s build');
+        $this->assertNotSame('completed.reused_existing_build', $request->refresh()->outcome_identifier);
+        $this->assertSame('/en/v1/', $tagged->base_path, $this->explain($tagged));
+        $this->assertSame(['/en/latest/', '/en/v1/'], $this->basePathsBuiltFor(), 'the fragment cache answered for another address');
+
+        // Published again, the first version keeps its own build, although the
+        // other is newer and is of the same commit.
+        $resolved = (new SelectorResolver)->resolve(
+            ComponentMount::query()->where('project_version_id', $this->version->id)->sole(),
+            $this->version,
+        );
+        $this->assertSame($latest->id, $resolved->build?->id);
+    }
+
+    /**
+     * §8.7.9: the same address on another project's host is the same build, so
+     * a component served as `/en/latest/` by two projects is still built once.
+     */
+    public function test_the_same_address_in_another_project_shares_the_build(): void
+    {
+        $this->runner->has(['package.json', 'docusaurus.config.js']);
+        [, $first] = $this->build();
+
+        $project = Project::query()->create(['slug' => 'twin-'.bin2hex(random_bytes(3)), 'name' => 'Twin', 'visibility' => 'public']);
+        [$request, $second] = $this->build($this->versionMounting($project->id, 'latest'));
+
+        $this->assertSame($first->id, $second->id);
+        $this->assertSame('completed.reused_existing_build', $request->refresh()->outcome_identifier);
+    }
+
+    /**
+     * 🛑 §8.5.2: a version whose address moved is built again, although nothing
+     * in its repository changed. Answering `unchanged` would leave the site
+     * without styles for ever, whatever anybody pressed.
+     */
+    public function test_a_version_whose_address_moved_is_built_again(): void
+    {
+        $this->runner->has(['package.json', 'docusaurus.config.js']);
+        [, $first] = $this->build();
+
+        $this->assertNull($this->buildAgain(), 'nothing changed, so nothing is built');
+
+        $this->version->forceFill(['slug' => 'stable'])->save();
+        $second = $this->buildAgain();
+
+        $this->assertInstanceOf(Build::class, $second);
+        $this->assertNotSame($first->id, $second->id);
+        $this->assertSame('/en/stable/', $second->base_path, $this->explain($second));
+    }
+
+    /**
+     * §8.7.11: `injected` on a generator that writes no address of its own
+     * tells the build the same whole address, for a configuration that asks.
+     */
+    public function test_a_declared_injected_mount_is_told_the_whole_address(): void
+    {
+        ComponentMount::query()->where('project_version_id', $this->version->id)->sole()
+            ->forceFill(['base_url_mode' => 'injected', 'mount_path' => 'guides'])->save();
+
+        [, $build] = $this->build();
+
+        $this->assertSame('/en/latest/guides/', $build->base_path, $this->explain($build));
+        $this->assertSame(['/en/latest/guides/'], $this->basePathsBuiltFor());
+    }
+
+    /**
+     * 🛑 §8.7.9: a commit whose build failed can be built again. The failed
+     * build kept the key for ever, so "Build" answered `superseded` until
+     * somebody pushed another commit, whatever had caused the failure.
+     */
+    public function test_a_failed_build_can_be_tried_again_at_the_same_commit(): void
+    {
+        $this->runner->exports('empty');
+        [, $failed] = $this->build();
+        $this->assertSame('failed', $failed->state);
+
+        $this->runner->exports('tar');
+        $again = $this->buildAgain();
+
+        $this->assertInstanceOf(Build::class, $again, 'the failure refused every later build of the commit');
+        $this->assertSame('published', $again->state, $this->explain($again));
+        $this->assertSame($failed->commit_sha, $again->commit_sha);
+    }
+
+    /**
+     * 🛑 §8.6.7: a wiped version comes back when it is built. Its last build's
+     * row still says `published`, so the short-circuit, the reuse and the
+     * fragment cache would each answer with files that are not there.
+     */
+    public function test_a_wiped_version_can_be_built_again(): void
+    {
+        [, $first] = $this->build();
+        $this->assertSame(1, app(VersionOperations::class)->wipe($this->version->refresh()));
+
+        $again = $this->buildAgain();
+
+        $this->assertInstanceOf(Build::class, $again);
+        $this->assertNotSame($first->id, $again->id, 'a build with no files was published');
+        $this->assertSame('published', $again->state, $this->explain($again));
+        $this->assertTrue(app(ArtifactReaper::class)->holdsAnything($again));
+        $this->assertNotNull($this->version->refresh()->published_manifest_id);
+    }
+
+    /**
+     * 🛑 §8.7.9: one component's build is every project's that mounts it.
+     * Wiping, or deleting, the version that happened to cause it took the
+     * pages away from the others.
+     */
+    public function test_wiping_a_version_leaves_the_files_another_project_serves(): void
+    {
+        $twin = Project::query()->create(['slug' => 'twin-'.bin2hex(random_bytes(3)), 'name' => 'Twin', 'visibility' => 'public']);
+        $served = $this->versionMounting($twin->id, 'latest');
+        [, $first] = $this->build();
+        [, $second] = $this->build($served);
+        $this->assertSame($first->id, $second->id, 'the premise: the two projects share the build');
+
+        $versions = app(VersionOperations::class);
+        $this->assertSame(0, $versions->delete($this->version->refresh()));
+        $this->assertTrue(app(ArtifactReaper::class)->holdsAnything($first), 'the other project lost its pages');
+        $this->assertNotNull($served->refresh()->published_manifest_id);
+
+        // And once nothing serves it, they go.
+        DB::table('builds')->where('id', $first->id)->update(['project_version_id' => $served->id]);
+        $this->assertSame(1, $versions->wipe($served));
+        $this->assertFalse(app(ArtifactReaper::class)->holdsAnything($first));
+    }
+
+    /**
      * @return iterable<string, array{'empty'|'missing'}>
      */
     public static function noOutput(): iterable
@@ -574,6 +747,53 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->assertInstanceOf(Build::class, $build, 'refused before a build: '.$request->refresh()->outcome_identifier.' '.$this->runner->errors());
 
         return [$request, $build];
+    }
+
+    /** Trigger another build of the same version, or null when it was not needed. */
+    private function buildAgain(): ?Build
+    {
+        return app(BuildPipeline::class)->run(
+            app(BuildTrigger::class)->record(version: $this->version->refresh(), trigger: 'manual', componentId: $this->component->id),
+            waitSeconds: 20,
+        );
+    }
+
+    /**
+     * The address each build container was told, in order.
+     *
+     * @return list<string|null>
+     */
+    private function basePathsBuiltFor(): array
+    {
+        return array_column(
+            array_values(array_filter($this->runner->jobs(), static fn (array $job): bool => $job['stage'] === Stage::Build->value)),
+            'base_path',
+        );
+    }
+
+    /** A version of a project that serves this test's component at its root. */
+    private function versionMounting(string $projectId, string $slug): ProjectVersion
+    {
+        $version = new ProjectVersion;
+        $version->forceFill([
+            'organisation_id' => $this->version->organisation_id,
+            'project_id' => $projectId,
+            'slug' => $slug,
+            'kind' => 'channel',
+            'language' => 'en',
+            'visibility' => 'public',
+        ])->save();
+
+        (new ComponentMount)->forceFill([
+            'organisation_id' => $this->version->organisation_id,
+            'project_version_id' => $version->id,
+            'component_id' => $this->component->id,
+            'mount_path' => '',
+            'is_primary' => true,
+            'min_access_snapshot' => 'public',
+        ])->save();
+
+        return $version;
     }
 
     /**

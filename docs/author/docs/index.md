@@ -48,20 +48,22 @@ for Sphinx and MkDocs only, so name the toolchain for any other generator.
 A test checks that each toolchain builds a real site from 12 lines of
 configuration or fewer.
 
-### Docusaurus, VitePress and Starlight need the site's address
+### Docusaurus, VitePress and Starlight are given the site's address
 
 These three write the address they are served from into every link and style
-sheet. DocUp serves a version at `/en/<version>/`, such as `/en/main/`, and a
-site built for `/` appears with no styles. Set `baseUrl` in Docusaurus, or
-`base` in the other two. This works it out from the version DocUp is building:
+sheet, and a site built for another address appears with no styles. When DocUp
+builds the site, DocUp sets the address. It takes the place of `baseUrl` or
+`base` in your configuration, so you have nothing to add.
 
-```js
-const version = process.env.DOCUP_VERSION_NAME?.toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
-const base = version ? `/en/${version}/` : '/';
-```
+You set it yourself in two cases:
 
-When your CI builds the site for an upload, set the address of the version you
-upload it to.
+- **Your own CI builds the site.** Use the address of the version you upload it
+  to, such as `/en/latest/`.
+- **`.docup.yaml` replaces the build command.** Pass on `$DOCUP_BASE_PATH`, as
+  in `npx vitepress build docs --base "$DOCUP_BASE_PATH"`.
+
+The address is part of the build. After you rename a version, or move the
+project to another address, build it again.
 
 ## Coming from Read the Docs
 

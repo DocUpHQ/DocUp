@@ -239,7 +239,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
                 envDigest: 'env',
                 pipelineVersion: 1,
                 untrustedSource: false,
-                mountPath: ContentKey::mountPathFor($mount, $shared),
+                servedPath: ContentKey::servedPathFor($version, $mount, $shared),
             );
         }
 
@@ -249,7 +249,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
     /**
      * 🛑 §8.7.11: `injected` forfeits the sharing, and that is the point.
      *
-     * > "`injected` puts the mount path in the content key, exports
+     * > "`injected` puts the served address in the content key, exports
      * > `$DOCUP_BASE_PATH`, and MUST surface the resulting loss of
      * > cross-project build reuse in the dashboard."
      *
@@ -270,7 +270,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
             envDigest: 'env',
             pipelineVersion: 1,
             untrustedSource: false,
-            mountPath: null,
+            servedPath: null,
         );
 
         $atRoot = ContentKey::compute(
@@ -281,7 +281,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
             envDigest: 'env',
             pipelineVersion: 1,
             untrustedSource: false,
-            mountPath: '',
+            servedPath: '/',
         );
 
         $atGuides = ContentKey::compute(
@@ -292,7 +292,7 @@ final class OneRepositoryManyProjectsTest extends TestCase
             envDigest: 'env',
             pipelineVersion: 1,
             untrustedSource: false,
-            mountPath: 'guides',
+            servedPath: '/guides/',
         );
 
         $this->assertNotSame($relative, $atRoot, '🛑 relative and injected-at-root are different builds');

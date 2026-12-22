@@ -50,6 +50,19 @@ final class FakeRunner
     }
 
     /**
+     * Say which files the repository holds, which is what the generator is inferred from.
+     *
+     * @param  list<string>  $files
+     */
+    public function has(array $files): self
+    {
+        $this->scenario['files'] = $files;
+        $this->write();
+
+        return $this;
+    }
+
+    /**
      * Say how the build stage's output directory comes back.
      *
      * @param  'tar'|'empty'|'missing'  $how
@@ -126,7 +139,7 @@ final class FakeRunner
     /**
      * The stages that reached the runner, in order.
      *
-     * @return list<array{stage: string, git_username: string|null, export: bool, environment: list<string>, edit_url: string|null}>
+     * @return list<array{stage: string, git_username: string|null, export: bool, environment: list<string>, edit_url: string|null, base_path: string|null}>
      */
     public function jobs(): array
     {
@@ -139,7 +152,7 @@ final class FakeRunner
         $jobs = [];
 
         foreach (file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
-            /** @var array{stage: string, git_username: string|null, export: bool, environment: list<string>, edit_url: string|null} $job */
+            /** @var array{stage: string, git_username: string|null, export: bool, environment: list<string>, edit_url: string|null, base_path: string|null} $job */
             $job = json_decode($line, true, 8, JSON_THROW_ON_ERROR);
             $jobs[] = $job;
         }

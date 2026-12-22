@@ -54,6 +54,27 @@ project uses `mount`.
 
 <!-- END GENERATED: mode-matrix -->
 
+## When a component is built once, and when it is not
+
+A component that several projects mount is built once, and every project serves
+that build. This works because most generators write relative links, which are
+right wherever the pages are mounted. `base_url_mode: relative` means that.
+
+`base_url_mode: injected` tells the build the path it will be served from, as
+`$DOCUP_BASE_PATH`. The build then works at that path only, so DocUp makes one
+for each path. Projects that serve the component at the same path, each on its
+own host, still share a build.
+
+Docusaurus, VitePress and Starlight always write the path into their pages, so
+DocUp treats them as `injected` whatever the setting says. Three things follow:
+
+- **A renamed version or a moved project needs a new build.** Until it has one,
+  its pages have no styles.
+- **A project served at two paths works at one of them.** The build is made for
+  the canonical address.
+- **A preview builds only the components its pull request changes.** Another
+  component made with one of these generators has no styles in a preview.
+
 ## Generators that `single_pass` supports
 
 `single_pass` refuses a generator it cannot combine safely, rather than

@@ -102,9 +102,9 @@ A site can build the menu from its directories instead, with `type: 'autogenerat
 
 ## The address the site is served from
 
-Docusaurus writes the site's address into every link, script and style sheet. If the site is not at the top of its address, and `baseUrl` does not say so, readers get pages with no styles and links that fail. DocUp serves a version at `/en/<version>/`, so `/` is wrong there.
+Docusaurus writes the site's address into every link, script and style sheet. If the site is not at the top of its address, and `baseUrl` does not say so, readers get pages with no styles and links that fail. DocUp serves a version at `/en/<version>/`, for example.
 
-The starter's configuration works it out: `DOCS_BASE_URL` if you set it, then DocUp's address when DocUp builds the site, then `/`. When you build in CI and upload to a DocUp version called `latest`:
+When DocUp builds the site from its repository, DocUp sets the address, whatever `baseUrl` says. Anywhere else, the starter's configuration takes it from `DOCS_BASE_URL`, and uses `/` without one. When you build in CI and upload to a DocUp version called `latest`:
 
 ```bash
 DOCS_BASE_URL=/en/latest/ npm run build

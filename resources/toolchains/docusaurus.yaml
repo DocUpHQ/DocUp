@@ -18,6 +18,11 @@ configuration:
     - docusaurus.config.ts
     - docusaurus.config.mjs
 
+# SPEC 8.7.11: this generator writes the address its pages are served from into
+# every link, so each build is told the address of the version it is for and is
+# identified by it. Without that a site is served with no styles (RM-388).
+writes_its_address: true
+
 environment:
   # npm writes a progress bar, a funding notice and an update check to a
   # non-tty; none of it is useful in a build log and the update check is an
@@ -48,9 +53,11 @@ steps:
       fi
 
 formats:
-  # 🛑 SPEC 8.4.7's edit links (RM-245), through a configuration that loads
-  # the repository's own and sets `editUrl` over it. The repository's file is
-  # neither edited nor replaced.
+  # 🛑 SPEC 8.4.7's edit links (RM-245) and SPEC 8.7.11's address (RM-388),
+  # through a configuration that loads the repository's own and sets `editUrl`
+  # and `baseUrl` over it. The repository's file is neither edited nor
+  # replaced. Docusaurus has no `--base-url` flag for `build`, or the address
+  # would not need this.
   #
   # `docusaurus build --config` names the configuration, and Docusaurus
   # resolves presets and plugins relative to that file. So the wrapper goes
@@ -64,20 +71,21 @@ formats:
   # classic preset's docs and blog and on any docs or blog plugin, as a
   # function: Docusaurus appends a page's path to a string, which would
   # put it after Bitbucket's `?mode=edit`. The values win over the
-  # repository's own, for the reason the Sphinx preset gives. If setting
-  # them throws, the build goes on with the repository's configuration as
-  # written, and the log says why.
+  # repository's own, for the reason the Sphinx preset gives. If setting the
+  # edit links throws, the build goes on without them, and the log says why.
+  # Setting the address cannot throw, and a build without it is no use.
   html:
     - |
       cat > "$DOCUP_WORK_DIR/docup-docusaurus.cjs" <<'DOCUP_EDIT_EOF'
       'use strict';
-      // DocUp: §8.4.7's edit links over the repository's own configuration.
+      // DocUp: §8.4.7's edit links and §8.7.11's address over the repository's own configuration.
       // The repository's file is loaded as Docusaurus would load it, and never edited.
       const path = require('path');
       const { createRequire } = require('module');
 
       const original = process.env.DOCUP_CONFIGURATION;
       const template = process.env.DOCUP_EDIT_URL_TEMPLATE || '';
+      const address = process.env.DOCUP_BASE_PATH || '';
       const root = process.env.DOCUP_REPOSITORY_PATH || '/';
       const site = process.cwd();
 
@@ -118,7 +126,14 @@ formats:
         });
       }
 
+      function withAddress(config) {
+        return address === '' ? config : Object.assign({}, config, { baseUrl: address });
+      }
+
       function withEditLinks(config) {
+        if (template === '') {
+          return config;
+        }
         return Object.assign({}, config, {
           presets: entries(config.presets, (name, options) => {
             if (!CLASSIC.includes(name)) {
@@ -160,7 +175,7 @@ formats:
 
       module.exports = async function docupConfiguration() {
         const exported = await load();
-        const config = await (typeof exported === 'function' ? exported() : exported);
+        const config = withAddress(await (typeof exported === 'function' ? exported() : exported));
         try {
           return withEditLinks(config);
         } catch (error) {
@@ -171,7 +186,7 @@ formats:
       };
       DOCUP_EDIT_EOF
     - |
-      if [ -n "$DOCUP_EDIT_URL_TEMPLATE" ] && [ -n "$DOCUP_CONFIGURATION" ]; then
+      if [ -n "$DOCUP_EDIT_URL_TEMPLATE${DOCUP_BASE_PATH:-}" ] && [ -n "$DOCUP_CONFIGURATION" ]; then
         mkdir -p node_modules/.cache/docup
         cp "$DOCUP_WORK_DIR/docup-docusaurus.cjs" node_modules/.cache/docup/docusaurus.config.cjs
         npx --no-install docusaurus build --config node_modules/.cache/docup/docusaurus.config.cjs \

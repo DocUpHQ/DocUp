@@ -984,3 +984,16 @@ expects the absence. `/_/auth/start` still tells the two apart, and has to: it
 is how a reader who has been told the address signs in (§8.12.23, as amended).
 
 The floor moves from 473 to 476.
+
+### `composition-018`: one build of several components is not a build of one
+
+§8.7.9 lets a build made for one project serve another. §8.7.12's composed
+build holds every contributor's pages, so it may serve the same composition and
+nothing else. It was looked up under the key for the whole set and stored under
+the key of the first component alone.
+
+| Case | What it holds |
+|---|---|
+| `composition-018` | A composed build is not offered to a project that mounts one of its components, and is offered to one that composes the same set. |
+
+The floor moves from 476 to 477.

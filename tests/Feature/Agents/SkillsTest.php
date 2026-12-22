@@ -137,18 +137,18 @@ final class SkillsTest extends TestCase
     }
 
     /**
-     * The three generators that write their address into every page are told
-     * DocUp's (RM-388). At `/`, their sites are served with no styles.
+     * The three generators that write their address into every page can be
+     * given another host's. DocUp gives its own (RM-388), so a starter that
+     * worked DocUp's out would be teaching a rule that is not needed.
      */
     #[Test]
-    public function the_starters_that_need_an_address_work_it_out(): void
+    public function the_starters_that_need_an_address_can_be_given_one(): void
     {
         foreach (['docusaurus-docs/assets/starter/docusaurus.config.js', 'vitepress-docs/assets/starter/docs/.vitepress/config.mjs', 'starlight-docs/assets/starter/astro.config.mjs'] as $file) {
             $configuration = (string) file_get_contents(base_path("skills/{$file}"));
 
-            $this->assertStringContainsString('process.env.DOCUP_VERSION_NAME', $configuration);
-            $this->assertStringContainsString('process.env.DOCS_BASE_URL', $configuration);
-            $this->assertStringContainsString('`/en/${version}/`', $configuration);
+            $this->assertStringContainsString("const base = process.env.DOCS_BASE_URL ?? '/';", $configuration);
+            $this->assertStringNotContainsString('DOCUP_VERSION_NAME', $configuration);
         }
     }
 

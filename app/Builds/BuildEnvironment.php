@@ -57,6 +57,26 @@ final readonly class BuildEnvironment
     ) {}
 
     /**
+     * The same environment for a build that is served from `$basePath`.
+     *
+     * A method because the address is settled last: whether a build needs one
+     * depends on its generator, which is known once the repository has been read.
+     */
+    public function servedFrom(?string $basePath): self
+    {
+        return new self(
+            $this->productionDomain,
+            $this->componentKey,
+            $this->cloneUrl,
+            $this->refIdentifier,
+            $this->commitSha,
+            $this->versionLabel,
+            $this->versionType,
+            $basePath,
+        );
+    }
+
+    /**
      * The variables, by scope.
      *
      * Returned as a scope map rather than a flat array so that
@@ -119,9 +139,9 @@ final readonly class BuildEnvironment
                  * authentication context, **or mount path under
                  * `base_url_mode='relative'`**". The mount path under
                  * `injected` is deliberately absent from that list, and
-                 * §8.7.11 says why it is safe: `injected` "puts the mount
-                 * path in the content key", so a build that saw a mount
-                 * path is a build only that mount can ever be served from.
+                 * §8.7.11 says why it is safe: `injected` puts the address
+                 * in the content key, so a build that saw an address is a
+                 * build only that address can ever be served from.
                  * The project-agnostic invariant is not weakened; the
                  * build simply stops being shared, which is the cost
                  * §8.7.11 requires the dashboard to surface.

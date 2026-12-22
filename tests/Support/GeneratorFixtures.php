@@ -312,6 +312,9 @@ final class GeneratorFixtures
             TS,
 
             'src/content/docs/index.md' => "---\ntitle: Fixture\n---\n\nBuilt by DocUp.\n",
+
+            // Starlight names this file on every page, whether it exists or not.
+            'public/favicon.svg' => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>'."\n",
         ];
     }
 

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Composition;
 
 use App\Builds\PathGlob;
+use App\Builds\ServedAddress;
 use App\Models\Build;
 use App\Models\ComponentMount;
 use App\Models\ComponentSource;
@@ -75,7 +76,10 @@ final readonly class SelectorResolver
             return $this->resolvePinnedBuild($mount, $kind, $value, $fallback);
         }
 
-        $candidates = $this->candidatesFor($mount->component_id, $justBuilt);
+        $candidates = $this->servedHere(
+            $this->candidatesFor($mount->component_id, $justBuilt),
+            ServedAddress::of($version, $mount),
+        );
 
         if ($candidates === []) {
             return SelectorResolution::unresolved($kind, $value, $fallback);
@@ -204,6 +208,36 @@ final readonly class SelectorResolver
         }
 
         return $candidates;
+    }
+
+    /**
+     * The candidates that work at this mount's address (§8.7.11, RM-388).
+     *
+     * 🛑 A component served at two addresses has two builds of one commit when
+     * its generator writes its address into every page. They match every
+     * selector equally and the newest wins, so publishing one version would
+     * give the other a site with no styles. Where there is a build made for
+     * this address, the ones made for others are not candidates.
+     *
+     * Where there is none, all of them are. A mount that has just moved serves
+     * its last build until its own arrives, which is a page with no styles for
+     * a minute; a version that cannot be published at all is worse.
+     *
+     * @param  list<Candidate>  $candidates
+     * @return list<Candidate>
+     */
+    private function servedHere(array $candidates, string $address): array
+    {
+        $made = array_filter($candidates, static fn (Candidate $candidate): bool => $candidate->build->base_path === $address);
+
+        if ($made === []) {
+            return $candidates;
+        }
+
+        return array_values(array_filter(
+            $candidates,
+            static fn (Candidate $candidate): bool => in_array($candidate->build->base_path, [null, $address], true),
+        ));
     }
 
     /**
