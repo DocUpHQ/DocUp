@@ -61,6 +61,25 @@ final class SonarScopeTest extends TestCase
         }
     }
 
+    /** RM-394: the README's badge is live, and opens the report it sums up. */
+    public function test_the_readme_badge_opens_the_project_it_reports_on(): void
+    {
+        $this->assertStringContainsString(
+            '[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=DocUpHQ_DocUp&metric=alert_status)]'
+            .'(https://sonarcloud.io/project/overview?id=DocUpHQ_DocUp)',
+            (string) file_get_contents(self::ROOT.'/README.md'),
+        );
+    }
+
+    /** RM-394: one description everywhere, in the brand guide's words. */
+    public function test_the_description_is_the_brand_guides(): void
+    {
+        $description = self::scope()['sonar.projectDescription'] ?? '';
+
+        $this->assertNotSame('', $description);
+        $this->assertStringContainsString("\"About\": *{$description}*", (string) file_get_contents(self::ROOT.'/BRAND.md'));
+    }
+
     /** @return array<string, string> */
     private static function scope(): array
     {
