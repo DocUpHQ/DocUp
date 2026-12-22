@@ -113,7 +113,8 @@ are not signed out: DocUp decides their access again on their next request.
 
 ### End a reader's sessions now
 
-If a reader's account is compromised, end their sessions at once. You need
+You can revoke the reader identity, or revoke by project, on its own, as the
+table shows. If a reader's account is compromised, end their sessions at once. You need
 either the reader identity's id, or the binding they sign in through and the
 subject it knows them by, such as their email address or username. DocUp keeps
 only a keyed digest of the subject, and works it out again from what you type:
