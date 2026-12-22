@@ -203,6 +203,30 @@ Expect `200`. A `308` means DocUp does not trust the address the request came fr
 
 `docup:doctor` then warns that port 80 is not published. That warning is expected here.
 
+## When a gateway asks people to sign in
+
+Cloudflare Access, or another gateway of its kind, may ask everybody to sign in before a request reaches the dashboard. People get past it in a browser. Programs do not, and DocUp cannot see that they were stopped: `docup:doctor` passes.
+
+**Publishing through the API is stopped.** Run the commands in [Publish documentation](publish.md) on the server, with `DOCUP=http://127.0.0.1:8080`, and add `-H 'Host: docs-admin.example.com' -H 'X-Forwarded-Proto: https'` to each `curl`.
+
+**AI assistants are stopped.** If the person wants them to read the documentation, these five paths on the dashboard's hostname must get past the gateway:
+
+| Path | What an AI application does there |
+|---|---|
+| `/mcp/*` | Searches and reads |
+| `/oauth/token` | Gets and renews its access |
+| `/oauth/revoke` | Ends its access |
+| `/.well-known/oauth-authorization-server` | Finds out how to sign in |
+| `/.well-known/oauth-protected-resource/*` | Finds out which address its access is for |
+
+🛑 **Only the person can change the gateway.** Do not ask for their login to it. Give them the five paths and this:
+
+- **In Cloudflare Access,** add another self-hosted application for the dashboard's hostname with these five paths, and give it one policy: the action **Bypass**, including **Everyone**. Leave the application that is there already as it is.
+- **Let nothing else past.** `/oauth/authorize` opens in the reader's own browser and stays behind the gateway, like the rest of the dashboard. So somebody who cannot get past the gateway cannot connect an assistant.
+- **Anybody on the internet can then reach the five paths.** DocUp's own checks protect them: nobody reads anything there without signing in, unless an operator allows it.
+
+Then [check the five paths from outside](operate.md#check-it-from-outside).
+
 ## Next
 
 Go back to [step 8 of Install DocUp](install.md#8-have-the-person-create-their-account).

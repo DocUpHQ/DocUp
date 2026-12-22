@@ -50,6 +50,57 @@ It prints a link that lets its holder join, for 14 days. Without mail, the perso
 
 To let somebody only read a private project, make them its `project_reader`, and send them [the link that signs them in](publish.md#4-check-it).
 
+## Let AI assistants read the documentation
+
+DocUp has an MCP server, through which somebody's AI assistant can search and read what that person may read. It cannot change anything. It is off until the person asks for it.
+
+🛑 Before you turn it on, tell the person that what an assistant reads is sent to the company that runs it. Then ask:
+
+1. **Which projects may assistants read?** Expose those and no others.
+2. **Does a gateway in front of the dashboard ask people to sign in,** such as Cloudflare Access? If so, they have [five paths to let past it](dns-and-tls.md#when-a-gateway-asks-people-to-sign-in) first.
+
+It needs the dashboard on `https`, so it does not work on a trial. This lets assistants read the project `handbook` of the organisation `acme`:
+
+```bash
+cd /srv/docup
+docker compose exec -T app php artisan docup:mcp --enabled=on --as=grace@example.com </dev/null
+docker compose exec -T app php artisan docup:agents acme --access=opt_in --as=grace@example.com </dev/null
+docker compose exec -T app php artisan docup:agents acme --project=handbook --exposure=exposed --as=grace@example.com </dev/null
+```
+
+Expect `enabled on` from the first. The change takes effect at once.
+
+### Check it from outside
+
+Run this on your own machine, not on the server. It asks each path an AI application uses, with no sign-in:
+
+```bash
+DOCUP=https://docs-admin.example.com
+curl -sS -o /dev/null -w 'server %{http_code}\n' "$DOCUP/.well-known/oauth-authorization-server"
+curl -sS -o /dev/null -w 'organisation %{http_code}\n' "$DOCUP/.well-known/oauth-protected-resource/mcp/acme"
+curl -sS -o /dev/null -w 'endpoint %{http_code}\n' -X POST "$DOCUP/mcp/acme"
+curl -sS -o /dev/null -w 'token %{http_code}\n' -d grant_type=none "$DOCUP/oauth/token"
+curl -sS -o /dev/null -w 'revoke %{http_code}\n' -d token=none "$DOCUP/oauth/revoke"
+```
+
+| Path | Expect | Why |
+|---|---|---|
+| `server` | `200` | |
+| `organisation` | `200` | |
+| `endpoint` | `401` | DocUp asks the application to sign in |
+| `token` | `400` | DocUp refuses a request with nothing in it |
+| `revoke` | `200` | There was nothing to end |
+
+- **`302` or `403`** means a gateway answered instead of DocUp. The person has not let that path past it yet.
+- **`404`** means that assistants are off for the installation or for that organisation, or that its short name is wrong.
+
+### Tell the person
+
+1. **The address to give an AI application** is `https://docs-admin.example.com/mcp/acme`. `docs/operator/docs/agents-connect.md`, in the checkout, has the steps for readers.
+2. **The first connection waits for approval.** An administrator approves each new application on the organisation's **AI agents** page.
+3. **Readers need a DocUp account,** or an identity provider that serves the whole organisation.
+4. **To stop it all,** run `docup:mcp --enabled=off`. `docs/operator/docs/agents.md` has everything smaller than that.
+
 ## Back up
 
 A backup holds the documentation and the database. It does not hold `APP_KEY` or `DOCUP_AUDIT_KEY`, and it cannot be restored without `APP_KEY`, so the person keeps both keys somewhere else.
