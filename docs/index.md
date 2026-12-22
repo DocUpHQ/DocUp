@@ -24,6 +24,8 @@ For the person who installs DocUp and keeps it running.
   public, private, or readable by some people only.
 - [Domains and certificates](operator/docs/tls.md): serve a project on your own
   domain, over HTTPS.
+- [Let AI agents read your documentation](operator/docs/agents.md): let AI
+  assistants search it, each limited to what its reader may read.
 - [Back up and restore](operator/docs/backup.md): protect an installation and
   bring it back.
 - [Upgrade DocUp](operator/docs/upgrading.md): move to a new release safely.
@@ -38,6 +40,8 @@ For the person who writes documentation in a repository and publishes it.
   build can reach.
 - [Navigation](author/docs/navigation.md): how your repository's menu becomes
   part of the project's site.
+- [How AI agents read your pages](author/docs/agents.md): what an AI assistant
+  receives, and how to write for it.
 - [What DocUp will accept](author/docs/uploads.md): the size limits and file
   rules for an uploaded site.
 

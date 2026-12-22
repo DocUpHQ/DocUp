@@ -2,8 +2,9 @@
 
 Let readers sign in to private documentation with your organisation's
 accounts, through an OpenID Connect identity provider such as Keycloak, Entra
-ID or Okta. You connect a provider to one project at a time: DocUp 1.0 has no
-way to create one for a whole organisation or installation.
+ID or Okta. The dashboard connects a provider to one project. To connect one
+to every project of an organisation, use the
+[command line](#for-a-whole-organisation).
 
 For passwords, share links and reader tokens instead, see [Private
 documentation without an identity provider](providers.md). For SAML, see
@@ -62,8 +63,8 @@ it, so that what you typed and what DocUp compares are the same string.
 
 ### From the command line
 
-`docup:auth:create` takes every setting, including the provisioning modes the
-dashboard does not offer. It reads the client secret from standard input:
+`docup:auth:create` takes every setting, and reads the client secret from
+standard input:
 
 ```bash
 printf '%s' "$CLIENT_SECRET" | docker compose exec -T app php artisan docup:auth:create handbook oidc "Engineering sign-in" \
@@ -81,6 +82,21 @@ docker compose exec app php artisan docup:auth:test-login <binding-id> --as=you@
 `docup:auth:test-login` prints the address to open. After you sign in there,
 move the binding on with `docup:auth:transition`, first to `verifying`, then to
 `active`.
+
+### For a whole organisation
+
+One provider can serve every project of an organisation, and people can then
+use it to [connect AI applications](agents.md) too. Create it with
+`--scope=organisation`, and give the organisation's short name in place of the
+project:
+
+```bash
+printf '%s' "$CLIENT_SECRET" | docker compose exec -T app php artisan docup:auth:create acme oidc "Acme sign-in" --scope=organisation \
+    --config=issuer=https://idp.example.com/realms/acme --config=client_id=docup \
+    --config=provisioning=create_reader_and_map_groups --secret=client_secret
+```
+
+Then probe it, complete a test login and make it active, as above.
 
 ### What the probe tells you
 
@@ -213,8 +229,9 @@ and many providers cannot yet, so check yours first.
 
 To turn it on, as an organisation administrator:
 
-1. Add the provider as an OpenID Connect binding for the organisation, as
-    above, and activate it. A single project's own provider cannot be used.
+1. Ask the operator to add the provider
+    [for the whole organisation](#for-a-whole-organisation), and to activate
+    it. A single project's own provider cannot be used.
 
 2. Open **AI agents**, and under **Connect through your identity provider**
     choose it.
