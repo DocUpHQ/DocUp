@@ -19,6 +19,8 @@ const t = messages({
   read_named: 'Read :version',
   delete_title: 'Delete :version?',
   follows: 'Follows :ref',
+  held_row: '“:version” has a change waiting for approval.',
+  held_reject_question: 'Reject the change waiting on “:version”?',
 })
 
 const versions = [
@@ -395,5 +397,44 @@ describe('Projects/Versions', () => {
     const status = view.el.querySelector('[data-testid="versions-status"]')
     expect(status.getAttribute('role')).toBe('status')
     expect(status.textContent).toContain('Version “v2” was added.')
+  })
+
+  // RM-366: §8.8.7's held change, decided here by somebody who may publish.
+  it('offers to approve or reject a held change, and asks before rejecting', async () => {
+    const held = versions.map((version) =>
+      version.slug === 'v1' ? { ...version, held: { mounts_changed: 1, since: null } } : version,
+    )
+    view = await render({ versions: held })
+
+    const item = view.el.querySelector('[data-held="v1"]')
+    expect(item.textContent).toContain('“v1” has a change waiting for approval.')
+    expect(view.el.querySelector('[data-held="latest"]')).toBeNull()
+
+    item.querySelector('[data-held-approve="v1"]').click()
+    await settle()
+    expect(router.post).toHaveBeenCalledWith(
+      `${BASE}/v-1/held-change/approve`,
+      {},
+      expect.any(Object),
+    )
+
+    item.querySelector('[data-held-reject="v1"]').click()
+    await settle()
+    expect(alertDialog().textContent).toContain('Reject the change waiting on “v1”?')
+    expect(router.post).toHaveBeenCalledTimes(1)
+
+    alertDialog().querySelector('[data-testid="confirm"]').click()
+    await settle()
+    expect(router.post).toHaveBeenLastCalledWith(
+      `${BASE}/v-1/held-change/reject`,
+      {},
+      expect.any(Object),
+    )
+  })
+
+  it('shows no held changes when none is waiting', async () => {
+    view = await render()
+
+    expect(view.el.querySelector('[data-testid="held-changes"]')).toBeNull()
   })
 })

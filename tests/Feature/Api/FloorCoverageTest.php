@@ -100,6 +100,7 @@ final class FloorCoverageTest extends TestCase
         'organisation/bindings/*/secrets' => "an organisation-wide binding's secrets",
         'organisation/bindings/*/test-login' => "§8.12.19's test login, of an organisation-wide binding",
         'organisation/bindings/*/transition' => "§8.12.6's state machine, for an organisation-wide binding",
+        'projects/*/versions/*/held-change/*' => "§8.8.7's held change, approved or rejected (RM-366)",
         // §8.23.4: "in the dashboard and the API (§8.19.1)".
         'projects/*/api-references' => "§8.23.4's renderer setting, and the references it applies to",
         'projects/*/api-references/renderer' => "§8.23.4's project default renderer",

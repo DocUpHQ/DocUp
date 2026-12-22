@@ -35,6 +35,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\ArchiveWriter;
 use Tests\Support\FakeDnsRecords;
 use Tests\Support\FakeDnsResolver;
 use Tests\Support\FakeTransport;
@@ -532,6 +533,33 @@ final class OpenApiTest extends TestCase
             ['component' => $docs],
             $token,
         );
+
+        /*
+         * RM-366: §8.8.7's held change, decided. A release is `manual`, so its
+         * first upload publishes and its second is held; rejecting the held
+         * one is the decision walked.
+         */
+        $release = $this->created(
+            'api.v3.versions.store',
+            '/api/v3/projects/'.$portal.'/versions',
+            ['slug' => 'v1.0', 'kind' => 'release'],
+            $token,
+        );
+        $releaseUrl = '/api/v3/projects/'.$portal.'/versions/'.$release;
+
+        foreach (['first', 'second'] as $marker) {
+            $archive = (new ArchiveWriter)
+                ->add('html/index.html', "<!doctype html><html><head></head><body>{$marker}</body></html>\n")
+                ->toTarGz(sys_get_temp_dir().'/docup-contract-'.bin2hex(random_bytes(4)).'.tar.gz');
+            $this->withToken($token)->postJson($releaseUrl.'/uploads', [
+                'archive' => new UploadedFile($archive, basename($archive), 'application/gzip', test: true),
+            ])->assertSuccessful();
+            @unlink($archive);
+        }
+
+        $this->assertResponse('api.v3.versions.held-change', 'POST', $this->withToken($token)->postJson(
+            $releaseUrl.'/held-change/reject',
+        ));
 
         // ---- the per-project configuration surfaces
 
@@ -1044,8 +1072,10 @@ final class OpenApiTest extends TestCase
     {
         parent::setUp();
 
-        // The walk uploads a theme asset (§8.14.11); never onto a real disk.
+        // The walk uploads a theme asset (§8.14.11) and two builds (RM-366);
+        // never onto a real disk.
         Storage::fake('theme-assets');
+        Storage::fake('artifacts');
 
         $this->context = app(OrganisationContext::class);
         $this->context->spanAllOrganisations();
