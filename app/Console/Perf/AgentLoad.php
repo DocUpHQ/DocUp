@@ -119,12 +119,13 @@ final readonly class AgentLoad
      * goes, so nothing sleeps and a late start here is never in a sample.
      *
      * @param  list<string>  $tokens  one per client
+     * @param  Call  $warmUp  what every client asks once first, all together: never an expensive call
      * @param  list<Call>  $calls
      * @return array<string, list<float>> seconds, by the calls' labels
      *
      * @throws \RuntimeException when a client refuses, fails, or answers wrongly
      */
-    public function run(Organisation $organisation, array $tokens, array $calls): array
+    public function run(Organisation $organisation, array $tokens, array $warmUp, array $calls): array
     {
         $clients = [];
 
@@ -135,7 +136,7 @@ final readonly class AgentLoad
         try {
             // Each makes one call first, untimed: a serving process has its classes loaded.
             foreach ($clients as $client) {
-                fwrite($client['in'], json_encode($calls[0], JSON_THROW_ON_ERROR)."\n");
+                fwrite($client['in'], json_encode($warmUp, JSON_THROW_ON_ERROR)."\n");
             }
 
             foreach ($clients as $client) {

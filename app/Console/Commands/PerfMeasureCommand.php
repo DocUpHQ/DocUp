@@ -605,8 +605,9 @@ final class PerfMeasureCommand extends Command
             $mixed = [...$mixed, $common, ...array_map(static fn (int $n): array => $unjudged[($i * 39 + $n) % count($unjudged)], range(0, 38))];
         }
 
+        $fetch = ['label' => 'mcp_fetch', 'tool' => 'fetch', 'arguments' => ['id' => 'docup://'.AgentScale::PAGE_ORGANISATION.'/'.AgentScale::PAGE_ORGANISATION.'/en/latest/'.AgentScale::PAGE]];
         $rounds = [
-            [$reading, $load->open($reading), [['label' => 'mcp_fetch', 'tool' => 'fetch', 'arguments' => ['id' => 'docup://'.AgentScale::PAGE_ORGANISATION.'/'.AgentScale::PAGE_ORGANISATION.'/en/latest/'.AgentScale::PAGE]]], $calls],
+            [$reading, $load->open($reading), [$fetch], $calls],
             [$searching, $searchers, $ordinary, $calls],
             [$searching, $searchers, $mixed, 1_200],
         ];
@@ -618,7 +619,7 @@ final class PerfMeasureCommand extends Command
                 $queue[] = $kinds[$i % count($kinds)];
             }
 
-            foreach ($load->run($organisation, $tokens, $queue) as $label => $samples) {
+            foreach ($load->run($organisation, $tokens, $organisation->is($reading) ? $fetch : $ordinary[0], $queue) as $label => $samples) {
                 if ($label !== '') {
                     $results[$label] = $this->summarise($samples, self::BUDGETS[explode(':', $label)[0]], []);
                 }

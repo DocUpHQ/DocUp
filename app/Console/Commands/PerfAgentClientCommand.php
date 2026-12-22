@@ -83,7 +83,13 @@ final class PerfAgentClientCommand extends Command
         $app->make('db')->disconnect();
         $app->flush();
 
-        return self::problem($tool, $response->getStatusCode(), (string) $response->getContent()) ?? sprintf('%.9F', $elapsed);
+        // The body of a 500 says only "Server Error" outside debug mode, and this client's log goes nowhere.
+        $threw = $response->exception;
+        $problem = self::problem($tool, $response->getStatusCode(), (string) $response->getContent());
+
+        return $problem === null
+            ? sprintf('%.9F', $elapsed)
+            : $problem.($threw === null ? '' : ' ['.$threw::class.': '.substr(str_replace("\n", ' ', $threw->getMessage()), 0, 500).']');
     }
 
     /** What is wrong with an answer, or null when it is the one asked for. */

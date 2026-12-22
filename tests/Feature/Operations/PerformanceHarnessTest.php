@@ -15,6 +15,7 @@ use App\Models\Organisation;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\PendingCommand;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -40,6 +41,13 @@ use Tests\TestCase;
 final class PerformanceHarnessTest extends TestCase
 {
     use RefreshDatabase;
+
+    /** The seed creates its agents' projects as the product does, which gives each one a directory. */
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake('artifacts');
+    }
 
     /**
      * 🛑 §9.2's figures are meaningless below §9.2's scale, and a fast number
