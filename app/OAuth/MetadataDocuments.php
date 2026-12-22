@@ -164,14 +164,37 @@ final readonly class MetadataDocuments
             return null;
         }
 
-        // A public client only. A document that asks for a credential DocUp does not support is not half-accepted.
-        if (! in_array($document['token_endpoint_auth_method'] ?? 'none', ['none'], true)) {
+        if (! self::isPublic($document)) {
             return null;
         }
 
         $redirects = self::redirects($document['redirect_uris'] ?? null);
 
         return $redirects === null ? null : new OAuthClient($url, self::name($document['client_name'] ?? null, (string) ClientIdentifier::host($url)), $redirects);
+    }
+
+    /**
+     * Whether the document lets its client connect with no credential, which
+     * is the only way DocUp offers one it learns of like this (§8.24.11).
+     *
+     * 🛑 `token_endpoint_auth_methods_supported` decides when it is there. It
+     * lists every method the client can use, and the older singular field is
+     * then only its preference (MCP SEP-3149). ChatGPT publishes both, and
+     * prefers a signed assertion while also supporting `none`: read by its
+     * preference alone, it was refused (RM-365). The client picks from what
+     * DocUp's own metadata offers, so it sends no assertion here.
+     *
+     * A list without `none` is refused whatever the preference says, and so
+     * is one that is no list: a document that asks for a credential DocUp
+     * does not support is not half-accepted.
+     *
+     * @param  array<array-key, mixed>  $document
+     */
+    private static function isPublic(array $document): bool
+    {
+        $methods = $document['token_endpoint_auth_methods_supported'] ?? [$document['token_endpoint_auth_method'] ?? 'none'];
+
+        return is_array($methods) && in_array('none', $methods, true);
     }
 
     /**
