@@ -31,6 +31,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\Repository;
+use App\Models\VersionPreview;
 use App\Source\Provider;
 use App\Source\RepositoryConnector;
 use App\Support\Uuid;
@@ -778,6 +779,70 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->assertSame([], $this->runner->jobs(), 'nothing was fetched');
     }
 
+    /** @return iterable<string, array{string, string}> */
+    public static function pullRequestRefs(): iterable
+    {
+        yield 'GitHub' => ['github', 'refs/pull/7/head'];
+        yield 'Gitea' => ['gitea', 'refs/pull/7/head'];
+        yield 'Forgejo' => ['forgejo', 'refs/pull/7/head'];
+        yield 'GitLab' => ['gitlab', 'refs/merge-requests/7/head'];
+        yield 'Bitbucket Server' => ['bitbucket_server', 'refs/pull-requests/7/from'];
+    }
+
+    /**
+     * 🛑 RM-409: a fork's pull request is built from the ref its provider keeps
+     * the head under. Its branch is in the fork, so the base repository has
+     * no branch of that name, and the build used to stop at
+     * `source.ref_not_found`.
+     */
+    #[DataProvider('pullRequestRefs')]
+    public function test_a_forks_preview_is_built_from_the_providers_pull_request_ref(string $provider, string $ref): void
+    {
+        $this->advertise(['refs/heads/main' => self::COMMIT, $ref => self::OTHER_COMMIT]);
+        $this->fetchesCommit(self::OTHER_COMMIT);
+        $this->previewOf('their-change', self::OTHER_COMMIT);
+        $this->previewRow($provider, fromFork: true);
+
+        [, $build] = $this->build();
+
+        $source = BuildSource::query()->where('build_id', $build->id)->sole();
+        $this->assertSame($ref, $source->ref);
+        $this->assertSame(self::OTHER_COMMIT, $source->commit_sha);
+        $this->assertStringContainsString('at '.$ref.' (the pull request\'s head', $this->log($build));
+    }
+
+    /**
+     * 🛑 RM-409: the pull request ref wins over a branch of the same name in
+     * the base repository, which is content the contributor never wrote.
+     */
+    public function test_the_pull_request_ref_wins_over_a_base_branch_of_the_same_name(): void
+    {
+        $this->advertise(['refs/heads/main' => self::COMMIT, 'refs/heads/develop' => self::COMMIT, 'refs/pull/7/head' => self::OTHER_COMMIT]);
+        $this->fetchesCommit(self::OTHER_COMMIT);
+        $this->previewOf('develop', self::OTHER_COMMIT);
+        $this->previewRow('github', fromFork: true);
+
+        [, $build] = $this->build();
+
+        $this->assertSame('refs/pull/7/head', BuildSource::query()->where('build_id', $build->id)->sole()->ref);
+    }
+
+    /**
+     * Bitbucket Cloud keeps no pull request ref, so its preview is built from
+     * the head branch: a same-repository pull request builds as before.
+     */
+    public function test_a_provider_with_no_pull_request_ref_builds_from_the_head_branch(): void
+    {
+        $this->advertise(['refs/heads/main' => self::COMMIT, 'refs/heads/my-change' => self::OTHER_COMMIT]);
+        $this->fetchesCommit(self::OTHER_COMMIT);
+        $this->previewOf('my-change', self::OTHER_COMMIT);
+        $this->previewRow('bitbucket_cloud', fromFork: false);
+
+        [, $build] = $this->build();
+
+        $this->assertSame('my-change', BuildSource::query()->where('build_id', $build->id)->sole()->ref);
+    }
+
     /** @param  array<string, string>  $refs  full ref name => commit, `refs/heads/main` the default */
     private function advertise(array $refs): void
     {
@@ -794,6 +859,26 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
     {
         $this->runner->stop();
         $this->runner = (new FakeRunner($this->runner->spool, $sha))->start();
+    }
+
+    /** The `version_previews` row of this test's version: pull request 7 at `$provider`. */
+    private function previewRow(string $provider, bool $fromFork): void
+    {
+        $preview = new VersionPreview;
+        $preview->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->version->organisation_id,
+            'project_id' => $this->version->project_id,
+            'project_version_id' => $this->version->id,
+            'base_version_id' => $this->version->id,
+            'provider' => $provider,
+            'repository_full_name' => 'docup/docs',
+            'number' => 7,
+            'head_ref' => (string) $this->version->ref_name,
+            'head_sha' => self::OTHER_COMMIT,
+            'from_fork' => $fromFork,
+            'state' => 'open',
+        ])->save();
     }
 
     /** This test's version as the preview of a pull request whose head is `$branch` at `$commit`. */
