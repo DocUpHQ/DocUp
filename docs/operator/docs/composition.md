@@ -71,11 +71,15 @@ own host, still share a build.
 Docusaurus, VitePress and Starlight always write the path into their pages, so
 DocUp treats them as `injected` whatever the setting says. Four things follow:
 
-- **A project moved to another path needs a new build.** Until it has one, its
-  pages have no styles. **Build now** on the **Versions** page starts one, and
-  so does a push.
-- **A renamed version works, at its old address.** DocUp redirects the old
-  address, and the pages go on using it until the next build.
+- **A project moved to another path needs a new build, and DocUp starts it.**
+  When a version is renamed or a domain mount moves, DocUp builds each version
+  whose served build was made for another address, if building is on and the
+  version builds from a repository. The build is recorded as `manual`, asked
+  for by whoever renamed the version, or by DocUp itself after a domain
+  change. Until it is published, the pages have no
+  styles. An uploaded site has to be uploaded again, built for the new address.
+- **A renamed version works, at its old address, until then.** DocUp redirects
+  the old address, and the pages go on using it until the new build.
 - **A project served at two paths works at one of them.** The build is made for
   the canonical address.
 - **A preview builds only the components its pull request changes.** Another
