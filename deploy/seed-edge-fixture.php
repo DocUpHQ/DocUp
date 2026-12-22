@@ -324,3 +324,4 @@ printf("upload_public=%s\n", '/api/v3/projects/edgepub-'.$suffix.'/versions/late
 printf("upload_private=%s\n", '/api/v3/projects/edgepriv-'.$suffix.'/versions/latest/uploads');
 printf("artifact_root=%s\n", (string) config('artifacts.root'));
 printf("edge_driver=%s\n", (string) config('docup.edge.driver'));
+printf("app_host=%s\n", (string) config('docup.origins.app'));

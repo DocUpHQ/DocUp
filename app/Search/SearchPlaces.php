@@ -9,6 +9,7 @@ namespace App\Search;
 
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 /**
  * 🛑 How many searches the default engine runs at once, across the whole
@@ -57,6 +58,18 @@ final class SearchPlaces
      * (two seconds of processor), which is when a place is likely free.
      */
     public const int RETRY_AFTER_SECONDS = 2;
+
+    /**
+     * The line logged while searches are being answered busy, so one query in
+     * a log collector finds every one.
+     */
+    public const string BUSY_MESSAGE = 'Searches are being answered busy: every place for one was taken (RM-413).';
+
+    /** Seconds between two busy lines, across the installation. */
+    public const int LOG_INTERVAL_SECONDS = 60;
+
+    /** The shared cache key that spaces the busy lines. */
+    private const string LOGGED_KEY = 'docup:search:busy-logged';
 
     /** How many places there are when the setting is absent or unreadable. */
     public const int DEFAULT_PLACES = 8;
@@ -130,6 +143,25 @@ final class SearchPlaces
             }
         }
 
+        $this->report();
+
         throw new SearchRefused(SearchRejection::Busy, ['places' => $this->places]);
+    }
+
+    /**
+     * Say in the log that searches are being refused, at most once a minute.
+     *
+     * The operator's signal that `DOCUP_SEARCH_CONCURRENCY` is biting: the
+     * reader is told, and nobody else would be. Once a minute, because a busy
+     * installation refuses many searches a second, and a line for each would
+     * fill the disk exactly when the database is short of memory. The key is
+     * in the shared cache, so it is once a minute for the installation, not
+     * for each process.
+     */
+    private function report(): void
+    {
+        if (Cache::add(self::LOGGED_KEY, true, self::LOG_INTERVAL_SECONDS)) {
+            Log::warning(self::BUSY_MESSAGE, ['identifier' => SearchRejection::Busy->value, 'places' => $this->places]);
+        }
     }
 }

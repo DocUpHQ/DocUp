@@ -11,7 +11,9 @@ use App\Search\SearchPlaces;
 use App\Search\SearchRefused;
 use App\Search\SearchRejection;
 use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 /**
@@ -86,6 +88,43 @@ final class SearchPlacesTest extends TestCase
         }
 
         $this->assertFalse($ran, 'the search never ran');
+    }
+
+    /**
+     * The operator hears that the limit is biting: one warning, however many
+     * searches are refused, until a minute has passed.
+     */
+    public function test_refusals_are_logged_at_most_once_a_minute(): void
+    {
+        $logged = [];
+        Log::listen(static function (MessageLogged $entry) use (&$logged): void {
+            if ($entry->message === SearchPlaces::BUSY_MESSAGE) {
+                $logged[] = [$entry->level, $entry->context];
+            }
+        });
+
+        $this->assertTrue($this->place(0)->get());
+        $places = new SearchPlaces(1);
+        $refuse = static function () use ($places): void {
+            try {
+                $places->run(static fn (): null => null);
+            } catch (SearchRefused) {
+                // Busy, as expected.
+            }
+        };
+
+        $refuse();
+        $refuse();
+        $refuse();
+
+        $this->assertSame([['warning', ['identifier' => 'search.busy', 'places' => 1]]], $logged, 'one line for three refusals');
+
+        $this->travel(SearchPlaces::LOG_INTERVAL_SECONDS + 1)->seconds();
+        $this->place(0)->forceRelease();
+        $this->assertTrue($this->place(0)->get());
+        $refuse();
+
+        $this->assertCount(2, $logged, 'and another once the minute has passed');
     }
 
     public function test_any_free_place_is_taken(): void

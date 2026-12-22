@@ -191,6 +191,17 @@ final readonly class ReaderResolver
             return [];
         }
 
+        /*
+         * 🛑 §8.12.20: and none for a break-glass read. Each request inside
+         * the window is decided from the session, which is the only path that
+         * asks whether the window is still open. A grant would answer the next
+         * request with the owner's ordinary level: refused while the window is
+         * open, and never recorded as an override (RM-425, RM-428).
+         */
+        if ($decision->reason->isOverride()) {
+            return [];
+        }
+
         $token = $this->minter->mint(
             decision: $decision,
             reader: $reader->context,

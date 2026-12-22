@@ -598,7 +598,7 @@ final class ExistenceOracleTest extends TestCase
         $this->assertIndistinguishable(
             $this->read($this->unknownHost, '/.well-known/tdmrep.json'),
             $this->read($this->privateHost, '/.well-known/tdmrep.json'),
-            AbuseCorpus::expect('authz-034'),
+            AbuseCorpus::expect('authz-035'),
             'the TDMRep oracle',
         );
     }
