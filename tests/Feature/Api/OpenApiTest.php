@@ -718,6 +718,26 @@ final class OpenApiTest extends TestCase
             'state' => 'verifying',
         ]));
 
+        /*
+         * RM-373: ending reader sessions. A project's, of which there are none
+         * yet, and one reader's, whose identity the binding above vouched for.
+         */
+        $this->assertResponse('api.v3.projects.reader-sessions.revoke', 'POST', $this->withToken($token)->postJson(
+            '/api/v3/projects/'.$project.'/reader-sessions/revoke',
+        ));
+        $reader = Uuid::v7();
+        DB::table('reader_identities')->insert([
+            'id' => $reader,
+            'organisation_id' => Uuid::toBytes($organisation),
+            'binding_id' => Uuid::toBytes($binding),
+            'subject_hash' => random_bytes(32),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $this->assertResponse('api.v3.reader-identities.sessions.revoke', 'POST', $this->withToken($token)->postJson(
+            '/api/v3/reader-identities/'.Uuid::toText($reader).'/sessions/revoke',
+        ));
+
         $this->created('api.v3.projects.reader-policy.store', '/api/v3/projects/'.$project.'/reader-policy', [], $token);
         $this->created('api.v3.projects.reader-policy.rules.store', '/api/v3/projects/'.$project.'/reader-policy/rules', [
             'label' => 'everyone',

@@ -109,6 +109,7 @@ list of commands, so it cannot miss one.
 | `docup:projects:inheritance` | Opt a project out of organisation role inheritance, or back in | no — writes |
 | `docup:purge` | Hard-purge deleted rows past their recovery window, and sweep the retention classes this job owns | yes |
 | `docup:readers:maintain` | Sweep expired reader sessions and handoff codes, and advance the grant key rotation | no — writes |
+| `docup:readers:revoke` | End reader sessions now: every one on a project, or every one a reader holds | no — writes |
 | `docup:readers:rotate` | Advance the Ed25519 grant signing key rotation by one state | yes |
 | `docup:reingest-chrome` | Re-apply the reader chrome to artifacts stamped with an older injector | no — writes |
 | `docup:repositories:poll` | Advertise refs for repositories with no working webhook | yes |
