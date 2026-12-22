@@ -50,6 +50,7 @@ docker compose exec -T app php artisan docup:doctor </dev/null | grep -E 'FAIL|w
 | An upload is refused with `contract.missing_html_index` or another `contract.` code | The archive's layout | It needs `html/index.html`. The rules are in `docs/author/docs/uploads.md` in the checkout |
 | `401` from the API | The token is missing, expired or mistyped | Create a new one |
 | `403` from the API | The token lacks a capability | The error names it. Create a token that has it |
+| `503` with `search.busy` from search, or the search box says search is busy | The default engine is already running as many searches as `DOCUP_SEARCH_CONCURRENCY` allows (8 unless set) | Wait the `Retry-After` seconds and ask again. If `docker compose logs app` shows `Searches are being answered busy` every minute, tell the person. Raising the setting costs MySQL memory, about 0.7 KB for each section a search matches, so they decide. `docs/operator/docs/search.md` in the checkout has the arithmetic. Then set it in `.env` and `docker compose up -d` |
 
 ## A command refuses
 
