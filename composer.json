@@ -137,6 +137,10 @@
             "cooldown": {
                 "period": "1440 minutes",
                 "ignore": {
+                    "league/commonmark": {
+                        "constraint": "2.11.1",
+                        "reason": "Fixes GHSA-3jp3-hwvj-8g9p (medium), published on 2026-12-22, which fails the audit on 2.10.13. Runtime changes from 2.10.13 reviewed on 2026-12-22."
+                    },
                     "phpseclib/phpseclib": {
                         "constraint": "3.0.60",
                         "reason": "Fixes GHSA-h5jj-mmf9-4f37 (critical) and the other advisories published on 2026-12-21 that fail the audit on 3.0.59. Runtime changes from 3.0.59 reviewed on 2026-12-21."
