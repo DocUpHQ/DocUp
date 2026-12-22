@@ -4311,6 +4311,14 @@
       "note": "RM-402. A private project's 404 gave a reader with access no way to sign in from its own address, so every 404 page now links to /_/auth/start, with no path in the link (the start leg reads a same-origin Referer). Expected: the link is in both answers, and they are still the same bytes."
     },
     {
+      "id": "authz-034",
+      "category": "authz",
+      "defends": "12.3",
+      "input": "a signed-in reader with no role opens a restricted version that a rule names, then, with the grant that read set, asks for a members version and another restricted version that only a wildcard rule matches",
+      "expect": "404",
+      "note": "RM-425. The grant carried the level the naming rule gave that one page, so for its lifetime every other version a wildcard rule matched was open. Expected: the answer the session alone gets."
+    },
+    {
       "id": "cache_deception-006",
       "category": "cache_deception",
       "defends": "8.12.22",

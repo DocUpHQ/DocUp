@@ -60,8 +60,10 @@ final readonly class Grant
      * @param  AccessSurface  $surface  which of §8.12.21's four this grant was
      *                                  minted for. A grant for the search
      *                                  surface is not a grant for the proxy.
-     * @param  AccessLevel  $level  🛑 the reader's **established** context
-     *                              (§12.3), carried so that a request holding a
+     * @param  AccessLevel  $level  🛑 the reader's **own** level (§12.3),
+     *                              never `restricted`: that one belongs to a
+     *                              rule and the resource it names, not to a
+     *                              reader. Carried so that a request holding a
      *                              valid grant needs no database read to know
      *                              who the reader is — which is §8.12.13's Tier
      *                              A: "one signature verification, zero

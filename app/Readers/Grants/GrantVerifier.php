@@ -337,7 +337,14 @@ final readonly class GrantVerifier
             ? AccessLevel::tryFrom((string) $claims['lvl'])
             : null;
 
-        if ($level === null) {
+        /*
+         * 🛑 And `restricted` is not a reader's level at all (§12.3, RM-425).
+         * It is what a rule confers on the one resource it names, so no grant
+         * may claim it for a whole project. The minter never writes it. This
+         * refuses the grants a release before that fix signed, which would
+         * otherwise go on opening other versions until they expired.
+         */
+        if ($level === null || $level === AccessLevel::Restricted) {
             return null;
         }
 
