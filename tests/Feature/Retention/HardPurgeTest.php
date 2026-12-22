@@ -7,13 +7,16 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Retention;
 
+use App\Artifacts\ArtifactStore;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Auth\RoleAssignments;
 use App\Auth\Scope;
+use App\Models\Build;
 use App\Models\Component;
 use App\Models\ComponentSource;
 use App\Models\DomainTombstone;
+use App\Models\ManifestBuild;
 use App\Models\NotificationSuppression;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -32,6 +35,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Tests\TestCase;
 
@@ -148,6 +152,65 @@ final class HardPurgeTest extends TestCase
         $this->assertSame((int) $before[$byRole->id] + 1, (int) $after[$byRole->id], '🛑 the org admin keeps a session the purged organisation granted');
         $this->assertSame((int) $before[$byTeam->id] + 1, (int) $after[$byTeam->id], '🛑 the team member keeps a session the purged organisation granted');
         $this->assertSame((int) $before[$outsider->id], (int) $after[$outsider->id], 'a user outside the organisation was bumped');
+    }
+
+    /**
+     * 🛑 §8.7.9: a purged version's builds go with it, and one that another
+     * project serves does not. Its row names the version that caused it, which
+     * is not everybody who serves it.
+     */
+    public function test_a_purged_version_takes_only_the_files_nobody_else_serves(): void
+    {
+        Storage::fake('artifacts');
+        $store = app(ArtifactStore::class);
+        $version = $this->makeOne(ProjectVersion::class);
+        $this->assertInstanceOf(ProjectVersion::class, $version);
+        $this->context->for($version->organisation_id);
+        $component = $this->makeComponent(Organisation::query()->findOrFail($version->organisation_id));
+
+        $builds = [];
+
+        foreach (['shared', 'alone'] as $name) {
+            $builds[$name] = $this->save(new Build, [
+                'organisation_id' => $version->organisation_id,
+                'project_version_id' => $version->id,
+                'component_id' => $component->id,
+                'content_key' => hash('sha256', $name.bin2hex(random_bytes(8))),
+                'state' => 'published',
+            ]);
+            $store->put($store->keyFor((string) $builds[$name]->getKey(), 'html/index.html'), '<!doctype html>');
+        }
+
+        $other = $this->save(new ProjectVersion, [
+            'organisation_id' => $version->organisation_id,
+            'project_id' => $version->project_id,
+            'slug' => 'other',
+            'kind' => 'release',
+        ]);
+        $manifest = Uuid::v7();
+        DB::table('project_version_manifests')->insert([
+            'id' => $manifest,
+            'organisation_id' => $version->organisation_id,
+            'project_version_id' => $other->getKey(),
+            'revision' => 1,
+            'mounts_json' => json_encode([]),
+            'created_at' => now(),
+        ]);
+        $this->save(new ManifestBuild, [
+            'organisation_id' => $version->organisation_id,
+            'manifest_id' => $manifest,
+            'build_id' => $builds['shared']->getKey(),
+            'component_id' => $component->id,
+        ]);
+        $other->forceFill(['published_manifest_id' => $manifest])->save();
+
+        $version->delete();
+        $this->context->spanAllOrganisations();
+        Carbon::setTestNow(now()->addDays(app(Retention::class)->days(RetentionClass::SoftDeletedRows) + 1));
+        $this->assertSame(0, Artisan::call('docup:purge', [], new BufferedOutput));
+
+        $this->assertNotSame([], $store->list($store->prefixFor((string) $builds['shared']->getKey())), 'the other version lost its pages');
+        $this->assertSame([], $store->list($store->prefixFor((string) $builds['alone']->getKey())));
     }
 
     /** And nothing inside the window is touched, for any of them. */
