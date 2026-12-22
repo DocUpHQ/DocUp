@@ -146,6 +146,16 @@ final class Presenter
         ];
     }
 
+    /**
+     * How many reader sessions a revocation ended (§8.12.15, RM-373).
+     *
+     * @return array{sessions_revoked: int}
+     */
+    public static function readerSessionsRevoked(int $count): array
+    {
+        return ['sessions_revoked' => $count];
+    }
+
     /** @return array<string, mixed> */
     public static function version(ProjectVersion $version): array
     {

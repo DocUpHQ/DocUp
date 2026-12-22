@@ -261,6 +261,10 @@ final class Schema
             'position' => 'integer',
             'domain_mount_id' => 'string',
         ],
+        // RM-373: a revocation of reader sessions, by how many it ended.
+        'readerSessionsRevoked' => [
+            'sessions_revoked' => 'integer',
+        ],
         'versionManifest' => [
             'id' => 'string',
             'project_version_id' => 'string',
@@ -745,6 +749,8 @@ final class Schema
         'api.v3.tokens.show' => 'apiToken',
         'api.v3.tokens.store' => 'apiToken',
         'api.v3.versions.destroy' => '-',
+        'api.v3.projects.reader-sessions.revoke' => 'readerSessionsRevoked',
+        'api.v3.reader-identities.sessions.revoke' => 'readerSessionsRevoked',
         'api.v3.versions.index' => 'version[]',
         'api.v3.versions.manifests.index' => 'versionManifest[]',
         'api.v3.versions.manifests.show' => 'versionManifest',
