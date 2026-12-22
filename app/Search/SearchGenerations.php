@@ -66,10 +66,33 @@ final readonly class SearchGenerations
      */
     public static function forProject(string $projectId): self
     {
-        $row = DB::table('projects')
-            ->where('id', $projectId)
-            ->first(['search_generation', 'search_policy_generation', 'policy_generation']);
+        return self::forProjects([$projectId])[$projectId];
+    }
 
+    /**
+     * One read, for every project a query covers (§8.24.5's 25).
+     *
+     * @param  list<string>  $projectIds  raw 16 bytes each
+     * @return array<string, self> by project id, one for each id asked about
+     */
+    public static function forProjects(array $projectIds): array
+    {
+        $rows = DB::table('projects')
+            ->whereIn('id', $projectIds)
+            ->get(['id', 'search_generation', 'search_policy_generation', 'policy_generation'])
+            ->keyBy(static fn (object $row): string => (string) $row->id);
+
+        $generations = [];
+
+        foreach ($projectIds as $projectId) {
+            $generations[$projectId] = self::fromRow($rows->get($projectId));
+        }
+
+        return $generations;
+    }
+
+    private static function fromRow(?\stdClass $row): self
+    {
         if ($row === null) {
             /*
              * 🛑 A project that is not there fails closed: generation 0, which

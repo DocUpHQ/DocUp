@@ -288,20 +288,37 @@ final readonly class BreakGlass
      */
     public function activeFor(string $userId, string $projectId, ?int $now = null): ?string
     {
-        $now ??= time();
+        return $this->activeForEach($userId, [$projectId], $now)[$projectId] ?? null;
+    }
 
-        $row = DB::table('break_glass_grants')
-            ->select('id')
+    /**
+     * {@see self::activeFor()} for several projects, in one read.
+     *
+     * @param  string  $userId  raw 16 bytes
+     * @param  list<string>  $projectIds  raw 16 bytes each
+     * @return array<string, string> the grant id by project id, for each project with an open window
+     */
+    public function activeForEach(string $userId, array $projectIds, ?int $now = null): array
+    {
+        $rows = DB::table('break_glass_grants')
+            ->select('id', 'project_id')
             ->where('user_id', $userId)
-            ->where('project_id', $projectId)
+            ->whereIn('project_id', $projectIds)
             ->whereNull('closed_at')
-            ->where('expires_at', '>', date('Y-m-d H:i:s.v', $now))
+            ->where('expires_at', '>', date('Y-m-d H:i:s.v', $now ?? time()))
             ->orderByDesc('expires_at')
-            ->first();
+            ->get();
 
-        $id = $row->id ?? null;
+        $grants = [];
 
-        return is_string($id) ? $id : null;
+        foreach ($rows as $row) {
+            if (is_string($row->id) && is_string($row->project_id)) {
+                // The first is the one that lasts longest.
+                $grants[$row->project_id] ??= $row->id;
+            }
+        }
+
+        return $grants;
     }
 
     /**

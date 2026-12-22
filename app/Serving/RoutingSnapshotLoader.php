@@ -85,68 +85,106 @@ final class RoutingSnapshotLoader
      */
     public function load(string $host): RoutingSnapshot
     {
-        $normalised = HostMatcher::normalise($host);
+        return $this->loadAll([$host])[$host];
+    }
 
-        if ($normalised === null) {
-            return RoutingSnapshot::empty($host, HostKind::Custom);
+    /**
+     * {@see self::load()} for several hostnames, in the same number of queries.
+     *
+     * An agent's search covers up to 25 projects, each on its own hostname
+     * (§8.24.5). Loaded one at a time they cost five queries each, which took
+     * longer than the search did (§9.2, §18.33). Each hostname is still
+     * decided on its own: `load()` is this with one.
+     *
+     * @param  list<string>  $hosts
+     * @return array<string, RoutingSnapshot> keyed by the hostname as it was given
+     */
+    public function loadAll(array $hosts): array
+    {
+        $normalised = [];
+
+        foreach ($hosts as $host) {
+            $normalised[$host] = HostMatcher::normalise($host);
         }
 
+        $wanted = array_values(array_unique(array_filter($normalised, is_string(...))));
+
+        return $wanted === []
+            ? array_map(static fn (string $host): RoutingSnapshot => RoutingSnapshot::empty($host, HostKind::Custom), array_combine($hosts, $hosts))
+            : $this->context->acrossAllOrganisations(function () use ($normalised, $wanted): array {
+                /** @var array<string, list<object{id: string, host: string, kind: string, state: string, verified_at: string|null, hsts_max_age: int|string|null, hsts_include_subdomains: bool|int|string, hsts_preload: bool|int|string}>> $rows */
+                $rows = DB::table('domains')
+                    ->select('id', 'host', 'kind', 'state', 'verified_at', 'hsts_max_age', 'hsts_include_subdomains', 'hsts_preload')
+                    ->whereIn('host', $wanted)
+                    ->get()
+                    ->groupBy(static fn (object $row): string => strtolower((string) $row->host))
+                    ->map->all()
+                    ->all();
+
+                $answering = [];
+
+                foreach ($rows as $host => $hostRows) {
+                    $match = self::answering((string) $host, $hostRows);
+
+                    if ($match !== null) {
+                        $answering[(string) $host] = $match;
+                    }
+                }
+
+                $mounts = $this->mountsByDomain($answering);
+                $snapshots = [];
+
+                foreach ($normalised as $given => $host) {
+                    $snapshots[(string) $given] = $host === null
+                        ? RoutingSnapshot::empty((string) $given, HostKind::Custom)
+                        : self::snapshot($host, $rows[$host] ?? [], $answering[$host] ?? null, $mounts);
+                }
+
+                return $snapshots;
+            });
+    }
+
+    /**
+     * The row that answers for a hostname, in §8.9.3's order, and as what kind.
+     *
+     * @param  list<object{id: string, kind: string, state: string, verified_at: string|null}>  $rows  the hostname's `domains` rows
+     * @return array{0: \stdClass, 1: HostKind}|null
+     */
+    private static function answering(string $host, array $rows): ?array
+    {
         $candidates = HostMatcher::candidates(
-            $normalised,
+            $host,
             self::apex(config('docup.origins.docs')),
             self::apex(config('docup.origins.preview')),
         );
 
-        return $this->context->acrossAllOrganisations(function () use ($normalised, $candidates): RoutingSnapshot {
-            /** @var list<object{id: string, kind: string, state: string, verified_at: string|null, hsts_max_age: int|string|null, hsts_include_subdomains: bool|int|string, hsts_preload: bool|int|string}> $rows */
-            $rows = DB::table('domains')
-                ->select('id', 'kind', 'state', 'verified_at', 'hsts_max_age', 'hsts_include_subdomains', 'hsts_preload')
-                ->where('host', $normalised)
-                ->get()
-                ->all();
-
-            if ($rows === []) {
-                // §8.9.3's hard 404. Nothing on this installation answers here.
-                return RoutingSnapshot::empty($normalised, HostKind::Custom);
-            }
-
-            foreach ($candidates as $candidate) {
-                foreach ($rows as $row) {
-                    if ($row->kind !== $candidate->kind->value) {
-                        continue;
-                    }
-
-                    if (! self::isServable($row)) {
-                        continue;
-                    }
-
-                    return new RoutingSnapshot(
-                        host: $normalised,
-                        kind: $candidate->kind,
-                        servable: true,
-                        /*
-                         * 🛑 The kind travels with the load, because
-                         * §8.20.1's containment is decided here: a preview
-                         * version is not put into a documentation host's
-                         * snapshot at all.
-                         */
-                        mounts: $this->mountsFor($row->id, $candidate->kind),
-                        /*
-                         * 🛑 The row that actually answered. §8.12.11 binds a
-                         * grant's audience to this identifier, so taking it
-                         * from anywhere but the matched row would let one
-                         * domain's grant verify on another's.
-                         */
-                        domainId: $row->id,
-                        transportSecurity: HstsPolicy::headerFor(
-                            $row->hsts_max_age === null ? null : (int) $row->hsts_max_age,
-                            (bool) $row->hsts_include_subdomains,
-                            (bool) $row->hsts_preload,
-                        ),
-                    );
+        foreach ($candidates as $candidate) {
+            foreach ($rows as $row) {
+                if ($row->kind === $candidate->kind->value && self::isServable($row)) {
+                    /** @var \stdClass $row */
+                    return [$row, $candidate->kind];
                 }
             }
+        }
 
+        return null;
+    }
+
+    /**
+     * One hostname's snapshot, from the rows already read.
+     *
+     * @param  list<object{kind: string}>  $rows  the hostname's `domains` rows
+     * @param  array{0: \stdClass, 1: HostKind}|null  $answering  the one that serves
+     * @param  array<string, list<SnapshotMount>>  $mounts  by domain id
+     */
+    private static function snapshot(string $host, array $rows, ?array $answering, array $mounts): RoutingSnapshot
+    {
+        if ($rows === []) {
+            // §8.9.3's hard 404. Nothing on this installation answers here.
+            return RoutingSnapshot::empty($host, HostKind::Custom);
+        }
+
+        if ($answering === null) {
             /*
              * A row exists and none of it may serve: unverified, or suspended.
              * §8.10.6 — "Suspended and unverified hosts MUST be neither served
@@ -154,12 +192,61 @@ final class RoutingSnapshotLoader
              * is a different fact from "unknown" and is reported as one.
              */
             return new RoutingSnapshot(
-                host: $normalised,
+                host: $host,
                 kind: HostKind::tryFrom($rows[0]->kind) ?? HostKind::Custom,
                 servable: false,
                 mounts: [],
             );
-        });
+        }
+
+        [$row, $kind] = $answering;
+
+        return new RoutingSnapshot(
+            host: $host,
+            kind: $kind,
+            servable: true,
+            mounts: $mounts[(string) $row->id] ?? [],
+            /*
+             * 🛑 The row that actually answered. §8.12.11 binds a
+             * grant's audience to this identifier, so taking it
+             * from anywhere but the matched row would let one
+             * domain's grant verify on another's.
+             */
+            domainId: (string) $row->id,
+            transportSecurity: HstsPolicy::headerFor(
+                $row->hsts_max_age === null ? null : (int) $row->hsts_max_age,
+                (bool) $row->hsts_include_subdomains,
+                (bool) $row->hsts_preload,
+            ),
+        );
+    }
+
+    /**
+     * Every answering domain's mounts.
+     *
+     * 🛑 The kind travels with the load, because §8.20.1's containment is
+     * decided here: a preview version is not put into a documentation host's
+     * snapshot at all. So preview hosts are loaded apart from the rest, and
+     * one kind's versions are never in reach of the other's.
+     *
+     * @param  array<string, array{0: \stdClass, 1: HostKind}>  $answering
+     * @return array<string, list<SnapshotMount>> by domain id
+     */
+    private function mountsByDomain(array $answering): array
+    {
+        $previews = [];
+        $documentation = [];
+
+        foreach ($answering as [$row, $kind]) {
+            if ($kind === HostKind::Preview) {
+                $previews[] = (string) $row->id;
+            } else {
+                $documentation[] = (string) $row->id;
+            }
+        }
+
+        return $this->mountsFor($documentation, allowPreviews: false)
+            + $this->mountsFor($previews, allowPreviews: true);
     }
 
     /**
@@ -208,7 +295,7 @@ final class RoutingSnapshotLoader
     }
 
     /**
-     * Every mount on a domain, with its project and that project's versions.
+     * Every mount on each domain, with its project and that project's versions.
      *
      * One query per table rather than one join, and deliberately: a join
      * across mounts, projects and versions multiplies rows by the version
@@ -216,12 +303,13 @@ final class RoutingSnapshotLoader
      * copies of its own row for every mount. A query per table is both less
      * data and easier to read.
      *
-     * @param  string  $domainId  raw 16 bytes
-     * @return list<SnapshotMount>
+     * @param  list<string>  $domainIds  raw 16 bytes each
+     * @param  bool  $allowPreviews  true only for preview hosts (§8.20.1)
+     * @return array<string, list<SnapshotMount>> by domain id
      */
-    private function mountsFor(string $domainId, HostKind $hostKind): array
+    private function mountsFor(array $domainIds, bool $allowPreviews): array
     {
-        $mountRows = $this->mountRows($domainId);
+        $mountRows = $domainIds === [] ? [] : $this->mountRows($domainIds);
 
         if ($mountRows === []) {
             return [];
@@ -233,7 +321,7 @@ final class RoutingSnapshotLoader
         )));
 
         $projects = $this->projectRows($projectIds);
-        $versions = $this->versionsByProject($projectIds, $hostKind === HostKind::Preview);
+        $versions = $this->versionsByProject($projectIds, $allowPreviews);
         $formerSlugs = $this->formerSlugs($projectIds);
 
         $mounts = [];
@@ -249,7 +337,7 @@ final class RoutingSnapshotLoader
                 continue;
             }
 
-            $mounts[] = new SnapshotMount(
+            $mounts[(string) $row->domain_id][] = new SnapshotMount(
                 id: (string) $row->id,
                 pathPrefix: (string) $row->path_prefix,
                 mode: (string) $row->mode,
@@ -294,12 +382,12 @@ final class RoutingSnapshotLoader
     }
 
     /**
-     * The domain's mounts, in their `position` order.
+     * The domains' mounts, each domain's in their `position` order.
      *
-     * @param  string  $domainId  raw 16 bytes
+     * @param  list<string>  $domainIds  raw 16 bytes each
      * @return array<int, \stdClass>
      */
-    private function mountRows(string $domainId): array
+    private function mountRows(array $domainIds): array
     {
         /*
          * Columns named explicitly rather than `select *`, so the shape
@@ -310,6 +398,7 @@ final class RoutingSnapshotLoader
          *
          * @var list<object{
          *     id: string,
+         *     domain_id: string,
          *     project_id: string,
          *     path_prefix: string,
          *     mode: string,
@@ -322,6 +411,7 @@ final class RoutingSnapshotLoader
         $mountRows = DB::table('domain_mounts')
             ->select([
                 'id',
+                'domain_id',
                 'project_id',
                 'path_prefix',
                 'mode',
@@ -337,7 +427,7 @@ final class RoutingSnapshotLoader
                 // built from an older view of who may read is never served.
                 'generated_authz_epoch',
             ])
-            ->where('domain_id', $domainId)
+            ->whereIn('domain_id', $domainIds)
             ->orderBy('position')
             ->get()
             ->all();

@@ -12,9 +12,12 @@ use App\Auth\OrganisationContext;
 use App\Auth\Providers\ReaderPresentation;
 use App\Enums\McpPrincipalKind;
 use App\Models\Project;
+use App\Readers\KnownReader;
 use App\Readers\ReaderResolver;
 use App\Readers\SessionRecord;
+use App\Serving\CanonicalLocation;
 use App\Serving\CanonicalLocations;
+use App\Serving\RoutingSnapshot;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
 
@@ -68,17 +71,7 @@ final readonly class AgentProjects
      */
     public function all(McpCall $call): array
     {
-        $reachable = [];
-
-        foreach ($this->candidates($call, null) as $project) {
-            $resolved = $this->resolve($call, $project);
-
-            if ($resolved instanceof AgentProject) {
-                $reachable[] = $resolved;
-            }
-        }
-
-        return $reachable;
+        return $this->resolve($call, $this->candidates($call, null));
     }
 
     /**
@@ -88,11 +81,7 @@ final readonly class AgentProjects
      */
     public function named(McpCall $call, string $slug): ?AgentProject
     {
-        foreach ($this->candidates($call, $slug) as $project) {
-            return $this->resolve($call, $project);
-        }
-
-        return null;
+        return $this->resolve($call, array_slice($this->candidates($call, $slug), 0, 1))[0] ?? null;
     }
 
     /**
@@ -126,17 +115,48 @@ final readonly class AgentProjects
         }));
     }
 
-    /** Steps 4 and 5: the canonical mount and the reader, or null. */
-    private function resolve(McpCall $call, Project $project): ?AgentProject
+    /**
+     * Steps 4 and 5: each project with its canonical mount and the reader,
+     * leaving out one that has neither.
+     *
+     * The hosts are loaded together, so 25 projects cost the queries one does
+     * (§9.2's MCP search budget).
+     *
+     * @param  list<Project>  $projects
+     * @return list<AgentProject>
+     */
+    private function resolve(McpCall $call, array $projects): array
     {
-        $location = $this->canonical->for((string) $project->id, (int) $project->routing_epoch);
+        $located = [];
 
-        if ($location === null) {
-            return null;
+        foreach ($projects as $project) {
+            $location = $this->canonical->for((string) $project->id, (int) $project->routing_epoch);
+
+            if ($location !== null) {
+                $located[] = [$project, $location, (string) parse_url($location->origin, PHP_URL_HOST)];
+            }
         }
 
-        $host = (string) parse_url($location->origin, PHP_URL_HOST);
-        $snapshot = $this->snapshots->load($host);
+        $snapshots = $this->snapshots->loadAll(array_column($located, 2));
+        $known = $call->principal->userId === null && $call->principal->readerIdentityId === null
+            ? null
+            : $this->readers->knownOn(self::readerOn($call, ''), array_column($located, 0));
+        $reachable = [];
+
+        foreach ($located as [$project, $location, $host]) {
+            $resolved = $this->at($call, $project, $location, $snapshots[$host], $known);
+
+            if ($resolved instanceof AgentProject) {
+                $reachable[] = $resolved;
+            }
+        }
+
+        return $reachable;
+    }
+
+    /** One project at its canonical mount, as the principal's reader, or null. */
+    private function at(McpCall $call, Project $project, CanonicalLocation $location, RoutingSnapshot $snapshot, ?KnownReader $known): ?AgentProject
+    {
         $mount = null;
 
         foreach ($snapshot->mounts as $candidate) {
@@ -151,7 +171,7 @@ final readonly class AgentProjects
             return null;
         }
 
-        $reader = $this->readerFor($call, $mount);
+        $reader = $this->readerFor($call, $mount, $known);
 
         return $reader === null ? null : new AgentProject(
             $project,
@@ -179,7 +199,7 @@ final readonly class AgentProjects
      * cached to invalidate). A grant naming neither a user nor an identity
      * reaches nothing.
      */
-    private function readerFor(McpCall $call, SnapshotMount $mount): ?ReaderContext
+    private function readerFor(McpCall $call, SnapshotMount $mount, ?KnownReader $known): ?ReaderContext
     {
         return match ($call->principal->kind) {
             McpPrincipalKind::Anonymous => ReaderContext::anonymous(),
@@ -189,23 +209,30 @@ final readonly class AgentProjects
                 presented: new ReaderPresentation(bearer: $call->principal->bearer),
                 credentialRejected: false,
             )->context,
-            McpPrincipalKind::ReaderIdentity => $call->principal->userId === null && $call->principal->readerIdentityId === null
+            McpPrincipalKind::ReaderIdentity => $known === null
                 ? null
                 : $this->readers->establishAs(
-                    session: new SessionRecord(
-                        id: $call->principal->subject,
-                        organisationId: $call->principal->organisationId,
-                        projectId: $mount->project->id,
-                        // No documentation origin: nothing the decision reads depends on one.
-                        domainId: '',
-                        userId: $call->principal->userId,
-                        readerIdentityId: $call->principal->readerIdentityId,
-                        groupsVouched: $call->principal->groupsVouched,
-                    ),
+                    session: self::readerOn($call, $mount->project->id),
                     project: $mount->project,
                     presented: ReaderPresentation::none(),
                     credentialRejected: false,
+                    known: $known,
                 )->context,
         };
+    }
+
+    /** The principal as the reader's record it would have on a project's documentation origin. */
+    private static function readerOn(McpCall $call, string $projectId): SessionRecord
+    {
+        return new SessionRecord(
+            id: $call->principal->subject,
+            organisationId: $call->principal->organisationId,
+            projectId: $projectId,
+            // No documentation origin: nothing the decision reads depends on one.
+            domainId: '',
+            userId: $call->principal->userId,
+            readerIdentityId: $call->principal->readerIdentityId,
+            groupsVouched: $call->principal->groupsVouched,
+        );
     }
 }
