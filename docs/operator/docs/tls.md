@@ -17,13 +17,69 @@ Two things are yours to set up before any project can be served:
   project's own address resolves, whatever its certificate.
   [Install DocUp](installing.md#the-dns-wildcard) shows how `docup:doctor`
   checks it.
-- **A wildcard certificate** for `*.docs.example.net`, and certificates for
-  the preview apex, the dashboard and the asset host. One certificate can
-  cover them all. DocUp does not obtain these, because that would mean giving
-  DocUp a credential that can change your DNS.
+- **The installation's own certificates**, for the dashboard, the
+  documentation apex and the names below it. DocUp does not obtain these,
+  because a wildcard needs a credential that can change your DNS.
+  [The next section](#the-installations-own-certificates) shows how to get one
+  and import it.
 
 DocUp obtains certificates for custom domains itself, as
 [the three ways to provide certificates](#provide-certificates) describe.
+
+## The installation's own certificates
+
+These names belong to the installation rather than to a project:
+
+| Name | From |
+|---|---|
+| `docs-admin.example.com` | `DOCUP_APP_HOST` |
+| `docs.example.net` and `*.docs.example.net` | `DOCUP_DOCS_APEX` |
+| `assets.docs.example.net` | `DOCUP_ASSET_HOST`. The wildcard covers it when it is directly below the apex |
+| `previews.example.org` and `*.previews.example.org` | `DOCUP_PREVIEW_APEX`, if you set it |
+
+If a proxy, load balancer or tunnel in front of DocUp provides HTTPS, give it
+the certificates, and follow
+[A proxy, load balancer or tunnel in front](#a-proxy-load-balancer-or-tunnel-in-front)
+instead. Otherwise DocUp serves them itself, once you import them.
+
+### Get a certificate
+
+One certificate can cover every name. A public certificate authority issues a
+wildcard only after a **DNS challenge**: you prove you control the domain by
+adding a `TXT` record. `certbot` asks for each record in turn:
+
+```bash
+sudo certbot certonly --manual --preferred-challenges dns \
+    -d docs-admin.example.com -d docs.example.net -d '*.docs.example.net'
+```
+
+`certbot` also has plug-ins that add the records for you at the larger DNS
+providers. Use one if you can, because then `certbot renew` works without you.
+
+### Import it
+
+Copy the certificate and its key into the container, import them under each
+name, then remove the copies. Run this from the DocUp directory, with your own
+names in the list:
+
+```bash
+sudo cat /etc/letsencrypt/live/docs-admin.example.com/fullchain.pem | docker compose exec -T app sh -c 'umask 077; cat > /run/docup/import-chain.pem'
+sudo cat /etc/letsencrypt/live/docs-admin.example.com/privkey.pem | docker compose exec -T app sh -c 'umask 077; cat > /run/docup/import-key.pem'
+for name in docs-admin.example.com docs.example.net '*.docs.example.net'; do
+  docker compose exec -T app php artisan docup:tls:certificate "$name" --source=upload --chain=/run/docup/import-chain.pem --key=/run/docup/import-key.pem </dev/null
+done
+docker compose exec -T app rm /run/docup/import-chain.pem /run/docup/import-key.pem
+```
+
+For each name, DocUp prints that it `now serves the uploaded certificate`, and
+the date it is valid until. It takes effect at the next connection: nothing
+needs restarting. The key is stored encrypted, in the database. `/run/docup` is
+held in memory, so the copies are never written to the container's disk.
+
+🛑 Run the import again each time you renew. Your certificate tool renews the
+files on the host, and DocUp serves the copy you imported. DocUp emails the
+installation's owners
+[before the certificate expires](#when-the-wildcard-certificate-is-about-to-expire).
 
 ## Add a custom domain to a project
 
@@ -179,11 +235,12 @@ certificates have stopped.
 
 ### 3. You bring the certificate
 
-Import a certificate, and DocUp serves it from the database like one it
-obtained:
+Import a certificate for a custom domain, and DocUp serves it from the
+database like one it obtained. [Import it](#import-it) shows how to copy the
+two files into the container first:
 
 ```bash
-docker compose exec app php artisan docup:tls:certificate
+docker compose exec app php artisan docup:tls:certificate docs.example.com --source=upload --chain=/run/docup/import-chain.pem --key=/run/docup/import-key.pem
 ```
 
 Or end TLS in front of DocUp, at your own proxy, load balancer or tunnel. The
@@ -267,9 +324,10 @@ dashboard and the asset host is serving. It emails the installation's owners:
 - then every day, until a new certificate is being served. It does not stop
   on the day the certificate expires.
 
-Each message names the addresses and the date. After you renew, reload
-whatever ends TLS. DocUp reads what is served, not the file, so the messages
-continue if the new file was never loaded. `docup:doctor` shows the same dates
+Each message names the addresses and the date. After you renew, import the
+new certificate, or reload the proxy that provides HTTPS. DocUp reads what is
+served, not the file, so the messages continue if the new file was never
+loaded. `docup:doctor` shows the same dates
 at any time, one row per address.
 
 🛑 DocUp must be able to reach its own addresses from the `app` container. If

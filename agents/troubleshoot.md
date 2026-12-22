@@ -1,0 +1,65 @@
+<!-- SPDX-FileCopyrightText: 2026 The DocUp contributors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# Troubleshoot DocUp (for AI agents)
+
+Find the symptom, confirm the cause, then fix it. Start with these two, from `/srv/docup`:
+
+```bash
+cd /srv/docup
+docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}}'
+docker compose exec -T app php artisan docup:doctor </dev/null | grep -E 'FAIL|warn'
+```
+
+`docup:doctor` says what to do about each line. If it cannot run, read `docker compose logs app --tail 20`: DocUp writes one JSON object to a line, and `message` is the part to read.
+
+🛑 Do not switch off a check to get past it. Settings that start with `DOCUP_UNSAFE_`, `DOCUP_ALLOW_`, `DOCUP_ACKNOWLEDGE_` or `DOCUP_DANGEROUSLY_` remove a protection. Only the person can decide that.
+
+## It does not start
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `permission denied` on `/var/run/docker.sock` | The user is not in the `docker` group | The person agrees to `sudo usermod -aG docker <user>`. Then start a new SSH session |
+| `DB_PASSWORD is not set` | `.env` is missing or not filled in | [Step 4 of Install DocUp](install.md#4-write-the-settings) |
+| `port is already allocated` or `address already in use` | Another service has port 80 or 443 | Find it with `sudo ss -ltnp 'sport = :80'`. Ask. It is often the proxy to [put DocUp behind](dns-and-tls.md#behind-a-proxy-or-tunnel) |
+| `app` restarts, and the log says two origins share a registrable domain | Two of `DOCUP_APP_HOST`, `DOCUP_DOCS_APEX` and `DOCUP_PREVIEW_APEX` are under one domain | Give them different registrable domains. Leave `DOCUP_PREVIEW_APEX` empty if there are only two |
+| `app` restarts, and the log names `DOCUP_TRUSTED_PROXIES` | It holds `*`, `private` or something that is not an address | Give the proxy's own address or network |
+| Compose starts to build instead of downloading | The checkout is not a release, or the host is not x86-64 | Let it build, or check out a release's tag |
+| `containment` has exited with `1` | It ran before the database was prepared | Finish step 6 of the install, then `docker compose up -d` |
+
+## It cannot be reached
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| The name does not resolve | The DNS record is missing or still spreading | [DNS records](dns-and-tls.md#dns-records) |
+| `docup:doctor` says a name resolves on this network and not on the internet | The records exist only on the person's own DNS server | [Names that work only inside a network](dns-and-tls.md#names-that-work-only-inside-a-network) |
+| Projects do not resolve, and the dashboard does | There is no wildcard record | Add `*.docs.example.net` |
+| `tlsv1 alert internal error`, or "secure connection failed" | DocUp has no certificate for that name | [Import it](dns-and-tls.md#import-it-now-and-at-every-renewal). Import every name, the wildcard included |
+| The connection times out | A firewall, at the host or at the hosting provider | Ask the person to open ports 80 and 443 |
+| Every page redirects to itself, or `308` behind a proxy | DocUp does not trust the proxy's address | Set `DOCUP_TRUSTED_PROXIES`, and check that the proxy sends `X-Forwarded-Proto: https` |
+| `404` on the dashboard's hostname | The request arrives with another `Host` | Compare it with `DOCUP_APP_HOST`. Have the proxy keep the `Host` header |
+| Links in emails go to another address | `APP_URL` is set to something else | Leave `APP_URL` empty, then `docker compose up -d` |
+
+## A document is not there
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `404` for a project that exists, to everybody | Its version is still `restricted`, as a new one is | Set the visibility of the version as well as the project: [Create the project](publish.md#2-create-the-project) |
+| `404` for a private project, to somebody invited to it | They are not signed in on the documentation's address | Give them [the link that signs them in](publish.md#4-check-it) |
+| `404` at the project's own address, and `/en/latest/` works | The project has no default version | `PUT /api/v3/projects/<project>/versions/<version>/default` |
+| An upload is refused with `contract.missing_html_index` or another `contract.` code | The archive's layout | It needs `html/index.html`. The rules are in `docs/author/docs/uploads.md` in the checkout |
+| `401` from the API | The token is missing, expired or mistyped | Create a new one |
+| `403` from the API | The token lacks a capability | The error names it. Create a token that has it |
+
+## A command refuses
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| A setting you changed has no effect | The containers were restarted rather than recreated | `docker compose up -d` |
+| `docup:upgrade` or `docup:restore` says the account cannot change the database | It ran as DocUp's own account, which must not be able to | Run it as the database's owner: [Upgrade](operate.md#upgrade) |
+| `docup:doctor` says the audit log can be changed | The append-only step has not run | [Step 6 of Install DocUp](install.md#6-prepare-the-database) |
+| `docup:doctor` cannot read a certificate, and a browser can | The server cannot reach its own public address | It is a warning, but no expiry email is sent until it can. Note the date for the person |
+
+## Ask for help
+
+If none of this fits, collect the output of `docup:doctor`, the last 50 lines of `docker compose logs app`, and the release's tag. 🛑 Remove hostnames, email addresses and tokens. Then offer the person a draft for <https://github.com/DocUpHQ/DocUp/issues>. Do not post it for them. A security problem goes to the address in `SECURITY.md` and never into an issue.

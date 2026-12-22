@@ -520,6 +520,7 @@ final class DocumentController
             $language,
             $version->slug,
             forced: true,
+            scheme: $mount->versioningScheme(),
         );
 
         if ($forced === null) {
@@ -1230,7 +1231,14 @@ final class DocumentController
         string $rule,
         ?\Closure $buildPage = null,
     ): Response {
-        $match = $this->engine->follow($rules, $relative, $language, $version->slug, forced: false);
+        $match = $this->engine->follow(
+            $rules,
+            $relative,
+            $language,
+            $version->slug,
+            forced: false,
+            scheme: $mount->versioningScheme(),
+        );
 
         if ($match !== null) {
             return $this->redirect(

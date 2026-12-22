@@ -19,6 +19,7 @@ use App\Serving\ArtifactHandoff;
 use App\Serving\CachePolicy;
 use App\Serving\ManifestReader;
 use App\Serving\OfflineFormat;
+use App\Serving\PublicExistence;
 use App\Serving\RejectionReason;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotProject;
@@ -95,7 +96,7 @@ final class DownloadController extends Controller
         $snapshot = $this->snapshots->load((string) $request->getHost());
 
         if (! $snapshot->servable) {
-            return $this->refuse(RejectionReason::HostNotFound, 'download.host_not_found');
+            return $this->absent();
         }
 
         /*
@@ -108,7 +109,7 @@ final class DownloadController extends Controller
         $offline = OfflineFormat::tryFrom($format);
 
         if ($offline === null) {
-            return $this->refuse(RejectionReason::FileNotFound, 'download.unknown_format');
+            return $this->absent();
         }
 
         /*
@@ -118,14 +119,14 @@ final class DownloadController extends Controller
         $mountMatch = $snapshot->matchFor('/');
 
         if ($mountMatch === null) {
-            return $this->refuse(RejectionReason::MountNotFound, 'download.no_domain_mount');
+            return $this->absent();
         }
 
         $project = $mountMatch->mount->project;
         $resolved = $this->versionFor($project, $language, $version);
 
         if ($resolved === null || ! $resolved->isServable()) {
-            return $this->refuse(RejectionReason::NothingPublished, 'download.version_not_servable');
+            return $this->absent();
         }
 
         /*
@@ -197,6 +198,11 @@ final class DownloadController extends Controller
         );
 
         if (! $decision->allowed) {
+            // §8.12.23, RM-390: the same absence, when the version's existence is private.
+            if ($decision->status === 404 && ! PublicExistence::of($mountMatch->mount, $resolved)) {
+                return $this->absent();
+            }
+
             return $this->refuse(
                 RejectionReason::FileNotFound,
                 'access.'.$decision->reason->value,
@@ -392,6 +398,21 @@ final class DownloadController extends Controller
         }
 
         return false;
+    }
+
+    /**
+     * 🛑 The one absence this endpoint gives before a reader has been admitted
+     * (§8.12.23, RM-390).
+     *
+     * An unknown host, a format there is no such thing as, a version that does
+     * not exist or is not published, and a private version refused to its
+     * reader. Each used to name itself in `X-DocUp-Resolver`, so an anonymous
+     * caller could tell a private project's host from one that nobody has, and
+     * then its versions one guess at a time.
+     */
+    private function absent(): Response
+    {
+        return $this->refuse(RejectionReason::FileNotFound, 'download.not_found');
     }
 
     /**

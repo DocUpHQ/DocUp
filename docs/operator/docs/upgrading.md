@@ -16,56 +16,56 @@ restore the backup you took first, so this page is about making that rare.
 
 1. **Take a backup**, with `docup:backup`:
 
-   ```bash
-   docker compose exec app php artisan docup:backup
-   ```
+    ```bash
+    docker compose exec app php artisan docup:backup
+    ```
 
-   [Back up and restore](backup.md) explains where it goes.
+    [Back up and restore](backup.md) explains where it goes.
 
 2. **Check out the new release**, in the directory you installed from:
 
-   ```bash
-   git fetch --tags
-   git checkout v1.4.0
-   ```
+    ```bash
+    git fetch --tags
+    git checkout v1.4.0
+    ```
 
 3. **Start the new release's images.** `compose.yaml` names them by the
    release's version, so Compose pulls the ones it does not have:
 
-   ```bash
-   docker compose up -d
-   ```
+    ```bash
+    docker compose up -d
+    ```
 
-   If building is on, run `docker compose -f compose.images.yaml create` first,
-   for the images builds run in. If `.env` names those images by digest, replace
-   its `DOCUP_IMAGE_*` lines with the new release's `build-images.env` first, as
-   [Install DocUp](installing.md#pin-the-images-builds-run-in) describes. Add
-   `--build` to both commands only if you build the images yourself.
+    If building is on, run `docker compose -f compose.images.yaml create` first,
+    for the images builds run in. If `.env` names those images by digest, replace
+    its `DOCUP_IMAGE_*` lines with the new release's `build-images.env` first, as
+    [Install DocUp](installing.md#pin-the-images-builds-run-in) describes. Add
+    `--build` to both commands only if you build the images yourself.
 
 4. **Check what the upgrade would do.** This changes nothing:
 
-   ```bash
-   docker compose exec app php artisan docup:upgrade
-   ```
+    ```bash
+    docker compose exec app php artisan docup:upgrade
+    ```
 
-   Read the report: [What the upgrade checks](#what-the-upgrade-checks)
-   explains it.
+    Read the report: [What the upgrade checks](#what-the-upgrade-checks)
+    explains it.
 
 5. **Upgrade**, as the database's owner, with the new release's images:
 
-   ```bash
-   DB_USERNAME=root DB_PASSWORD="$(docker compose exec -T db printenv MYSQL_ROOT_PASSWORD)" \
-       docker compose exec -e DB_USERNAME -e DB_PASSWORD app php artisan docup:upgrade --confirm
-   ```
+    ```bash
+    DB_USERNAME=root DB_PASSWORD="$(docker compose exec -T db printenv MYSQL_ROOT_PASSWORD)" \
+        docker compose exec -e DB_USERNAME -e DB_PASSWORD app php artisan docup:upgrade --confirm
+    ```
 
-   `docup:upgrade --confirm` puts the dashboard into maintenance mode, runs the
-   migrations, and ends maintenance mode when they succeed.
+    `docup:upgrade --confirm` puts the dashboard into maintenance mode, runs the
+    migrations, and ends maintenance mode when they succeed.
 
 6. **Check the installation:**
 
-   ```bash
-   docker compose exec app php artisan docup:doctor
-   ```
+    ```bash
+    docker compose exec app php artisan docup:doctor
+    ```
 
 The order matters. The migrations come with the code, so running
 `docup:upgrade` from the old images would run the old migrations, which is not an

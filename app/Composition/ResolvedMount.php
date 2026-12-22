@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace App\Composition;
 
-use App\Builds\ContentKey;
 use App\Models\Component;
 use App\Models\ComponentMount;
 
@@ -79,17 +78,6 @@ final class ResolvedMount
     public function serves(string $relative): bool
     {
         return isset($this->files['html/'.$relative]);
-    }
-
-    /**
-     * §8.7.11's base path for this mount, or null under `relative`.
-     *
-     * Read through {@see ContentKey::mountPathFor()} so the value the
-     * container saw and the value the key was computed from cannot disagree.
-     */
-    public function basePath(): ?string
-    {
-        return ContentKey::mountPathFor($this->mount, $this->component);
     }
 
     /** `key` at `path`, for a refusal a human reads. */

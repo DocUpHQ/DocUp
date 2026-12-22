@@ -27,6 +27,10 @@ configuration:
 # fixing a hundred of them fixes them one build at a time.
 strict_flag: "-W --keep-going"
 
+
+# Its extensions are Python packages, so what a repository installs goes in a
+# virtual environment that the build step can still see (RM-389).
+virtualenv: true
 environment:
   LANG: C.UTF-8
   PYTHONDONTWRITEBYTECODE: "1"

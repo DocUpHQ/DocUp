@@ -51,6 +51,13 @@ final class GeneratorConformanceTest extends TestCase
     use RequiresBuildImages;
 
     /**
+     * Where the generators that write their address are told they are served
+     * (§8.7.11): a project mounted at a prefix, which no configuration in these
+     * fixtures or starters could have worked out for itself.
+     */
+    private const string SERVED_FROM = '/handbook/en/main/';
+
+    /**
      * 🛑 The budget, counted rather than claimed.
      *
      * This one needs no Docker, so it runs everywhere — which matters,
@@ -210,6 +217,55 @@ final class GeneratorConformanceTest extends TestCase
     public function test_a_network_generator_builds_from_twelve_lines(string $toolchain): void
     {
         $this->assertGeneratorBuilds($toolchain);
+    }
+
+    /**
+     * §8.25.6: the starter site in each documentation skill builds in the real
+     * sandbox with warnings as errors, and works at the address DocUp serves
+     * it from.
+     *
+     * An agent copies a starter and builds on it, so a starter that has gone
+     * stale teaches the same fault to every site made from it.
+     *
+     * 🛑 The second half is RM-388. Docusaurus, VitePress and Astro write
+     * their address into every page, and a site built for `/` is served with
+     * no styles, which `html/index.html` being there does not show.
+     */
+    #[DataProvider('skillStarters')]
+    public function test_a_skills_starter_site_builds_and_works_where_it_is_served(string $toolchain, string $directory): void
+    {
+        $files = [];
+        $entries = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS));
+
+        foreach ($entries as $entry) {
+            $this->assertInstanceOf(\SplFileInfo::class, $entry);
+            $files[str_replace('\\', '/', substr($entry->getPathname(), strlen($directory) + 1))] = (string) file_get_contents($entry->getPathname());
+        }
+
+        if (isset($files['package.json'])) {
+            // As `GeneratorFixtures::NPMRC` does, with a date later than what the starters pin.
+            $files['.npmrc'] = "before=2026-12-14T00:00:00.000Z\n";
+        }
+
+        $archive = $this->buildAndExport($toolchain, $files);
+
+        try {
+            $this->assertWorksWhereItIsServed($toolchain, $archive);
+        } finally {
+            @unlink($archive);
+        }
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function skillStarters(): iterable
+    {
+        foreach (glob(dirname(__DIR__, 3).'/skills/*-docs/assets/starter*', GLOB_ONLYDIR) ?: [] as $directory) {
+            $toolchain = substr(basename(dirname($directory, 2)), 0, -strlen('-docs'));
+
+            if ($toolchain !== 'openapi') {
+                yield $toolchain.' '.basename($directory) => [$toolchain, $directory];
+            }
+        }
     }
 
     /**
@@ -674,6 +730,8 @@ final class GeneratorConformanceTest extends TestCase
                 $toolchain.' produced no html/index.html in $DOCUP_OUTPUT (§8.4.5)',
             );
 
+            $this->assertWorksWhereItIsServed($toolchain, $archive);
+
             // §8.4.5's offline formats, where the caller asked for them.
             foreach ($alsoExpect as $path) {
                 $this->assertTrue(
@@ -683,6 +741,40 @@ final class GeneratorConformanceTest extends TestCase
             }
         } finally {
             @unlink($archive);
+        }
+    }
+
+    /**
+     * 🛑 RM-388: every style sheet, script and page the first page names from
+     * the root of the host is under the address the site is served from, and is
+     * a file this build produced.
+     *
+     * Both halves, because either alone passes for a site with no styles: the
+     * right prefix on a file that is not there, or the right file named at `/`.
+     */
+    private function assertWorksWhereItIsServed(string $toolchain, string $archive): void
+    {
+        $page = $this->fileFromArchive($archive, 'html/index.html');
+        $this->assertIsString($page, $toolchain.' produced no html/index.html in $DOCUP_OUTPUT (§8.4.5)');
+
+        preg_match_all('#\s(?:href|src)="?(/[^/"\s>][^"\s>]*)#', $page, $fromRoot);
+
+        if (ToolchainPresets::get($toolchain)->writesItsAddress) {
+            // Or the loop below would pass for a page that names nothing.
+            $this->assertNotSame([], $fromRoot[1], $toolchain.' names nothing from the root, so it does not write its address');
+        }
+
+        foreach ($fromRoot[1] as $address) {
+            $this->assertStringStartsWith(self::SERVED_FROM, $address, $toolchain.' was not built for the address DocUp serves it from');
+
+            $file = 'html/'.preg_replace('/[?#].*$/', '', substr($address, strlen(self::SERVED_FROM)));
+
+            $this->assertTrue(
+                $this->archiveContains($archive, str_ends_with($file, '/') ? $file.'index.html' : $file)
+                    || $this->archiveContains($archive, $file.'.html')
+                    || $this->archiveContains($archive, $file.'/index.html'),
+                $toolchain.' names '.$address.' on its first page, and built no such file',
+            );
         }
     }
 
@@ -736,7 +828,10 @@ final class GeneratorConformanceTest extends TestCase
             $this->assertSame($toolchain, $plan->preset->key);
 
             $environment = array_merge(
-                (new BuildEnvironment('docs.example.invalid', 'fixture', 'https://github.com/docup/fixture.git', 'main', str_repeat('0', 40), 'main'))->forContainer(),
+                (new BuildEnvironment('docs.example.invalid', 'fixture', 'https://github.com/docup/fixture.git', 'main', str_repeat('0', 40), 'main'))
+                    // As the pipeline does once the generator is known (§8.7.11).
+                    ->servedFrom($preset->writesItsAddress ? self::SERVED_FROM : null)
+                    ->forContainer(),
                 $plan->environment(),
             );
 

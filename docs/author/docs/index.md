@@ -48,6 +48,25 @@ for Sphinx and MkDocs only, so name the toolchain for any other generator.
 A test checks that each toolchain builds a real site from 12 lines of
 configuration or fewer.
 
+### Docusaurus, VitePress and Starlight are given the site's address
+
+These three write the address they are served from into every link and style
+sheet, and a site built for another address appears with no styles. When DocUp
+builds the site, DocUp sets the address. It takes the place of `baseUrl` or
+`base` in your configuration, so you have nothing to add.
+
+You set it yourself in two cases:
+
+- **Your own CI builds the site.** Use the address of the version you upload it
+  to, such as `/en/latest/`.
+- **`.docup.yaml` replaces the build command.** Pass on `$DOCUP_BASE_PATH`, as
+  in `npx vitepress build docs --base "$DOCUP_BASE_PATH"`.
+
+The address is part of the build. After you move the project to another path,
+push a commit so that DocUp builds the site again: until then, its pages have no
+styles. A renamed version keeps working, but its pages use the old address until
+the next build.
+
 ## Coming from Read the Docs
 
 DocUp accepts every key and value of Read the Docs' version 2 configuration
@@ -92,3 +111,6 @@ never again.
   from several repositories.
 - [What DocUp will accept](uploads.md): the formats and size limits for a
   built site.
+- [Documentation skills](https://github.com/DocUpHQ/DocUp/blob/development/skills/README.md):
+  teach an AI agent to write documentation in your toolchain, with a starter
+  site for each one.

@@ -8,8 +8,10 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Serving;
 
 use App\Http\Middleware\RejectNonCanonicalPath;
+use App\Http\Responses\ReaderRefusals;
 use App\Seo\AiCrawlers;
 use App\Serving\CachePolicy;
+use App\Serving\PublicExistence;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\TransportSecurity;
 use Illuminate\Http\Request;
@@ -31,11 +33,11 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * Built from the routing snapshot the request loads anyway (§8.9.1), so it
  * costs no query of its own and cannot disagree with the header the pages
- * carry, which is read from the same snapshot. A host where no project
- * reserves its rights answers 404: TDMRep reads a missing file as "no
- * reservation expressed", which is the truth.
+ * carry, which is read from the same snapshot. A host where no public project
+ * reserves its rights answers 404, exactly as an unknown host does: TDMRep
+ * reads a missing file as "no reservation expressed", which is the truth.
  *
- * Public and briefly cached, by {@see CachePolicy::forTdmRep()}'s decision.
+ * The file is public and briefly cached, by {@see CachePolicy::forTdmRep()}'s decision.
  */
 final class TdmRepController
 {
@@ -50,17 +52,21 @@ final class TdmRepController
         $prefixes = [];
 
         foreach ($snapshot->mounts as $mount) {
-            if ($mount->isIndexable && $mount->project->tdmReservation) {
+            /*
+             * 🛑 §8.12.23, RM-401: only a mount with something public on it.
+             * The reservation is for what a crawler can reach, and a file that
+             * named a private project's mount would say that one is here, on a
+             * host whose pages say that nothing is.
+             */
+            if ($mount->isIndexable && $mount->project->tdmReservation && PublicExistence::onMount($mount)) {
                 $prefixes[] = trim(trim($mount->pathPrefix, '/').'/'.trim((string) ($mount->project->urlPrefix ?? ''), '/'), '/');
             }
         }
 
         if ($prefixes === []) {
-            return TransportSecurity::apply($request, $snapshot, response('', 404, [
-                ...CachePolicy::forTdmRep()->headers(),
-                'X-Content-Type-Options' => 'nosniff',
-                RejectNonCanonicalPath::RESOLVER_HEADER => 'tdmrep.none',
-            ]));
+            // The one concealed 404 every unknown address gives, so the two
+            // cases above cannot be told from a host that does not exist.
+            return TransportSecurity::apply($request, $snapshot, ReaderRefusals::conceal($request, 'tdmrep.none'));
         }
 
         return TransportSecurity::apply($request, $snapshot, response(AiCrawlers::tdmRepJson($prefixes), 200, [

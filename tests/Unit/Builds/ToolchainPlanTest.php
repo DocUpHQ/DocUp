@@ -63,6 +63,51 @@ final class ToolchainPlanTest extends TestCase
     }
 
     /**
+     * 🛑 What the install stage installs, the build stage can import (RM-389).
+     *
+     * They are two containers that share the workspace and nothing else, so
+     * both have to use an environment that is in it. That the packages are
+     * there afterwards is shown in the sandbox, by the Sphinx starter site in
+     * `GeneratorConformanceTest`.
+     */
+    public function test_python_packages_go_where_the_build_stage_finds_them(): void
+    {
+        $create = 'python -m venv --system-site-packages "$DOCUP_VIRTUALENV_PATH"';
+        $use = 'export VIRTUAL_ENV="$DOCUP_VIRTUALENV_PATH" PATH="$DOCUP_VIRTUALENV_PATH/bin:$PATH"';
+
+        $plan = $this->plan("version: 2\ntoolchain: sphinx\npython:\n  install:\n    - requirements: r.txt\n", ['conf.py']);
+        $script = (string) $plan->environmentScript();
+
+        $this->assertMatchesRegularExpression(
+            '/'.preg_quote($create, '/').'.*'.preg_quote($use, '/').'.*pip install --no-input -r/s',
+            $script,
+            'made, then used, then installed into',
+        );
+        $this->assertMatchesRegularExpression('/'.preg_quote($use, '/').'.*sphinx-build/s', $plan->buildScript());
+
+        // Nothing to install is still no container at all.
+        $this->assertNull($this->plan("version: 2\ntoolchain: sphinx\n", ['conf.py'])->environmentScript());
+
+        // An author who makes the environment replaces DocUp's, and it is still used.
+        $own = (string) $this->plan(<<<'YAML'
+            version: 2
+            toolchain: sphinx
+            build:
+              jobs:
+                create_environment:
+                  - uv venv "$READTHEDOCS_VIRTUALENV_PATH"
+                install:
+                  - uv pip install -r r.txt
+            YAML, ['conf.py'])->environmentScript();
+        $this->assertStringNotContainsString($create, $own);
+        $this->assertStringContainsString($use, $own);
+
+        // A generator that is not a Python package has no use for one.
+        $node = $this->plan("version: 2\ntoolchain: vitepress\n", ['.vitepress/config.mjs']);
+        $this->assertStringNotContainsString('DOCUP_VIRTUALENV_PATH', $node->environmentScript().$node->buildScript());
+    }
+
+    /**
      * An install entry naming neither a requirements file nor a path becomes
      * no command, and the entries after it still install. The schema refuses
      * such an entry before a plan exists; the plan does not depend on that,

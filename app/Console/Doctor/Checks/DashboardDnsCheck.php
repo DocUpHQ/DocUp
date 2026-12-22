@@ -9,6 +9,7 @@ namespace App\Console\Doctor\Checks;
 
 use App\Console\Doctor\DoctorCheck;
 use App\Console\Doctor\DoctorReport;
+use App\Console\Doctor\NamesOnThisNetwork;
 use App\Domains\AgreeingResolvers;
 use App\Domains\Outcome;
 
@@ -22,7 +23,8 @@ use App\Domains\Outcome;
  * sign in (RM-37).
  *
  * The outcomes are read as {@see DnsWildcardCheck} reads them, for the reason
- * it gives: only an answer with no address is proof of a missing record. A
+ * it gives: only an answer with no address, from this network's own resolver
+ * as well (RM-391), is proof of a missing record. A
  * resolver that did not answer, or two that disagree, are not facts about this
  * installation, and a failure for them would be red for somebody else's
  * outage.
@@ -98,6 +100,10 @@ final class DashboardDnsCheck implements DoctorCheck
                 'SPEC 8.10.6',
             );
 
+            return;
+        }
+
+        if (app(NamesOnThisNetwork::class)->report($report, self::LABEL, $host, $host)) {
             return;
         }
 

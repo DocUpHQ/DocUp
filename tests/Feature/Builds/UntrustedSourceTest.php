@@ -270,7 +270,7 @@ final class UntrustedSourceTest extends TestCase
      * file-existence oracle"; a build is not a cache entry — it is bytes
      * somebody will be served.
      *
-     * Asserted on the query `reusableBuildFor()` runs rather than through
+     * Asserted on the query `BuildIdentity::reusable()` runs rather than through
      * the pipeline, because reaching that method needs a resolved plan and
      * therefore a clone. What is under test is whether one key can select
      * the other's row, and that is exactly what this query answers.
@@ -345,12 +345,12 @@ final class UntrustedSourceTest extends TestCase
      */
     public function test_the_content_key_takes_its_trust_level_from_the_predicate(): void
     {
-        $source = file_get_contents(base_path('app/Builds/BuildPipeline.php'));
+        $source = file_get_contents(base_path('app/Builds/BuildIdentity.php'));
 
         self::assertIsString($source);
 
         self::assertStringContainsString(
-            '$untrusted = $request->untrustedSource();',
+            '$untrusted = $this->request->untrustedSource();',
             $source,
             'the content key must read §8.5.10\'s one predicate',
         );
@@ -362,7 +362,7 @@ final class UntrustedSourceTest extends TestCase
         );
 
         self::assertStringContainsString(
-            'ComposedContentKey::compute($version->organisation_id, $plan, $untrusted)',
+            'ComposedContentKey::compute($this->version->organisation_id, $this->plan, $untrusted)',
             $source,
             '...and to the single-pass key, which has the same exposure',
         );

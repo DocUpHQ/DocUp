@@ -88,6 +88,7 @@ while (microtime(true) < $deadline && ! is_file($stop)) {
         'export' => $spec->exportPath !== null,
         'environment' => array_keys($spec->environment),
         'edit_url' => $spec->environment['DOCUP_EDIT_URL_TEMPLATE'] ?? null,
+        'base_path' => $spec->environment['DOCUP_BASE_PATH'] ?? null,
     ], JSON_THROW_ON_ERROR)."\n", FILE_APPEND);
 
     $result = [

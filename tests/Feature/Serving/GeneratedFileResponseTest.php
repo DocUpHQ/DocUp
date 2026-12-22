@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
@@ -184,34 +185,72 @@ final class GeneratedFileResponseTest extends TestCase
     }
 
     /**
-     * 🛑 §9.3.2: a members-only project's files are never publicly cacheable,
-     * though they are served: DocUp's copy is already filtered to what an
-     * anonymous reader may read, so there is nothing in it to refuse.
+     * 🛑 §8.12.21, RM-390: a mount with nothing public on it has none of the
+     * four files, whichever half of it is private, and `robots.txt` is one of
+     * them. `ExistenceOracleTest` holds that the answer is an unknown host's.
      */
-    public function test_a_private_projects_copy_is_never_publicly_cacheable(): void
+    #[DataProvider('mountsWithNothingPublic')]
+    public function test_a_mount_with_nothing_public_has_no_files(AccessLevel $project, AccessLevel $version): void
     {
-        $this->project->forceFill(['visibility' => AccessLevel::Members->value])->save();
-        $this->version->forceFill(['visibility' => AccessLevel::Members->value])->save();
+        $this->project->forceFill(['visibility' => $project->value])->save();
+        $this->version->forceFill(['visibility' => $version->value])->save();
 
+        [$host, $mountId] = $this->mount();
+        $this->publish(['llms.txt']);
+
+        $this->assertNotNull($this->stored($mountId, 'llms.txt'), 'the file is written, so its absence below is a decision');
+
+        foreach (GeneratedStore::FILES as $file) {
+            $response = $this->fetch('https://'.$host.'/'.$file);
+
+            $response->assertNotFound();
+            $this->assertStringStartsNotWith('generated.', $this->rule($response), $file);
+            $this->assertStringNotContainsString((string) $this->project->name, (string) $response->getContent(), $file);
+            $this->assertNeverPubliclyCacheable($response, $file);
+        }
+    }
+
+    /** @return iterable<string, array{AccessLevel, AccessLevel}> the project's visibility, and its version's */
+    public static function mountsWithNothingPublic(): iterable
+    {
+        yield 'both private' => [AccessLevel::Members, AccessLevel::Members];
+        yield 'a private project with a public version' => [AccessLevel::Members, AccessLevel::Public];
+        yield 'a public project with a private version' => [AccessLevel::Public, AccessLevel::Members];
+        yield 'a new version nobody has opened yet' => [AccessLevel::Public, AccessLevel::Restricted];
+    }
+
+    /**
+     * And one public version is enough, whatever the others are: the files are
+     * filtered to it, so the private version's address is in none of them.
+     */
+    public function test_a_project_with_one_public_version_keeps_its_files(): void
+    {
         [$host] = $this->mount();
         $this->publish();
+
+        $private = $this->version->replicate(['id', 'published_manifest_id', 'published']);
+        $private->forceFill(['slug' => 'secret', 'visibility' => AccessLevel::Members->value])->save();
+        $published = $this->version;
+        $this->version = $private;
+        $this->publish();
+        $this->version = $published;
 
         foreach (GeneratedStore::FILES as $file) {
             $response = $this->fetch('https://'.$host.'/'.$file);
 
             $response->assertOk();
-            $this->assertStringStartsWith('generated.', $this->rule($response), $file);
-            $this->assertNeverPubliclyCacheable($response, $file);
+            $this->assertStringNotContainsString('secret', (string) $response->getContent(), $file);
         }
     }
 
     /**
-     * A mount nothing has been generated for yet, with nothing since changed
-     * about who may read: `robots.txt` is computed from the mount, because a
-     * 404 there means "crawl everything", and the other three are absent.
+     * A domain added since the last publish, so nothing has been generated for
+     * its mount yet: `robots.txt` is computed from the mount, because a 404
+     * there means "crawl everything", and the other three are absent.
      */
     public function test_a_mount_with_nothing_written_answers_a_default_robots_and_three_absences(): void
     {
+        $this->publish();
         [$host, $mountId] = $this->mount();
 
         // The epochs agree, as they do for a project whose access nothing has moved.

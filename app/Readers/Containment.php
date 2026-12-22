@@ -13,6 +13,8 @@ use App\Metrics\SwallowedErrors;
 use App\Metrics\SwallowSite;
 use App\Serving\ManifestReader;
 use App\Serving\RoutingSnapshotLoader;
+use App\Serving\VersionUrl;
+use App\Versions\VersioningScheme;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -72,8 +74,17 @@ final readonly class Containment
     /** §8.7.21's composition document, which names every component a host serves. */
     private const string COMPOSITION = '/_/composition';
 
-    /** §8.24.16's Markdown of the probed page: a language and a version, §8.6.12's and §8.6.6's classes. */
-    private const string MARKDOWN_PROBE = '#^/_/md/[a-z]{2,3}(-[a-z0-9]{2,8})?/[a-z0-9][a-z0-9._-]{0,79}/$#';
+    /**
+     * §8.24.16's Markdown of the probed page: the segments §7.3's path is
+     * built from, of which there may be none (`single_version` at a root).
+     */
+    private const string MARKDOWN_PROBE = '#^/_/md/([a-z0-9][a-z0-9._-]{0,99}/){0,8}$#';
+
+    /** §8.24.17's TDMRep file, which answers for every project on its host. */
+    private const string TDMREP = '/.well-known/tdmrep.json';
+
+    /** §8.11.6's four files, at the root of the mount being probed. */
+    private const array GENERATED = ['/robots.txt', '/sitemap.xml', '/llms.txt', '/llms-full.txt'];
 
     /**
      * @param  OrganisationContext  $context  the probe picks its asset from every
@@ -128,6 +139,21 @@ final readonly class Containment
                     ->orWhere('project_versions.visibility', '!=', 'public');
             })
             ->where('domain_mounts.path_prefix', '')
+            /*
+             * 🛑 Only a version that has an address (§8.6.9, RM-407). Under
+             * `single_version` that is the default one; a probe for another
+             * would be a probe of the default, which may be public.
+             */
+            ->where(function ($query): void {
+                $single = VersioningScheme::SingleVersion->value;
+
+                $query->where('domain_mounts.versioning_scheme_override', '!=', $single)
+                    ->orWhere(static function ($query) use ($single): void {
+                        $query->whereNull('domain_mounts.versioning_scheme_override')
+                            ->where('projects.versioning_scheme', '!=', $single);
+                    })
+                    ->orWhereColumn('projects.default_version_id', 'project_versions.id');
+            })
             ->orderBy('projects.created_at')
             ->first([
                 'domains.id as domain_id',
@@ -135,6 +161,9 @@ final readonly class Containment
                 'domains.kind',
                 'domains.state',
                 'domains.verified_at',
+                'domain_mounts.versioning_scheme_override',
+                'projects.versioning_scheme',
+                'projects.url_prefix',
                 'project_versions.slug as version_slug',
                 'project_versions.language',
                 'project_versions.published_manifest_id',
@@ -182,14 +211,33 @@ final readonly class Containment
             : [];
 
         /*
+         * 🛑 The address the resolver serves it at, by the scheme in force
+         * (RM-407). Written as `/{lang}/{version}/` for every project, this
+         * named a page that `/{version}/` and `/` projects never serve, and
+         * the self-test passed there whatever the edge did.
+         */
+        $path = VersionUrl::path(
+            pathPrefix: '',
+            urlPrefix: is_string($row->url_prefix) ? $row->url_prefix : '',
+            scheme: VersioningScheme::of(match (true) {
+                is_string($row->versioning_scheme_override) => $row->versioning_scheme_override,
+                is_string($row->versioning_scheme) => $row->versioning_scheme,
+                default => null,
+            })->value,
+            language: $language,
+            slug: $slug,
+        );
+
+        /*
          * 🛑 §8.24.16: "§8.12.22's containment self-test MUST also fetch a
          * known-private page's `/_/md/` with no credentials and fail on any
          * 200." The same page, through the Markdown surface, which is
-         * "authorised exactly as the page". Checked against the route's own
-         * character classes before it is printed, for the reason
+         * "authorised exactly as the page", so at the page's own address: under
+         * another scheme `/_/md/{lang}/{version}/` is a 404 to everybody.
+         * Checked against the path's character classes before it is printed, for the reason
          * {@see self::derivedProbes()} gives.
          */
-        $markdown = MarkdownAddress::for('/'.$language.'/'.$slug.'/');
+        $markdown = MarkdownAddress::for($path);
 
         if (preg_match(self::MARKDOWN_PROBE, $markdown) === 1) {
             $probes[] = $markdown;
@@ -197,11 +245,25 @@ final readonly class Containment
 
         if ($row->project_visibility !== 'public' && is_string($row->domain_id) && $this->aloneOnItsHost($row->domain_id)) {
             $probes[] = self::COMPOSITION;
+            // RM-401: one file for the whole host, so it is this project's
+            // disclosure on the same condition as the composition.
+            $probes[] = self::TDMREP;
+        }
+
+        /*
+         * 🛑 The generated files, when the whole project is private (RM-390).
+         * Nothing on its mount is public then, so they have to be absent: a
+         * 200 from any of them names the project, or says that one is here. A
+         * public project with one private version is right to serve them, so
+         * they are left out of its plan.
+         */
+        if ($row->project_visibility !== 'public') {
+            $probes = [...$probes, ...self::GENERATED];
         }
 
         return [
             'host' => $row->host,
-            'path' => '/'.$language.'/'.$slug.'/',
+            'path' => $path,
             'probes' => $probes,
         ];
     }
@@ -241,16 +303,9 @@ final readonly class Containment
      * - `/_/x/{component}/objects.inv`, when a component has an inventory;
      * - `/_/provenance/{build}` for the primary mount's build (S1-12).
      *
-     * {@see self::plan()} adds `/_/composition` where a 200 from it would be a
-     * leak, which depends on the host rather than on the manifest.
-     *
-     * 🛑 **The generated files at the mount root are not probed, on purpose.**
-     * `/sitemap.xml`, `/llms.txt` and `/llms-full.txt` answer a private project
-     * with a 200, because DocUp's own copy is filtered to the anonymous view and
-     * is correct to serve. "Fails on any 200" cannot be their test. The leak
-     * L-10 found was the build's own copy, served in place of DocUp's, and
-     * `GeneratedFileController` now asks the decision function before it
-     * hands one off; the serving tests prove that.
+     * {@see self::plan()} adds `/_/composition` and the generated files at the
+     * mount root where a 200 from them would be a leak, which depends on the
+     * project and its host rather than on the manifest.
      *
      * Every value is checked against the router's own pattern before it is
      * printed. The script word-splits the plan, and a value it did not expect

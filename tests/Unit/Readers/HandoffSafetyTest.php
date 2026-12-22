@@ -434,19 +434,6 @@ final class HandoffSafetyTest extends TestCase
             HandoffRejection::cases(),
         );
 
-        /*
-         * The resolver outcomes the generated-file route writes to its resolver
-         * header, read from the controller's source because a unit test has no
-         * application to ask. Literal on purpose: an outcome the controller no
-         * longer emits is a case that no longer names anything real.
-         */
-        preg_match_all(
-            "/'(generated\\.[a-z_]+)'/",
-            (string) file_get_contents(dirname(__DIR__, 3).'/app/Http/Controllers/Serving/GeneratedFileController.php'),
-            $emitted,
-        );
-        $outcomes = $emitted[1];
-
         $unknown = [];
         $named = 0;
 
@@ -459,20 +446,16 @@ final class HandoffSafetyTest extends TestCase
             $expect = (string) ($case['expect'] ?? '');
 
             /*
-             * Five expectation shapes, each legitimate: a {@see HandoffRejection}
+             * Four expectation shapes, each legitimate: a {@see HandoffRejection}
              * value, an HTTP status (§8.12.23's rule is about a response), a
              * normalised return path (`reader-003`, whose whole point is what
-             * the value becomes rather than that it is refused), a
-             * generated-file resolver outcome (`reader-011`, whose whole
-             * point is which copy is served, not that anything is refused),
-             * and a row of §12.4 that the response
-             * must expire (`reader-013`, whose whole point is what a sign-out
-             * leaves behind).
+             * the value becomes rather than that it is refused), and a row of
+             * §12.4 that the response must expire (`reader-013`, whose whole
+             * point is what a sign-out leaves behind).
              */
             if (
                 ctype_digit($expect)
                 || str_starts_with($expect, '/')
-                || in_array($expect, $outcomes, true)
                 || in_array($expect, CookieTable::DOCUMENTATION_ORIGIN, true)
             ) {
                 continue;

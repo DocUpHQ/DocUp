@@ -20,6 +20,7 @@ use App\Models\Build;
 use App\Models\Component;
 use App\Readers\ReaderResolver;
 use App\Serving\ManifestReader;
+use App\Serving\PublicExistence;
 use App\Serving\RoutingSnapshot;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
@@ -155,7 +156,7 @@ final class ProvenanceController
 
             $decision = $this->decide($mount, $version, '', $reader->context);
 
-            return $decision->allowed ? $this->notFound() : $this->refused($decision);
+            return $decision->allowed ? $this->notFound() : $this->refused($decision, $mount, $version);
         }
 
         /*
@@ -176,7 +177,7 @@ final class ProvenanceController
             );
 
             if (! $decision->allowed) {
-                return $this->refused($decision);
+                return $this->refused($decision, $servingMount, $version);
             }
         }
 
@@ -279,8 +280,19 @@ final class ProvenanceController
      * The body is empty, which is §8.12.24's rule for every refusal that is
      * not a plain 404.
      */
-    private function refused(AccessDecision $decision): Response
+    private function refused(AccessDecision $decision, SnapshotMount $mount, SnapshotVersion $version): Response
     {
+        /*
+         * 🛑 A refusal of something whose existence is private is this
+         * endpoint's own absence, byte for byte (§8.12.23, RM-390), as
+         * `/_/composition`'s is (RM-260). An unknown host gets that absence, so
+         * a refusal that named its reason would tell an anonymous caller which
+         * private projects exist.
+         */
+        if ($decision->status === 404 && ! PublicExistence::of($mount, $version)) {
+            return $this->notFound();
+        }
+
         return response('', $decision->status, [
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
@@ -289,8 +301,12 @@ final class ProvenanceController
         ]);
     }
 
+    /** Private, like the refusal it stands in for (§9.3.2). */
     private function notFound(): JsonResponse
     {
-        return response()->json(['error' => 'not_found'], 404);
+        return response()->json(['error' => 'not_found'], 404, [
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 }

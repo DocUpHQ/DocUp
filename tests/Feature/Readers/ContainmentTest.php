@@ -24,7 +24,9 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
 use Tests\Support\SeedsKnowledge;
 use Tests\TestCase;
@@ -203,6 +205,58 @@ final class ContainmentTest extends TestCase
     }
 
     /**
+     * 🛑 RM-407: the address the resolver serves, whatever the project's scheme.
+     * Under the other two schemes nothing is ever served at `/fr/v1/`, so a
+     * probe of it passed whatever the edge did.
+     */
+    #[DataProvider('schemes')]
+    public function test_the_plan_names_an_address_that_is_served(string $scheme, ?string $override, string $expected): void
+    {
+        DB::table('projects')->where('id', $this->version->project_id)->update(['versioning_scheme' => $scheme]);
+        DB::table('domain_mounts')->where('domain_id', $this->domainId)->update(['versioning_scheme_override' => $override]);
+
+        $plan = app(Containment::class)->plan();
+
+        $this->assertSame($expected, $plan['path'] ?? null);
+        // §8.24.16: the page's Markdown at the same address, for the same reason.
+        $this->assertContains('/_/md'.$expected, $plan['probes']);
+        $this->seedKnowledge($this->version, 'index.html', '# Probed');
+
+        // And served: opened to the public, the same address is a page.
+        DB::table('project_versions')->where('id', $this->version->id)->update(['visibility' => 'public', 'published' => true]);
+        DB::table('projects')->where('id', $this->version->project_id)->increment('routing_epoch');
+        DB::table('projects')->where('id', $this->version->project_id)->increment('authz_epoch');
+
+        // Through the kernel: the test client drops a path's last slash.
+        $answer = $this->app->handle(Request::create('http://'.$this->host.$expected));
+        $this->assertSame((int) AbuseCorpus::expect('cache_deception-006'), $answer->getStatusCode());
+        $this->assertSame('# Probed', $this->getExactly('https://'.$this->host.'/_/md'.$expected)->getContent());
+    }
+
+    /** @return iterable<string, array{string, string|null, string}> */
+    public static function schemes(): iterable
+    {
+        yield 'language, then version' => ['lang_and_version', null, '/fr/v1/'];
+        yield 'version alone' => ['multi_version', null, '/v1/'];
+        yield 'neither' => ['single_version', null, '/'];
+        yield 'the mount has its own scheme' => ['single_version', 'multi_version', '/v1/'];
+        yield 'and the project another' => ['lang_and_version', 'single_version', '/'];
+    }
+
+    /**
+     * RM-407: with no version in its address, a project serves its default one
+     * only. A private version beside a public default has no address to probe,
+     * and `/` answering 200 would be the default's own page.
+     */
+    public function test_a_private_version_with_no_address_is_not_probed(): void
+    {
+        DB::table('projects')->where('id', $this->version->project_id)
+            ->update(['versioning_scheme' => 'single_version', 'default_version_id' => null]);
+
+        $this->assertNotSame($this->host, app(Containment::class)->plan()['host'] ?? null);
+    }
+
+    /**
      * RM-335, seen on zeus: a public project whose private version is NOT
      * the default. `/_/x/` has no version in its URL and answers from the
      * default, so its 200 there is the public map and no leak; the plan
@@ -226,7 +280,8 @@ final class ContainmentTest extends TestCase
     /**
      * 🛑 RM-254: a private project alone on its host has its composition
      * probed too, because an anonymous reader may read nothing there and a
-     * 200 would be a leak. The endpoint refuses, so the probe would pass.
+     * 200 would be a leak, and so are its generated files (RM-390). Each
+     * refuses, so the probe would pass.
      */
     public function test_a_private_project_alone_on_its_host_has_its_composition_probed(): void
     {
@@ -235,8 +290,33 @@ final class ContainmentTest extends TestCase
         $plan = app(Containment::class)->plan();
 
         $this->assertNotNull($plan);
-        $this->assertSame([...app(Containment::class)->derivedProbes($this->manifestId()), '/_/md/fr/v1/', '/_/composition'], $plan['probes']);
-        $this->assertNotSame(200, $this->get('http://'.$this->host.'/_/composition')->getStatusCode());
+        $this->assertSame([
+            ...app(Containment::class)->derivedProbes($this->manifestId()),
+            '/_/md/fr/v1/',
+            '/_/composition',
+            '/.well-known/tdmrep.json',
+            '/robots.txt',
+            '/sitemap.xml',
+            '/llms.txt',
+            '/llms-full.txt',
+        ], $plan['probes']);
+
+        foreach (array_slice($plan['probes'], -6) as $path) {
+            $this->assertNotSame(200, $this->get('http://'.$this->host.$path)->getStatusCode(), $path);
+        }
+    }
+
+    /**
+     * RM-390: a public project's generated files are right to answer, so a
+     * private version inside one does not put them in the plan, where a
+     * correct 200 would fail the self-test.
+     */
+    public function test_a_private_version_in_a_public_project_does_not_probe_the_generated_files(): void
+    {
+        $this->assertSame([], array_filter(
+            app(Containment::class)->plan()['probes'] ?? [],
+            static fn (string $path): bool => str_ends_with($path, '.txt') || in_array($path, ['/sitemap.xml', '/.well-known/tdmrep.json'], true),
+        ));
     }
 
     /**

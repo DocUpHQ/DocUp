@@ -21,6 +21,7 @@ use App\Search\AuthorisedScope;
 use App\Search\QueryParser;
 use App\Search\ScopeRequest;
 use App\Search\SearchContract;
+use App\Search\SearchOutcome;
 use App\Search\SearchQuery;
 use App\Search\SearchReach;
 use App\Search\SearchState;
@@ -85,6 +86,11 @@ use Symfony\Component\HttpFoundation\Response;
  * look like the ordinary one. A 404 here would say "this project exists and you
  * may not search it", which is more than the document itself admits.
  *
+ * 🛑 So an address that serves nothing answers the same empty list (RM-390).
+ * It used to answer 404, and beside a private project's 200 that was the
+ * disclosure the paragraph above rules out: the two told an anonymous caller
+ * which private projects exist.
+ *
  * ## The two things this class does that `SearchQuery` cannot
  *
  * 1. **Resolve.** §8.9.4 permits the project to come from the request's own host
@@ -133,24 +139,25 @@ final readonly class SearchController
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());
 
-        if (! $snapshot->servable || $snapshot->domainId === null || $snapshot->mounts === []) {
-            return $this->refuse(404);
-        }
-
         $path = $this->pathFrom($request);
 
+        // About the request's syntax, so decided before anything that exists is consulted (§8.9.6).
         if ($path === null) {
-            return $this->refuse(400, 'search.path_not_canonical');
+            return $this->refuseThePath();
+        }
+
+        $query = $this->queryFrom($request);
+
+        if (! $snapshot->servable || $snapshot->domainId === null || $snapshot->mounts === []) {
+            return $this->respond($query, []);
         }
 
         $route = $this->resolver->resolveRoute($snapshot, $path);
         $mount = $route->mount ?? $snapshot->matchFor($path)?->mount;
 
         if (! $mount instanceof SnapshotMount) {
-            return $this->refuse(404);
+            return $this->respond($query, []);
         }
-
-        $query = $this->queryFrom($request);
 
         $reader = $this->readers->establish(
             $request,
@@ -236,23 +243,7 @@ final readonly class SearchController
             }
         }
 
-        return $this->respond([
-            /*
-             * 🛑 Echoed back, and {@see \App\Search\ParsedQuery::$raw} says it
-             * is kept "for §8.16.10's round-trip assertion and for nothing
-             * else". There is a second, operational reason to send it: a
-             * search-as-you-type client has several requests in flight at once
-             * and they do not come back in order, so a response that does not
-             * say which query it answers can only be applied by guessing. The
-             * runtime drops any response whose `query` is not the current one.
-             *
-             * It is safe because of how it is encoded, not because of what it
-             * contains — see {@see self::respond()}.
-             */
-            'query' => $query,
-            'version' => SearchContract::VERSION,
-            ...$outcome->toPayload(),
-        ]);
+        return $this->respond($query, $outcome->toPayload()['results']);
     }
 
     /**
@@ -345,12 +336,29 @@ final readonly class SearchController
      * for a cacheability decision and a controller writing its own is a second
      * place that has to stay right forever.
      *
-     * @param  array<string, mixed>  $body
+     * @param  string  $query  what the reader typed, bounded by {@see self::queryFrom()}
+     * @param  list<array<string, mixed>>  $results  as {@see SearchOutcome::toPayload()} shapes them
      */
-    private function respond(array $body): Response
+    private function respond(string $query, array $results): Response
     {
         return new JsonResponse(
-            $body,
+            [
+                /*
+                 * 🛑 Echoed back, and {@see \App\Search\ParsedQuery::$raw} says it
+                 * is kept "for §8.16.10's round-trip assertion and for nothing
+                 * else". There is a second, operational reason to send it: a
+                 * search-as-you-type client has several requests in flight at once
+                 * and they do not come back in order, so a response that does not
+                 * say which query it answers can only be applied by guessing. The
+                 * runtime drops any response whose `query` is not the current one.
+                 *
+                 * It is safe because of how it is encoded, not because of what it
+                 * contains: the note above.
+                 */
+                'query' => $query,
+                'version' => SearchContract::VERSION,
+                'results' => $results,
+            ],
             200,
             [
                 ...CachePolicy::forSearch()->headers(),
@@ -362,18 +370,17 @@ final readonly class SearchController
     }
 
     /**
-     * A refusal, with no body.
+     * The one refusal: a `path` parameter that is not a path, with no body.
      *
-     * 🛑 Not a denial of the *search* — see the class note on why an
-     * unauthorised reader gets an empty 200. This is for a host that serves
-     * nothing and a path that is not a path, neither of which is about a reader.
+     * 🛑 Not a denial of the *search*, and said of nothing that exists. See
+     * the class note on why every other request is answered with a list.
      */
-    private function refuse(int $status, string $notice = 'search.not_found'): Response
+    private function refuseThePath(): Response
     {
-        return new Response('', $status, [
+        return new Response('', 400, [
             ...CachePolicy::forSearch()->headers(),
             'X-Content-Type-Options' => 'nosniff',
-            DocumentController::NOTICE_HEADER => $notice,
+            DocumentController::NOTICE_HEADER => 'search.path_not_canonical',
         ]);
     }
 }

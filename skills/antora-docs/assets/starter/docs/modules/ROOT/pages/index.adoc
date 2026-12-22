@@ -1,0 +1,14 @@
+= Ferry user guide
+:description: Ferry keeps two folders the same, on one computer or on two.
+
+Ferry copies changes between two folders until they match, on one computer or on two. This guide is for people who use Ferry from the command line.
+
+== Start here
+
+* *New to Ferry?* xref:get-started.adoc[Get started]: install Ferry and sync your first folder, in about five minutes.
+* *Lost a file?* xref:restore-a-file.adoc[Restore a file from a snapshot]: get back a file that a sync deleted or replaced.
+* *Something not working?* xref:troubleshoot.adoc[Troubleshoot syncing]: find the message you see, and fix it.
+
+== Look something up
+
+* xref:ferry-sync.adoc[ferry sync]: every argument, option and exit code.

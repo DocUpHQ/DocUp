@@ -97,6 +97,12 @@ exclude_docs: |
   */mkdocs.yml
   */.docup.yaml
 
+# Code inside a numbered step needs `superfences`: Python-Markdown's own code
+# blocks work only at the left margin. Pygments is off because the theme
+# colours code in the browser, from the language each block names.
 markdown_extensions:
   - admonition
   - tables
+  - pymdownx.highlight:
+      use_pygments: false
+  - pymdownx.superfences

@@ -9,6 +9,7 @@ namespace App\Console\Commands;
 
 use App\Artifacts\ArtifactReaper;
 use App\Artifacts\GarbageCollector;
+use App\Artifacts\LiveBuilds;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
@@ -191,10 +192,16 @@ final class PurgeCommand extends Command
              * as not purging at all except that it is invisible.
              */
             if ($class === ProjectVersion::class) {
+                // 🛑 Not the ones another project still serves (§8.7.9).
+                /** @var list<string> $leaving */
+                $leaving = $doomed->modelKeys();
+                $live = LiveBuilds::ids(exceptVersions: $leaving);
+
                 $reaper->discardAll(
                     Build::query()
-                        ->whereIn('project_version_id', $doomed->modelKeys())
-                        ->cursor(),
+                        ->whereIn('project_version_id', $leaving)
+                        ->cursor()
+                        ->reject(static fn (Build $build): bool => isset($live[$build->id])),
                 );
             }
 

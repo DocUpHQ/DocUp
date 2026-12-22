@@ -1,0 +1,123 @@
+<!-- SPDX-FileCopyrightText: 2026 The DocUp contributors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+
+# Operate DocUp (for AI agents)
+
+Look after a running installation. Every command runs in `/srv/docup` on the server, as a user in the `docker` group.
+
+DocUp has no program on the host. Its commands are `docker compose exec -T app php artisan docup:<name>`. Add `--help` to see a command's options, and `--json` for output to parse. `docup:doctor --json` is the health check: it exits `0` when nothing failed.
+
+🛑 Ask the person before you restore, upgrade, delete anything or turn on building.
+
+## Look at it
+
+```bash
+cd /srv/docup
+docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}}'
+docker compose logs app --since 10m --tail 50
+```
+
+`app`, `db`, `cache`, `worker` and `scheduler` run all the time. `containment` is a check that runs once and exits with `0`.
+
+## Change a setting
+
+Edit `.env`, then run `docker compose up -d`. 🛑 `docker compose restart` keeps the old settings, because Compose reads `.env` only when it creates a container.
+
+`docs/operator/docs/configuration.md`, in the checkout, lists every setting. Put a value that contains `$`, `#` or a space in single quotes.
+
+## Turn on mail
+
+Until this is done, invitations and warnings are written to the log and nobody receives them. Ask for the SMTP server, port, username and sender address, and set them:
+
+```sh
+MAIL_MAILER=smtp
+MAIL_HOST=smtp.example.com
+MAIL_PORT=587
+MAIL_USERNAME=docup@example.com
+MAIL_FROM_ADDRESS="docup@example.com"
+```
+
+🛑 The person types `MAIL_PASSWORD` into `.env` on the server themselves. Then run `docker compose up -d`, and `docup:doctor`: its **Mail delivery** check sends a test message.
+
+## Invite people
+
+```bash
+cd /srv/docup
+docker compose exec -T app php artisan docup:users:invite ada@example.com acme org_member --as=grace@example.com </dev/null
+```
+
+It prints a link that lets its holder join, for 14 days. Without mail, the person passes it on themselves. The roles are `org_admin`, `org_member` and `org_auditor`, and with `--project=acme/handbook`, `project_admin`, `project_maintainer`, `project_writer` and `project_reader`.
+
+To let somebody only read a private project, make them its `project_reader`, and send them [the link that signs them in](publish.md#4-check-it).
+
+## Back up
+
+A backup holds the documentation and the database. It does not hold `APP_KEY` or `DOCUP_AUDIT_KEY`, and it cannot be restored without `APP_KEY`, so the person keeps both keys somewhere else.
+
+```bash
+cd /srv/docup
+docker compose exec -T app php artisan docup:backup </dev/null
+```
+
+It goes into the `backups` volume, in a directory named after the time. That volume is on the same disk as the database, so also copy it off the server. This lists the backups, then copies the newest to `./docup-backup`:
+
+```bash
+cd /srv/docup
+docker compose exec -T app ls /var/lib/docup/backups </dev/null
+docker compose cp "app:/var/lib/docup/backups/$(docker compose exec -T app ls /var/lib/docup/backups </dev/null | tail -1)" ~/docup-backup
+```
+
+To back up every night, offer this line for `crontab -e`:
+
+```text
+15 2 * * *  cd /srv/docup && docker compose exec -T app php artisan docup:backup
+```
+
+DocUp never deletes an old backup. Agree with the person how many to keep.
+
+To restore one, read `docs/operator/docs/backup.md` in the checkout first. `docup:restore` only checks the backup until you add `--confirm`, and then it replaces everything.
+
+## Upgrade
+
+Any `1.x` to `1.y`, at most two minor versions apart. There is no way back but a restore, so back up first. Set `RELEASE` to the new release's tag:
+
+```sh
+cd /srv/docup
+docker compose exec -T app php artisan docup:backup </dev/null
+git fetch --quiet --tags && git checkout --quiet "$RELEASE"
+docker compose up -d --quiet-pull --wait --wait-timeout 600 app
+docker compose exec -T app php artisan docup:upgrade </dev/null
+```
+
+The last command changes nothing. It says what the upgrade would do, and refuses if it is not safe. Show the person what it says. If they agree:
+
+```sh
+cd /srv/docup
+DB_USERNAME=root DB_PASSWORD="$(docker compose exec -T db printenv MYSQL_ROOT_PASSWORD </dev/null)" docker compose exec -T -e DB_USERNAME -e DB_PASSWORD app php artisan docup:upgrade --confirm </dev/null
+docker compose up -d
+docker compose exec -T app php artisan docup:doctor </dev/null
+```
+
+It runs as the database's owner, because DocUp's own account cannot change a table. The dashboard is down while it runs, and the documentation stays up.
+
+## Build from repositories
+
+Off by default. 🛑 **Turning it on gives DocUp control of the host.** Each build runs code from the repositories in a container of its own, and the service that starts those containers holds Docker's socket, which is as good as `root`. Give DocUp a machine with nothing else on it. If the person cannot, build in their CI and [upload the result](publish.md#publish-from-ci) instead.
+
+With their clear agreement:
+
+```sh
+cd /srv/docup
+echo 'COMPOSE_FILE=compose.yaml:compose.builds.yaml' >> .env
+docker compose -f compose.images.yaml create
+docker compose up -d
+docker compose exec -T app php artisan docup:doctor </dev/null
+```
+
+Then the repository needs a `.docup.yaml`, which the documentation skills cover, and the person connects it in the dashboard under **Repositories**.
+
+## Stop it
+
+`docker compose stop` stops DocUp and keeps everything. `docker compose down` also removes the containers, and still keeps the data.
+
+🛑 `docker compose down -v` deletes every document, account and backup in the installation, and cannot be undone. Run it only when the person has asked for exactly that, and confirm it with them first.

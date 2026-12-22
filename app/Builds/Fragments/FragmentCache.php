@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Builds\Fragments;
 
+use App\Artifacts\ArtifactReaper;
 use App\Models\Build;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
@@ -76,7 +77,9 @@ final class FragmentCache
             return null;
         }
 
-        return $build;
+        // Nor one whose files have gone, with its version (§8.6.7) or to the
+        // collector (§8.8.9). A hit on it fails the build that asked.
+        return app(ArtifactReaper::class)->holdsAnything($build) ? $build : null;
     }
 
     /**

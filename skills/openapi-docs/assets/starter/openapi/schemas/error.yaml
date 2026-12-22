@@ -1,0 +1,11 @@
+type: object
+title: Error
+description: Why the server refused a request.
+required: [error, message]
+properties:
+  error:
+    type: string
+    description: A code that does not change, for a program to check.
+  message:
+    type: string
+    description: The same thing in words, for a person. The wording can change.
