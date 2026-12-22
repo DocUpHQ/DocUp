@@ -8,7 +8,9 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Auth\AccessLevel;
+use App\Console\Perf\AgentScale;
 use App\Search\ScopeLevel;
+use App\Search\SearchRetention;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Invalidation;
 use App\Support\Uuid;
@@ -53,6 +55,7 @@ final class PerfSeedCommand extends Command
         {--versions-per-project=20 : 500 x 20 = §9.2\'s 10,000 versions}
         {--domains=2000 : How many custom domains (§9.2 measures at 2,000)}
         {--sections=500000 : Indexed search sections (§9.2 measures search at 500k)}
+        {--grants=100000 : Live agent connections (§9.2 measures the token check at 100,000)}
         {--fresh : Delete a previous seed of this command before seeding}';
 
     protected $description = 'Seed the measurement scale: 500 projects, 10,000 versions, 2,000 domains';
@@ -75,6 +78,15 @@ final class PerfSeedCommand extends Command
 
     /** How many rows go in one insert. Chosen to stay inside max_allowed_packet. */
     private const int CHUNK = 500;
+
+    /** Sections in one search build, but for the agents' ({@see self::searchOrder()}). */
+    private const int BUILD_SECTIONS = 2_000;
+
+    /** @param  AgentScale  $agents  the part of the seed that agents read */
+    public function __construct(private readonly AgentScale $agents)
+    {
+        parent::__construct();
+    }
 
     /** Seed §9.2's measurement scale: 500 projects, 10,000 versions, 2,000 domains. */
     public function handle(): int
@@ -106,8 +118,16 @@ final class PerfSeedCommand extends Command
         $projects = $this->seedProjects($organisations, $projectCount);
         $versions = $this->seedVersions($projects, $perProject);
         $this->seedDomains($projects, $domainCount);
-        $sections = $this->seedSections($versions, (int) $this->option('sections'));
+        $corpus = (int) $this->option('sections');
+        $sections = $this->seedSections(self::searchOrder($versions, $perProject, $corpus), $corpus);
         $this->publishVersions($versions);
+
+        $exposed = $this->agents->expose($organisations[0]);
+        $grants = max(0, (int) $this->option('grants'));
+        $this->agents->connect($organisations[0], self::MARKER, $grants);
+        $this->agents->publishPage();
+        $this->components->twoColumnDetail('projects agents may read', (string) $exposed);
+        $this->components->twoColumnDetail('agent connections', number_format($grants));
 
         $this->newLine();
         $this->components->info(sprintf(
@@ -410,6 +430,47 @@ final class PerfSeedCommand extends Command
     }
 
     /**
+     * The versions in the order they are given a search build.
+     *
+     * There are far fewer builds than versions, so the order decides what a
+     * search can reach. First every version of one project, which is the
+     * corpus §9.2's one-project search is timed over. Then three versions of
+     * each other public project in its organisation, the most §8.16.9 indexes,
+     * so an agent's search there covers 25 projects that all hold something
+     * (§8.24.5). Then the rest, as they come.
+     *
+     * Those agent projects are of §9.2's average size, 500,000 sections over
+     * 500 projects, and every other build holds {@see self::BUILD_SECTIONS}.
+     * With that many in each of the agents' builds too, 25 projects held a
+     * third of the whole corpus, which is not the scale §9.2 names.
+     *
+     * @param  list<array{project: array{id: string, organisation_id: string, slug: string}, version_id: string}>  $versions  by project, `$perProject` each
+     * @param  int  $sections  the corpus being seeded
+     * @return list<array{pair: array{project: array{id: string, organisation_id: string, slug: string}, version_id: string}, sections: int}>
+     */
+    private static function searchOrder(array $versions, int $perProject, int $sections): array
+    {
+        $first = [];
+        $agents = [];
+        $rest = [];
+        $average = max(1, intdiv($sections, max(1, intdiv(count($versions), $perProject)) * AgentScale::CHANNELS));
+
+        foreach ($versions as $i => $pair) {
+            $project = intdiv($i, $perProject);
+
+            // Every twentieth project is public and in the first organisation;
+            // every fourth version is public ({@see self::seedProjects()}).
+            match (true) {
+                $project === 0 => $first[] = ['pair' => $pair, 'sections' => self::BUILD_SECTIONS],
+                $project % 20 === 0 && $i % $perProject % 4 === 0 && $i % $perProject < 4 * AgentScale::CHANNELS => $agents[] = ['pair' => $pair, 'sections' => $average],
+                default => $rest[] = ['pair' => $pair, 'sections' => self::BUILD_SECTIONS],
+            };
+        }
+
+        return [...$first, ...$agents, ...$rest];
+    }
+
+    /**
      * Seed §9.2's search corpus: 500,000 indexed sections.
      *
      * 🛑 **The term distribution is the whole difficulty, and the first
@@ -438,7 +499,7 @@ final class PerfSeedCommand extends Command
      * reader's search is scoped to the builds they may read. A corpus under one
      * build id would make that filter free.
      *
-     * @param  list<array{project: array{id: string, organisation_id: string, slug: string}, version_id: string}>  $versions
+     * @param  list<array{pair: array{project: array{id: string, organisation_id: string, slug: string}, version_id: string}, sections: int}>  $versions  as {@see self::searchOrder()} orders them
      * @return int how many section rows were written
      */
     private function seedSections(array $versions, int $target): int
@@ -470,13 +531,19 @@ final class PerfSeedCommand extends Command
          * go through the real seam.
          */
         $builds = [];
+        $room = 0;
 
-        for ($b = 0, $n = max(1, intdiv($target, 2000)); $b < $n; $b++) {
-            $builds[] = [
-                'id' => Uuid::v7(),
-                'pair' => $versions[$b % count($versions)],
-            ];
+        foreach ($versions as $version) {
+            if ($room >= $target) {
+                break;
+            }
+
+            $builds[] = ['id' => Uuid::v7(), ...$version];
+            $room += $version['sections'];
         }
+
+        $filling = $builds;
+        $turn = 0;
 
         $projects = $this->seedMountScopes($builds);
 
@@ -515,7 +582,18 @@ final class PerfSeedCommand extends Command
              * one (error 3105), which is the schema refusing to let two
              * sources of truth exist for the same value.
              */
-            $build = $builds[$i % count($builds)];
+            $build = $filling[$turn];
+
+            // One section to each build in turn, so that a build's rows are
+            // spread through the table. A full build drops out; the last one
+            // takes what is left over.
+            if (--$filling[$turn]['sections'] <= 0 && count($filling) > 1) {
+                array_splice($filling, $turn, 1);
+            } else {
+                $turn++;
+            }
+
+            $turn = $turn >= count($filling) ? 0 : $turn;
             $sectionsByProject[$build['pair']['project']['id']] = ($sectionsByProject[$build['pair']['project']['id']] ?? 0) + 1;
 
             $rows[] = [
@@ -789,6 +867,8 @@ final class PerfSeedCommand extends Command
          * Children before parents: these tables carry real foreign keys and the
          * database is right to refuse the other order.
          */
+        $this->agents->remove(array_values($organisations), self::MARKER);
+
         // A version and its manifest reference each other, so the version
         // lets go of its manifest before either row is deleted.
         DB::table('project_versions')->whereIn('organisation_id', $organisations)->update(['published_manifest_id' => null]);
@@ -819,6 +899,14 @@ final class PerfSeedCommand extends Command
             ->where('path', 'like', '/page-%.html')
             ->where('extractor_version', 1)
             ->delete();
+
+        // InnoDB keeps each deleted section's id in the FULLTEXT index and
+        // checks it on every search until the table is rebuilt. Half a million
+        // of them made a 15 ms search take 490 ms (RM-410). The rebuild commits
+        // whatever transaction is open, so inside one, a test's, it waits.
+        if (DB::transactionLevel() === 0) {
+            app(SearchRetention::class)->optimize();
+        }
 
         $this->components->twoColumnDetail(
             'previous seed',

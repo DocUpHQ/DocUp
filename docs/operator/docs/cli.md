@@ -69,7 +69,7 @@ list of commands, so it cannot miss one.
 | `docup:audit:anchor` | Write daily signed anchors over the audit chains | yes |
 | `docup:audit:export` | Export the audit log as NDJSON | no — writes |
 | `docup:audit:verify` | Verify the audit hash chains and daily anchors | yes |
-| `docup:auth:create` | Create an authentication binding for a project, in draft | yes |
+| `docup:auth:create` | Create an authentication binding for a project, an organisation or the installation, in draft | yes |
 | `docup:auth:delete` | Delete an authentication binding nothing depends on | no — writes |
 | `docup:auth:list` | List every authentication binding, its state and its warnings | yes |
 | `docup:auth:probe` | Probe authentication bindings and record the verdict | yes |
@@ -102,7 +102,7 @@ list of commands, so it cannot miss one.
 | `docup:organisations:create` | Create an organisation and its first administrator | yes |
 | `docup:organisations:inheritance-approval` | Require a second approver for role-inheritance changes | no — writes |
 | `docup:partitions:maintain` | Keep the partition horizon ahead of now, retire the audit log past retention, and alert when either cannot | yes |
-| `docup:perf:measure` | Measure the resolution, authorisation, search, manifest and permission budgets at seeded scale | yes |
+| `docup:perf:measure` | Measure the resolution, authorisation, search, manifest, permission and agent budgets at seeded scale | yes |
 | `docup:perf:seed` | Seed the measurement scale: 500 projects, 10,000 versions, 2,000 domains | no — writes |
 | `docup:policy:create` | Give a project a reader policy | no — writes |
 | `docup:policy:lint` | Re-validate every reader access rule and alert on reachability changes | yes |
@@ -114,6 +114,7 @@ list of commands, so it cannot miss one.
 | `docup:projects:inheritance` | Opt a project out of organisation role inheritance, or back in | no — writes |
 | `docup:purge` | Hard-purge deleted rows past their recovery window, and sweep the retention classes this job owns | yes |
 | `docup:readers:maintain` | Sweep expired reader sessions and handoff codes, and advance the grant key rotation | no — writes |
+| `docup:readers:revoke` | End reader sessions now: every one on a project, or every one a reader holds | no — writes |
 | `docup:readers:rotate` | Advance the Ed25519 grant signing key rotation by one state | yes |
 | `docup:reingest-chrome` | Re-apply the reader chrome to artifacts stamped with an older injector | no — writes |
 | `docup:repositories:poll` | Advertise refs for repositories with no working webhook | yes |

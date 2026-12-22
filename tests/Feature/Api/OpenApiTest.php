@@ -37,6 +37,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\ArchiveWriter;
 use Tests\Support\FakeDnsRecords;
 use Tests\Support\FakeDnsResolver;
 use Tests\Support\FakeTransport;
@@ -559,6 +560,33 @@ final class OpenApiTest extends TestCase
             $token,
         );
 
+        /*
+         * RM-366: §8.8.7's held change, decided. A release is `manual`, so its
+         * first upload publishes and its second is held; rejecting the held
+         * one is the decision walked.
+         */
+        $release = $this->created(
+            'api.v3.versions.store',
+            '/api/v3/projects/'.$portal.'/versions',
+            ['slug' => 'v1.0', 'kind' => 'release'],
+            $token,
+        );
+        $releaseUrl = '/api/v3/projects/'.$portal.'/versions/'.$release;
+
+        foreach (['first', 'second'] as $marker) {
+            $archive = (new ArchiveWriter)
+                ->add('html/index.html', "<!doctype html><html><head></head><body>{$marker}</body></html>\n")
+                ->toTarGz(sys_get_temp_dir().'/docup-contract-'.bin2hex(random_bytes(4)).'.tar.gz');
+            $this->withToken($token)->postJson($releaseUrl.'/uploads', [
+                'archive' => new UploadedFile($archive, basename($archive), 'application/gzip', test: true),
+            ])->assertSuccessful();
+            @unlink($archive);
+        }
+
+        $this->assertResponse('api.v3.versions.held-change', 'POST', $this->withToken($token)->postJson(
+            $releaseUrl.'/held-change/reject',
+        ));
+
         // ---- the per-project configuration surfaces
 
         $this->assertResponse(
@@ -702,6 +730,40 @@ final class OpenApiTest extends TestCase
             'state' => 'verifying',
         ]));
 
+        // RM-372: the organisation's own bindings, the same lifecycle at organisation scope.
+        $orgBinding = $this->created('api.v3.organisation.bindings.store', '/api/v3/organisation/bindings', [
+            'type' => 'shared_link',
+            'name' => 'organisation link',
+        ], $token);
+        $orgBindingUrl = '/api/v3/organisation/bindings/'.$orgBinding;
+        $this->assertResponse('api.v3.organisation.bindings.secrets', 'PUT', $this->withToken($token)->putJson($orgBindingUrl.'/secrets', [
+            'secrets' => ['note' => 'walked'],
+        ]));
+        $this->assertResponse('api.v3.organisation.bindings.probe', 'POST', $this->withToken($token)->postJson($orgBindingUrl.'/probe'));
+        $this->assertResponse('api.v3.organisation.bindings.transition', 'POST', $this->withToken($token)->postJson($orgBindingUrl.'/transition', [
+            'state' => 'verifying',
+        ]));
+
+        /*
+         * RM-373: ending reader sessions. A project's, of which there are none
+         * yet, and one reader's, whose identity the binding above vouched for.
+         */
+        $this->assertResponse('api.v3.projects.reader-sessions.revoke', 'POST', $this->withToken($token)->postJson(
+            '/api/v3/projects/'.$project.'/reader-sessions/revoke',
+        ));
+        $reader = Uuid::v7();
+        DB::table('reader_identities')->insert([
+            'id' => $reader,
+            'organisation_id' => Uuid::toBytes($organisation),
+            'binding_id' => Uuid::toBytes($binding),
+            'subject_hash' => random_bytes(32),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $this->assertResponse('api.v3.reader-identities.sessions.revoke', 'POST', $this->withToken($token)->postJson(
+            '/api/v3/reader-identities/'.Uuid::toText($reader).'/sessions/revoke',
+        ));
+
         $this->created('api.v3.projects.reader-policy.store', '/api/v3/projects/'.$project.'/reader-policy', [], $token);
         $this->created('api.v3.projects.reader-policy.rules.store', '/api/v3/projects/'.$project.'/reader-policy/rules', [
             'label' => 'everyone',
@@ -754,7 +816,8 @@ final class OpenApiTest extends TestCase
          * its tenant from the token instead (§8.9.4), which is why none of
          * them carries the parameter at all.
          */
-        $this->walkEveryGet($token, [
+        // A second token: the writes above and every read make more calls than one token may in a minute (§8.19.2).
+        $this->walkEveryGet($this->mintFor($organisation), [
             'organisation' => $slug,
             'project' => $project,
             'version' => $version,
@@ -781,6 +844,7 @@ final class OpenApiTest extends TestCase
              * contract failure.
              */
             'api.v3.automation-rules.show' => ['rule' => $automation],
+            'api.v3.organisation.bindings.show' => ['binding' => $orgBinding],
             'api.v3.projects.redirects.show' => ['rule' => $redirect],
         ]);
 
@@ -1055,8 +1119,10 @@ final class OpenApiTest extends TestCase
     {
         parent::setUp();
 
-        // The walk uploads a theme asset (§8.14.11); never onto a real disk.
+        // The walk uploads a theme asset (§8.14.11) and two builds (RM-366);
+        // never onto a real disk.
         Storage::fake('theme-assets');
+        Storage::fake('artifacts');
 
         $this->context = app(OrganisationContext::class);
         $this->context->spanAllOrganisations();

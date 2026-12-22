@@ -6,6 +6,7 @@ nav:
   - Navigation: navigation.md
   - What DocUp will accept: uploads.md
   - Publishing an API reference: api-references.md
+  - How AI agents read your pages: agents.md
 
 # 🛑 Flat .html URLs, not MkDocs' default directory URLs.
 #

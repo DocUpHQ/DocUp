@@ -160,6 +160,11 @@ final class ProjectController
              */
             'composition' => (new CompositionSummary)->forProject($project),
 
+            // §8.7.12's mode, and whether this person may change it (RM-367).
+            'compositionMode' => $project->merge_policy,
+            'mayChangeComposition' => $request->user()->can(Capability::ProjectUpdate->value, $project) === true,
+            'compositionModeSaved' => $request->session()->get('composition_mode_saved'),
+
             // §8.7.7's ceilings that still refuse readers this project admits
             // (RM-278), and whether this person may open them.
             'locked' => (new LockedComponents)->in($project),
@@ -169,6 +174,15 @@ final class ProjectController
             // §8.5.23's queue position and estimated start, in the UI as well
             // as the API (RM-110), from the object the API serialises.
             'builds' => (new RecentBuilds)->forProject($project),
+
+            /*
+             * RM-368: the project's visibility, changed here as the create form
+             * promises. Offered only to somebody who may change it, so the
+             * control is never a door that answers 404, and the change itself
+             * goes through the same capability, step-up and audit as the API.
+             */
+            'mayChangeVisibility' => $request->user()->can(Capability::ProjectVisibilityUpdate->value, $project) === true,
+            'visibilityChanged' => $request->session()->get('visibility_changed'),
 
             // §8.12.20's break-glass control (RM-239), for installation owners only.
             'breakGlass' => $this->breakGlassFor($request->user(), $project),

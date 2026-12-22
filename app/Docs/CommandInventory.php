@@ -66,6 +66,7 @@ final class CommandInventory
         'docup:perf:seed' => 'Writes §9.2’s measurement scale — 500 projects, 10,000 versions, 2,000 domains and 500,004 search sections. A development and release-gate tool whose answer is the database it just filled, and there is nothing to poll afterwards. It refuses to run in production with no flag to override, so a machine-readable report of what it wrote would describe a state no production installation can reach.',
         'docup:runner' => 'The build worker. A long-running claim loop with no terminal state to report — its output is a log, and §8.5 puts the machine-readable build record in the database rather than on stdout.',
         'docup:development-services' => 'Looks for MailPit and phpMyAdmin once a minute and keeps the answer, which a production page reads before it serves (§8.1.3). `docup:doctor --json` reports the same finding and is the read half.',
+        'docup:readers:revoke' => 'Ends reader sessions now, every one on a project or every one a reader holds (RM-373). One side effect, reported as a count; what it ended is in the audit log as `reader.session.revoked_all` or `reader.session.revoked_identity`.',
         'docup:readers:maintain' => 'Retires expired grant keys and prunes reader sessions on the scheduler’s behalf. What it did is in the audit log, which is where §8.22 requires it to be readable from.',
         'docup:reingest-chrome' => 'Re-ingests the reader chrome bundle after an upgrade. One side effect, reported as a count.',
         'docup:generated-files' => 'Rebuilds §8.11.6’s four generated files for every domain mount (RM-243). Its answer is the files themselves, served at the four URLs they belong to, and a count of mounts written; there is nothing else to poll.',
@@ -258,7 +259,8 @@ final class CommandInventory
         $commands = [];
 
         foreach (Artisan::all() as $name => $command) {
-            if (! str_starts_with($name, self::PREFIX)) {
+            // A hidden command is one another command runs, not an operator.
+            if (! str_starts_with($name, self::PREFIX) || $command->isHidden()) {
                 continue;
             }
 

@@ -201,7 +201,7 @@ them again when you publish, and when who can read the project changes:
 | `robots.txt` | The crawl rules, with a `Sitemap:` line |
 | `sitemap.xml` | Every listed, published, public version and page, with `hreflang` |
 | `llms.txt` | An index of the project's menu, for AI agents |
-| `llms-full.txt` | The same index, with the Markdown your generator produced |
+| `llms-full.txt` | The same index, followed by the text of each page as Markdown, up to 10 MiB |
 
 Five rules decide what these files say:
 
@@ -239,10 +239,21 @@ Five rules decide what these files say:
 
 ### Markdown copies of your pages
 
-DocUp serves the Markdown files your generator produced, beside the HTML. It
-does not convert HTML to Markdown when a request arrives, and never will: an
-agent would then quote DocUp's reconstruction of your page, rather than your
-page.
+Every page has a Markdown copy, for people and agents that want its text
+without its design. Put `/_/md/` straight after the domain:
+
+```text
+https://handbook.example.com/_/md/en/latest/install.html
+```
+
+DocUp makes the copy when you publish, not when a request arrives, so it always
+belongs to the same build as the page. The same access rules apply to both.
+
+If your generator writes Markdown files of its own beside the HTML, DocUp
+serves those at their own addresses, unchanged.
+
+To let AI assistants search your documentation, including the private parts a
+person may read, see [Let AI agents read your documentation](agents.md).
 
 ## Next steps
 

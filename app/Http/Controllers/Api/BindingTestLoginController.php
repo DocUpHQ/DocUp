@@ -12,8 +12,8 @@ use App\Auth\Providers\Bindings;
 use App\Auth\Providers\CredentialTestLogin;
 use App\Auth\Providers\Oidc\OidcTestLogin;
 use App\Http\Controllers\Api\Concerns\ResolvesApiSubjects;
+use App\Http\Controllers\Api\Concerns\ResolvesBindingRow;
 use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
-use App\Models\Project;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -37,10 +37,15 @@ use Illuminate\Http\Request;
  *
  * One action, so one controller (RM-2, RM-26), as the resource
  * verbs leave no name for it ({@see ProjectBindingController} has the rest).
+ *
+ * RM-372: for a project's binding at `projects/{project}/bindings/…` and for
+ * the organisation's own at `organisation/bindings/…`, each found only in the
+ * scope its path names ({@see ResolvesBindingRow}).
  */
 final class BindingTestLoginController
 {
     use ResolvesApiSubjects;
+    use ResolvesBindingRow;
     use ResolvesTokenActor;
 
     /**
@@ -59,10 +64,9 @@ final class BindingTestLoginController
      * Test the binding: an OIDC binding answers the provider URL a person opens to finish the
      * login, and any other kind checks the credential or password given (§8.12.19).
      */
-    public function __invoke(Request $request, string $project, string $binding): JsonResponse
+    public function __invoke(Request $request): JsonResponse
     {
-        $resolved = $this->locate(Project::class, $project);
-        $row = $this->found($resolved, $binding);
+        $row = $this->bindingRow($request);
 
         $operator = User::query()->whereKey($this->actingToken($request)->user_id)->first();
 
@@ -90,7 +94,7 @@ final class BindingTestLoginController
             );
 
             return new JsonResponse([
-                'data' => Presenter::binding($this->found($resolved, $binding)),
+                'data' => Presenter::binding($this->bindingRow($request)),
                 'test_login' => ['url' => null, 'expires_at' => null, 'completed' => true],
             ], 201);
         }
@@ -98,17 +102,12 @@ final class BindingTestLoginController
         $started = $this->testLogins->begin((string) $row->id, $operator);
 
         return new JsonResponse([
-            'data' => Presenter::binding($this->found($resolved, $binding)),
+            'data' => Presenter::binding($this->bindingRow($request)),
             'test_login' => [
                 'url' => $started['url'],
                 'expires_at' => CarbonImmutable::createFromTimestampUTC($started['expires_at'])->toJSON(),
                 'completed' => false,
             ],
         ], 201);
-    }
-
-    private function found(Project $project, string $binding): \stdClass
-    {
-        return $this->bindings->rowForProject($project, $binding) ?? throw $this->notFound();
     }
 }

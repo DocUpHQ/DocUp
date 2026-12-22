@@ -49,14 +49,15 @@ final class AuthTransitionCommand extends Command
 
         $binding = $id === null ? null : $bindings->byId($id);
 
-        if ($id === null || $binding === null || $binding->organisationId === null || $actor === false) {
+        if ($id === null || $binding === null || $actor === false) {
             $this->components->error('no binding '.$this->argument('binding'));
 
             return self::FAILURE;
         }
 
         try {
-            $context->withinOrganisation(
+            $this->inBindingScope(
+                $context,
                 $binding->organisationId,
                 fn () => $bindings->transition($id, $next, $actor),
             );

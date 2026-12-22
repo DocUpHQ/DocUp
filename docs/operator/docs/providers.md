@@ -13,8 +13,9 @@ explains how DocUp decides; this page covers what a reader presents.
 Each way a reader can prove who they are is a **binding**: one configured
 sign-in method. Every binding has:
 
-- **A scope**: the whole installation, one organisation, or one project.
-  DocUp 1.0 creates bindings for one project only.
+- **A scope**: the whole installation, one organisation, or one project. The
+  dashboard creates bindings for one project; the command line creates all
+  three.
 - **A type**, such as `password`, `shared_link`, `reader_token`,
   `ip_allowlist` or `oidc`.
 - **A name**, which readers see when the binding breaks, so choose one they
@@ -47,14 +48,17 @@ project's binding only ever replaces another binding of its own type.
    **Share link**, **Reader token** or **Password**.
 3. Enter a **Name**. For a share link or reader token, select
    **Shareable across the organisation** if other projects should use it.
-4. Select **Create binding**. The binding starts as `draft`, and the dashboard
+4. For **Password**, enter the **Shared password** and type it again. It needs
+   at least 10 characters, with a lower-case letter, an upper-case letter, a
+   number and a symbol. DocUp keeps only its hash.
+5. Select **Create binding**. The binding starts as `draft`, and the dashboard
    shows **Binding created. It starts as a draft: verify it before readers can
    use it.**
-5. In the binding's row, select **verifying**, then **Probe**, then
+6. In the binding's row, select **verifying**, then **Probe**, then
    **Test login**. When both pass, select **active**.
 
-The dashboard's form has no field for a password, so create a password
-binding from the command line instead.
+To change a password binding's password, select **Change password** in its
+row. Every reader who signed in with the old password is signed out.
 
 ### From the command line
 
@@ -65,6 +69,13 @@ a password binding for the `handbook` project:
 ```bash
 printf '%s' "$READER_PASSWORD" | docker compose exec -T app php artisan docup:auth:create handbook password "Handbook password" --secret=password
 ```
+
+For a binding every project in an organisation uses, add `--scope=organisation`
+and give the organisation's slug in place of the project. For one the whole
+installation uses, add `--scope=installation` and write `installation` in place
+of the project; [Directories and edge identity](directories.md) has an example.
+Through the API, an organisation's own bindings are at
+`/api/v3/organisation/bindings`, and need `organisation.update` to change.
 
 Then move the binding to `active`, using the identifier the command printed:
 

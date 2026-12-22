@@ -23,6 +23,7 @@ use App\Egress\DnsResolver;
 use App\Egress\Transport;
 use App\Models\Build;
 use App\Models\BuildRequest;
+use App\Models\BuildSource;
 use App\Models\BuildStep;
 use App\Models\Component;
 use App\Models\ComponentMount;
@@ -65,6 +66,12 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
     private const COMMIT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9001122334';
 
     private const string TOKEN = 'test-token-for-a-private-repository';
+
+    /** §8.4.2's Read the Docs build keys, which DocUp accepts and does not act on (RM-369). */
+    private const string RTD_BUILD_KEYS = "version: 2\nbuild:\n  os: ubuntu-24.04\n  tools:\n    python: \"3.12\"\n  apt_packages:\n    - graphviz\n";
+
+    /** What the tag `v1.0` and the branch `my-change` name, apart from `main`. */
+    private const string OTHER_COMMIT = 'f0e1d2c3b4a5968778695a4b3c2d1e0f11223344';
 
     private FakeRunner $runner;
 
@@ -701,6 +708,137 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->assertNull($this->repository->refresh()->credential?->last_used_at, 'the vault was never opened');
     }
 
+    /**
+     * 🛑 RM-406: a version made from a tag is built from the tag. It was
+     * built from the default branch, so every version of a project served
+     * `main` whatever it was for.
+     */
+    public function test_a_version_made_from_a_tag_is_built_from_the_tag(): void
+    {
+        $this->advertise(['refs/heads/main' => self::COMMIT, 'refs/tags/v1.0' => self::OTHER_COMMIT]);
+        $this->fetchesCommit(self::OTHER_COMMIT);
+        $this->version->forceFill(['ref_name' => 'v1.0', 'ref_kind' => 'tag'])->save();
+
+        [, $build] = $this->build();
+
+        $source = BuildSource::query()->where('build_id', $build->id)->sole();
+        $this->assertSame('v1.0', $source->ref);
+        $this->assertSame(self::OTHER_COMMIT, $source->commit_sha);
+        $this->assertStringContainsString(
+            'at v1.0 (the version\'s own tag), commit '.self::OTHER_COMMIT,
+            $this->log($build),
+            'the build log says which ref it built, and why',
+        );
+    }
+
+    /** A version with no ref of its own, such as `latest`, is still built from the default branch. */
+    public function test_a_version_without_a_ref_is_built_from_the_default_branch(): void
+    {
+        $this->advertise(['refs/heads/main' => self::COMMIT, 'refs/tags/v1.0' => self::OTHER_COMMIT]);
+
+        [, $build] = $this->build();
+
+        $this->assertSame('main', BuildSource::query()->where('build_id', $build->id)->sole()->ref);
+        $this->assertStringContainsString('at main (the repository\'s default branch)', $this->log($build));
+    }
+
+    /**
+     * 🛑 RM-406: a preview is built from the pull request's head, which its
+     * mount pins by commit (§8.20.1). An abbreviated commit, as Bitbucket
+     * Cloud sends, is enough.
+     */
+    public function test_a_preview_is_built_from_the_pull_requests_head(): void
+    {
+        $this->advertise(['refs/heads/main' => self::COMMIT, 'refs/heads/my-change' => self::OTHER_COMMIT]);
+        $this->fetchesCommit(self::OTHER_COMMIT);
+        $this->previewOf('my-change', substr(self::OTHER_COMMIT, 0, 12));
+
+        [, $build] = $this->build();
+
+        $source = BuildSource::query()->where('build_id', $build->id)->sole();
+        $this->assertSame('my-change', $source->ref);
+        $this->assertSame(self::OTHER_COMMIT, $source->commit_sha);
+    }
+
+    /**
+     * 🛑 §8.20.1: a head branch that names another commit here is refused,
+     * not built. On a fork's pull request the name is the contributor's to
+     * choose, and the base repository's own branch of that name is content
+     * the contributor never wrote.
+     */
+    public function test_a_preview_whose_branch_here_names_another_commit_is_refused(): void
+    {
+        $this->advertise(['refs/heads/main' => self::COMMIT, 'refs/heads/develop' => self::COMMIT]);
+        $this->previewOf('develop', self::OTHER_COMMIT);
+
+        $request = app(BuildTrigger::class)->record(version: $this->version, trigger: 'manual', componentId: $this->component->id);
+
+        $this->assertNull(app(BuildPipeline::class)->run($request, waitSeconds: 20));
+        $this->assertSame('source.pinned_commit_not_at_ref', $request->refresh()->outcome_identifier);
+        $this->assertSame([], $this->runner->jobs(), 'nothing was fetched');
+    }
+
+    /** @param  array<string, string>  $refs  full ref name => commit, `refs/heads/main` the default */
+    private function advertise(array $refs): void
+    {
+        $this->transport->raw(
+            self::CLONE_URL.'/info/refs?service=git-upload-pack',
+            self::advertisementOf($refs),
+            200,
+            ['content-type' => ['application/x-git-upload-pack-advertisement']],
+        );
+    }
+
+    /** The stand-in runner, reporting that the fetch checked out this commit. */
+    private function fetchesCommit(string $sha): void
+    {
+        $this->runner->stop();
+        $this->runner = (new FakeRunner($this->runner->spool, $sha))->start();
+    }
+
+    /** This test's version as the preview of a pull request whose head is `$branch` at `$commit`. */
+    private function previewOf(string $branch, string $commit): void
+    {
+        $this->version->forceFill(['kind' => 'preview', 'ref_name' => $branch, 'ref_kind' => 'branch'])->save();
+
+        ComponentMount::query()
+            ->where('project_version_id', $this->version->id)
+            ->update(['selector_kind' => 'pinned_commit', 'selector_value' => $commit]);
+    }
+
+    /**
+     * RM-369: the Read the Docs build keys DocUp accepts and does not act on
+     * are named at the top of the log, so an author who pinned a Python
+     * version or listed a system package is told it was not what ran.
+     */
+    public function test_build_keys_docup_does_not_act_on_are_named_in_the_log(): void
+    {
+        $this->runner->configures('.docup.yaml', self::RTD_BUILD_KEYS);
+
+        [, $build] = $this->build();
+        $log = $this->log($build);
+
+        $this->assertSame('published', $build->state, $this->explain($build));
+        $this->assertStringContainsString('build.os and build.tools are accepted for Read the Docs compatibility and do NOT choose', $log);
+        $this->assertStringContainsString('Listed: os ubuntu-24.04, python 3.12', $log);
+        $this->assertStringContainsString('build.apt_packages is accepted but NOT installed', $log);
+        $this->assertStringNotContainsString('that may be why it failed', $log, 'a build that passed is not told it may have failed');
+    }
+
+    /** RM-369: a failed build step points back at the packages it listed and DocUp did not install. */
+    public function test_a_failed_build_points_back_at_the_packages_docup_did_not_install(): void
+    {
+        $this->runner->configures('.docup.yaml', self::RTD_BUILD_KEYS)->buildExits(1);
+
+        [, $build] = $this->build();
+
+        $this->assertSame('failed', $build->state);
+        $this->assertStringContainsString(
+            'this build listed build.apt_packages (graphviz), which DocUp does not install. If the build needs one of them, that may be why it failed.',
+            $this->log($build),
+        );
+    }
+
     /** @param  array<string, mixed>  $change  more of the repository's columns */
     private function makePrivate(array $change = []): void
     {
@@ -825,6 +963,24 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
 
         return json_encode(['steps' => $states, 'reasons' => $reasons, 'runner' => $this->runner->errors()], JSON_PRETTY_PRINT)
             ."\n".$this->log($build);
+    }
+
+    /**
+     * A smart-HTTP advertisement of several refs, HEAD on `main`.
+     *
+     * @param  array<string, string>  $refs  full ref name => commit
+     */
+    private static function advertisementOf(array $refs): string
+    {
+        $line = static fn (string $payload): string => sprintf('%04x', strlen($payload) + 4).$payload;
+        $body = $line("# service=git-upload-pack\n").'0000'
+            .$line(($refs['refs/heads/main'] ?? self::COMMIT)." HEAD\0symref=HEAD:refs/heads/main\n");
+
+        foreach ($refs as $name => $sha) {
+            $body .= $line("{$sha} {$name}\n");
+        }
+
+        return $body.'0000';
     }
 
     /** A smart-HTTP ref advertisement for one branch, in pkt-line framing. */

@@ -292,6 +292,7 @@ broken DocUp cannot take its own manual offline.
 |---|---|
 | [Operating DocUp](docs/operator/docs/index.md) | install, run, back up, upgrade |
 | [Incident runbooks](docs/operator/docs/incidents.md) | a flood you cannot cache away; certificates that have stopped issuing |
+| [AI agents](docs/operator/docs/agents.md) | let AI assistants search your documentation over MCP: read-only, off by default, and limited to what each reader may read |
 | [Writing for DocUp](docs/author/docs/index.md) | `.docup.yaml`, builds, navigation |
 | [`.docup.yaml` reference](docs/reference/docs/index.md) | every key, generated from the schema |
 | [Documentation skills](skills/README.md) | teach an AI agent to write documentation, in every toolchain DocUp builds |

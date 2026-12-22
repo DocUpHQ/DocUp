@@ -6,6 +6,7 @@ import { defineComponent, h, nextTick, reactive } from 'vue'
 import { alertDialog, kitEnvironment, mount, projectNav, settle } from './mount.js'
 
 const remove = vi.fn()
+const post = vi.fn()
 let errors = {}
 let formErrors = {}
 
@@ -18,7 +19,11 @@ vi.mock('@inertiajs/vue3', () => ({
         h('a', { href: props.href }, slots.default?.()),
   },
   Head: defineComponent({ render: () => null }),
-  router: { patch: vi.fn(), post: vi.fn(), delete: (...args) => remove(...args) },
+  router: {
+    patch: vi.fn(),
+    post: (...args) => post(...args),
+    delete: (...args) => remove(...args),
+  },
   usePage: () => ({ props: { errors } }),
   useForm: (fields) =>
     reactive({ ...fields, errors: formErrors, processing: false, post: vi.fn(), reset: vi.fn() }),
@@ -38,6 +43,7 @@ describe('Access page', () => {
   afterEach(() => {
     page?.unmount()
     remove.mockClear()
+    post.mockClear()
     errors = {}
     formErrors = {}
   })
@@ -211,5 +217,78 @@ describe('Access page', () => {
     expect(nav.compareDocumentPosition(page.el.querySelector('main'))).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     )
+  })
+
+  // RM-371: exactly the OIDC driver's modes, so what is sent is what the driver accepts.
+  it("offers the OIDC driver's three provisioning modes, by value", async () => {
+    page = await mount(Access, props(null))
+
+    const options = [...page.el.querySelectorAll('select[name="provisioning"] option')]
+
+    expect(options.map((option) => option.value)).toEqual([
+      'disabled',
+      'create_reader',
+      'create_reader_and_map_groups',
+    ])
+  })
+
+  // RM-370: a password binding is made with its password, typed twice, and the rules said beside it.
+  it('asks for the shared password, twice, for a password binding', async () => {
+    page = await mount(Access, props(null))
+
+    expect(page.el.querySelector('input[name="password_confirmation"]')).toBeNull()
+
+    const type = page.el.querySelector('select[name="type"]')
+    type.value = 'password'
+    type.dispatchEvent(new Event('change'))
+    await settle()
+
+    const password = page.el.querySelector('[data-testid="binding-form"] input[name="password"]')
+    const again = page.el.querySelector(
+      '[data-testid="binding-form"] input[name="password_confirmation"]',
+    )
+
+    expect(password.getAttribute('type')).toBe('password')
+    expect(password.getAttribute('autocomplete')).toBe('new-password')
+    expect(again.getAttribute('type')).toBe('password')
+    const help = document.getElementById(password.getAttribute('aria-describedby'))
+    expect(help.textContent).toContain('[password_rules]')
+    expect(page.el.querySelector('select[name="provisioning"]')).toBeNull()
+  })
+
+  // RM-370: and only a password binding offers a new password.
+  it("offers to change a password binding's password, and only that binding's", async () => {
+    page = await mount(Access, {
+      ...props(null),
+      bindings: [
+        { id: 'b-1', name: 'handbook', type: 'password', state: 'active', probe: null },
+        { id: 'b-2', name: 'corp', type: 'oidc', state: 'active', probe: null },
+      ],
+    })
+
+    expect(page.el.querySelector('[data-testid="change-password-corp"]')).toBeNull()
+    expect(page.el.querySelector('[data-testid="change-password-form"]')).toBeNull()
+
+    page.el.querySelector('[data-testid="change-password-handbook"]').click()
+    await settle()
+
+    const form = page.el.querySelector('[data-testid="change-password-form"]')
+    expect(form.querySelector('input[name="password"]').getAttribute('type')).toBe('password')
+    expect(form.querySelector('input[name="password_confirmation"]')).not.toBeNull()
+  })
+
+  // RM-373: every reader session on the project, ended now, after the question.
+  it('signs every reader out only after asking', async () => {
+    page = await mount(Access, props(null))
+
+    page.el.querySelector('[data-testid="sign-readers-out"]').click()
+    await settle()
+    expect(alertDialog().textContent).toContain('[sign_readers_out_question]')
+    expect(post).not.toHaveBeenCalled()
+
+    alertDialog().querySelector('[data-testid="confirm"]').click()
+    await settle()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post.mock.calls[0][0]).toBe('/o/acme/projects/guide/access/reader-sessions/revoke')
   })
 })

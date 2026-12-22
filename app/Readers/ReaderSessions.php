@@ -12,7 +12,9 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Federation\ReaderProvisioning;
+use App\Auth\Providers\Federation\ReaderSubject;
 use App\Auth\Providers\Ldap\DirectoryGroups;
+use App\Auth\Role;
 use App\Auth\RoleAssignments;
 use App\Auth\RoleResolver;
 use App\Models\DocsSession;
@@ -400,11 +402,7 @@ final readonly class ReaderSessions
              * record may be from months ago. Such a connection reads as a
              * reader in no group.
              */
-            $identity = $this->identityFor($session);
-
-            return $session->groupsVouched && self::hasGroups($identity) && self::groupsStillConfirmed($identity, $now ?? time())
-                ? ReaderContext::member($session->id)
-                : ReaderContext::authenticated($session->id);
+            return $this->identityContext($session, $now);
         }
 
         /*
@@ -445,8 +443,61 @@ final readonly class ReaderSessions
             return ReaderContext::anonymous();
         }
 
-        $roles = $this->roles->rolesFor($user, $project instanceof Project ? $project : null);
+        return self::userContext($session, $this->roles->rolesFor($user, $project instanceof Project ? $project : null));
+    }
 
+    /**
+     * {@see self::contextFor()} for several projects, reading the user, their
+     * roles and the identity once.
+     *
+     * @param  list<Project>  $projects
+     * @return array<string, ReaderContext> by raw project id, one for each project
+     */
+    public function contextsFor(SessionRecord $session, array $projects): array
+    {
+        $contexts = [];
+
+        if ($session->userId === null) {
+            // An identity's level comes from its own groups, on every project alike.
+            $context = $this->identityContext($session, null);
+
+            foreach ($projects as $project) {
+                $contexts[$project->id] = $context;
+            }
+
+            return $contexts;
+        }
+
+        $user = $this->context->acrossAllOrganisations(static fn (): ?User => User::query()->find($session->userId));
+        $roles = $user instanceof User ? $this->roles->rolesForEach($user, $projects) : [];
+
+        foreach ($projects as $project) {
+            // A deleted user is nobody, as in contextFor().
+            $contexts[$project->id] = $user instanceof User
+                ? self::userContext($session, $roles[$project->id])
+                : ReaderContext::anonymous();
+        }
+
+        return $contexts;
+    }
+
+    /** A reader identity's level: `members` while a directory vouches for its groups. */
+    private function identityContext(SessionRecord $session, ?int $now): ReaderContext
+    {
+        $identity = $this->identityFor($session);
+
+        return $session->groupsVouched && self::hasGroups($identity) && self::groupsStillConfirmed($identity, $now ?? time())
+            ? ReaderContext::member($session->id)
+            : ReaderContext::authenticated($session->id);
+    }
+
+    /**
+     * A dashboard user's level: `members` with any role that bears on the project.
+     *
+     * @param  list<Role>  $roles
+     */
+    private static function userContext(SessionRecord $session, array $roles): ReaderContext
+    {
         return $roles === []
             ? ReaderContext::authenticated($session->id)
             : ReaderContext::member($session->id);
@@ -571,9 +622,14 @@ final readonly class ReaderSessions
      * {@see Invalidation::bumpIdentity()} is per project and a reader may hold
      * sessions on several.
      *
+     * RM-373: also an operator's, when a reader's account is compromised:
+     * `docup:readers:revoke`, the API and the dashboard pass `$actorId`, and
+     * the audit names them rather than the system.
+     *
+     * @param  string|null  $actorId  raw 16 bytes; null when the system did it
      * @return int how many sessions were ended
      */
-    public function revokeIdentity(ReaderIdentity $identity, string $reason, ?int $now = null): int
+    public function revokeIdentity(ReaderIdentity $identity, string $reason, ?int $now = null, ?string $actorId = null): int
     {
         $now ??= time();
         $stamp = date('Y-m-d H:i:s.v', $now);
@@ -621,7 +677,8 @@ final readonly class ReaderSessions
 
         Audit::record(
             action: 'reader.session.revoked_identity',
-            actorType: ActorType::System,
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
+            actorId: $actorId,
             /*
              * No `is_string()` guard: `ReaderIdentity::$organisation_id` is
              * declared non-nullable and level 8 proves the narrowing always
@@ -636,6 +693,26 @@ final readonly class ReaderSessions
         );
 
         return $affected;
+    }
+
+    /**
+     * The reader identity a binding knows by this subject, or null (RM-373).
+     *
+     * An identity is stored by a keyed digest of its subject, never the
+     * subject itself (§8.22.7), so an operator who knows the reader as an
+     * email address or a username cannot look it up by that. This digests the
+     * subject under the current key and every previous one, as sign-in does.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     */
+    public function identityBySubject(string $bindingId, string $subject): ?ReaderIdentity
+    {
+        return $this->context->acrossAllOrganisations(
+            static fn (): ?ReaderIdentity => ReaderIdentity::query()
+                ->where('binding_id', $bindingId)
+                ->whereIn('subject_hash', ReaderSubject::candidates($bindingId, $subject))
+                ->first(),
+        );
     }
 
     /**

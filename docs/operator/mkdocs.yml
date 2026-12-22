@@ -28,6 +28,10 @@ nav:
       - Reader chrome: addons.md
       - Search: search.md
       - Analytics and page feedback: analytics.md
+  - AI agents:
+      - Let AI agents read your documentation: agents.md
+      - What an AI agent can do with what it reads: agents-security.md
+      - Connect an AI application: agents-connect.md
   - Connect other systems:
       - Webhooks: webhooks.md
       - Notifications: notifications.md

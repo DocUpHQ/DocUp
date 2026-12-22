@@ -79,6 +79,7 @@ final class GateIntegrityTest extends TestCase
         'mutation' => ['mutation score (${{ matrix.group.name }})'],
         'ldap' => ['LDAP against a real OpenLDAP'],
         'oidc' => ['OIDC against a real Keycloak'],
+        'mcp' => ['MCP against the official client'],
         'meilisearch' => ['Meilisearch runs the identical suite'],
         'tls' => ['TLS automation and certificate sources'],
         'restore-drill' => ['the backup restores'],
@@ -234,6 +235,9 @@ final class GateIntegrityTest extends TestCase
         ],
         'oidc' => [
             'Two realms, one browser session' => ['set -euo pipefail', 'bash deploy/verify-oidc.sh'],
+        ],
+        'mcp' => [
+            'The official client, on both revisions' => ['set -euo pipefail', 'bash deploy/verify-mcp.sh'],
         ],
         'meilisearch' => [
             'The engine contract, on the real engine' => [

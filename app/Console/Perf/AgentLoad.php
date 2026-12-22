@@ -1,0 +1,246 @@
+<?php
+
+// SPDX-FileCopyrightText: 2026 The DocUp contributors
+// SPDX-License-Identifier: Apache-2.0
+
+declare(strict_types=1);
+
+namespace App\Console\Perf;
+
+use App\Auth\Providers\Bindings;
+use App\Models\Organisation;
+use App\OAuth\ClientDirectory;
+use App\OAuth\Grants;
+use App\OAuth\RedeemedCode;
+use App\Support\Uuid;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * §9.2's fifty concurrent agents, for {@see PerfMeasureCommand}.
+ *
+ * Each client is a process of its own with a connection of its own, opened by
+ * the real `Grants`, so nothing is shared between them that two people's
+ * agents would not share. Each call goes through the HTTP kernel: routing,
+ * the token check, the limiter, the tool, the usage counters and the JSON.
+ *
+ * 🛑 **The pace is DocUp's own limiter's.** Fifty people using one AI
+ * application may make 1,200 calls a minute between them
+ * (`LimiterName::McpClient`), which is one call each every 2.5 seconds. So
+ * each client calls every three seconds on average, at random within that,
+ * which is as hard as fifty people can press without being refused. A test
+ * with no pause at all would time a queue the limiter never lets form, and
+ * one paced by a guess would mean whatever the guess did.
+ *
+ * 🛑 Every answer is checked, and one wrong answer voids the row: a refusal
+ * and an empty result are both fast.
+ *
+ * @phpstan-type Call array{label: string, tool: string, arguments: array<string, string>}
+ */
+final readonly class AgentLoad
+{
+    /** §9.2: "50 concurrent clients". */
+    public const int CLIENTS = 50;
+
+    /** Seconds between one client's calls, on average. */
+    public const float PACE = 3.0;
+
+    /** How long one answer may take before the run is abandoned. */
+    private const int GIVE_UP_SECONDS = 60;
+
+    /** @param  Grants  $grants  opens the clients' connections, and is what the token check times */
+    public function __construct(
+        private Grants $grants,
+        private ClientDirectory $directory,
+        private Bindings $bindings,
+    ) {}
+
+    /**
+     * Time the token check, among every live connection there is.
+     *
+     * @param  list<string>  $tokens  access tokens of `$organisation`
+     * @return array{0: list<float>, 1: list<float>} the samples, and each token's first use, which also records it as used
+     */
+    public function tokenChecks(Organisation $organisation, array $tokens, int $iterations): array
+    {
+        $resource = self::resource((string) $organisation->slug);
+        $check = function (string $token) use ($organisation, $resource): float {
+            $began = hrtime(true);
+            $access = $this->grants->access($token, $organisation, $resource, $this->directory, $this->bindings);
+            $elapsed = (hrtime(true) - $began) / 1e9;
+
+            return $access === null ? throw new \RuntimeException('a live token was refused') : $elapsed;
+        };
+
+        $first = array_map($check, $tokens);
+        $samples = [];
+
+        for ($i = 0; $i < $iterations; $i++) {
+            $samples[] = $check($tokens[random_int(0, count($tokens) - 1)]);
+        }
+
+        return [$samples, $first];
+    }
+
+    /**
+     * Open one connection per client, each its own person's.
+     *
+     * @return list<string> the access tokens
+     */
+    public function open(Organisation $organisation, int $clients = self::CLIENTS): array
+    {
+        $tokens = [];
+
+        for ($i = 0; $i < $clients; $i++) {
+            $user = Uuid::v7();
+            DB::table('users')->insert([
+                'id' => $user, 'name' => 'Perf Agent Reader', 'email' => 'perfagent-'.bin2hex(random_bytes(16)).'@example.invalid',
+                'password' => '!', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $tokens[] = $this->grants->grantFromCode(new RedeemedCode(
+                id: Uuid::v7(),
+                organisationId: $organisation->id,
+                clientId: AgentScale::CLIENT,
+                resource: self::resource((string) $organisation->slug),
+                bindingId: null,
+                subjectHash: null,
+                readerIdentityId: null,
+                userId: $user,
+                sessionSeconds: null,
+            ), $organisation)->accessToken;
+        }
+
+        return $tokens;
+    }
+
+    /**
+     * Run every call, spread over the clients at {@see self::PACE}.
+     *
+     * The clients block on their input and this process decides when each
+     * goes, so nothing sleeps and a late start here is never in a sample.
+     *
+     * @param  list<string>  $tokens  one per client
+     * @param  Call  $warmUp  what every client asks once first, all together: never an expensive call
+     * @param  list<Call>  $calls
+     * @return array<string, list<float>> seconds, by the calls' labels
+     *
+     * @throws \RuntimeException when a client refuses, fails, or answers wrongly
+     */
+    public function run(Organisation $organisation, array $tokens, array $warmUp, array $calls): array
+    {
+        $clients = [];
+
+        foreach ($tokens as $token) {
+            $clients[] = self::start((string) $organisation->slug, $token);
+        }
+
+        try {
+            // Each makes one call first, untimed: a serving process has its classes loaded.
+            foreach ($clients as $client) {
+                fwrite($client['in'], json_encode($warmUp, JSON_THROW_ON_ERROR)."\n");
+            }
+
+            foreach ($clients as $client) {
+                self::answer($client);
+            }
+
+            return self::drive($clients, $calls);
+        } finally {
+            foreach ($clients as $client) {
+                fclose($client['in']);
+                fclose($client['out']);
+                proc_close($client['process']);
+            }
+        }
+    }
+
+    /** The endpoint's address, which is also what a token is bound to (§8.24.8). */
+    public static function resource(string $slug): string
+    {
+        $host = config('docup.origins.app');
+
+        return 'https://'.(is_string($host) ? $host : 'localhost').'/mcp/'.$slug;
+    }
+
+    /**
+     * @param  list<array{process: resource, in: resource, out: resource}>  $clients
+     * @param  list<Call>  $calls
+     * @return array<string, list<float>>
+     */
+    private static function drive(array $clients, array $calls): array
+    {
+        $now = microtime(true);
+        $due = array_map(static fn (): float => $now + self::PACE * random_int(0, 1_000) / 1_000, $clients);
+        /** @var array<int, string> $waiting the label each busy client is answering */
+        $waiting = [];
+        $samples = [];
+
+        while ($calls !== [] || $waiting !== []) {
+            $now = microtime(true);
+
+            foreach ($due as $i => $at) {
+                if ($calls === [] || isset($waiting[$i]) || $at > $now) {
+                    continue;
+                }
+
+                $call = array_shift($calls);
+                $waiting[$i] = $call['label'];
+                $due[$i] = $now + self::PACE * random_int(500, 1_500) / 1_000;
+                fwrite($clients[$i]['in'], json_encode($call, JSON_THROW_ON_ERROR)."\n");
+            }
+
+            $idle = array_diff_key($due, $waiting);
+            $wait = $calls === [] || $idle === [] ? (float) self::GIVE_UP_SECONDS : max(0.0, min($idle) - microtime(true));
+            $ready = array_map(static fn (int $i) => $clients[$i]['out'], array_combine(array_keys($waiting), array_keys($waiting)));
+
+            if ($ready === []) {
+                // Nobody is answering, so the wait is on the first client's output, which stays silent.
+                $ready = [0 => $clients[0]['out']];
+            }
+
+            $write = $except = null;
+            $changed = stream_select($ready, $write, $except, (int) $wait, (int) (($wait - (int) $wait) * 1e6));
+
+            if ($changed === 0 && $wait >= self::GIVE_UP_SECONDS) {
+                throw new \RuntimeException('a client did not answer in '.self::GIVE_UP_SECONDS.' s');
+            }
+
+            foreach (array_keys($changed > 0 ? $ready : []) as $i) {
+                $samples[$waiting[$i] ?? ''][] = self::answer($clients[$i]);
+                unset($waiting[$i]);
+            }
+        }
+
+        return $samples;
+    }
+
+    /**
+     * @param  array{process: resource, in: resource, out: resource}  $client
+     *
+     * @throws \RuntimeException with what the client said went wrong
+     */
+    private static function answer(array $client): float
+    {
+        $line = trim((string) fgets($client['out']));
+
+        return is_numeric($line) ? (float) $line : throw new \RuntimeException($line === '' ? 'a client stopped' : $line);
+    }
+
+    /** @return array{process: resource, in: resource, out: resource} */
+    private static function start(string $slug, string $token): array
+    {
+        // An argv list, so no shell. Its token goes in on its input, not where `ps` shows it.
+        $process = proc_open(
+            [PHP_BINARY, '-d', 'opcache.enable_cli=1', base_path('artisan'), 'docup:perf:agent-client', $slug],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes,
+        );
+
+        if (! is_resource($process)) {
+            throw new \RuntimeException('could not start a client');
+        }
+
+        fwrite($pipes[0], $token."\n");
+
+        return ['process' => $process, 'in' => $pipes[0], 'out' => $pipes[1]];
+    }
+}

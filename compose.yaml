@@ -379,7 +379,10 @@ services:
     security_opt:
       - no-new-privileges:true
     command:
-      - --innodb-buffer-pool-size=512M
+      # What MySQL keeps in memory. Search is fast while its index fits, and
+      # reads the disk for every search once it does not: the operator guide's
+      # Search page has the size to set.
+      - --innodb-buffer-pool-size=${DB_BUFFER_POOL_SIZE:-512M}
       # SPEC 8.16.2 / ADR 0004: the three-character minimum token is the default
       # and is stated here so the search driver's documented limits are visible
       # in the deployment rather than only in the manual.

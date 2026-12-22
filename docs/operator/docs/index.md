@@ -48,6 +48,8 @@ off.
   that DocUp shows at the documentation apex.
 - [Domains and certificates](tls.md): serve a project on its own domain, with
   certificates DocUp obtains or ones you bring.
+- [Let AI agents read your documentation](agents.md): let AI assistants search
+  it, each limited to what its reader may read.
 - [Migrate to and from DocUp](migrating.md): import projects from Read the
   Docs, move a project between installations, or leave.
 

@@ -78,6 +78,10 @@ or `v2.1`. Each upload is published to a version.
 
 The dashboard shows **The build was uploaded and published to “latest”.**
 
+A **Release** version, unlike `latest`, holds every upload after its first
+until somebody approves it: select **Approve and publish** under
+**Waiting for approval** on the **Versions** page.
+
 ## Step 5: Open the version to readers
 
 A new version can be read by nobody but the people you name, whatever the

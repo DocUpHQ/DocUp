@@ -169,6 +169,28 @@ trait ResolvesCliSubjects
             : [];
     }
 
+    /**
+     * Run a binding's change in the binding's own scope (RM-372).
+     *
+     * An organisation's or a project's binding inside its organisation, as
+     * before; an installation's, which belongs to no organisation, across
+     * all of them. The lifecycle commands refused an installation binding
+     * outright, because there was no organisation to run it in, so LDAP, mTLS
+     * and header trust (installation scope only) could not be made active.
+     *
+     * @template T
+     *
+     * @param  string|null  $organisationId  raw 16 bytes; null for the installation's
+     * @param  \Closure(): T  $work
+     * @return T
+     */
+    protected function inBindingScope(OrganisationContext $context, ?string $organisationId, \Closure $work): mixed
+    {
+        return $organisationId === null
+            ? $context->acrossAllOrganisations($work)
+            : $context->withinOrganisation($organisationId, $work);
+    }
+
     /** @param  array<string, mixed>  $payload */
     protected function emitJson(array $payload): void
     {

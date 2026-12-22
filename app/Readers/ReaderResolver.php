@@ -17,6 +17,7 @@ use App\Auth\Providers\EdgeAssertion;
 use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Auth\Providers\ProviderResolver;
 use App\Auth\Providers\ReaderPresentation;
+use App\Models\Project;
 use App\Readers\Grants\GrantMinter;
 use App\Readers\Grants\GrantVerifier;
 use App\Serving\SnapshotProject;
@@ -308,6 +309,26 @@ final readonly class ReaderResolver
     }
 
     /**
+     * What a session is on each of several projects, for
+     * {@see self::establishAs()} to use in place of a read per project.
+     *
+     * Reads only, as `establishAs()` does.
+     *
+     * @param  list<Project>  $projects
+     */
+    public function knownOn(SessionRecord $session, array $projects): KnownReader
+    {
+        return new KnownReader(
+            sessionId: $session->id,
+            contexts: $this->sessions->contextsFor($session, $projects),
+            breakGlass: $session->userId === null
+                ? []
+                : $this->breakGlass->activeForEach($session->userId, array_map(static fn (Project $project): string => $project->id, $projects)),
+            bindingId: $this->sessions->bindingFor($session),
+        );
+    }
+
+    /**
      * 🛑 The merge of a session and every binding in scope, with **no request
      * in sight**.
      *
@@ -339,6 +360,8 @@ final readonly class ReaderResolver
      *                                       credential-only cases both
      * @param  int|null  $now  unix seconds; null for now. The simulator passes
      *                         the instant it simulates (RM-217)
+     * @param  KnownReader|null  $known  what {@see self::knownOn()} read for this session,
+     *                                   where the caller asks about several projects
      */
     public function establishAs(
         ?SessionRecord $session,
@@ -346,6 +369,7 @@ final readonly class ReaderResolver
         ReaderPresentation $presented,
         bool $credentialRejected,
         ?int $now = null,
+        ?KnownReader $known = null,
     ): EstablishedReader {
         /*
          * 🛑 **The bindings run even when a session resolved.**
@@ -361,7 +385,7 @@ final readonly class ReaderResolver
          * So the session supplies the **floor** — `members`, which no driver
          * can reach on its own — and the providers add leaves on top.
          */
-        $sessionContext = $session === null ? null : $this->sessions->contextFor($session, null, $now);
+        $sessionContext = $session === null ? null : ($known?->contextOn($session, $project->id) ?? $this->sessions->contextFor($session, null, $now));
 
         /*
          * 🛑 §8.12.20's break-glass window, resolved here because this is
@@ -381,7 +405,7 @@ final readonly class ReaderResolver
          */
         $breakGlassId = $session?->userId === null
             ? null
-            : $this->breakGlass->activeFor($session->userId, $project->id);
+            : ($known === null ? $this->breakGlass->activeFor($session->userId, $project->id) : $known->breakGlassOn($project->id));
 
         $outcome = $this->providers->resolve($project, $presented->withSession(
             $sessionContext?->subject,
@@ -394,7 +418,7 @@ final readonly class ReaderResolver
              *
              * Null for a member, which is what makes `oidc` refuse them.
              */
-            $session === null ? null : $this->sessions->bindingFor($session),
+            $session === null ? null : ($known === null ? $this->sessions->bindingFor($session) : $known->bindingId),
         ));
 
         /*

@@ -47,11 +47,13 @@ use App\Http\Controllers\Api\DomainController;
 use App\Http\Controllers\Api\DomainMountController;
 use App\Http\Controllers\Api\DomainProofController;
 use App\Http\Controllers\Api\HeaderPolicyController;
+use App\Http\Controllers\Api\HeldChangeController;
 use App\Http\Controllers\Api\HostedOwnerController;
 use App\Http\Controllers\Api\HostedRepositoryController;
 use App\Http\Controllers\Api\InvitationController;
 use App\Http\Controllers\Api\NotificationSubscriptionController;
 use App\Http\Controllers\Api\OpenApiController;
+use App\Http\Controllers\Api\OrganisationBindingController;
 use App\Http\Controllers\Api\OrganisationController;
 use App\Http\Controllers\Api\PolicySimulationController;
 use App\Http\Controllers\Api\ProjectAnalyticsController;
@@ -59,8 +61,10 @@ use App\Http\Controllers\Api\ProjectBindingController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectSearchController;
 use App\Http\Controllers\Api\ProjectVisibilityController;
+use App\Http\Controllers\Api\ReaderIdentitySessionsController;
 use App\Http\Controllers\Api\ReaderPolicyController;
 use App\Http\Controllers\Api\ReaderPolicyRuleController;
+use App\Http\Controllers\Api\ReaderSessionsController;
 use App\Http\Controllers\Api\RedirectRuleController;
 use App\Http\Controllers\Api\RepositoryController;
 use App\Http\Controllers\Api\RepositoryCredentialController;
@@ -156,6 +160,16 @@ Route::prefix('api/v3')
             Route::post('uploads', [VersionUploadController::class, 'store'])
                 ->middleware('token.can:project.version.publish')
                 ->name('api.v3.versions.uploads.store');
+
+            /*
+             * §8.8.7's held change (RM-366): a `manual` version's change is
+             * published only when somebody approves it. The capability that
+             * uploaded it decides it.
+             */
+            Route::post('held-change/{decision}', HeldChangeController::class)
+                ->whereIn('decision', ['approve', 'reject'])
+                ->middleware('token.can:project.version.publish')
+                ->name('api.v3.versions.held-change');
 
             Route::post('rollback', VersionRollbackController::class)
                 ->middleware('token.can:project.version.rollback')
@@ -415,6 +429,59 @@ Route::prefix('api/v3')
         Route::delete('projects/{project}/bindings/{binding}', [ProjectBindingController::class, 'destroy'])
             ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
             ->name('api.v3.projects.bindings.destroy');
+
+        /*
+         * §8.12.3's organisation-wide bindings (RM-372): the project family
+         * above, at the token's organisation, sharing its lifecycle routes.
+         * Reads need `organisation.view`; every write `organisation.update`,
+         * because an organisation-wide binding decides who signs in to every
+         * project it has.
+         */
+        Route::get('organisation/bindings', [OrganisationBindingController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.bindings.index');
+
+        Route::post('organisation/bindings', [OrganisationBindingController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.bindings.store');
+
+        Route::get('organisation/bindings/{binding}', [OrganisationBindingController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.bindings.show');
+
+        Route::put('organisation/bindings/{binding}/secrets', BindingSecretsController::class)
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.bindings.secrets');
+
+        Route::post('organisation/bindings/{binding}/probe', BindingProbeController::class)
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.bindings.probe');
+
+        Route::post('organisation/bindings/{binding}/transition', BindingTransitionController::class)
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.bindings.transition');
+
+        Route::post('organisation/bindings/{binding}/test-login', BindingTestLoginController::class)
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.bindings.test-login');
+
+        Route::delete('organisation/bindings/{binding}', [OrganisationBindingController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.bindings.destroy');
+
+        /*
+         * §8.12.15's revocation, now (RM-373): every reader session on a
+         * project, under the capability that decides who reads it; every
+         * session one reader holds, under the organisation's, because a
+         * reader may read any of its projects.
+         */
+        Route::post('projects/{project}/reader-sessions/revoke', ReaderSessionsController::class)
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.reader-sessions.revoke');
+
+        Route::post('reader-identities/{identity}/sessions/revoke', ReaderIdentitySessionsController::class)
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.reader-identities.sessions.revoke');
 
         Route::get('projects/{project}/reader-policy', [ReaderPolicyController::class, 'show'])
             ->middleware('token.can:'.Capability::ProjectView->value)

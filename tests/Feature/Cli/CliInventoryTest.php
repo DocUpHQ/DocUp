@@ -304,6 +304,22 @@ final class CliInventoryTest extends TestCase
 
     // ------------------------------------------------- one place, in step
 
+    /**
+     * 🛑 A hidden command is left off the page, so hiding one must not be a
+     * way to skip documenting it. Only these are: each is started by another
+     * command, and is no use to an operator.
+     */
+    public function test_only_these_commands_are_left_off_the_page(): void
+    {
+        $hidden = array_filter(
+            Artisan::all(),
+            static fn (Command $command, string $name): bool => str_starts_with($name, CommandInventory::PREFIX) && $command->isHidden(),
+            ARRAY_FILTER_USE_BOTH,
+        );
+
+        $this->assertSame(['docup:perf:agent-client'], array_keys($hidden));
+    }
+
     public function test_the_page_and_the_registry_agree_in_both_directions(): void
     {
         /*
@@ -409,7 +425,7 @@ final class CliInventoryTest extends TestCase
         $commands = [];
 
         foreach (Artisan::all() as $name => $command) {
-            if (str_starts_with($name, CommandInventory::PREFIX)) {
+            if (str_starts_with($name, CommandInventory::PREFIX) && ! $command->isHidden()) {
                 $commands[$name] = $command;
             }
         }

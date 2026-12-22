@@ -12,9 +12,14 @@ use App\Access\ComponentCeiling;
 use App\Access\ReaderGate;
 use App\Access\ReaderPolicies;
 use App\Auth\AccessLevel;
+use App\Auth\OrganisationContext;
+use App\Console\Perf\AgentLoad;
+use App\Console\Perf\AgentScale;
 use App\Domains\Hostname;
+use App\Mcp\ToolDefinitions;
 use App\Metrics\Sli;
 use App\Metrics\Stopwatch;
+use App\Models\Organisation;
 use App\Search\SearchQuery;
 use App\Serving\Resolver;
 use App\Serving\RoutingSnapshotLoader;
@@ -58,11 +63,12 @@ use Illuminate\Support\Facades\DB;
  *
  * 🛑 **What this does NOT measure, stated so nobody quotes it as more than it
  * is:** no HTTP, no FrankenPHP or php-fpm request overhead, no TLS, no
- * network, no concurrency, and no cache eviction under memory pressure. It
- * measures the application work behind the budget on one warm machine with one
- * caller. §9.2's budgets are about that work; an end-to-end reader latency
- * claim would need the edge and real concurrency and this command does not
- * make one.
+ * network, and no cache eviction under memory pressure. It measures the
+ * application work behind the budget on one warm machine. Every budget but
+ * the agents' is timed with one caller; §9.2 gives `mcp_search` and
+ * `mcp_fetch` fifty, which {@see AgentLoad} runs as fifty processes. An
+ * end-to-end reader latency claim would need the edge, and this command does
+ * not make one.
  *
  * @see PerfSeedCommand which builds the scale
  */
@@ -73,7 +79,7 @@ final class PerfMeasureCommand extends Command
         {--warmup=200 : Samples discarded before measuring}
         {--json : Emit the figures as JSON}';
 
-    protected $description = 'Measure the resolution, authorisation, search, manifest and permission budgets at seeded scale';
+    protected $description = 'Measure the resolution, authorisation, search, manifest, permission and agent budgets at seeded scale';
 
     /**
      * §9.2's budgets, in seconds, keyed by the label this command prints.
@@ -89,6 +95,11 @@ final class PerfMeasureCommand extends Command
         'search_common' => 5.0,
         'manifest' => 0.001,
         'permission' => 0.005,
+        // The search budgets plus 20 ms, with 25 projects in scope and 50 agents calling.
+        'mcp_search' => 0.220,
+        'mcp_search_common' => 5.020,
+        'mcp_fetch' => 0.050,
+        'mcp_token' => 0.003,
     ];
 
     /**
@@ -117,6 +128,7 @@ final class PerfMeasureCommand extends Command
         'project_versions' => 10_000,
         'domains' => 2_000,
         'search_documents' => 500_000,
+        'oauth_grants' => 100_000,
     ];
 
     /** @param  ReaderPolicies  $policies  each project's reader policy */
@@ -151,6 +163,7 @@ final class PerfMeasureCommand extends Command
         $results = [...$results, ...$this->measureSearch($loader, $iterations, $warmup)];
         $results['manifest'] = $this->measureManifest($iterations, $warmup);
         $results['permission'] = $this->measurePermission($hosts, $iterations, $warmup);
+        $results = [...$results, ...$this->measureAgents($iterations)];
         $unmeasured = self::unmeasured($results);
 
         if ($this->option('json')) {
@@ -550,6 +563,82 @@ final class PerfMeasureCommand extends Command
         }
 
         return [...$this->summarise($samples, self::BUDGETS['permission'], $cold), 'gated' => self::GATED['permission']];
+    }
+
+    /**
+     * §9.2's agent budgets: the token check among 100,000 live connections,
+     * and `search` and `fetch` with fifty agents calling ({@see AgentLoad}).
+     *
+     * @return array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float, cold_p95: float, wide_p95?: float, matched_median?: int, corpus?: int}>
+     */
+    private function measureAgents(int $iterations): array
+    {
+        $context = app(OrganisationContext::class);
+        $context->spanAllOrganisations();
+        $load = app(AgentLoad::class);
+        $reading = Organisation::query()->where('slug', AgentScale::PAGE_ORGANISATION)->first();
+        $searching = Organisation::query()->where('agent_access', 'opt_in')->where('slug', 'like', 'perfseed-%')->first();
+        $exposed = $searching === null ? 0 : DB::table('projects')->where('organisation_id', $searching->id)->where('agent_exposure', 'exposed')->count();
+
+        // Fewer projects in scope is an easier search than §9.2's.
+        if ($reading === null || $searching === null || $exposed !== ToolDefinitions::SEARCH_PROJECTS) {
+            $this->components->error(sprintf('Agents may read %d seeded projects, §9.2 measures with %d. Run `docup:perf:seed --fresh`.', $exposed, ToolDefinitions::SEARCH_PROJECTS));
+
+            return [];
+        }
+
+        $calls = min(max($iterations, 200), 400);
+        $searchers = $load->open($searching);
+        [$checks, $first] = $load->tokenChecks($searching, $searchers, $iterations);
+        $results = ['mcp_token' => $this->summarise($checks, self::BUDGETS['mcp_token'], $first)];
+        $ordinary = [...self::searchCalls('rare term (<1% of corpus)'), ...self::searchCalls('mid term (~5% of corpus)')];
+        $unjudged = array_map(static fn (array $call): array => array_replace($call, ['label' => '']), $ordinary);
+        $mixed = [];
+
+        /*
+         * 🛑 One call in forty asks for a term in nearly every section, among
+         * ordinary searches. Each takes about two seconds of a processor, so
+         * fifty agents asking for nothing else want thirty of them: they
+         * queue, and the figure is the length of the queue (44 s, on four).
+         */
+        foreach (self::searchCalls(self::COMMON_BAND) as $i => $common) {
+            $mixed = [...$mixed, $common, ...array_map(static fn (int $n): array => $unjudged[($i * 39 + $n) % count($unjudged)], range(0, 38))];
+        }
+
+        $fetch = ['label' => 'mcp_fetch', 'tool' => 'fetch', 'arguments' => ['id' => 'docup://'.AgentScale::PAGE_ORGANISATION.'/'.AgentScale::PAGE_ORGANISATION.'/en/latest/'.AgentScale::PAGE]];
+        $rounds = [
+            [$reading, $load->open($reading), [$fetch], $calls],
+            [$searching, $searchers, $ordinary, $calls],
+            [$searching, $searchers, $mixed, 1_200],
+        ];
+
+        foreach ($rounds as [$organisation, $tokens, $kinds, $count]) {
+            $queue = [];
+
+            for ($i = 0; $i < $count; $i++) {
+                $queue[] = $kinds[$i % count($kinds)];
+            }
+
+            foreach ($load->run($organisation, $tokens, $organisation->is($reading) ? $fetch : $ordinary[0], $queue) as $label => $samples) {
+                if ($label !== '') {
+                    $results[$label] = $this->summarise($samples, self::BUDGETS[explode(':', $label)[0]], []);
+                }
+            }
+        }
+
+        $context->forget();
+
+        return $results;
+    }
+
+    /** @return list<array{label: string, tool: string, arguments: array<string, string>}> one band's terms, as an agent asks for them */
+    private static function searchCalls(string $band): array
+    {
+        return array_map(static fn (string $term): array => [
+            'label' => 'mcp_'.self::searchBudget($band).': '.$band,
+            'tool' => 'search',
+            'arguments' => ['query' => $term],
+        ], self::SEARCH_BANDS[$band]);
     }
 
     private static function normalises(string $host): bool
@@ -1010,8 +1099,8 @@ final class PerfMeasureCommand extends Command
         }
 
         $this->newLine();
-        $this->line('  <fg=gray>No HTTP, TLS, network or concurrency in these figures: application</>');
-        $this->line('  <fg=gray>work only, one caller, one warm machine.</>');
+        $this->line('  <fg=gray>No HTTP, TLS or network in these figures: application work only, on</>');
+        $this->line('  <fg=gray>one warm machine. One caller, or fifty for the mcp_ searches and fetch.</>');
     }
 
     private static function ms(float $seconds): string

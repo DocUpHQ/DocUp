@@ -55,6 +55,11 @@ final class OpenApi
         'api.v3.domain-claims.verify' => 200,
         'api.v3.builds.cancel' => 200,
         'api.v3.versions.rollback' => 200,
+        // RM-373: ending sessions creates nothing, so 200 and not 201.
+        'api.v3.projects.reader-sessions.revoke' => 200,
+        'api.v3.reader-identities.sessions.revoke' => 200,
+        // RM-366: deciding a held change creates nothing, so 200 and not 201.
+        'api.v3.versions.held-change' => 200,
         'api.v3.webhook-endpoints.rotate' => 200,
         'api.v3.webhook-endpoints.deliveries.replay' => 200,
         'api.v3.collections.projects.store' => 201,
@@ -66,6 +71,8 @@ final class OpenApi
         'api.v3.projects.bindings.probe' => 200,
         'api.v3.repositories.webhook.store' => 200,
         'api.v3.projects.bindings.transition' => 200,
+        'api.v3.organisation.bindings.probe' => 200,
+        'api.v3.organisation.bindings.transition' => 200,
         'api.v3.projects.theme-revisions.publish' => 200,
     ];
 

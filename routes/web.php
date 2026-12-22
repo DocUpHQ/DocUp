@@ -52,11 +52,13 @@ use App\Http\Controllers\Organisations\WebhookSecretController;
 use App\Http\Controllers\PolicySimulatorController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\Projects\AccessBindingController;
+use App\Http\Controllers\Projects\AccessBindingPasswordController;
 use App\Http\Controllers\Projects\AccessBindingProbeController;
 use App\Http\Controllers\Projects\AccessBindingTestLoginController;
 use App\Http\Controllers\Projects\AccessController;
 use App\Http\Controllers\Projects\AccessPolicyController;
 use App\Http\Controllers\Projects\AccessPolicyRuleController;
+use App\Http\Controllers\Projects\AccessReaderSessionsController;
 use App\Http\Controllers\Projects\AccessShareLinkController;
 use App\Http\Controllers\Projects\AgentsController;
 use App\Http\Controllers\Projects\AnalyticsController;
@@ -65,6 +67,7 @@ use App\Http\Controllers\Projects\ApiReferencesController;
 use App\Http\Controllers\Projects\ApiReferenceTryItOutController;
 use App\Http\Controllers\Projects\BuildsController;
 use App\Http\Controllers\Projects\ComponentCeilingController;
+use App\Http\Controllers\Projects\CompositionModeController;
 use App\Http\Controllers\Projects\DomainsController;
 use App\Http\Controllers\Projects\DomainVerificationController;
 use App\Http\Controllers\Projects\ProjectCreationController;
@@ -74,6 +77,7 @@ use App\Http\Controllers\Projects\ThemeAssetUploadController;
 use App\Http\Controllers\Projects\ThemeController;
 use App\Http\Controllers\Projects\ThemePublicationController;
 use App\Http\Controllers\Projects\VersionDefaultController;
+use App\Http\Controllers\Projects\VersionHeldChangeController;
 use App\Http\Controllers\Projects\VersionsController;
 use App\Http\Controllers\Projects\VersionUploadController;
 use App\Http\Controllers\Projects\VersionVisibilityController;
@@ -586,6 +590,12 @@ Route::middleware(['auth', 'tenant'])
             ->middleware('stepup:'.Capability::ProjectVersionPublish->value)
             ->name('projects.versions.uploads.store');
 
+        // §8.8.7's held change (RM-366), decided by whoever may publish.
+        Route::post('projects/{project}/versions/{version}/held-change/{decision}', VersionHeldChangeController::class)
+            ->whereIn('decision', ['approve', 'reject'])
+            ->middleware('stepup:'.Capability::ProjectVersionPublish->value)
+            ->name('projects.versions.held-change');
+
         // §8.5.21, §8.5.23: every build, and each build's log. Reading only.
         Route::get('projects/{project}/builds', [BuildsController::class, 'index'])->name('projects.builds.index');
         Route::get('projects/{project}/builds/{build}', [BuildsController::class, 'show'])->name('projects.builds.show');
@@ -720,6 +730,10 @@ Route::middleware(['auth', 'tenant'])
         Route::patch('projects/{project}/reader-chrome', [ReaderChromeController::class, 'update'])
             ->name('projects.reader-chrome.update');
 
+        // §8.7.12's composition mode (RM-367), a project setting like the two above.
+        Route::put('projects/{project}/composition-mode', CompositionModeController::class)
+            ->name('projects.composition-mode.update');
+
         Route::get('projects/{project}/theme', [ThemeController::class, 'show'])
             ->name('projects.theme');
         Route::post('projects/{project}/theme', [ThemeController::class, 'store'])
@@ -747,9 +761,16 @@ Route::middleware(['auth', 'tenant'])
         Route::patch('projects/{project}/access/bindings/{binding}', [AccessBindingController::class, 'update'])
             ->middleware('stepup:project.visibility.update')
             ->name('projects.access.bindings.update');
+        Route::put('projects/{project}/access/bindings/{binding}/password', AccessBindingPasswordController::class)
+            ->middleware('stepup:project.visibility.update')
+            ->name('projects.access.bindings.password');
         Route::delete('projects/{project}/access/bindings/{binding}', [AccessBindingController::class, 'destroy'])
             ->middleware('stepup:project.visibility.update')
             ->name('projects.access.bindings.destroy');
+        // §8.12.15 (RM-373): sign every reader out, in the same step-up window as the rest of access.
+        Route::post('projects/{project}/access/reader-sessions/revoke', AccessReaderSessionsController::class)
+            ->middleware('stepup:project.visibility.update')
+            ->name('projects.access.reader-sessions.revoke');
         Route::post('projects/{project}/access/bindings/{binding}/probe', AccessBindingProbeController::class)
             ->name('projects.access.bindings.probe');
         Route::post('projects/{project}/access/bindings/{binding}/test-login', AccessBindingTestLoginController::class)
