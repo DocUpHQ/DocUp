@@ -7,11 +7,16 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Install;
 
+use App\Console\Doctor\Checks\DashboardDnsCheck;
+use App\Console\Doctor\Checks\DnsWildcardCheck;
+use App\Console\Doctor\DoctorReport;
 use App\Domains\AgreeingResolvers;
+use App\Egress\DnsResolver;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Tests\Support\FakeDnsRecords;
+use Tests\Support\FakeDnsResolver;
 use Tests\TestCase;
 
 /**
@@ -32,6 +37,8 @@ final class InstallPreflightTest extends TestCase
 {
     use DatabaseTransactions;
 
+    private FakeDnsResolver $network;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -44,6 +51,10 @@ final class InstallPreflightTest extends TestCase
         config()->set('docup.origins.app', 'console.acme.test');
         config()->set('docup.origins.docs', 'acme-docs.test');
         config()->set('docup.origins.preview', 'acme-previews.test');
+
+        // This network's own resolver, which knows nothing unless a test says so. Never the machine's.
+        $this->network = new FakeDnsResolver;
+        $this->app->instance(DnsResolver::class, $this->network);
     }
 
     public function test_a_missing_dashboard_record_and_wildcard_are_reported_and_the_install_still_finishes(): void
@@ -164,6 +175,69 @@ final class InstallPreflightTest extends TestCase
         $this->assertStringContainsString('DOCUP_DNS_RESOLVERS', $unconfigured['detail']);
     }
 
+    /**
+     * RM-391: names on an organisation's own DNS server, which the public
+     * resolvers have never heard of. Both checks failed for good there, on an
+     * installation where everything worked.
+     */
+    public function test_names_that_only_this_network_knows_are_a_warning_until_the_address_is_declared(): void
+    {
+        $this->resolversSeeing([]);
+        $this->network
+            ->stable('console.acme.test', ['10.0.0.5'])
+            ->wildcard('acme-docs.test', ['10.0.0.5', 'fd12:3456::5'])
+            ->wildcard('acme-previews.test', ['10.0.0.5']);
+
+        foreach (['Dashboard DNS' => 'console.acme.test', 'Docs DNS wildcard' => '*.acme-docs.test', 'Preview DNS wildcard' => '*.acme-previews.test'] as $check => $name) {
+            $row = $this->dnsRow($check);
+
+            $this->assertSame('warn', $row['status'], $row['detail']);
+            $this->assertStringContainsString($name.' resolves on this network (10.0.0.5', $row['detail']);
+            $this->assertStringContainsString('not on the internet', $row['detail']);
+            $this->assertStringContainsString('DOCUP_INGRESS_ADDRESSES', $row['detail']);
+        }
+
+        config()->set('domains.ingress_addresses', ['10.0.0.5', 'fd12:3456::5']);
+
+        foreach (['Dashboard DNS', 'Docs DNS wildcard', 'Preview DNS wildcard'] as $check) {
+            $row = $this->dnsRow($check);
+
+            $this->assertSame('pass', $row['status'], $row['detail']);
+            $this->assertStringContainsString('declared ingress', $row['detail']);
+        }
+    }
+
+    /**
+     * 🛑 And the failure stays where it is one. A public address the public
+     * resolvers do not know is a record that has not spread, or a provider that
+     * answers every unknown name; the loopback is this machine; and a record
+     * for the apex alone does not answer for the names under it.
+     */
+    public function test_an_answer_on_this_network_that_proves_nothing_is_still_a_failure(): void
+    {
+        $this->resolversSeeing([]);
+
+        foreach ([['93.184.215.14'], ['127.0.0.1'], ['169.254.169.254'], ['10.0.0.5', '93.184.215.14']] as $addresses) {
+            $this->network->stable('console.acme.test', $addresses)->wildcard('acme-docs.test', $addresses);
+
+            $this->assertSame('fail', $this->dnsRow('Dashboard DNS')['status'], implode(', ', $addresses));
+            $this->assertSame('fail', $this->dnsRow('Docs DNS wildcard')['status'], implode(', ', $addresses));
+        }
+
+        $this->network->stable('acme-docs.test', ['10.0.0.5'])->wildcard('acme-docs.test', []);
+
+        $this->assertSame('fail', $this->dnsRow('Docs DNS wildcard')['status'], 'the apex has a record and the wildcard has none');
+    }
+
+    /** The certificate and domain checks do not learn of it: they ask the public resolvers alone (§8.10.7). */
+    public function test_a_name_only_this_network_knows_is_no_answer_to_the_agreeing_resolvers(): void
+    {
+        $this->resolversSeeing([]);
+        $this->network->stable('console.acme.test', ['10.0.0.5']);
+
+        $this->assertSame([], app(AgreeingResolvers::class)->addresses('console.acme.test')->values);
+    }
+
     /** A URL-shaped origin is checked by its host, as the wildcard check reads it. */
     public function test_a_url_shaped_origin_is_checked_by_its_host(): void
     {
@@ -214,6 +288,29 @@ final class InstallPreflightTest extends TestCase
         $exit = Artisan::call('docup:install', ['--skip-migrations' => true, '--no-interaction' => true], $output);
 
         return [$exit, (string) preg_replace('/\s+\n/', "\n", $output->fetch())];
+    }
+
+    /**
+     * One row of the two DNS checks, run without the rest of `docup:doctor`:
+     * its certificate check would wait on the made-up private address.
+     *
+     * @return array{status: string, check: string, detail: string, ref: string}
+     */
+    private function dnsRow(string $check): array
+    {
+        $report = new DoctorReport;
+
+        foreach ([DashboardDnsCheck::class, DnsWildcardCheck::class] as $class) {
+            app($class)->run($report);
+        }
+
+        foreach ($report->results() as $row) {
+            if ($row['check'] === $check) {
+                return $row;
+            }
+        }
+
+        $this->fail("the DNS checks printed no `{$check}` row");
     }
 
     /**

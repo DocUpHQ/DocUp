@@ -72,7 +72,7 @@ while it cannot send email.
 |---|---|---|
 | `DOCUP_ACME_DIRECTORY` | The ACME directory DocUp obtains certificates from itself. Unset, the edge obtains them on demand. | Unset |
 | `DOCUP_ACME_CONTACT` | The contact address for that ACME account. | Unset |
-| `DOCUP_INGRESS_ADDRESSES` | The public addresses readers reach DocUp on. With them, DocUp gives authors A-record instructions for custom domains. | Empty |
+| `DOCUP_INGRESS_ADDRESSES` | The addresses readers reach DocUp on. With them, DocUp gives authors A-record instructions for custom domains, and accepts a private address when it checks DNS. | Empty |
 | `DOCUP_DNS_RESOLVERS` | The DNS-over-HTTPS resolvers DocUp asks when it checks DNS, as `label=url` pairs. | Cloudflare and Google |
 
 [Domains and certificates](tls.md) explains the three ways to provide

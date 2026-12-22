@@ -376,6 +376,7 @@ up the apex itself would succeed with or without a wildcard.
 |---|---|
 | `*.docs.example.com answers for a name nobody created` | Healthy. |
 | `no wildcard record: a random label resolves to nothing` | **Every project you create is unreachable.** A failure: add the wildcard record. |
+| `resolves on this network and not on the internet` | A warning. The record exists on your own DNS server only. If DocUp is only for your network, set `DOCUP_INGRESS_ADDRESSES` to the address in the report, and the check passes. If it is not, create the record in public DNS. |
 | `cannot confirm: fewer than two resolvers answered` | A warning. A resolver had a bad minute, so run the check again. |
 | `cannot confirm: the configured resolvers disagree` | A warning. A DNS change has reached some resolvers and not others, so run the check again in a few minutes. |
 | `cannot check: no DNS-over-HTTPS resolvers are configured` | Nothing is proven either way. Set `DOCUP_DNS_RESOLVERS`. |

@@ -33,7 +33,7 @@ Expect the same address on all three lines. A new record can take from a minute 
 
 Ask which the person wants if the check above works and `dig +short docs-admin.example.com @1.1.1.1` answers nothing. The records are then on their own DNS server alone, and nobody outside their network can open DocUp.
 
-- **If that is what they want,** `docup:doctor` fails two checks for good, **Dashboard DNS** and **Docs DNS wildcard**, and exits `1`. It asks public DNS services, which do not know the names. Use the check above in place of those two, and tell the person to expect both. Any other `fail` is still one to fix.
+- **If that is what they want,** set `DOCUP_INGRESS_ADDRESSES` in `.env` to the address the check above printed, and run `docker compose up -d` if DocUp is already running. Without it, `docup:doctor` warns on every run that the names are not on the internet.
 - **If it is not,** the same records have to go into the domain's public DNS.
 
 ## Choose how HTTPS arrives
