@@ -157,6 +157,23 @@ final class ExistenceOracleTest extends TestCase
     }
 
     /**
+     * 🛑 RM-402: every 404 offers a way to sign in, and the offer is no
+     * oracle. A reader with access who followed a link to a private project
+     * used to see "not found" and nothing else; the page now links to
+     * `/_/auth/start`, on an unknown host too, with no path in the link, so
+     * the answers stay the same bytes, for two different missing paths as
+     * much as for one.
+     */
+    public function test_the_sign_in_link_on_a_404_is_the_same_for_an_unknown_host_and_a_private_one(): void
+    {
+        $absent = $this->read($this->unknownHost, '/en/latest/guide.html');
+        $denied = $this->read($this->privateHost, '/en/v2/other.html');
+
+        $this->assertIndistinguishable($absent, $denied, AbuseCorpus::expect('authz-033'), 'the 404 sign-in link');
+        $this->assertStringContainsString('<a href="/_/auth/start" rel="nofollow">Sign in</a>', (string) $absent->getContent());
+    }
+
+    /**
      * 🛑 The empty path does not name a private project's default version.
      *
      * §8.9.7's redirect was emitted straight from the route, before §12.3 was
