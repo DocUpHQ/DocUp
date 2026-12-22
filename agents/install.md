@@ -5,7 +5,7 @@
 
 Install DocUp on one Linux host with Docker Compose. You run the commands. The person you work for makes the decisions in step 1 and does the three things only they can do: change DNS, give you access to the host, and create their own password.
 
-**Finished means:** `docup:doctor` exits `0`, the dashboard answers `200` over HTTPS, and the person has signed in. If the hostnames work only inside the person's network, `docup:doctor` cannot exit `0`: see [Names that work only inside a network](dns-and-tls.md#names-that-work-only-inside-a-network).
+**Finished means:** `docup:doctor` exits `0`, the dashboard answers `200` over HTTPS, and the person has signed in.
 
 **Time:** the commands take a few minutes. DNS changes can take longer.
 
@@ -190,7 +190,7 @@ printf '%s\n' "$REPORT" | grep -E -A2 '"status": "(fail|warn)"'
 
 Expect `exit=0`, which means nothing failed. Each entry has a `status` (`pass`, `warn`, `fail` or `pending`), a `check` and a `detail`, and `detail` says what to do. `docup:doctor` finds what nothing else notices.
 
-- **Fix every `fail`.** The first account and the DNS records clear the ones left from step 6. The exception is names that [work only inside a network](dns-and-tls.md#names-that-work-only-inside-a-network).
+- **Fix every `fail`.** The first account and the DNS records clear the ones left from step 6.
 - **Read every `warn`**, and tell the person which apply to them. On one server with no mail, these are expected: previews off, no advisory check, an unencrypted database link inside Docker, one person with both owner roles, no mail, no maintenance window, no audit digest file, and an asset host that shares the documentation's domain.
 
 Then check from outside, on your own machine rather than the server:

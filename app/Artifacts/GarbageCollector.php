@@ -16,6 +16,7 @@ use App\Retention\Retention;
 use App\Retention\RetentionClass;
 use App\Retention\RetentionSweep;
 use App\Support\Uuid;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -394,7 +395,7 @@ final readonly class GarbageCollector
         /** @var Collection<int, Build> $failed */
         $failed = Build::query()
             ->where('state', 'failed')
-            ->when($previews !== [], fn ($query) => $query->whereNotIn('project_version_id', $previews))
+            ->where(self::outside($previews))
             ->orderBy('finished_at')
             ->limit(self::CEILING + 1)
             ->get();
@@ -470,110 +471,13 @@ final readonly class GarbageCollector
      */
     private function liveBuildIds(): array
     {
-        $live = [];
-
-        foreach ($this->referencedByLivePointers() as $id) {
-            $live[$id] = true;
-        }
-
-        foreach ($this->referencedByPinnedBuildMounts() as $id) {
-            $live[$id] = true;
-        }
-
-        foreach ($this->referencedByAnyManifestOfAPinnedVersion() as $id) {
-            $live[$id] = true;
-        }
+        $live = LiveBuilds::ids();
 
         foreach ($this->withinRetainedCopies() as $id) {
             $live[$id] = true;
         }
 
         return $live;
-    }
-
-    /**
-     * Builds named by a manifest some version currently points at.
-     *
-     * Both pointers: `published_manifest_id` is what serves, and
-     * `previous_manifest_id` is §8.8.6's soft-landing window and §8.8.5's
-     * one-step rollback. A manifest that neither pointer names is not a live
-     * pointer — so rollback further back than one step needs a rebuild, which
-     * is exactly what §8.8.5 promises and no more.
-     *
-     * @return list<string>
-     */
-    private function referencedByLivePointers(): array
-    {
-        return $this->ids(
-            DB::table('manifest_builds')
-                ->select('manifest_builds.build_id')
-                ->join('project_versions', function ($join): void {
-                    $join->on('manifest_builds.manifest_id', '=', 'project_versions.published_manifest_id')
-                        ->orOn('manifest_builds.manifest_id', '=', 'project_versions.previous_manifest_id');
-                })
-                ->pluck('manifest_builds.build_id')
-                ->all(),
-        );
-    }
-
-    /**
-     * Builds a mount names directly (§8.8.7's `pinned_build`).
-     *
-     * 🛑 The one reference that does not go through a manifest at all. §8.8.7
-     * rewrites every mount of a release-kind version to `pinned_build` at
-     * promotion "so a shipped release can never drift" — a promise that would
-     * be broken by a collector that only read manifests, and broken silently,
-     * because the mount would still resolve and the bytes would be gone.
-     *
-     * The selector value is UUID TEXT, not raw bytes: it is operator-facing
-     * configuration (§8.7's YAML), so it is stored the way it is written.
-     *
-     * @return list<string>
-     */
-    private function referencedByPinnedBuildMounts(): array
-    {
-        $ids = [];
-
-        /** @var list<string|null> $values */
-        $values = DB::table('component_mounts')
-            ->where('selector_kind', 'pinned_build')
-            ->whereNotNull('selector_value')
-            ->pluck('selector_value')
-            ->all();
-
-        foreach ($values as $value) {
-            $raw = is_string($value) ? Uuid::tryToBytes($value) : null;
-
-            if ($raw !== null) {
-                $ids[] = $raw;
-            }
-        }
-
-        return $ids;
-    }
-
-    /**
-     * Every manifest-referenced build of a version a human has pinned.
-     *
-     * 🛑 Wider than the two pointers, and only here. §8.8.5's pin is what a
-     * human sets after a rollback to stop automatic republication, so a pinned
-     * version is one somebody is actively unsure about. Sweeping its history
-     * while it is frozen takes away the undo they pinned it for. Bounded by
-     * §20.3's `manifest_revisions`, so this is at most twenty manifests per
-     * pinned version rather than every build ever.
-     *
-     * @return list<string>
-     */
-    private function referencedByAnyManifestOfAPinnedVersion(): array
-    {
-        return $this->ids(
-            DB::table('manifest_builds')
-                ->join('project_version_manifests', 'manifest_builds.manifest_id', '=', 'project_version_manifests.id')
-                ->join('project_versions', 'project_version_manifests.project_version_id', '=', 'project_versions.id')
-                ->where('project_versions.pinned', true)
-                ->pluck('manifest_builds.build_id')
-                ->all(),
-        );
     }
 
     /**
@@ -616,6 +520,23 @@ final readonly class GarbageCollector
     }
 
     /**
+     * Builds no preview caused.
+     *
+     * A build kept for another project outlives the version that caused it, so
+     * its `project_version_id` is NULL, and SQL's `NULL NOT IN (…)` is not
+     * true: without the first half such a build would never be collected.
+     *
+     * @param  list<string>  $previews  raw 16 bytes each
+     * @return \Closure(Builder<Build>): mixed
+     */
+    private static function outside(array $previews): \Closure
+    {
+        return static fn (Builder $builds): mixed => $builds
+            ->whereNull('project_version_id')
+            ->orWhereNotIn('project_version_id', $previews);
+    }
+
+    /**
      * The terminal, aged, non-preview builds this collector may consider.
      *
      * 🛑 `failed` is excluded here and handled by {@see self::discardFailed()},
@@ -634,7 +555,7 @@ final readonly class GarbageCollector
             ->whereIn('state', ['published', 'success_unpublished', 'cancelled'])
             ->whereNotNull('finished_at')
             ->where('finished_at', '<', $floor)
-            ->when($previews !== [], fn ($query) => $query->whereNotIn('project_version_id', $previews))
+            ->where(self::outside($previews))
             ->orderBy('finished_at')
             ->limit(self::CEILING + 1)
             ->cursor();

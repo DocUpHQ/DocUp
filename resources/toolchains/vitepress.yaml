@@ -27,6 +27,11 @@ configuration:
     - docs/.vitepress/config.js
     - docs/.vitepress/config.mjs
 
+# SPEC 8.7.11: this generator writes the address its pages are served from into
+# every link, so each build is told the address of the version it is for and is
+# identified by it. Without that a site is served with no styles (RM-388).
+writes_its_address: true
+
 environment:
   NPM_CONFIG_FUND: "false"
   NPM_CONFIG_AUDIT: "false"
@@ -56,9 +61,12 @@ formats:
   # The commands of one step share a shell (SPEC 8.4.10 runs them as a single
   # `set -euo pipefail` script), so the variable set on the first line is still
   # there on the fourth.
+  #
+  # `--base` wins over the configuration's own `base`, which is what the author
+  # wants: a `base` for another host is wrong here, and would lose the styles.
   html:
     - VITEPRESS_ROOT="$(dirname "$DOCUP_CONFIGURATION_DIR")"
-    - npx --no-install vitepress build "$VITEPRESS_ROOT"
+    - npx --no-install vitepress build "$VITEPRESS_ROOT" ${DOCUP_BASE_PATH:+--base "$DOCUP_BASE_PATH"}
     - mkdir -p "$DOCUP_OUTPUT/html"
     - cp -R "$VITEPRESS_ROOT/.vitepress/dist/." "$DOCUP_OUTPUT/html/"
 

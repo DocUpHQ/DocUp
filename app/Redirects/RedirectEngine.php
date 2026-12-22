@@ -7,6 +7,9 @@ declare(strict_types=1);
 
 namespace App\Redirects;
 
+use App\Serving\VersionUrl;
+use App\Versions\VersioningScheme;
+
 /**
  * §8.11.2's six rule types, evaluated; §8.11.3's hop cap, enforced;
  * §8.11.4's evaluation cap, counted.
@@ -53,6 +56,8 @@ final readonly class RedirectEngine
      *                            `version_agnostic` rules; empty when there is none
      * @param  string  $version  likewise the version segment
      * @param  bool  $forced  which of §8.11.1's two passes this is
+     * @param  string  $scheme  §8.6.9's scheme in force, which says which of the
+     *                          two segments the path carries
      * @return RedirectMatch|null null when nothing matched, **and** when the
      *                            hop cap was reached — the caller 404s either
      *                            way, which is what §8.11.3 asks for
@@ -63,6 +68,7 @@ final readonly class RedirectEngine
         string $language = '',
         string $version = '',
         bool $forced = false,
+        string $scheme = 'lang_and_version',
     ): ?RedirectMatch {
         if ($set->isEmpty()) {
             return null;
@@ -104,9 +110,10 @@ final readonly class RedirectEngine
          * feeding itself is the same manufactured loop.
          */
         $fired = [];
+        $root = self::versionRoot($scheme, $language, $version);
 
         for ($hop = 1; $hop <= self::MAX_HOPS; $hop++) {
-            $match = $this->once($rules, $current, $language, $version, $budget, $set->regexEnabled, $fired);
+            $match = $this->once($rules, $current, $root, $budget, $set->regexEnabled, $fired);
 
             if ($match === null) {
                 /*
@@ -160,6 +167,7 @@ final readonly class RedirectEngine
      * One pass over the rules, in position order, first match wins.
      *
      * @param  list<array{id: string, position: int, kind: string, forced: bool, from: string, to: string, status: int}>  $rules
+     * @param  string|null  $root  {@see self::versionRoot()}
      * @param  int  $budget  §8.11.4's evaluation cap, decremented by regex rules only
      * @param  bool  $regexEnabled  §8.11.4's kill switch, **as the set was
      *                              built**, not as configuration reads now
@@ -170,8 +178,7 @@ final readonly class RedirectEngine
     private function once(
         array $rules,
         string $path,
-        string $language,
-        string $version,
+        ?string $root,
         int &$budget,
         bool $regexEnabled,
         array $fired = [],
@@ -215,7 +222,7 @@ final readonly class RedirectEngine
                 $budget--;
             }
 
-            $target = $this->apply($kind, $rule, $path, $language, $version);
+            $target = $this->apply($kind, $rule, $path, $root);
 
             if ($target !== null) {
                 return [$target, $rule['status'], $rule['kind'].'#'.$rule['position'], $rule['id']];
@@ -228,12 +235,12 @@ final readonly class RedirectEngine
     /**
      * @param  array{id: string, position: int, kind: string, forced: bool, from: string, to: string, status: int}  $rule
      */
-    private function apply(RedirectKind $kind, array $rule, string $path, string $language, string $version): ?string
+    private function apply(RedirectKind $kind, array $rule, string $path, ?string $root): ?string
     {
         return match ($kind) {
             RedirectKind::Exact => $path === $rule['from'] ? $rule['to'] : null,
             RedirectKind::Prefix => $this->prefix($rule['from'], $rule['to'], $path),
-            RedirectKind::VersionAgnostic => $this->versionAgnostic($rule['from'], $rule['to'], $path, $language, $version),
+            RedirectKind::VersionAgnostic => $this->versionAgnostic($rule['from'], $rule['to'], $path, $root),
             RedirectKind::CleanUrl => $this->cleanUrl($rule['from'], $path),
             RedirectKind::HtmlExtension => $this->htmlExtension($rule['from'], $path),
             RedirectKind::Regex => $this->regex($rule['from'], $rule['to'], $path),
@@ -259,10 +266,29 @@ final readonly class RedirectEngine
     }
 
     /**
+     * What a version-agnostic rule leaves out: the version's own segments, with
+     * no trailing slash (§8.6.9).
+     *
+     * Empty under `single_version`, where a path carries none and the rule
+     * matches it as it stands (RM-407). Null when the scheme needs a segment
+     * the caller has not got.
+     */
+    private static function versionRoot(string $scheme, string $language, string $version): ?string
+    {
+        $needed = match (VersioningScheme::of($scheme)) {
+            VersioningScheme::LangAndVersion => [$language, $version],
+            VersioningScheme::MultiVersion => [$version],
+            VersioningScheme::SingleVersion => [],
+        };
+
+        return in_array('', $needed, true) ? null : rtrim(VersionUrl::path('', '', $scheme, $language, $version), '/');
+    }
+
+    /**
      * A page — or a section — that moved in every version.
      *
-     * 🛑 The pattern is written **without** `{lang}/{version}` and the
-     * engine supplies what the request carried, so one rule covers every
+     * 🛑 The pattern is written **without** the version's own segments and
+     * the engine supplies what the request carried, so one rule covers every
      * version that exists and every version that will. A request with no
      * version segment has nothing to re-attach and is left alone, rather
      * than being redirected to a path missing its prefix.
@@ -285,13 +311,11 @@ final readonly class RedirectEngine
      * silently treated as a literal and matched nothing. `Redirects` now
      * refuses it at save time rather than storing a rule that cannot fire.
      */
-    private function versionAgnostic(string $from, string $to, string $path, string $language, string $version): ?string
+    private function versionAgnostic(string $from, string $to, string $path, ?string $prefix): ?string
     {
-        if ($language === '' || $version === '') {
+        if ($prefix === null) {
             return null;
         }
-
-        $prefix = '/'.$language.'/'.$version;
 
         if (! str_starts_with($path, $prefix.'/') && $path !== $prefix) {
             return null;
@@ -312,7 +336,7 @@ final readonly class RedirectEngine
 
         /*
          * The remainder is substituted into the target and the request's own
-         * `{lang}/{version}` is re-attached in front of it, exactly as the
+         * version segments are re-attached in front of it, exactly as the
          * non-splat branch does: the target is written version-relative too,
          * so `/api/:splat` → `/api/v1/:splat` means "under whatever version
          * asked".

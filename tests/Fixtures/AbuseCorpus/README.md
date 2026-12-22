@@ -966,3 +966,47 @@ manager.
 | `api-036` | A token without `organisation.webhook.manage`, or whose holder no longer holds it, is given the host alone as `url` and `null` as `body`, on all four reads. A manager's token is given both, as before. |
 
 The floor moves from 472 to 473.
+
+### `reader-023`, `authz-031` and `authz-032`: a private project's host, on every surface (RM-390)
+
+S2-08's rule reached the document path first, then `/_/addons` (RM-240) and
+`/_/composition` (RM-260). A trial installation found the four generated files
+outside it, and comparing every address on the two hosts found the rest.
+
+| Case | What it holds |
+|---|---|
+| `reader-023` | `/robots.txt`, `/sitemap.xml`, `/llms.txt` and `/llms-full.txt` answer a private project's host exactly as an unknown host. The two `llms` files used to carry the project's name. |
+| `authz-031` | So do `/_/x/`, `/_/provenance/` and `/_/downloads/`, which named the reason they refused. |
+| `authz-032` | So does `/_/search`, from the other side: a reader who may read nothing gets an empty list, so an unknown host gives the same list. |
+
+`reader-011` expected DocUp's own copy of a private project's sitemap, and now
+expects the absence. `/_/auth/start` still tells the two apart, and has to: it
+is how a reader who has been told the address signs in (§8.12.23, as amended).
+
+The floor moves from 473 to 476.
+
+### `composition-018`: one build of several components is not a build of one
+
+§8.7.9 lets a build made for one project serve another. §8.7.12's composed
+build holds every contributor's pages, so it may serve the same composition and
+nothing else. It was looked up under the key for the whole set and stored under
+the key of the first component alone.
+
+| Case | What it holds |
+|---|---|
+| `composition-018` | A composed build is not offered to a project that mounts one of its components, and is offered to one that composes the same set. |
+
+The floor moves from 476 to 477.
+
+### `cache_deception-006`: the self-test probes a page that exists (RM-407)
+
+The containment self-test passes when it is refused, so it must ask for an
+address that is served to those who may read it. It asked for
+`/{lang}/{version}/` whatever the project's URL versioning scheme, and under
+the other two that address is a 404 for everybody.
+
+| Case | What it holds |
+|---|---|
+| `cache_deception-006` | Under each scheme and each mount override, the probed address answers 200 once the version is public. |
+
+The floor moves from 477 to 478.

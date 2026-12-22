@@ -17,6 +17,7 @@ use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Readers\ReaderResolver;
 use App\Serving\ArtifactHandoff;
 use App\Serving\ManifestReader;
+use App\Serving\PublicExistence;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
@@ -153,7 +154,7 @@ final class CrossReferenceController
              */
             $decision = $this->decide($mount, $version, '', '', $reader->context);
 
-            return $decision->allowed ? $this->notFound() : $this->refused($decision);
+            return $decision->allowed ? $this->notFound() : $this->refused($decision, $mount, $version);
         }
 
         if ($path === '_xref.json') {
@@ -169,7 +170,7 @@ final class CrossReferenceController
         $decision = $this->decide($mount, $version, $entry['mount_path'], $path, $reader->context);
 
         if (! $decision->allowed) {
-            return $this->refused($decision);
+            return $this->refused($decision, $mount, $version);
         }
 
         // `_xref.json` has returned above, so the direct path left is the inventory.
@@ -237,7 +238,7 @@ final class CrossReferenceController
         }
 
         if ($visible === [] && $refusal !== null) {
-            return $this->refused($refusal);
+            return $this->refused($refusal, $mount, $version);
         }
 
         return response()->json(
@@ -254,8 +255,19 @@ final class CrossReferenceController
      * `WWW-Authenticate`. A private project's `/_/x/` paths therefore answer
      * exactly as its pages do.
      */
-    private function refused(AccessDecision $decision): Response
+    private function refused(AccessDecision $decision, SnapshotMount $mount, SnapshotVersion $version): Response
     {
+        /*
+         * 🛑 A refusal of something whose existence is private is this
+         * endpoint's own absence, byte for byte (§8.12.23, RM-390), as
+         * `/_/composition`'s is (RM-260). An unknown host gets that absence, so
+         * a refusal that named its reason would tell an anonymous caller which
+         * private projects exist.
+         */
+        if ($decision->status === 404 && ! PublicExistence::of($mount, $version)) {
+            return $this->notFound();
+        }
+
         return response('', $decision->status, [
             'Cache-Control' => self::NO_STORE,
             'X-Content-Type-Options' => 'nosniff',

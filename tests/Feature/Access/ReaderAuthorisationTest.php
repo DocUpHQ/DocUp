@@ -32,6 +32,7 @@ use App\Readers\ReaderCookies;
 use App\Readers\ReaderResolver;
 use App\Readers\ReaderSessions;
 use App\Seo\GeneratedArtifacts;
+use App\Seo\GeneratedStore;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Epoch;
 use App\Support\Invalidation;
@@ -1124,14 +1125,19 @@ final class ReaderAuthorisationTest extends TestCase
          */
         Cache::flush();
 
-        $sitemap = $this->getExactly("http://{$this->host}/sitemap.xml");
+        $mount = DB::table('domain_mounts')->where('project_id', $this->project->id)->first(['id', 'generated_revision']);
+        $this->assertNotNull($mount);
+        $written = app(GeneratedStore::class)->get((string) $mount->id, (int) $mount->generated_revision, 'sitemap.xml');
 
-        $sitemap->assertOk();
+        $this->assertIsString($written, 'the file is written, so what it leaves out is a decision');
         $this->assertStringNotContainsString(
             '/en/latest/',
-            $sitemap->getContent() === false ? '' : (string) $sitemap->getContent(),
+            $written,
             '🛑 §8.12.21: a guarded project must not advertise its versions',
         );
+
+        // And nobody is given it: a project with nothing public on it has no such file (RM-390).
+        $this->getExactly("http://{$this->host}/sitemap.xml")->assertNotFound();
     }
 
     // ---------------------------------------------------------------- fixtures

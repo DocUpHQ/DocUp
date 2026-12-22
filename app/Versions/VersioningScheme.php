@@ -7,6 +7,10 @@ declare(strict_types=1);
 
 namespace App\Versions;
 
+use App\Models\DomainMount;
+use App\Models\Project;
+use App\Serving\SnapshotMount;
+
 /**
  * §8.6.9's three URL versioning schemes, as one declaration.
  *
@@ -68,6 +72,23 @@ enum VersioningScheme: string
     public static function of(?string $value): self
     {
         return self::tryFrom((string) $value) ?? self::LangAndVersion;
+    }
+
+    /**
+     * The scheme in force where a project is mounted: the mount's override,
+     * which wins, or the project's own (§10.5).
+     *
+     * {@see SnapshotMount::versioningScheme()} is the same answer
+     * for a reader's request, which has a snapshot and no rows.
+     *
+     * @param  DomainMount|null  $mount  null for a project that is mounted nowhere
+     */
+    public static function inForce(?Project $project, ?DomainMount $mount): self
+    {
+        $override = $mount?->getAttribute('versioning_scheme_override');
+        $scheme = is_string($override) && $override !== '' ? $override : $project?->getAttribute('versioning_scheme');
+
+        return self::of(is_string($scheme) ? $scheme : null);
     }
 
     /**

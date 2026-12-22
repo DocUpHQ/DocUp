@@ -41,6 +41,7 @@ use Illuminate\Support\Carbon;
  * @property string $component_id
  * @property string $content_key
  * @property string|null $commit_sha
+ * @property string|null $base_path §8.7.11: the path this build was made to be served from; null works at any
  * @property string $state
  * @property string|null $failure_class
  * @property string|null $failure_identifier

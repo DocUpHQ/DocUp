@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Builds;
 
+use App\Artifacts\ArtifactReaper;
+use App\Artifacts\ArtifactStore;
 use App\Auth\OrganisationContext;
 use App\Builds\ComponentEnvironment;
 use App\Builds\Fragments\FragmentCache;
@@ -23,6 +25,7 @@ use App\Models\Repository;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
@@ -58,6 +61,8 @@ final class FragmentCacheTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        Storage::fake('artifacts');
 
         app(OrganisationContext::class)->spanAllOrganisations();
 
@@ -148,6 +153,20 @@ final class FragmentCacheTest extends TestCase
         $build->forceFill(['state' => 'failed'])->save();
 
         $this->assertNull($this->cache->lookup($this->repository->id, $digest));
+    }
+
+    /** 🛑 A fragment is its files, not the row that says they were built. */
+    public function test_a_fragment_whose_files_have_gone_misses(): void
+    {
+        $digest = $this->digest()->bytes();
+        $build = $this->publishedBuild();
+        $this->cache->remember($build, $this->repository->id, $digest, cacheable: true);
+        $this->assertNotNull($this->cache->lookup($this->repository->id, $digest));
+
+        // §8.6.7 and §8.8.9 both take the files and leave the row `published`.
+        app(ArtifactReaper::class)->discard($build);
+
+        $this->assertNull($this->cache->lookup($this->repository->id, $digest), 'a hit on it fails the build that asked');
     }
 
     /** A rebuilt fragment replaces the row rather than colliding with it. */
@@ -384,6 +403,9 @@ final class FragmentCacheTest extends TestCase
             'content_key' => hash('sha256', 'frag:'.bin2hex(random_bytes(8))),
             'state' => 'published',
         ])->save();
+
+        $store = app(ArtifactStore::class);
+        $store->put($store->keyFor($build->id, 'html/index.html'), '<!doctype html>');
 
         return $build;
     }

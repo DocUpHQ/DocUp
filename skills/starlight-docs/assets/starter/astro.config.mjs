@@ -4,11 +4,10 @@ import { defineConfig } from 'astro/config';
 import starlightLinksValidator from 'starlight-links-validator';
 
 // Where the site is served from. Astro writes this into every link and file
-// address, so a wrong value means a page with no styles. DocUp serves a version at
-// /en/<version>/ and tells the build the version's name. Anywhere else, set
-// DOCS_BASE_URL, or leave it out for a site at the top of its own address.
-const version = process.env.DOCUP_VERSION_NAME?.toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
-const base = process.env.DOCS_BASE_URL ?? (version ? `/en/${version}/` : '/');
+// address, so a wrong value means a page with no styles. When DocUp builds the
+// site, DocUp sets it. Anywhere else, set DOCS_BASE_URL, or leave it out for a
+// site at the top of its own address.
+const base = process.env.DOCS_BASE_URL ?? '/';
 
 export default defineConfig({
   site: 'https://docs.example.com',

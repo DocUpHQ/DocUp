@@ -51,7 +51,7 @@ final readonly class FragmentDigest
      * The unit tests' `OutputContractTest` fails when what DocUp writes into
      * a build changes and this has not moved.
      */
-    public const FRAGMENT_VERSION = 5;
+    public const FRAGMENT_VERSION = 6;
 
     /**
      * @param  string  $sourceDigest  the pinned commit and the source path
@@ -83,7 +83,7 @@ final readonly class FragmentDigest
          * 13 build-log entry rather than taken silently: the requirement
          * lists four inputs and this is a fifth.
          *
-         * Null and `''` are different, exactly as in {@see
+         * Null and `/` are different, exactly as in {@see
          * \App\Builds\ContentKey}: a component built `relative` and one
          * built `injected` at the root produce different HTML.
          */

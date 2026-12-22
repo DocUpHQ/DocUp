@@ -28,7 +28,6 @@ use App\Builds\Toolchain\ToolchainPlan;
 use App\Composition\CompositionRefused;
 use App\Composition\CompositionRejection;
 use App\Composition\Navigation\NavFragment;
-use App\Composition\SinglePass\ComposedContentKey;
 use App\Composition\SinglePass\Composer;
 use App\Composition\SinglePass\SourceSlot;
 use App\Config\ConfigDiscovery;
@@ -242,7 +241,9 @@ final class BuildPipeline
             return null;
         }
 
-        if ($this->isUnchanged($version, $plan)) {
+        $identity = BuildIdentity::of($request, $version, $component, $plan, composed: $slots !== []);
+
+        if ($this->isUnchanged($version, $plan, $identity)) {
             /*
              * 🛑 §8.5.2's short-circuit: "a terminal `unchanged` state in
              * under a second, with no container started". Nothing below this
@@ -272,13 +273,14 @@ final class BuildPipeline
          * build somewhere already has these inputs, so publish THAT one
          * here". The first produces no publish and the second produces one.
          */
-        $reusable = $this->reusableBuildFor($request, $version, $component, $source, $plan, $slots !== []);
+        $reusable = $identity->reusable();
 
         if ($reusable instanceof Build) {
             return $this->publishReused($request, $version, $reusable);
         }
 
-        $build = $this->openBuild($request, $version, $component, $source, $plan);
+        $identity->release();
+        $build = $this->openBuild($request, $version, $component, $source, $plan, $identity);
 
         if ($build === null) {
             /*
@@ -299,7 +301,7 @@ final class BuildPipeline
              * version publishes it, which is the outcome §8.7.9 asks for
              * and the one a plain `superseded` would have silently denied.
              */
-            $raced = $this->reusableBuildFor($request, $version, $component, $source, $plan, $slots !== []);
+            $raced = $identity->reusable();
 
             if ($raced instanceof Build) {
                 return $this->publishReused($request, $version, $raced);
@@ -319,15 +321,9 @@ final class BuildPipeline
              * P14's, where several mounts per version make it necessary
              * anyway.
              */
-            $concurrent = Build::query()
-                ->where('organisation_id', $version->organisation_id)
-                ->where('content_key', $this->contentKeyFor($request, $version, $component, $source, $plan, $slots !== []) ?? '')
-                ->whereIn('state', ['queued', 'running'])
-                ->exists();
-
             $request->settle(
                 'superseded',
-                $concurrent
+                $identity->isInFlight()
                     ? 'superseded.identical_build_in_flight_elsewhere'
                     : 'superseded.build_already_in_flight',
             );
@@ -375,9 +371,9 @@ final class BuildPipeline
             // Recorded against the step that produced it, after the fact: the
             // work happened above, because its result decides whether there
             // is a build to record it against at all.
-            $this->stage($recorder, $steps, Stage::Plan, function () use ($build, $plan, $source, $repository, $component, $version): void {
+            $this->stage($recorder, $steps, Stage::Plan, function () use ($build, $plan, $source, $repository, $component): void {
                 $this->recordPlan($build, $plan, $source, $repository);
-                $this->resolveBaseEnvironment($component, $repository, $plan, $this->mountFor($version, $component));
+                $this->resolveBaseEnvironment($component, $repository, $plan, $build->base_path);
             });
 
             $fetch = $this->stage($recorder, $steps, Stage::Fetch, fn (): RunOutcome => $slots === []
@@ -429,6 +425,8 @@ final class BuildPipeline
             if ($slots !== []) {
                 $toolchain = $this->composeSinglePass($toolchain, $slots, $plan->refsBySource());
             }
+
+            $this->settleAddress($build, $identity, $toolchain);
 
             $archive = $this->produceArchive(
                 $recorder,
@@ -929,7 +927,7 @@ final class BuildPipeline
      *
      * @see resolvePlan() for why the config digest is borrowed rather than computed
      */
-    private function isUnchanged(ProjectVersion $version, BuildPlan $plan): bool
+    private function isUnchanged(ProjectVersion $version, BuildPlan $plan, BuildIdentity $identity): bool
     {
         $published = Build::query()
             ->where('project_version_id', $version->id)
@@ -937,7 +935,9 @@ final class BuildPipeline
             ->latest('finished_at')
             ->first();
 
-        if (! $published instanceof Build || $published->plan_digest === null) {
+        // A wiped version publishes nothing, whatever its last build's row
+        // says (§8.6.7), and building it again is how it comes back.
+        if (! $published instanceof Build || $published->plan_digest === null || $version->published_manifest_id === null) {
             return false;
         }
 
@@ -949,7 +949,19 @@ final class BuildPipeline
             pipelineVersion: $plan->pipelineVersion,
         );
 
-        return $candidate->matches((string) $published->plan_digest);
+        if (! $candidate->matches((string) $published->plan_digest)) {
+            return false;
+        }
+
+        /*
+         * 🛑 §8.7.11: and it is still served where it was built for (RM-388).
+         *
+         * A renamed version, or a project moved to another prefix, has the
+         * same sources at a new address. The plan digest says nothing changed,
+         * so without this the one thing that would put the styles back,
+         * building again, would answer `unchanged` for ever.
+         */
+        return $published->base_path === $identity->servedPath(writesItsAddress: $published->base_path !== null);
     }
 
     /**
@@ -969,131 +981,6 @@ final class BuildPipeline
             'images' => $images,
             'limits' => config('builds.limits'),
         ], JSON_THROW_ON_ERROR));
-    }
-
-    /**
-     * §8.7.9's "existing successful build with the same key", or null.
-     *
-     * 🛑 `published` **or** `success_unpublished`. A build that succeeded and
-     * lost the §8.8.4 compare-and-swap is still a complete, validated
-     * artifact; refusing to reuse it would mean a second project rebuilding
-     * a component because a race it had nothing to do with went the other
-     * way. `failed` and `cancelled` are excluded for the obvious reason, and
-     * `running` because its bytes do not exist yet.
-     *
-     * Scoped to the organisation by the content key itself, not by a `where`
-     * — see {@see ContentKey} for why the organisation is inside the hash.
-     * The `where` is here as well, because a key collision across tenants
-     * would be a cross-tenant artifact disclosure and "the hash makes that
-     * impossible" is a claim this query should not have to rely on.
-     *
-     * 🛑 Scoped to the TRUST LEVEL by the key too, for the same reason and
-     * by the same mechanism — {@see ContentKey} states it. An untrusted
-     * build has no component variables, so its bytes are not
-     * interchangeable with a trusted build's of the same commit, and this
-     * method's whole job is to decide that two sets of bytes are
-     * interchangeable.
-     */
-    private function reusableBuildFor(
-        BuildRequest $request,
-        ProjectVersion $version,
-        Component $component,
-        ComponentSource $source,
-        BuildPlan $plan,
-        bool $composed = false,
-    ): ?Build {
-        $key = $this->contentKeyFor($request, $version, $component, $source, $plan, $composed);
-
-        if ($key === null) {
-            return null;
-        }
-
-        return Build::query()
-            ->where('organisation_id', $version->organisation_id)
-            ->where('content_key', $key)
-            ->whereIn('state', ['published', 'success_unpublished'])
-            ->orderBy('finished_at')
-            ->first();
-    }
-
-    /**
-     * §8.7.9's key for the build this request would produce.
-     *
-     * Null when the plan pinned no commit, which `resolvePlan()` does not
-     * produce — narrowed rather than asserted, because the consequence of a
-     * wrong key is two projects sharing bytes and the consequence of a null
-     * is one extra build.
-     */
-    private function contentKeyFor(
-        BuildRequest $request,
-        ProjectVersion $version,
-        Component $component,
-        ComponentSource $source,
-        BuildPlan $plan,
-        bool $composed = false,
-    ): ?string {
-        /*
-         * 🛑 Derived here, once, from the same predicate the other two
-         * control points use. {@see BuildRequest::untrustedSource()} exists
-         * so "the three control points cannot drift apart" — the credential
-         * withholding, the variable withholding, and now the key. A fourth
-         * answer to "is this build trusted?" computed locally is exactly
-         * the drift that predicate was written to prevent.
-         */
-        $untrusted = $request->untrustedSource();
-
-        if ($composed) {
-            // §8.7.12's build has several components, so §8.7.9's key is
-            // over the ordered set of them. See ComposedContentKey.
-            return ComposedContentKey::compute($version->organisation_id, $plan, $untrusted);
-        }
-
-        /*
-         * 🛑 `orderedSources()` is a list of `sourceId:sha` STRINGS for the
-         * plan digest, not the rows — so the commit is read from `sources`
-         * directly. A `mount` build has exactly one source; a composed
-         * build's key is `ComposedContentKey`'s, above. The commit comes
-         * from the plan because the plan is what pinned it.
-         */
-        $commit = $plan->sources[0]['commit_sha'] ?? null;
-
-        if (! is_string($commit) || $commit === '') {
-            return null;
-        }
-
-        unset($source);
-
-        return ContentKey::compute(
-            organisationId: $version->organisation_id,
-            componentId: $component->id,
-            commitSha: $commit,
-            configDigest: $plan->configDigest,
-            envDigest: $plan->envDigest,
-            pipelineVersion: $plan->pipelineVersion,
-            untrustedSource: $untrusted,
-            mountPath: ContentKey::mountPathFor($this->mountFor($version, $component), $component),
-        );
-    }
-
-    /**
-     * This version's mount of this component, where one exists.
-     *
-     * 🛑 The MOUNT's `base_url_mode` is what decides both §8.7.9's key and
-     * §8.7.11's `$DOCUP_BASE_PATH`, so both read it through here. §8.7.11
-     * lets a mount override the component's default, and a key computed
-     * from the component's default while the container saw the mount's
-     * would be two answers to one question.
-     *
-     * Null is ordinary: a build can be triggered before the version is
-     * composed, and §8.7.20 keeps a published version serving when a mount
-     * is detached.
-     */
-    private function mountFor(ProjectVersion $version, Component $component): ?ComponentMount
-    {
-        return ComponentMount::query()
-            ->where('project_version_id', $version->id)
-            ->where('component_id', $component->id)
-            ->first();
     }
 
     /**
@@ -1189,6 +1076,7 @@ final class BuildPipeline
         Component $component,
         ComponentSource $source,
         BuildPlan $plan,
+        BuildIdentity $identity,
     ): ?Build {
         $buildId = Uuid::v7();
 
@@ -1201,20 +1089,7 @@ final class BuildPipeline
                 'component_id' => $component->id,
                 'component_source_id' => $source->id,
                 'build_request_id' => $request->id,
-                /*
-                 * 🛑 §8.7.9's key, falling back to one derived from the
-                 * build id when the plan pinned no commit.
-                 *
-                 * The fallback is not a shortcut: `content_key` is `UNIQUE`
-                 * and `NOT NULL`, and a build that cannot be identified by
-                 * its inputs must still have a key that collides with
-                 * nothing. Deriving it from the build id gives exactly that
-                 * — a key no other build can ever match, so an
-                 * unidentifiable build is never reused rather than being
-                 * reused by accident.
-                 */
-                'content_key' => $this->contentKeyFor($request, $version, $component, $source, $plan)
-                    ?? hash('sha256', 'docup.build:'.bin2hex($buildId)),
+                ...$identity->opening($buildId),
                 'plan_digest' => $plan->digestBytes(),
                 'env_digest' => $plan->envDigest,
                 'pipeline_version' => $plan->pipelineVersion,
@@ -1233,6 +1108,22 @@ final class BuildPipeline
             }
 
             return null;
+        }
+    }
+
+    /**
+     * Tell the build where it will be served, now that its generator is known
+     * ({@see BuildIdentity::settle()}), and say so in its log.
+     */
+    private function settleAddress(Build $build, BuildIdentity $identity, ToolchainPlan $toolchain): void
+    {
+        $identity->settle($build, $toolchain->preset);
+        $this->baseEnvironment = $this->baseEnvironment?->servedFrom($build->base_path);
+
+        if ($build->base_path !== null) {
+            $this->narrate('served from: '.$build->base_path.($toolchain->preset->writesItsAddress
+                ? ' ('.$toolchain->preset->name.' writes this into every page, so this build is for this address only)'
+                : ' (base_url_mode: injected)'));
         }
     }
 
@@ -2014,7 +1905,7 @@ final class BuildPipeline
         Component $component,
         Repository $repository,
         BuildPlan $plan,
-        ?ComponentMount $mount = null,
+        ?string $basePath = null,
     ): void {
         $this->baseEnvironment = new BuildEnvironment(
             productionDomain: is_string(config('docup.origins.docs')) ? config('docup.origins.docs') : '',
@@ -2025,17 +1916,17 @@ final class BuildPipeline
             versionLabel: $plan->sources[0]['ref'],
 
             /*
-             * 🛑 §8.7.11's `$DOCUP_BASE_PATH`, from the same function that
-             * decides whether the mount path enters §8.7.9's content key.
+             * 🛑 §8.7.11's `$DOCUP_BASE_PATH`, from the build's own row,
+             * which was written beside the content key from one function.
              *
              * One function for both, because the two must agree exactly: a
-             * build that saw the path and did not put it in the key would
+             * build that saw the address and did not put it in the key would
              * be shared across mounts it cannot serve, and a build that put
              * it in the key and did not export it would be unshared for no
-             * benefit. `ContentKey::mountPathFor()` returning null means
-             * neither happens.
+             * benefit. {@see BuildIdentity::settle()} corrects both together
+             * once the generator is known.
              */
-            basePath: ContentKey::mountPathFor($mount, $component),
+            basePath: $basePath,
         );
 
         /*

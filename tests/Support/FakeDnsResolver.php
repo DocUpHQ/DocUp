@@ -29,6 +29,9 @@ final class FakeDnsResolver implements DnsResolver
     /** @var array<string, list<ResolvedHost>> */
     private array $script = [];
 
+    /** @var array<string, list<string>> apex => what a wildcard under it answers */
+    private array $wildcards = [];
+
     /** @var array<string, int> */
     private array $calls = [];
 
@@ -61,6 +64,18 @@ final class FakeDnsResolver implements DnsResolver
         return $this;
     }
 
+    /**
+     * Answer every name under an apex, and not the apex itself, as `*.apex` does.
+     *
+     * @param  list<string>  $addresses
+     */
+    public function wildcard(string $apex, array $addresses): self
+    {
+        $this->wildcards[strtolower($apex)] = $addresses;
+
+        return $this;
+    }
+
     /** A name with no address records. */
     public function unresolvable(string $host): self
     {
@@ -75,6 +90,12 @@ final class FakeDnsResolver implements DnsResolver
         $answers = $this->script[$host] ?? null;
 
         if ($answers === null) {
+            foreach ($this->wildcards as $apex => $addresses) {
+                if (str_ends_with($host, '.'.$apex)) {
+                    return new ResolvedHost($addresses, 300);
+                }
+            }
+
             return ResolvedHost::none();
         }
 

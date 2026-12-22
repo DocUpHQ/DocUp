@@ -401,6 +401,11 @@ final class GarbageCollectorTest extends TestCase
         $this->assertSame(0, $this->collector()->discardFailed()['discarded'], '§8.20.4: a preview build was discarded here');
         $this->assertNotSame([], $this->store->list($this->store->prefixFor($this->raw($build))));
         $this->assertNotSame([], $this->store->list($this->store->prefixFor($this->raw($failed))));
+
+        // A build whose version is gone is nobody's preview, and is collected
+        // although the installation has one.
+        DB::table('builds')->where('id', $this->raw($build))->update(['project_version_id' => null, 'state' => 'cancelled']);
+        $this->assertSame(1, $this->collector()->mark(now: $this->now)['marked'], 'a build with no version was never collected');
     }
 
     // ------------------------------------------------------- report and audit

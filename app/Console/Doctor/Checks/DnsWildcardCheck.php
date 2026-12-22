@@ -9,6 +9,7 @@ namespace App\Console\Doctor\Checks;
 
 use App\Console\Doctor\DoctorCheck;
 use App\Console\Doctor\DoctorReport;
+use App\Console\Doctor\NamesOnThisNetwork;
 use App\Domains\AgreeingResolvers;
 use App\Domains\Outcome;
 
@@ -137,6 +138,11 @@ final class DnsWildcardCheck implements DoctorCheck
                     'SPEC 8.10.6',
                 );
 
+                continue;
+            }
+
+            // The same random label, so a record for the apex alone cannot answer for the wildcard here either.
+            if (app(NamesOnThisNetwork::class)->report($report, $label, $probe, '*.'.$apex)) {
                 continue;
             }
 

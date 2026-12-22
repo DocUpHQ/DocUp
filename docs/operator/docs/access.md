@@ -164,7 +164,7 @@ same reader, as a request for that page would:
   title, its excerpt and its address.
 - **`sitemap.xml`, `llms.txt` and `llms-full.txt`.** They are written for an
   anonymous visitor, so they leave out every page an anonymous visitor cannot
-  open.
+  open. Where that is every page, the files do not exist.
 - **The reader chrome.** The navigation tree loses every page the reader
   cannot open, and a section left empty goes too. The flyout version menu
   links to "this page, in that version" only where the reader can open it, and
@@ -247,9 +247,15 @@ A project can answer `403` instead, but only to a reader who has signed in. An
 anonymous reader always gets a 404 page, whatever the setting, because a
 `403` would tell them the page exists.
 
-The reader chrome's own endpoint, `/_/addons`, answers the same way. A private
-project's host, a private version and a private language look exactly like
-ones that do not exist.
+Everything else on the host answers the same way: `robots.txt`, `sitemap.xml`,
+`llms.txt`, `llms-full.txt`, downloads, and the reader chrome's own endpoints
+under `/_/`. A private project's host, a private version and a private
+language look exactly like ones that do not exist.
+
+There is one exception, and it has to be one. `/_/auth/start` starts a
+sign-in, before DocUp knows who is asking. So it answers on a private
+project's host and not on a host that nothing uses. It gives away that the
+address is in use, and never the project's name.
 
 DocUp asks a reader to sign in, with a `401`, in exactly two cases:
 

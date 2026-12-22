@@ -33,11 +33,23 @@ final class VersionUrl
      */
     public static function root(SnapshotMount $mount, string $scheme, SnapshotVersion $version): string
     {
+        return self::path($mount->pathPrefix, $mount->project->urlPrefix ?? '', $scheme, $version->language, $version->slug);
+    }
+
+    /**
+     * {@see self::root()} from its parts, for a caller that has rows and no
+     * routing snapshot: a build is told where it will be served before anything
+     * is served (§8.7.11).
+     *
+     * @param  string  $scheme  `lang_and_version`, `multi_version` or `single_version` (§10.5)
+     */
+    public static function path(string $pathPrefix, string $urlPrefix, string $scheme, string $language, string $slug): string
+    {
         $parts = array_filter([
-            $mount->pathPrefix,
-            $mount->project->urlPrefix ?? '',
-            $scheme === 'lang_and_version' ? $version->language : '',
-            $scheme === 'single_version' ? '' : $version->slug,
+            trim($pathPrefix, '/'),
+            trim($urlPrefix, '/'),
+            $scheme === 'lang_and_version' ? $language : '',
+            $scheme === 'single_version' ? '' : $slug,
         ], static fn (string $part): bool => $part !== '');
 
         return '/'.($parts === [] ? '' : implode('/', $parts).'/');

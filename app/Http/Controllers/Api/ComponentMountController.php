@@ -82,7 +82,7 @@ final class ComponentMountController
             'mount_path' => ['sometimes', 'string', 'max:255'],
             'is_primary' => ['sometimes', 'boolean'],
             'is_required' => ['sometimes', 'boolean'],
-            'base_url_mode' => ['sometimes', 'nullable', 'string', 'max:32'],
+            'base_url_mode' => ['sometimes', 'nullable', 'string', 'in:relative,injected'],
             'selector_kind' => ['sometimes', Rule::enum(SelectorKind::class)],
             'selector_value' => ['sometimes', 'nullable', 'string', 'max:255'],
             'mirror_fallback' => ['sometimes', 'nullable', Rule::enum(MirrorFallback::class)],

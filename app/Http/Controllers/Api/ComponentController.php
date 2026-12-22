@@ -60,7 +60,7 @@ final class ComponentController
             'name' => ['required', 'string', 'min:1', 'max:255'],
             'min_access' => ['sometimes', Rule::enum(AccessLevel::class)],
             'owner_team' => ['sometimes', 'nullable', 'string'],
-            'default_base_url_mode' => ['sometimes', 'string', 'in:relative,absolute'],
+            'default_base_url_mode' => ['sometimes', 'string', 'in:relative,injected'],
         ]);
 
         $token = $request->attributes->get(AuthenticateApiToken::ATTRIBUTE);
@@ -116,7 +116,7 @@ final class ComponentController
         $validated = $request->validate([
             'name' => ['sometimes', 'string', 'min:1', 'max:255'],
             'owner_team' => ['sometimes', 'nullable', 'string'],
-            'default_base_url_mode' => ['sometimes', 'string', 'in:relative,absolute'],
+            'default_base_url_mode' => ['sometimes', 'string', 'in:relative,injected'],
         ]);
 
         $changed = [];
