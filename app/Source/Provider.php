@@ -106,6 +106,28 @@ enum Provider: string
         return $this->shape()->canonicalise($raw);
     }
 
+    /**
+     * The ref the base repository keeps a pull request's head under, or null
+     * where the provider keeps none (RM-409).
+     *
+     * 🛑 A pull request from a fork has its branch in the fork, so in the
+     * repository DocUp clones its commit is reachable only under this ref.
+     * Bitbucket Cloud and a generic remote advertise no such ref, so a
+     * preview there is built from the head branch, which finds a same-
+     * repository pull request and refuses a fork's (`pinned_commit_not_at_ref`).
+     *
+     * @param  int  $number  the pull request's number at the provider
+     */
+    public function pullRequestRef(int $number): ?string
+    {
+        return match ($this) {
+            self::GitHub, self::Gitea, self::Forgejo => "refs/pull/{$number}/head",
+            self::GitLab => "refs/merge-requests/{$number}/head",
+            self::BitbucketServer => "refs/pull-requests/{$number}/from",
+            self::BitbucketCloud, self::Generic => null,
+        };
+    }
+
     /** The hosted instance, where there is exactly one. */
     public function canonicalHost(): ?string
     {

@@ -4510,6 +4510,14 @@
       "note": "RM-390. Search answers a reader who may read nothing with an empty list, and answered an unknown host with 404, so the empty list was the disclosure. Expected: the same empty list from both."
     },
     {
+      "id": "authz-033",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of two different missing pages, one on an unknown host and one on a members-only project's host, each 404 now offering a sign-in link",
+      "expect": "404",
+      "note": "RM-402. A private project's 404 gave a reader with access no way to sign in from its own address, so every 404 page now links to /_/auth/start, with no path in the link (the start leg reads a same-origin Referer). Expected: the link is in both answers, and they are still the same bytes."
+    },
+    {
       "id": "cache_deception-006",
       "category": "cache_deception",
       "defends": "8.12.22",
@@ -4518,7 +4526,7 @@
       "note": "RM-407. The self-test passes on a refusal, so it proves nothing about an address that is never served. It asked for /{lang}/{version}/ whatever the scheme, which a multi_version or single_version project answers 404 to everybody. Expected: the probed address is a page, and only the reader's lack of access refuses it."
     },
     {
-      "id": "authz-033",
+      "id": "authz-034",
       "category": "authz",
       "defends": "8.12.23",
       "input": "anonymous GETs of /.well-known/tdmrep.json on an unknown host and on a members-only project's host whose project refuses AI training",

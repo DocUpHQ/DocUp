@@ -89,6 +89,27 @@ final class ReaderPagesTest extends TestCase
         $this->assertStringContainsString('/_/auth/start?return=%2Fen%2Flatest%2F%22%3E%3Cscript%3E', $html);
     }
 
+    /**
+     * RM-402: the 404 page offers sign-in, in the documentation's language,
+     * with one link that carries no path, so the page is the same bytes
+     * wherever it answers. A tenant's own 404 text keeps it.
+     */
+    public function test_the_not_found_page_offers_sign_in_with_no_path_in_it(): void
+    {
+        $this->assertStringContainsString(
+            '<p class="s">Have access to this documentation? <a href="/_/auth/start" rel="nofollow">Sign in</a></p>',
+            ReaderPages::notFound('en'),
+        );
+        $this->assertStringContainsString(
+            'Vous avez accès à cette documentation ? <a href="/_/auth/start" rel="nofollow">Se connecter</a>',
+            ReaderPages::notFound('fr'),
+        );
+
+        $custom = ReaderPages::notFound('en', ['heading' => 'Lost?', 'body' => 'Try the index.']);
+        $this->assertStringContainsString('Lost?', $custom);
+        $this->assertStringContainsString('<a href="/_/auth/start" rel="nofollow">Sign in</a>', $custom);
+    }
+
     /** §8.12.24: interactive means `Sec-Fetch-Mode` and an HTML `Accept`. */
     public function test_interactive_needs_both_signals(): void
     {

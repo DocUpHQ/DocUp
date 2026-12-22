@@ -77,8 +77,20 @@ final class ReaderPages
         return preg_match('/^[a-z]{2,3}(-[a-z0-9]{1,8})*$/i', $first) === 1 ? $first : null;
     }
 
-    /** §8.11.5's last link: DocUp's own 404, in the documentation's language. */
     /**
+     * §8.11.5's last link: DocUp's own 404, in the documentation's language.
+     *
+     * 🛑 With a way to sign in (RM-402). A private project answers a reader
+     * who is not signed in exactly as an address that does not exist, so a
+     * reader who has access and followed a link saw "not found" and nothing
+     * else. Every 404 page therefore links to `/_/auth/start`, unknown hosts'
+     * included, and the link is the same on every one: no path in it, so the
+     * page stays the same bytes for a private project and for nothing at all,
+     * and for one missing path and another. `/_/auth/start` reads where the
+     * reader was from the same-origin `Referer` the click sends, and it is the
+     * exception §8.12.23 already accepts, because sign-in runs before anybody
+     * is known. On an unknown host it answers 404, as it always has.
+     *
      * @param  array{heading: string, body: string}|null  $custom  §8.14.7's
      *                                                             tenant 404 content, plain text, used only where
      *                                                             the project's existence is public (D1-05)
@@ -86,12 +98,14 @@ final class ReaderPages
     public static function notFound(?string $language, ?array $custom = null): string
     {
         $locale = self::locale($language);
+        $signIn = '<p class="s">'.self::e(self::string($locale, 'not_found.sign_in_prompt'))
+            .' <a href="/_/auth/start" rel="nofollow">'.self::e(self::string($locale, 'sign_in.action')).'</a></p>';
 
         if ($custom === null || $custom['heading'] === '') {
-            return self::page($locale, 'not_found');
+            return self::page($locale, 'not_found', $signIn);
         }
 
-        return self::page($locale, 'not_found', heading: $custom['heading'], body: $custom['body']);
+        return self::page($locale, 'not_found', $signIn, heading: $custom['heading'], body: $custom['body']);
     }
 
     /**
@@ -103,13 +117,12 @@ final class ReaderPages
     public static function signIn(?string $language, string $returnPath): string
     {
         $locale = self::locale($language);
-        $href = self::e('/_/auth/start?'.http_build_query(['return' => $returnPath], '', '&', PHP_QUERY_RFC3986));
         $action = self::e(self::string($locale, 'sign_in.action'));
 
         return self::page(
             $locale,
             'sign_in',
-            '<p class="a"><a href="'.$href.'" rel="nofollow">'.$action.'</a></p>',
+            '<p class="a"><a href="'.self::signInHref($returnPath).'" rel="nofollow">'.$action.'</a></p>',
         );
     }
 
@@ -205,12 +218,25 @@ final class ReaderPages
             p{margin:0;opacity:.75}
             .a{margin-top:1.25rem;opacity:1}
             .a a{display:inline-block;padding:.5rem 1.25rem;border-radius:.375rem;background:#111827;color:#fff;text-decoration:none}
+            .s{margin-top:1.25rem}
             </style></head>
             <body><main>
             <h1>{$heading}</h1>
             <p>{$body}</p>{$extra}
             </main></body></html>
             HTML;
+    }
+
+    /**
+     * `/_/auth/start` for a path on this origin, escaped for an attribute.
+     *
+     * The path is the reader's own input, so it is encoded as a query value
+     * and then escaped as HTML: it can neither leave the query nor the
+     * attribute. `/_/auth/start` normalises it again before it is stored.
+     */
+    private static function signInHref(string $returnPath): string
+    {
+        return self::e('/_/auth/start?'.http_build_query(['return' => $returnPath], '', '&', PHP_QUERY_RFC3986));
     }
 
     /** @param  array<string, string>  $replace */

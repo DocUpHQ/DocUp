@@ -23,6 +23,7 @@ return [
         'title' => 'Not found',
         'heading' => 'That page is not here',
         'body' => 'The link may be out of date, or the page may have been removed in a newer version of this documentation.',
+        'sign_in_prompt' => 'Have access to this documentation?',
     ],
     'sign_in' => [
         'title' => 'Sign in to continue',
@@ -55,6 +56,7 @@ return [
         'search_prompt' => 'Type to search.',
         'search_not_configured' => 'Search is not configured for this project.',
         'search_unavailable' => 'Search is unavailable.',
+        'search_busy' => 'Search is busy. Try again in a moment.',
         'search_one_result' => '1 result',
         'search_results' => ':count results',
         'version' => 'version',

@@ -90,7 +90,7 @@ curl -sS -L -o /dev/null -w '%{http_code} %{url_effective}\n' https://handbook.d
 
 Expect `200` and an address that ends in `/en/latest/`.
 
-**A private project answers `404`** to somebody who is not signed in, so `404` is right here. The page says "That page is not here" and offers no way to sign in, so that a stranger learns nothing. Give the person this link instead. It signs them in, then opens the documentation:
+**A private project answers `404`** to somebody who is not signed in, so `404` is right here. The page says "That page is not here", the same as for an address that does not exist, with a **Sign in** link under it. You can also give the person this link, which signs them in and then opens the documentation:
 
 ```text
 https://handbook.docs.example.net/_/auth/start?return=/en/latest/
@@ -117,5 +117,13 @@ curl --fail-with-body -sS -X POST "$DOCUP_URL/api/v3/projects/handbook/versions/
 ## Build from the repository instead
 
 DocUp can build the site itself on every push. It is off on a new installation, and turning it on gives DocUp control of the host. Read [Build from repositories](operate.md#build-from-repositories) with the person first.
+
+Once it builds, a push starts a build. To build a version again without one, for example after a build failed for a reason outside the repository:
+
+```sh
+curl --fail-with-body -sS -X POST "$DOCUP_URL/api/v3/projects/handbook/versions/latest/builds" -H "Authorization: Bearer $DOCUP_TOKEN"
+```
+
+It answers `202` before the build runs, and `422` with `build.disabled` when building is off or `build.no_source` when the version's component has no repository. The token needs `project.version.publish`. In the dashboard it is **Build now** on the project's **Versions** page.
 
 The API describes itself: `GET /api/v3/openapi.json` on the dashboard's hostname lists every request and response.

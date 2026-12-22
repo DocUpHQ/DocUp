@@ -52,6 +52,7 @@ use App\Models\ComponentMount;
 use App\Models\ComponentSource;
 use App\Models\ProjectVersion;
 use App\Models\Repository;
+use App\Models\VersionPreview;
 use App\Search\SearchRanking;
 use App\Source\GitLogin;
 use App\Source\GitLogins;
@@ -2442,7 +2443,7 @@ final class BuildPipeline
         $own = is_string($version->ref_name) && $version->ref_name !== '' ? $version->ref_name : null;
 
         if ($selector === SelectorKind::PinnedCommit && $value !== null) {
-            return $this->pinCommit($component, $repository, $own, strtolower($value), $login);
+            return $this->pinCommit($component, $repository, VersionPreview::pullRequestRefOf($version) ?? $own, strtolower($value), $login);
         }
 
         if (($selector === SelectorKind::PinnedRef || $selector === SelectorKind::TrackBranch) && $value !== null) {
@@ -2489,9 +2490,11 @@ final class BuildPipeline
     /**
      * 🛑 §8.20.1's preview: the pull request's head commit, and only that.
      *
-     * The fetch clones by ref name, so the commit is reached through the
-     * version's ref, the head branch, and the commit that branch names now
-     * must be the one the preview was pinned to. When it is not, the build
+     * The fetch clones by ref, so the commit is reached through one: the
+     * provider's pull request ref where it keeps one, which holds a fork's
+     * head too ({@see VersionPreview::pullRequestRefOf()}, RM-409), or else
+     * the head branch. The commit that ref names now must be the one the
+     * preview was pinned to. When it is not, the build
      * stops rather than building whatever the name means here, for the
      * reason {@see SelectorKind::PinnedCommit} gives: a fork's branch
      * called `develop` resolved in the base repository is the base's own

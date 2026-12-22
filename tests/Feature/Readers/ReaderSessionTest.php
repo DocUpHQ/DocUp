@@ -870,6 +870,44 @@ final class ReaderSessionTest extends TestCase
     }
 
     /**
+     * 🛑 RM-402: a 404 page's "Sign in" link carries no path, so that every
+     * 404 page is the same bytes. The start leg then returns the reader to
+     * the page the click came from, read from `Referer`, and only from this
+     * origin's: another origin's page has no say in where a sign-in here
+     * returns. A `return` given still wins.
+     */
+    public function test_with_no_return_the_start_leg_returns_to_the_page_on_this_origin_it_was_left_from(): void
+    {
+        $prefixed = 'prefixed-'.bin2hex(random_bytes(3)).'.example';
+        $this->customDomain($prefixed, $this->alpha, 'manual');
+        Cache::flush();
+
+        $start = $this->startFrom("https://{$prefixed}/_/auth/start", "https://{$prefixed}/manual/en/latest/guide.html");
+
+        $this->assertSame(302, $start->getStatusCode());
+        $this->assertSame(
+            '/manual/en/latest/guide.html',
+            ReaderHandoffState::fromCookie(self::cookiesOf($start)[ReaderCookies::STATE] ?? '')?->returnPath,
+        );
+
+        // Another origin, another scheme or another port is no referrer: the
+        // start leg falls back to `/`, which nothing on this host serves.
+        foreach ([
+            "https://{$this->alphaOne}/manual/en/latest/guide.html",
+            "http://{$prefixed}/manual/en/latest/guide.html",
+            "https://{$prefixed}:8443/manual/en/latest/guide.html",
+            'not a url',
+        ] as $elsewhere) {
+            $this->assertNotFound($this->startFrom("https://{$prefixed}/_/auth/start", $elsewhere));
+        }
+
+        // A `return` given wins over the referrer.
+        $this->assertNotFound(
+            $this->startFrom("https://{$prefixed}/_/auth/start?return=/elsewhere/", "https://{$prefixed}/manual/en/latest/"),
+        );
+    }
+
+    /**
      * 🛑 The loop breaker (§18.10). A browser that follows the redirect and
      * then discards the state cookie bounces between the two origins with a
      * 302 at each end and nothing that looks like an error. The start leg
@@ -1117,6 +1155,15 @@ final class ReaderSessionTest extends TestCase
         return TestResponse::fromBaseResponse(
             $this->app->handle(self::requestFor($url, 'POST', $cookies)),
         );
+    }
+
+    /** @return TestResponse<Response> */
+    private function startFrom(string $url, string $referer): TestResponse
+    {
+        $request = Request::create($url, 'GET');
+        $request->headers->set('Referer', $referer);
+
+        return TestResponse::fromBaseResponse($this->app->handle($request));
     }
 
     /** @param  array<string, string>  $cookies */

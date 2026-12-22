@@ -22,6 +22,7 @@ use App\Search\QueryParser;
 use App\Search\ScopeRequest;
 use App\Search\SearchContract;
 use App\Search\SearchOutcome;
+use App\Search\SearchPlaces;
 use App\Search\SearchQuery;
 use App\Search\SearchReach;
 use App\Search\SearchState;
@@ -90,6 +91,13 @@ use Symfony\Component\HttpFoundation\Response;
  * It used to answer 404, and beside a private project's 200 that was the
  * disclosure the paragraph above rules out: the two told an anonymous caller
  * which private projects exist.
+ *
+ * 🛑 The one other answer is a busy search: a 503 with `Retry-After` when
+ * every place for a search on the default engine was taken (RM-413,
+ * {@see SearchPlaces}). It discloses nothing, because a search only waits for
+ * a place once the reader's scope holds something they may search: a reader
+ * who may search nothing here gets the empty list however busy the
+ * installation is.
  *
  * ## The two things this class does that `SearchQuery` cannot
  *
@@ -186,6 +194,10 @@ final readonly class SearchController
                 $snapshot,
             ),
         );
+
+        if ($outcome->state === SearchState::Busy) {
+            return $this->busy($query);
+        }
 
         /*
          * 🛑 §8.17.5's search-query rollup, recorded **here** and not by the
@@ -364,6 +376,34 @@ final readonly class SearchController
                 ...CachePolicy::forSearch()->headers(),
                 'X-Content-Type-Options' => 'nosniff',
                 DocumentController::NOTICE_HEADER => 'search.answered',
+            ],
+            options: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT,
+        );
+    }
+
+    /**
+     * Every place for a search was taken (RM-413): a 503 with `Retry-After`.
+     *
+     * 🛑 Not the empty list every other state answers with. An empty list
+     * says "nothing matched", which is false here, and the runtime would show
+     * it as "0 results". The body keeps the list's shape, with no results, so
+     * a client that reads only `results` still gets an empty list and not an
+     * error it cannot parse.
+     */
+    private function busy(string $query): Response
+    {
+        return new JsonResponse(
+            [
+                'query' => $query,
+                'version' => SearchContract::VERSION,
+                'results' => [],
+            ],
+            503,
+            [
+                ...CachePolicy::forSearch()->headers(),
+                'Retry-After' => (string) SearchPlaces::RETRY_AFTER_SECONDS,
+                'X-Content-Type-Options' => 'nosniff',
+                DocumentController::NOTICE_HEADER => 'search.busy',
             ],
             options: JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT,
         );

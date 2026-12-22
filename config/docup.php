@@ -249,7 +249,13 @@ return [
                 ],
                 'ingestor' => [
                     'classes' => ['App\Artifacts\ArtifactIngestor'],
-                    'tests' => ['tests/Feature/Artifacts'],
+                    /*
+                     * OpenApiIngestTest because the ingestor writes the API
+                     * reference's bundle and pages (§8.23.2), and only that
+                     * file ingests an `openapi/` tree. Without it the job
+                     * found 22 mutants on lines no test it ran reached (RM-414).
+                     */
+                    'tests' => ['tests/Feature/Artifacts', 'tests/Feature/OpenApi/OpenApiIngestTest.php'],
                 ],
             ],
         ],
@@ -466,6 +472,21 @@ return [
     'search' => [
         'driver' => env('DOCUP_SEARCH_DRIVER', 'mysql_fulltext'),
         'meilisearch_recommended_above_sections' => 200_000,
+
+        /*
+         * 🛑 How many searches the default engine runs at once, across the
+         * installation (RM-413, `App\Search\SearchPlaces`). InnoDB holds a
+         * search's whole match set in memory: about 0.7 KB for each matching
+         * section, so 360 MB for a word in all of 500,000 and 7 MB in all of
+         * 10,000. Eight at once is about 2.9 GB at the first size. A search
+         * that finds no place free is answered "busy" at once (503 with
+         * `Retry-After`). 0 turns the limit off. Meilisearch is not limited
+         * here: it is a service with its own.
+         *
+         * Not cast here: `SearchPlaces` reads a mistake as the default, where
+         * `(int)` would make it 0, which turns the limit off.
+         */
+        'concurrency' => env('DOCUP_SEARCH_CONCURRENCY', 8),
 
         /*
          * SPEC 8.16.1's optional engine. Absent by default, which is the whole

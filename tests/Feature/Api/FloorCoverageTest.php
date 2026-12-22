@@ -103,6 +103,7 @@ final class FloorCoverageTest extends TestCase
         'projects/*/reader-sessions/revoke' => "§8.12.15's revocation of every reader session on a project (RM-373)",
         'reader-identities/*/sessions/revoke' => "§8.12.15's revocation of every session one reader holds (RM-373)",
         'projects/*/versions/*/held-change/*' => "§8.8.7's held change, approved or rejected (RM-366)",
+        'projects/*/versions/*/builds' => '"Build now", a build a person asks for (RM-408)',
         // §8.23.4: "in the dashboard and the API (§8.19.1)".
         'organisation/agent-access' => "§8.24.1's organisation level of agent access, and the MCP endpoint's address",
         'organisation/agent-client-policy' => "§8.24.11's client policy, and §8.24.10's grant lifetime",

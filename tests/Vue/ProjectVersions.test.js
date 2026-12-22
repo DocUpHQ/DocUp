@@ -21,6 +21,8 @@ const t = messages({
   follows: 'Follows :ref',
   held_row: '“:version” has a change waiting for approval.',
   held_reject_question: 'Reject the change waiting on “:version”?',
+  build_now: 'Build now',
+  build_now_label: 'Build :version now',
 })
 
 const versions = [
@@ -430,6 +432,24 @@ describe('Projects/Versions', () => {
       {},
       expect.any(Object),
     )
+  })
+
+  // RM-408: "Build now", offered only where a build can start.
+  it('offers Build now only on a version that can be built, and asks for the build', async () => {
+    const buildable = versions.map((version) =>
+      version.slug === 'v1' ? { ...version, buildable: true } : { ...version, buildable: false },
+    )
+    view = await render({ versions: buildable })
+
+    expect(view.el.querySelector('[data-version-build="v-latest"]')).toBeNull()
+
+    const button = view.el.querySelector('[data-version-build="v-1"]')
+    expect(button.getAttribute('aria-label')).toBe('Build v1 now')
+    expect(button.textContent).toContain('Build now')
+
+    button.click()
+    await settle()
+    expect(router.post).toHaveBeenCalledWith(`${BASE}/v-1/build`, {}, expect.any(Object))
   })
 
   it('shows no held changes when none is waiting', async () => {
