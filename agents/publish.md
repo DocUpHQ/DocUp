@@ -118,4 +118,12 @@ curl --fail-with-body -sS -X POST "$DOCUP_URL/api/v3/projects/handbook/versions/
 
 DocUp can build the site itself on every push. It is off on a new installation, and turning it on gives DocUp control of the host. Read [Build from repositories](operate.md#build-from-repositories) with the person first.
 
+Once it builds, a push starts a build. To build a version again without one, for example after a build failed for a reason outside the repository:
+
+```sh
+curl --fail-with-body -sS -X POST "$DOCUP_URL/api/v3/projects/handbook/versions/latest/builds" -H "Authorization: Bearer $DOCUP_TOKEN"
+```
+
+It answers `202` before the build runs, and `422` with `build.disabled` when building is off or `build.no_source` when the version's component has no repository. The token needs `project.version.publish`. In the dashboard it is **Build now** on the project's **Versions** page.
+
 The API describes itself: `GET /api/v3/openapi.json` on the dashboard's hostname lists every request and response.

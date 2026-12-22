@@ -1148,6 +1148,11 @@ return [
         'held_approved_later' => 'The change was approved. “:version” publishes it with its next build.',
         'held_rejected' => 'The change waiting on “:version” was rejected. The version still serves what it served.',
         'held_missing' => 'Nothing is waiting for approval on “:version” any more.',
+        'build_now' => 'Build now',
+        'build_now_label' => 'Build :version now',
+        'build_started' => 'A build of “:version” is queued. Builds shows how it goes.',
+        'build_disabled' => 'Building is off on this installation, so “:version” is published by uploading it.',
+        'build_no_source' => 'Nothing in “:version” has a repository to build from. Attach one to its component first.',
     ],
 
     /*

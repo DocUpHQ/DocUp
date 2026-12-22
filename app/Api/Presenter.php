@@ -14,6 +14,7 @@ use App\Branding\BrandingToken;
 use App\Branding\DeliveredTheme;
 use App\Domains\DnsInstructions;
 use App\Domains\HeaderPolicies;
+use App\Models\BuildRequest;
 use App\Models\ApiToken;
 use App\Models\AutomationRule;
 use App\Models\BuildSchedule;
@@ -166,6 +167,24 @@ final class Presenter
     public static function heldChangeDecision(string $decision, bool $published): array
     {
         return ['decision' => $decision, 'published' => $published];
+    }
+
+    /**
+     * A build somebody asked for (RM-408): the request, before and after it
+     * has a build. `build_id` is null until a worker starts one.
+     *
+     * @return array{id: string, project_version_id: string, trigger: string, state: string, build_id: string|null, created_at: string|null}
+     */
+    public static function buildRequest(BuildRequest $request): array
+    {
+        return [
+            'id' => Uuid::toText($request->id),
+            'project_version_id' => Uuid::toText($request->project_version_id),
+            'trigger' => $request->trigger,
+            'state' => $request->state,
+            'build_id' => $request->build_id === null ? null : Uuid::toText($request->build_id),
+            'created_at' => $request->created_at?->toJSON(),
+        ];
     }
 
     /** @return array<string, mixed> */

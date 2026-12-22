@@ -29,6 +29,7 @@ import {
   Ellipsis,
   EyeOff,
   Globe,
+  Hammer,
   Lock,
   Plus,
   Star,
@@ -256,6 +257,11 @@ function rejectHeld(version) {
   act('post', `${base.value}/${version.uuid}/held-change/reject`)
 }
 
+// RM-408: "Build now", offered only where a build can start.
+function buildNow(version) {
+  act('post', `${base.value}/${version.uuid}/build`)
+}
+
 function destroy() {
   asking.value = false
 
@@ -398,6 +404,18 @@ function destroy() {
                 >
                   <Upload aria-hidden="true" />
                   {{ t.upload }}
+                </Button>
+                <Button
+                  v-if="version.buildable"
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  :aria-label="fill(t.build_now_label, { version: version.slug })"
+                  :data-version-build="version.uuid"
+                  @click="buildNow(version)"
+                >
+                  <Hammer aria-hidden="true" />
+                  {{ t.build_now }}
                 </Button>
                 <DropdownMenu v-if="hasMenu">
                   <DropdownMenuTrigger as-child>

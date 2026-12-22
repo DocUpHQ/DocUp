@@ -72,7 +72,8 @@ Docusaurus, VitePress and Starlight always write the path into their pages, so
 DocUp treats them as `injected` whatever the setting says. Four things follow:
 
 - **A project moved to another path needs a new build.** Until it has one, its
-  pages have no styles. Pushing a commit starts one.
+  pages have no styles. **Build now** on the **Versions** page starts one, and
+  so does a push.
 - **A renamed version works, at its old address.** DocUp redirects the old
   address, and the pages go on using it until the next build.
 - **A project served at two paths works at one of them.** The build is made for

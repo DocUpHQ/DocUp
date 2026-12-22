@@ -60,6 +60,8 @@ final class OpenApi
         'api.v3.reader-identities.sessions.revoke' => 200,
         // RM-366: deciding a held change creates nothing, so 200 and not 201.
         'api.v3.versions.held-change' => 200,
+        // RM-408: the build runs later, on a worker, so 202 and not 201.
+        'api.v3.versions.builds.store' => 202,
         'api.v3.webhook-endpoints.rotate' => 200,
         'api.v3.webhook-endpoints.deliveries.replay' => 200,
         'api.v3.collections.projects.store' => 201,
