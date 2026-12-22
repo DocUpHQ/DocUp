@@ -290,26 +290,25 @@ DocUp has twelve performance budgets. Two CI jobs measure eleven of them on ever
 
 | Budget | Limit | Measured by | Last recorded |
 |---|---|---|--:|
-| `resolution` | p95 < 15 ms | `docup:perf:measure` | p95 0.97 ms |
-| `authorisation` | p95 < 10 ms | `docup:perf:measure` | p95 0.24 ms |
-| `search` | p95 < 200 ms | `docup:perf:measure` | p95 71.1 ms |
-| `search_common` | p95 < 5000 ms | `docup:perf:measure` | p95 995 ms |
-| `manifest` | p99 < 1 ms | `docup:perf:measure` | p99 0.072 ms |
-| `permission` | p99 < 5 ms | `docup:perf:measure` | p99 0.042 ms |
-| `mcp_search` | p95 < 500 ms | `docup:perf:measure` | Not met, see below |
-| `mcp_search_common` | p95 < 5020 ms | `docup:perf:measure` | Not met, see below |
-| `mcp_fetch` | p95 < 50 ms | `docup:perf:measure` | p95 25.8 ms |
-| `mcp_token` | p95 < 3 ms | `docup:perf:measure` | p95 1.6 ms |
+| `resolution` | p95 < 15 ms | `docup:perf:measure` | p95 2.06 ms |
+| `authorisation` | p95 < 10 ms | `docup:perf:measure` | p95 0.49 ms |
+| `search` | p95 < 200 ms | `docup:perf:measure` | p95 101 ms |
+| `search_common` | p95 < 5000 ms | `docup:perf:measure` | p95 1335 ms |
+| `manifest` | p99 < 1 ms | `docup:perf:measure` | p99 0.10 ms |
+| `permission` | p99 < 5 ms | `docup:perf:measure` | p99 0.10 ms |
+| `mcp_search` | p95 < 500 ms | `docup:perf:measure` | p95 363 ms |
+| `mcp_search_common` | p95 < 5020 ms | `docup:perf:measure` | p95 4631 ms |
+| `mcp_fetch` | p95 < 50 ms | `docup:perf:measure` | p95 25.1 ms |
+| `mcp_token` | p95 < 3 ms | `docup:perf:measure` | p95 1.23 ms |
 | Sending large files | PHP memory stays flat | `deploy/verify-edge.sh` | 500 MB under a 128M limit, `Range` exact |
 
-The command's figures were recorded on 17 December 2026, at the commit `de53609`. They come from a GitHub-hosted runner, seeded with 500 projects, 10,000 versions, 2,000 domains and 500,000 search sections. The runner is not reference hardware, so treat each figure as one run's.
+The command's figures were recorded on 22 December 2026, at the commit `98fd686`. They come from a GitHub-hosted runner with four virtual processors, with [2 GB of memory for MySQL](search.md#give-mysql-enough-memory). It was seeded with 500 projects, 10,000 versions, 2,000 domains and 500,000 search sections. The runner is not reference hardware, so treat each figure as one run's.
 
-- **Search.** `search` is a word in up to about 5% of sections: a rare one measured 41.3 ms, and a more common one 71.1 ms. Over eleven runs, the common word took 68 to 101 ms ten times, and 202 ms once. `search_common` is a word in nearly every section, which took 1.0 s on the default MySQL engine, searching one project of 10,000 sections. It has its own, higher budget, so that a slowdown in either still fails the job. Meilisearch has not been measured at this scale.
+- **Search.** `search` is a word in up to about 5% of sections: a rare one measured 55 ms, and a more common one 101 ms. Over eleven earlier runs, the common word took 68 to 101 ms ten times, and 202 ms once. `search_common` is a word in nearly every section, which took 1.3 s on the default MySQL engine, searching one project of 10,000 sections. It has its own, higher budget, so that a slowdown in either still fails the job. Meilisearch has not been measured at this scale.
 - **Permission.** Each domain sampled is decided once without the cache, then timed on cache hits. Any database query during the hits voids the figure, because answering from the cache alone is half the budget.
-- **AI agents.** The `mcp_` rows were recorded on 22 December 2026, at the commit `ff94677`, with 50 agents connected at once. `mcp_fetch` reads 32 KB of a long page, and `mcp_token` checks an agent's sign-in among 100,000 connections.
-- **AI agents' searches are over their limits at this size.** Each agent searches 25 projects, the most one search can cover, with 44,000 sections between them.
-    - With each agent asking every 10 seconds, a rare word took 207 ms and a more common one 379 ms. A word in nearly every section took 4.6 s.
-    - With each agent asking every 3 seconds, the runner's four processors could not keep up, and searches waited in a queue for several seconds.
+- **AI agents.** The `mcp_` rows are measured with 50 agents connected at once, each asking something every ten seconds on average. `mcp_fetch` reads 32 KB of a long page, and `mcp_token` checks an agent's sign-in among 100,000 connections.
+- **AI agents' searches.** Each search covers 25 projects, the most it can, with 44,000 sections between them. `mcp_search` is a word in up to about 5% of sections: a rare one measured 151 ms, and a more common one 363 ms. `mcp_search_common` is a word in nearly every section, asked once in every forty calls.
+- **When agents ask more often.** With all 50 asking every three seconds, the four processors could not keep up, and searches waited for several seconds. A server with more or faster processors carries more.
 - **Sending large files.** A CI job publishes a 500 MB file of random bytes on both web servers, then downloads it. The download must be whole and byte-identical, and a `Range` request must return exactly the bytes asked for. PHP's memory limit is under half the file's size throughout, so none of the file can have passed through PHP's memory.
 
 The `perf.yml` job runs every Wednesday, and on pull requests that change serving, access or search. When a budget is exceeded, it measures again two minutes later, and fails if that is over too. It keeps each run's output for 90 days, and on a scheduled failure opens an issue labelled `performance`.
