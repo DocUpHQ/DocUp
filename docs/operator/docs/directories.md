@@ -5,14 +5,25 @@ project: an LDAP directory, client certificates (`mtls`), and an identity that
 a trusted proxy in front of DocUp sends (`header_trust`). This page explains how
 each one works and what it requires.
 
-!!! warning "Not available to set up in DocUp 1.0"
+## Set one up
 
-    🛑 These three methods can be created only for the whole installation, and
-    DocUp 1.0 has no command, API request or dashboard page that creates an
-    installation-wide sign-in method. So none of the three can be set up in
-    this release. This page describes how they behave, so that you can plan
-    for them. For sign-in that works today, see [Connect an OpenID Connect
-    provider](oidc.md) or [Connect a SAML provider](saml.md).
+Create an installation-wide method from the command line, on the server. The
+first argument is the word `installation`, so the widest scope is never chosen
+by accident. This creates a header-trust binding in `draft`:
+
+```bash
+docker compose exec app php artisan docup:auth:create installation header_trust "Front proxy" --scope=installation --config=subject_format=email
+```
+
+Then move it on as any binding: `docup:auth:transition <binding-id> verifying`,
+`docup:auth:probe <binding-id>`, a test login, and `docup:auth:transition
+<binding-id> active`. The API cannot create one, because no API token may hold
+an installation-wide permission. An installation-wide method applies to every
+project, beside each project's own.
+
+For a sign-in method shared by every project in one organisation, use
+`--scope=organisation` with the organisation's slug in place of `installation`,
+or `POST /api/v3/organisation/bindings`. Neither accepts these three methods.
 
 ## Why these three are installation-wide only
 

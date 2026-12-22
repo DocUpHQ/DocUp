@@ -44,6 +44,7 @@ use App\Http\Controllers\Api\HostedRepositoryController;
 use App\Http\Controllers\Api\InvitationController;
 use App\Http\Controllers\Api\NotificationSubscriptionController;
 use App\Http\Controllers\Api\OpenApiController;
+use App\Http\Controllers\Api\OrganisationBindingController;
 use App\Http\Controllers\Api\OrganisationController;
 use App\Http\Controllers\Api\PolicySimulationController;
 use App\Http\Controllers\Api\ProjectAnalyticsController;
@@ -336,6 +337,45 @@ Route::prefix('api/v3')
         Route::delete('projects/{project}/bindings/{binding}', [ProjectBindingController::class, 'destroy'])
             ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
             ->name('api.v3.projects.bindings.destroy');
+
+        /*
+         * §8.12.3's organisation-wide bindings (RM-372): the project family
+         * above, at the token's organisation, sharing its lifecycle routes.
+         * Reads need `organisation.view`; every write `organisation.update`,
+         * because an organisation-wide binding decides who signs in to every
+         * project it has.
+         */
+        Route::get('organisation/bindings', [OrganisationBindingController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.bindings.index');
+
+        Route::post('organisation/bindings', [OrganisationBindingController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.bindings.store');
+
+        Route::get('organisation/bindings/{binding}', [OrganisationBindingController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.bindings.show');
+
+        Route::put('organisation/bindings/{binding}/secrets', BindingSecretsController::class)
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.bindings.secrets');
+
+        Route::post('organisation/bindings/{binding}/probe', BindingProbeController::class)
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.bindings.probe');
+
+        Route::post('organisation/bindings/{binding}/transition', BindingTransitionController::class)
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.bindings.transition');
+
+        Route::post('organisation/bindings/{binding}/test-login', BindingTestLoginController::class)
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.bindings.test-login');
+
+        Route::delete('organisation/bindings/{binding}', [OrganisationBindingController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.bindings.destroy');
 
         /*
          * §8.12.15's revocation, now (RM-373): every reader session on a

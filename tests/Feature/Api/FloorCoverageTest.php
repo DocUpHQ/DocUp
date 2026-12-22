@@ -93,6 +93,13 @@ final class FloorCoverageTest extends TestCase
         'repository-credentials/*/owners' => '§8.3.7 the organisations or workspaces an account reaches',
         'repository-credentials/*/repositories' => '§8.3.7 the repositories an account reaches',
         'projects/*/policy-simulations' => "§8.12.25's simulator, which §8.19.1's parity clause required",
+        // RM-372: §8.12.3's organisation-wide bindings, the project family at organisation scope.
+        'organisation/bindings' => "§8.12.3's organisation-wide bindings",
+        'organisation/bindings/*' => "§8.12.3's organisation-wide binding",
+        'organisation/bindings/*/probe' => "§8.12.19's probe, of an organisation-wide binding",
+        'organisation/bindings/*/secrets' => "an organisation-wide binding's secrets",
+        'organisation/bindings/*/test-login' => "§8.12.19's test login, of an organisation-wide binding",
+        'organisation/bindings/*/transition' => "§8.12.6's state machine, for an organisation-wide binding",
         'projects/*/reader-sessions/revoke' => "§8.12.15's revocation of every reader session on a project (RM-373)",
         'reader-identities/*/sessions/revoke' => "§8.12.15's revocation of every session one reader holds (RM-373)",
         'projects/*/versions/*/held-change/*' => "§8.8.7's held change, approved or rejected (RM-366)",
