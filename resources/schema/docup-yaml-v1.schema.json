@@ -48,7 +48,7 @@
       "properties": {
 
         "os": {
-          "description": "Read, then ignored. Each toolchain builds in its own fixed image, so this key changes nothing. DocUp accepts it so that a Read the Docs file works unchanged.",
+          "description": "Read, then ignored. Each toolchain builds in its own fixed image, so this key changes nothing. DocUp accepts it so that a Read the Docs file works unchanged, and the build log says it was ignored.",
           "$comment": "SPEC 8.5.14's allowlisted enum. The values churn upstream, which is why SPEC 8.4.2 puts them here rather than in the specification. ubuntu-20.04 is retained beyond its upstream removal because a migrating repository must not be rejected for a value its previous host accepted.",
           "enum": [
             "ubuntu-20.04",
@@ -60,7 +60,7 @@
         },
 
         "tools": {
-          "description": "Read, then ignored. Each toolchain's image decides the versions of its language runtimes, so this key changes nothing. DocUp accepts it so that a Read the Docs file works unchanged.",
+          "description": "Read, then ignored. Each toolchain's image decides the versions of its language runtimes, so this key changes nothing. DocUp accepts it so that a Read the Docs file works unchanged, and the build log lists the versions it ignored.",
           "$comment": "Language runtimes. Every tool accepts the literal `latest` (SPEC 8.4.2). The value is a string even when it looks like a number, because YAML would read 3.10 as the float 3.1 and silently select the wrong Python.",
           "type": "object",
           "additionalProperties": false,
@@ -90,7 +90,7 @@
         },
 
         "apt_packages": {
-          "description": "System packages, by name. DocUp reads this key and does not install the packages: build images are fixed, and a build cannot run a package manager. The build log lists the packages it skipped. You cannot combine this key with `build.commands`.",
+          "description": "System packages, by name. DocUp reads this key and does not install the packages: build images are fixed, and a build cannot run a package manager. The build log lists the packages it skipped, and names them again if the build fails. You cannot combine this key with `build.commands`.",
           "$comment": "System packages. SPEC 8.4.4 forbids combining this with build.commands, which the `not` below enforces.",
           "type": "array",
           "maxItems": 64,
