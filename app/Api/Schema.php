@@ -622,6 +622,13 @@ final class Schema
             'grant_days' => 'integer',
         ],
 
+        /* §8.24.12: the identity provider that may connect applications; null for none. */
+        'agentIdentityProvider' => [
+            'binding_id' => 'string',
+            'active' => 'boolean',
+            'choices' => 'array',
+        ],
+
         /* §8.24.11, §8.24.13: a pre-registered client; its secret is in the creating response alone. */
         'agentClient' => [
             'id' => 'string',
@@ -650,6 +657,7 @@ final class Schema
             'host' => 'string',
             'reader' => 'string',
             'binding' => 'string',
+            'agreed_by' => 'string',
             'granted_at' => 'string',
             'last_used_at' => 'string',
             'expires_at' => 'string',
@@ -705,6 +713,8 @@ final class Schema
         'api.v3.organisation.agent-access.update' => 'agentAccess',
         'api.v3.organisation.agent-client-policy' => 'agentClientPolicy',
         'api.v3.organisation.agent-client-policy.update' => 'agentClientPolicy',
+        'api.v3.organisation.agent-identity-provider' => 'agentIdentityProvider',
+        'api.v3.organisation.agent-identity-provider.update' => 'agentIdentityProvider',
         'api.v3.organisation.agent-clients.index' => 'agentClient[]',
         'api.v3.organisation.agent-clients.store' => 'agentClient',
         'api.v3.organisation.agent-clients.destroy' => '-',

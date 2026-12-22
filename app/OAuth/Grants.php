@@ -12,6 +12,7 @@ use App\Audit\Audit;
 use App\Auth\Providers\Bindings;
 use App\Exceptions\OAuthError;
 use App\Models\Organisation;
+use App\Models\ReaderIdentity;
 use App\Support\SecretToken;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
@@ -40,37 +41,73 @@ final readonly class Grants
     /** A new grant from a spent code, with its first tokens. */
     public function grantFromCode(RedeemedCode $code, Organisation $organisation): TokenPair
     {
-        $grantId = Uuid::v7();
-        $expires = now()->addSeconds(self::lifetimeSeconds($organisation, $code->sessionSeconds));
+        $lifetime = self::lifetimeSeconds($organisation, $code->sessionSeconds);
 
-        DB::transaction(function () use ($grantId, $code, $expires): void {
-            DB::table('oauth_grants')->insert([
-                'id' => $grantId,
-                'organisation_id' => $code->organisationId,
-                'client' => $code->clientId,
-                'resource' => $code->resource,
-                'scope' => AuthorizationRequests::SCOPE,
-                'binding_id' => $code->bindingId,
-                'subject_hash' => $code->subjectHash,
-                'reader_identity_id' => $code->readerIdentityId,
-                'user_id' => $code->userId,
-                'expires_at' => $expires,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-        });
+        return $this->open([
+            'organisation_id' => $code->organisationId,
+            'client' => $code->clientId,
+            'resource' => $code->resource,
+            'binding_id' => $code->bindingId,
+            'subject_hash' => $code->subjectHash,
+            'reader_identity_id' => $code->readerIdentityId,
+            'user_id' => $code->userId,
+        ], $lifetime, 'code_exchanged', refreshable: true);
+    }
+
+    /**
+     * A new grant on an identity provider's word (§8.24.12), with one access
+     * token and nothing to refresh it.
+     *
+     * 🛑 It ends with that token. "The client asks the identity provider
+     * again, which is where the policy lives", so somebody the provider no
+     * longer vouches for is out within the hour.
+     *
+     * @param  bool  $groupsVouched  whether the provider said which groups the reader is in
+     */
+    public function grantFromAssertion(ReaderIdentity $identity, string $clientId, string $resource, bool $groupsVouched, Organisation $organisation): TokenPair
+    {
+        return $this->open([
+            'organisation_id' => $organisation->id,
+            'client' => $clientId,
+            'resource' => $resource,
+            'binding_id' => $identity->binding_id,
+            'subject_hash' => $identity->subject_hash,
+            'reader_identity_id' => $identity->id,
+            'agreed_by' => 'identity_provider',
+            'groups_vouched' => $groupsVouched,
+        ], self::ACCESS_SECONDS, 'assertion_exchanged', refreshable: false);
+    }
+
+    /**
+     * Write a grant, audit it and issue its first tokens.
+     *
+     * @param  array{organisation_id: string, client: string, ...<string, bool|string|null>}  $grant
+     * @param  string  $reason  fixed vocabulary: code_exchanged, assertion_exchanged
+     */
+    private function open(array $grant, int $lifetime, string $reason, bool $refreshable): TokenPair
+    {
+        $grantId = Uuid::v7();
+        $expires = now()->addSeconds($lifetime);
+
+        DB::table('oauth_grants')->insert($grant + [
+            'id' => $grantId,
+            'scope' => AuthorizationRequests::SCOPE,
+            'expires_at' => $expires,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
 
         Audit::record(
             action: 'oauth.grant_issued',
             actorType: ActorType::System,
-            organisationId: (string) $code->organisationId,
+            organisationId: $grant['organisation_id'],
             subjectType: 'oauth_grant',
             subjectId: $grantId,
-            reasonCode: 'code_exchanged',
-            payload: ['client_id_hash' => hash('sha256', (string) $code->clientId), 'lifetime_seconds' => (string) self::lifetimeSeconds($organisation, $code->sessionSeconds)],
+            reasonCode: $reason,
+            payload: ['client_id_hash' => hash('sha256', $grant['client']), 'lifetime_seconds' => (string) $lifetime],
         );
 
-        return $this->tokens($grantId, (string) $code->organisationId, $expires->getTimestamp());
+        return $this->tokens($grantId, $grant['organisation_id'], $expires->getTimestamp(), $refreshable);
     }
 
     /**
@@ -244,8 +281,23 @@ final readonly class Grants
         return $this->revokeOf('reader_identity_id', $readerIdentityId, null, $reason);
     }
 
-    /** @param  'user_id'|'reader_identity_id'  $column  whose grants */
-    private function revokeOf(string $column, string $id, ?string $organisationId, string $reason): int
+    /**
+     * 🛑 §8.24.12: end every live grant in an organisation that its identity
+     * provider agreed to, when the organisation stops trusting that provider
+     * with it. Those a reader consented to are theirs, and stay.
+     *
+     * @param  string  $organisationId  raw 16 bytes
+     * @param  string  $reason  fixed vocabulary: identity_provider_changed
+     * @param  string|null  $actorId  raw 16 bytes
+     * @return int how many grants were revoked
+     */
+    public function revokeAgreedByProvider(string $organisationId, string $reason, ?string $actorId): int
+    {
+        return $this->revokeOf('agreed_by', 'identity_provider', $organisationId, $reason, $actorId);
+    }
+
+    /** @param  'user_id'|'reader_identity_id'|'agreed_by'  $column  whose grants */
+    private function revokeOf(string $column, string $id, ?string $organisationId, string $reason, ?string $actorId = null): int
     {
         $grants = DB::table('oauth_grants')
             ->where($column, $id)
@@ -254,7 +306,7 @@ final readonly class Grants
             ->get(['id', 'organisation_id']);
 
         foreach ($grants as $grant) {
-            $this->revoke((string) $grant->id, (string) $grant->organisation_id, $reason);
+            $this->revoke((string) $grant->id, (string) $grant->organisation_id, $reason, $actorId);
         }
 
         return $grants->count();
@@ -302,21 +354,26 @@ final readonly class Grants
             subjectHash: is_string($row->subject_hash) ? $row->subject_hash : null,
             readerIdentityId: is_string($row->reader_identity_id) ? $row->reader_identity_id : null,
             userId: is_string($row->user_id) ? $row->user_id : null,
+            groupsVouched: (int) $row->groups_vouched === 1,
         );
     }
 
     /**
-     * An access token and a rotated refresh token for a grant.
+     * An access token for a grant, and a refresh token where it may have one.
      *
      * @param  int  $grantExpires  unix seconds; no token outlives its grant
      */
-    private function tokens(string $grantId, string $organisationId, int $grantExpires): TokenPair
+    private function tokens(string $grantId, string $organisationId, int $grantExpires, bool $refreshable = true): TokenPair
     {
         $access = SecretToken::generate(self::ACCESS_PREFIX);
-        $refresh = SecretToken::generate(self::REFRESH_PREFIX);
+        $refresh = $refreshable ? SecretToken::generate(self::REFRESH_PREFIX) : null;
         $accessExpires = min(time() + self::ACCESS_SECONDS, $grantExpires);
 
         foreach ([[$access, 'access', $accessExpires], [$refresh, 'refresh', $grantExpires]] as [$secret, $kind, $expires]) {
+            if ($secret === null) {
+                continue;
+            }
+
             DB::table('oauth_tokens')->insert([
                 'id' => Uuid::v7(),
                 'grant_id' => $grantId,
@@ -358,6 +415,7 @@ final readonly class Grants
                 'oauth_grants.subject_hash',
                 'oauth_grants.reader_identity_id',
                 'oauth_grants.user_id',
+                'oauth_grants.groups_vouched',
                 'oauth_grants.expires_at as grant_expires_at',
                 'oauth_grants.revoked_at',
                 'oauth_grants.last_used_at',

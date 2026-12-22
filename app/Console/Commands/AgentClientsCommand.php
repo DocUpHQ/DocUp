@@ -13,6 +13,7 @@ use App\Models\Organisation;
 use App\Models\User;
 use App\OAuth\ClientApprovals;
 use App\OAuth\ConnectedAgents;
+use App\OAuth\EnterpriseAuthorization;
 use App\OAuth\Grants;
 use App\OAuth\RegisteredClients;
 use App\Support\Uuid;
@@ -31,6 +32,7 @@ final class AgentClientsCommand extends Command
         {organisation : The organisation, by slug or UUID}
         {--policy= : Which applications readers may connect: approved or any}
         {--days= : How many days a connection lasts, 1 to 90}
+        {--identity-provider= : Let this identity provider connect applications for its people, by its id, or none}
         {--approve= : Approve a request, by its id}
         {--refuse= : Refuse a request or an approved application, by its id}
         {--register= : Register an application with this name}
@@ -44,7 +46,7 @@ final class AgentClientsCommand extends Command
     protected $description = 'Show or change which AI applications an organisation allows, and what is connected';
 
     /** Make the one change asked for, then show what is true. */
-    public function handle(OrganisationContext $context, ClientApprovals $approvals, RegisteredClients $clients, ConnectedAgents $agents): int
+    public function handle(OrganisationContext $context, ClientApprovals $approvals, RegisteredClients $clients, ConnectedAgents $agents, EnterpriseAuthorization $enterprise): int
     {
         $organisation = $this->resolveOrganisation($context, (string) $this->argument('organisation'));
 
@@ -66,7 +68,7 @@ final class AgentClientsCommand extends Command
             }
 
             try {
-                $secret = $this->change($organisation, $actor->id, $approvals, $clients, $agents);
+                $secret = $this->change($organisation, $actor->id, $approvals, $clients, $agents, $enterprise);
             } catch (\InvalidArgumentException $refused) {
                 $this->components->error($refused->getMessage());
 
@@ -77,6 +79,7 @@ final class AgentClientsCommand extends Command
         $this->show([
             'client_policy' => ClientApprovals::policy($organisation),
             'grant_days' => Grants::days($organisation),
+            'identity_provider' => $enterprise->view($organisation),
             'approvals' => $approvals->all($organisation),
             'clients' => $clients->all($organisation),
             'connections' => $agents->ofOrganisation($organisation),
@@ -87,7 +90,7 @@ final class AgentClientsCommand extends Command
 
     private function changes(): bool
     {
-        foreach (['policy', 'days', 'approve', 'refuse', 'register', 'remove', 'disconnect'] as $option) {
+        foreach (['policy', 'days', 'identity-provider', 'approve', 'refuse', 'register', 'remove', 'disconnect'] as $option) {
             if (is_string($this->option($option)) && $this->option($option) !== '') {
                 return true;
             }
@@ -102,7 +105,7 @@ final class AgentClientsCommand extends Command
      *
      * @throws \InvalidArgumentException when a value is refused or nothing has that id
      */
-    private function change(Organisation $organisation, string $actorId, ClientApprovals $approvals, RegisteredClients $clients, ConnectedAgents $agents): ?string
+    private function change(Organisation $organisation, string $actorId, ClientApprovals $approvals, RegisteredClients $clients, ConnectedAgents $agents, EnterpriseAuthorization $enterprise): ?string
     {
         $policy = $this->text('policy');
         $days = $this->text('days');
@@ -113,6 +116,18 @@ final class AgentClientsCommand extends Command
             }
 
             $approvals->configure($organisation, $policy ?? ClientApprovals::policy($organisation), $days === null ? Grants::days($organisation) : (int) $days, $actorId);
+        }
+
+        $provider = $this->text('identity-provider');
+
+        if ($provider !== null) {
+            $id = $provider === 'none' ? null : Uuid::tryToBytes($provider);
+
+            if ($provider !== 'none' && $id === null) {
+                throw new \InvalidArgumentException('--identity-provider is the id of one of the choices this command shows, or none.');
+            }
+
+            $enterprise->configure($organisation, $id, $actorId);
         }
 
         foreach ([

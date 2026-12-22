@@ -12,9 +12,12 @@ use App\Mcp\AgentAccess;
 use App\Mcp\AgentAccessView;
 use App\Models\Organisation;
 use App\Models\User;
+use App\OAuth\AuthorizationRequests;
 use App\OAuth\ClientApprovals;
 use App\OAuth\ConnectedAgents;
+use App\OAuth\EnterpriseAuthorization;
 use App\OAuth\Grants;
+use App\OAuth\OAuthIssuer;
 use App\OAuth\RegisteredClients;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -44,6 +47,8 @@ final class OrganisationAgentsController
         private readonly ClientApprovals $approvals,
         private readonly RegisteredClients $clients,
         private readonly ConnectedAgents $agents,
+        private readonly EnterpriseAuthorization $enterprise,
+        private readonly OAuthIssuer $issuer,
     ) {}
 
     /** The organisation's agent access, the installation's switches and the endpoint's address. */
@@ -56,6 +61,12 @@ final class OrganisationAgentsController
             'access' => $this->view->organisation($organisation, $request->getSchemeAndHttpHost()),
             // §8.24.11 and §8.24.13: which applications, who decided, and what is connected now.
             'policy' => ['client_policy' => ClientApprovals::policy($organisation), 'grant_days' => Grants::days($organisation), 'grant_days_max' => Grants::GRANT_DAYS_MAX],
+            // §8.24.12, with what the provider's administrator needs to be told.
+            'identity_provider' => $this->enterprise->view($organisation) + [
+                'audience' => $this->issuer->issuer($request),
+                'resource' => $this->issuer->resourceFor($request, $organisation),
+                'scope' => AuthorizationRequests::SCOPE,
+            ],
             'approvals' => $this->approvals->all($organisation),
             'clients' => $this->clients->all($organisation),
             'connections' => $this->agents->ofOrganisation($organisation),

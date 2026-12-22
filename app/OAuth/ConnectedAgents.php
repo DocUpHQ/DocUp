@@ -48,7 +48,7 @@ final readonly class ConnectedAgents
      * by name where one is known, and otherwise by the start of the
      * subject's hash, which tells two readers apart and names neither.
      *
-     * @return list<array{id: string, client: string, host: string|null, reader: string, binding: string|null, granted_at: string, last_used_at: string|null, expires_at: string}>
+     * @return list<array{id: string, client: string, host: string|null, reader: string, binding: string|null, agreed_by: string, granted_at: string, last_used_at: string|null, expires_at: string}>
      */
     public function ofOrganisation(Organisation $organisation): array
     {
@@ -63,6 +63,8 @@ final readonly class ConnectedAgents
                     default => bin2hex(substr((string) $row->subject_hash, 0, 4)),
                 },
                 'binding' => is_string($row->binding_id) ? ($names[$row->binding_id] ?? null) : null,
+                // §8.24.12: a provider's can come back without anybody being asked.
+                'agreed_by' => (string) $row->agreed_by,
             ],
         )->all());
     }
@@ -109,7 +111,7 @@ final readonly class ConnectedAgents
                 'oauth_grants.id', 'oauth_grants.organisation_id', 'oauth_grants.client', 'oauth_grants.subject_hash', 'oauth_grants.created_at',
                 'oauth_grants.last_used_at', 'oauth_grants.expires_at', 'organisations.name as organisation_name',
                 'oauth_clients.name as client_name', 'users.name as user_name', 'reader_identities.display_label',
-                'oauth_grants.binding_id',
+                'oauth_grants.binding_id', 'oauth_grants.agreed_by',
             ]);
     }
 

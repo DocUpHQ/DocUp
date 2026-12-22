@@ -44,15 +44,20 @@ final class ClientAuthentication
      * blocked or presented the wrong secret.
      *
      * @param  array<string, string>  $parameters
+     * @param  bool  $evenUnapproved  authenticate a client the organisation has not
+     *                                approved, for a caller that checks that itself
+     *                                (§8.24.12). A blocked one is refused either way
      *
      * @throws OAuthError `invalid_client`
      */
-    public static function authenticate(Request $request, array $parameters, Organisation $organisation, ClientDirectory $clients): OAuthClient
+    public static function authenticate(Request $request, array $parameters, Organisation $organisation, ClientDirectory $clients, bool $evenUnapproved = false): OAuthClient
     {
         $basic = self::basic($request);
         $clientId = $basic[0] ?? ($parameters['client_id'] ?? '');
 
-        if ($clientId === '' || (isset($parameters['client_id']) && $parameters['client_id'] !== $clientId) || ! $clients->isAllowed($clientId, $organisation)) {
+        if ($clientId === ''
+            || (isset($parameters['client_id']) && $parameters['client_id'] !== $clientId)
+            || ($evenUnapproved ? $clients->isBlocked($clientId) : ! $clients->isAllowed($clientId, $organisation))) {
             throw OAuthError::invalidClient();
         }
 

@@ -970,6 +970,14 @@ const PAGES = {
       statuses: { registered: 'Registered.' },
     }),
     policy: { client_policy: 'approved', grant_days: 30, grant_days_max: 90 },
+    identity_provider: {
+      binding_id: 'b1',
+      active: false,
+      choices: [{ id: 'b2', name: 'Acme SSO', issuer: 'https://login.acme.example' }],
+      audience: 'https://docup.example.test',
+      resource: 'https://docup.example.test/mcp/acme',
+      scope: 'docs:read',
+    },
     approvals: ['pending', 'approved', 'refused'].map((state) => ({
       id: state,
       client_id: `https://${state}.example.com/client.json`,

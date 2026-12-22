@@ -67,6 +67,9 @@ enum RetentionClass: string
     /** §8.24.8's agent sign-ins that were never finished. */
     case OAuthPending = 'oauth_pending';
 
+    /** §8.24.12's record that an identity provider's assertion was used. */
+    case IdJagReplays = 'id_jag_replays';
+
     /** §8.24.11's fetched client metadata documents. */
     case OAuthClientMetadata = 'oauth_client_metadata';
 
@@ -104,7 +107,7 @@ enum RetentionClass: string
     {
         return match ($this) {
             self::AnalyticsSalt, self::OAuthClientMetadata => RetentionUnit::Hours,
-            self::OAuthCodes, self::OAuthPending => RetentionUnit::Minutes,
+            self::OAuthCodes, self::OAuthPending, self::IdJagReplays => RetentionUnit::Minutes,
             self::BuildArtifactsFailed => RetentionUnit::Immediate,
             self::BuildArtifactsRetained => RetentionUnit::Copies,
             self::ManifestRevisions => RetentionUnit::Revisions,

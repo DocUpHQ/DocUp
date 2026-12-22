@@ -38,7 +38,8 @@ final class OAuthMetadataTest extends TestCase
         $this->assertSame($this->issuer().'/oauth/revoke', $metadata['revocation_endpoint']);
         $this->assertSame(['code'], $metadata['response_types_supported']);
         $this->assertSame(['S256'], $metadata['code_challenge_methods_supported']);
-        $this->assertSame(['authorization_code', 'refresh_token'], $metadata['grant_types_supported']);
+        $this->assertSame(['authorization_code', 'refresh_token', 'urn:ietf:params:oauth:grant-type:jwt-bearer'], $metadata['grant_types_supported']);
+        $this->assertSame(['urn:ietf:params:oauth:grant-profile:id-jag'], $metadata['authorization_grant_profiles_supported'], '§8.24.12, as draft-04 §7.2 names it');
         $this->assertSame(['none', 'client_secret_basic'], $metadata['token_endpoint_auth_methods_supported']);
         $this->assertSame(['docs:read'], $metadata['scopes_supported'], 'one scope, and no offline_access');
         $this->assertTrue($metadata['authorization_response_iss_parameter_supported']);

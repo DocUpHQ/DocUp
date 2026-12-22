@@ -25,6 +25,9 @@ final readonly class AuthorizationRequests
     /** The only scope (§8.24.10). `offline_access` is not advertised. */
     public const string SCOPE = 'docs:read';
 
+    /** A signed assertion (§8.24.12) can list many groups, so it may be longer than any other parameter. */
+    public const int MAX_ASSERTION_BYTES = 16_384;
+
     /**
      * @param  OAuthIssuer  $issuer  the issuer and the endpoints
      * @param  ClientDirectory  $clients  who a client is
@@ -224,7 +227,7 @@ final readonly class AuthorizationRequests
         $parameters = [];
 
         foreach ($request->isMethod('POST') ? $request->request->all() : $request->query->all() as $name => $value) {
-            if (! is_string($value) || strlen($value) > 4096) {
+            if (! is_string($value) || strlen($value) > ($name === 'assertion' ? self::MAX_ASSERTION_BYTES : 4096)) {
                 throw OAuthError::invalidRequest('A parameter is malformed.');
             }
 

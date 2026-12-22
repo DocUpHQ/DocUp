@@ -200,6 +200,7 @@ final readonly class AgentProjects
                         domainId: '',
                         userId: $call->principal->userId,
                         readerIdentityId: $call->principal->readerIdentityId,
+                        groupsVouched: $call->principal->groupsVouched,
                     ),
                     project: $mount->project,
                     presented: ReaderPresentation::none(),

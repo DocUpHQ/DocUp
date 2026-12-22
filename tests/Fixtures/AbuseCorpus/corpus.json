@@ -4440,6 +4440,42 @@
       "input": "an mcp reader token for project A, fetching a page of project B in the same organisation",
       "expect": "-32602",
       "note": "RM-361. A reader token reaches its own project only; another project is not found, as a nonexistent one is."
+    },
+    {
+      "id": "oauth-009",
+      "category": "oauth",
+      "subject": "id-jag-replay",
+      "defends": "8.24.12",
+      "input": "an ID-JAG that already bought a token, presented again by the same client before it expires",
+      "expect": "invalid_grant",
+      "note": "RM-363. Its jti is spent by one insert, so of two presentations one wins. The replay is audited with its address."
+    },
+    {
+      "id": "oauth-010",
+      "category": "oauth",
+      "subject": "id-jag-audience",
+      "defends": "8.24.12",
+      "input": "an ID-JAG the organisation's own identity provider signed for another authorization server, or for DocUp and another server together",
+      "expect": "invalid_grant",
+      "note": "RM-363. Exactly one audience, and it is DocUp's issuer: with two, the other server could present it here."
+    },
+    {
+      "id": "oauth-011",
+      "category": "oauth",
+      "subject": "id-jag-email-linking",
+      "defends": "8.24.12",
+      "input": "an ID-JAG with a new sub and the email address of a reader or a DocUp user who can read more",
+      "expect": "separate identity",
+      "note": "RM-363. A new reader identity with nothing of theirs: the subject is the only key, and email is neither looked up nor stored."
+    },
+    {
+      "id": "oauth-012",
+      "category": "oauth",
+      "subject": "id-jag-other-tenant",
+      "defends": "8.24.12",
+      "input": "an ID-JAG from an issuer that serves several tenants, issued by another tenant's administrator for a person of theirs",
+      "expect": "invalid_grant",
+      "note": "RM-363. Refused on the tenant claim: a binding names an issuer and cannot say which tenant it trusts."
     }
   ]
 }

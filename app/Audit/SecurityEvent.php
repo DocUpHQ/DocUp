@@ -28,4 +28,11 @@ enum SecurityEvent: string
      * a replay rather than an expiry (C-14).
      */
     case OidcNonceReplayed = 'oidc.nonce_replayed';
+
+    /**
+     * §8.24.12: an ID-JAG presented to the token endpoint after it was used.
+     * It is single-use and lives five minutes, so this is a client that
+     * retries wrongly or somebody who captured one, and the address says which.
+     */
+    case OidcAssertionReplayed = 'oidc.assertion_replayed';
 }

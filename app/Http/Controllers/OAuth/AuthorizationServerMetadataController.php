@@ -9,6 +9,7 @@ namespace App\Http\Controllers\OAuth;
 
 use App\Mcp\AgentAccess;
 use App\OAuth\AuthorizationRequests;
+use App\OAuth\IdentityAssertions;
 use App\OAuth\OAuthIssuer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,7 +43,9 @@ final readonly class AuthorizationServerMetadataController
             'token_endpoint' => $issuer.'/oauth/token',
             'revocation_endpoint' => $issuer.'/oauth/revoke',
             'response_types_supported' => ['code'],
-            'grant_types_supported' => ['authorization_code', 'refresh_token'],
+            'grant_types_supported' => ['authorization_code', 'refresh_token', IdentityAssertions::GRANT_TYPE],
+            // §8.24.12: implemented here, which is all this says. Whether an organisation allows it is not published.
+            'authorization_grant_profiles_supported' => [IdentityAssertions::PROFILE],
             'code_challenge_methods_supported' => ['S256'],
             'token_endpoint_auth_methods_supported' => ['none', 'client_secret_basic'],
             'revocation_endpoint_auth_methods_supported' => ['none', 'client_secret_basic'],

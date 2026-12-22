@@ -394,10 +394,15 @@ final readonly class ReaderSessions
              * Groups an LDAP directory confirmed too long ago no longer reach
              * `members`, whatever the column says; see
              * {@see self::groupsStillConfirmed()}.
+             *
+             * 🛑 **Nor for an agent whose provider did not say (§8.24.12).** An
+             * organisation's agents reconnect with no sign-in, so the groups on
+             * record may be from months ago. Such a connection reads as a
+             * reader in no group.
              */
             $identity = $this->identityFor($session);
 
-            return self::hasGroups($identity) && self::groupsStillConfirmed($identity, $now ?? time())
+            return $session->groupsVouched && self::hasGroups($identity) && self::groupsStillConfirmed($identity, $now ?? time())
                 ? ReaderContext::member($session->id)
                 : ReaderContext::authenticated($session->id);
         }

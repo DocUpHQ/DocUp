@@ -34,6 +34,7 @@ final readonly class McpPrincipal
      * @param  string|null  $userId  raw 16 bytes: a grant's DocUp user (§8.24.8)
      * @param  string|null  $readerIdentityId  raw 16 bytes: a grant's reader identity (§8.24.8)
      * @param  string|null  $client  a grant's application, by its `client_id`
+     * @param  bool  $groupsVouched  whether the reader's groups count (§8.24.12)
      */
     public function __construct(
         public McpPrincipalKind $kind,
@@ -45,6 +46,7 @@ final readonly class McpPrincipal
         public ?string $userId = null,
         public ?string $readerIdentityId = null,
         public ?string $client = null,
+        public bool $groupsVouched = true,
     ) {}
 
     /** The anonymous principal of one organisation's endpoint. */

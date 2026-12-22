@@ -1093,6 +1093,21 @@ final class Presenter
     }
 
     /**
+     * §8.24.12: the identity provider that may connect applications, and those that could be chosen.
+     *
+     * @param  array{binding_id: string|null, active: bool, choices: list<array{id: string, name: string, issuer: string|null}>}  $row
+     * @return array{binding_id: string|null, active: bool, choices: list<array{id: string, name: string, issuer: string|null}>}
+     */
+    public static function agentIdentityProvider(array $row): array
+    {
+        return [
+            'binding_id' => $row['binding_id'],
+            'active' => $row['active'],
+            'choices' => $row['choices'],
+        ];
+    }
+
+    /**
      * §8.24.13: a pre-registered client; its secret is in the creating response alone.
      *
      * @param  array{id: string, client_id: string, name: string, redirect_uris: list<string>, confidential: bool, created_at: string|null}  $row
@@ -1152,8 +1167,8 @@ final class Presenter
     /**
      * §8.24.13: an agent that can read the organisation now, and for whom.
      *
-     * @param  array{id: string, client: string, host: string|null, reader: string, binding: string|null, granted_at: string, last_used_at: string|null, expires_at: string}  $row
-     * @return array{id: string, client: string, host: string|null, reader: string, binding: string|null, granted_at: string, last_used_at: string|null, expires_at: string}
+     * @param  array{id: string, client: string, host: string|null, reader: string, binding: string|null, agreed_by: string, granted_at: string, last_used_at: string|null, expires_at: string}  $row
+     * @return array{id: string, client: string, host: string|null, reader: string, binding: string|null, agreed_by: string, granted_at: string, last_used_at: string|null, expires_at: string}
      */
     public static function agentConnection(array $row): array
     {
@@ -1163,6 +1178,7 @@ final class Presenter
             'host' => $row['host'],
             'reader' => $row['reader'],
             'binding' => $row['binding'],
+            'agreed_by' => $row['agreed_by'],
             'granted_at' => $row['granted_at'],
             'last_used_at' => $row['last_used_at'],
             'expires_at' => $row['expires_at'],

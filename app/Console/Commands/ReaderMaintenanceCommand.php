@@ -10,6 +10,7 @@ namespace App\Console\Commands;
 use App\Auth\Providers\Oidc\OidcExchange;
 use App\Auth\Providers\ReaderCredentials;
 use App\Auth\Providers\Saml\SamlExchange;
+use App\OAuth\AssertionReplays;
 use App\OAuth\AuthorizationCodes;
 use App\OAuth\MetadataDocuments;
 use App\OAuth\PendingAuthorizations;
@@ -80,6 +81,7 @@ final class ReaderMaintenanceCommand extends Command
         PendingAuthorizations $agents,
         AuthorizationCodes $codes,
         MetadataDocuments $applications,
+        AssertionReplays $assertions,
         Retention $retention,
     ): int {
         $this->line('sessions_swept='.$sessions->sweep());
@@ -111,6 +113,7 @@ final class ReaderMaintenanceCommand extends Command
          */
         $this->line('agent_sign_ins_swept='.$agents->sweep((int) $retention->figure(RetentionClass::OAuthPending)));
         $this->line('agent_codes_swept='.$codes->sweep((int) $retention->figure(RetentionClass::OAuthCodes)));
+        $this->line('agent_assertions_swept='.$assertions->sweep());
         $this->line('agent_applications_swept='.$applications->sweep());
 
         if ($this->option('no-rotate')) {

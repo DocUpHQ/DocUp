@@ -55,6 +55,7 @@ final readonly class OAuthTokenResolver implements BearerResolver
             userId: $access->userId,
             readerIdentityId: $access->readerIdentityId,
             client: $access->clientId,
+            groupsVouched: $access->groupsVouched,
         );
     }
 }

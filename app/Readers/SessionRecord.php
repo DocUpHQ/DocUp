@@ -32,6 +32,8 @@ final readonly class SessionRecord
      * @param  string  $domainId  raw 16 bytes
      * @param  string|null  $userId  raw 16 bytes; 🛑 exclusive of the next
      * @param  string|null  $readerIdentityId  raw 16 bytes (§8.12.1)
+     * @param  bool  $groupsVouched  false for an agent connected by an assertion
+     *                               that said nothing about groups (§8.24.12)
      */
     public function __construct(
         public string $id,
@@ -40,5 +42,6 @@ final readonly class SessionRecord
         public string $domainId,
         public ?string $userId,
         public ?string $readerIdentityId,
+        public bool $groupsVouched = true,
     ) {}
 }
