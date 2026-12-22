@@ -24,6 +24,7 @@ use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\PendingCommand;
 use Tests\TestCase;
 
 /**
@@ -101,7 +102,7 @@ final class ReaderSessionRevocationTest extends TestCase
     /** 🛑 By project: every session on it ends, and no session on another project. */
     public function test_the_command_signs_every_reader_of_a_project_out(): void
     {
-        $this->artisan('docup:readers:revoke', ['--project' => $this->project->slug])
+        $this->revoke(['--project' => $this->project->slug])
             ->expectsOutput('sessions_revoked=3')
             ->assertSuccessful();
 
@@ -117,7 +118,7 @@ final class ReaderSessionRevocationTest extends TestCase
      */
     public function test_the_command_signs_one_reader_out_by_the_subject_the_binding_knows(): void
     {
-        $this->artisan('docup:readers:revoke', ['--binding' => Uuid::toText($this->bindingId), '--subject' => self::SUBJECT])
+        $this->revoke(['--binding' => Uuid::toText($this->bindingId), '--subject' => self::SUBJECT])
             ->expectsOutput('sessions_revoked=3')
             ->assertSuccessful();
 
@@ -128,15 +129,15 @@ final class ReaderSessionRevocationTest extends TestCase
     /** The command ends an identity's sessions by its id too, and refuses what it cannot match. */
     public function test_the_command_takes_an_identity_and_refuses_an_ambiguous_or_unknown_one(): void
     {
-        $this->artisan('docup:readers:revoke', ['--identity' => Uuid::toText($this->reader->id)])
+        $this->revoke(['--identity' => Uuid::toText($this->reader->id)])
             ->expectsOutput('sessions_revoked=3')
             ->assertSuccessful();
 
-        $this->artisan('docup:readers:revoke', ['--binding' => Uuid::toText($this->bindingId), '--subject' => 'nobody@example.test'])
+        $this->revoke(['--binding' => Uuid::toText($this->bindingId), '--subject' => 'nobody@example.test'])
             ->assertFailed();
-        $this->artisan('docup:readers:revoke', ['--project' => $this->project->slug, '--identity' => Uuid::toText($this->reader->id)])
+        $this->revoke(['--project' => $this->project->slug, '--identity' => Uuid::toText($this->reader->id)])
             ->assertExitCode(2);
-        $this->artisan('docup:readers:revoke', ['--binding' => Uuid::toText($this->bindingId)])
+        $this->revoke(['--binding' => Uuid::toText($this->bindingId)])
             ->assertExitCode(2);
     }
 
@@ -196,6 +197,22 @@ final class ReaderSessionRevocationTest extends TestCase
 
         $this->assertSame(0, $this->live($this->project));
         $this->assertSame(1, $this->live($this->other));
+    }
+
+    /**
+     * The command, run as the test runs it.
+     *
+     * Typed here because `artisan()` answers `PendingCommand|int` and §9.4's
+     * level 8 refuses a method call on the union.
+     *
+     * @param  array<string, string>  $options
+     */
+    private function revoke(array $options): PendingCommand
+    {
+        /** @var PendingCommand $command */
+        $command = $this->artisan('docup:readers:revoke', $options);
+
+        return $command;
     }
 
     private function identity(string $subject): ReaderIdentity
