@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Console\Perf\AgentLoad;
+use App\Mcp\McpTools;
 use App\Mcp\Protocol;
 use App\Mcp\ToolDefinitions;
 use Illuminate\Console\Command;
@@ -19,7 +20,8 @@ use Illuminate\Http\Request;
  * One of §9.2's fifty concurrent agents, started by {@see AgentLoad}.
  *
  * Reads its access token, then one tool call per line, and answers each with
- * the seconds it took or with what was wrong with the answer.
+ * the seconds it took, with {@see AgentLoad::BUSY} when search was busy, or
+ * with what was wrong with the answer.
  *
  * 🛑 **A new application for every call**, because that is how DocUp serves:
  * the image runs PHP a request at a time, so nothing resolved for one call is
@@ -92,8 +94,15 @@ final class PerfAgentClientCommand extends Command
             : $problem.($threw === null ? '' : ' ['.$threw::class.': '.substr(str_replace("\n", ' ', $threw->getMessage()), 0, 500).']');
     }
 
-    /** What is wrong with an answer, or null when it is the one asked for. */
-    private static function problem(string $tool, int $status, string $body): ?string
+    /**
+     * What is wrong with an answer, {@see AgentLoad::BUSY} when search had no
+     * free place, or null when it is the one asked for.
+     *
+     * 🛑 Busy is told apart from every other notice. It is DocUp working as
+     * designed under load, so the load asks again; any other notice means the
+     * search did not run, and voids the figure.
+     */
+    public static function problem(string $tool, int $status, string $body): ?string
     {
         $answer = json_decode($body, true);
         $found = is_array($answer) ? ($answer['result']['structuredContent'] ?? null) : null;
@@ -103,6 +112,7 @@ final class PerfAgentClientCommand extends Command
         }
 
         return match (true) {
+            ($found['notice'] ?? null) === McpTools::BUSY => AgentLoad::BUSY,
             isset($found['notice']) => "{$tool} did not run: ".$found['notice'],
             $tool === 'search' && ($found['results'] ?? []) === [] => 'search found nothing, so it timed an empty query',
             $tool === 'fetch' && strlen((string) ($found['markdown'] ?? '')) !== ToolDefinitions::FETCH_BYTES => 'fetch did not return a full 32 KiB',

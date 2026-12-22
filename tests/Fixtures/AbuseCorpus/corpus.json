@@ -4450,6 +4450,15 @@
       "note": "RM-361. A reader token reaches its own project only; another project is not found, as a nonexistent one is."
     },
     {
+      "id": "mcp-012",
+      "category": "mcp",
+      "subject": "search-places",
+      "defends": "8.16.6",
+      "input": "an agent's search while every place for a search is taken",
+      "expect": "busy",
+      "note": "RM-417. Fifty agents asking for a very common word at once stopped MySQL. Agents' searches had a query path of their own, which RM-413's limit did not cover. The search must not reach the engine, and the answer is a notice, not an error."
+    },
+    {
       "id": "oauth-009",
       "category": "oauth",
       "subject": "id-jag-replay",

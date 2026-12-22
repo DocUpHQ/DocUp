@@ -571,7 +571,7 @@ final class PerfMeasureCommand extends Command
      * §9.2's agent budgets: the token check among 100,000 live connections,
      * and `search` and `fetch` with fifty agents calling ({@see AgentLoad}).
      *
-     * @return array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float, cold_p95: float, wide_p95?: float, matched_median?: int, corpus?: int}>
+     * @return array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float, cold_p95: float, wide_p95?: float, matched_median?: int, corpus?: int, busy?: int}>
      */
     private function measureAgents(int $iterations): array
     {
@@ -621,9 +621,9 @@ final class PerfMeasureCommand extends Command
                 $queue[] = $kinds[$i % count($kinds)];
             }
 
-            foreach ($load->run($organisation, $tokens, $organisation->is($reading) ? $fetch : $ordinary[0], $queue) as $label => $samples) {
+            foreach ($load->run($organisation, $tokens, $organisation->is($reading) ? $fetch : $ordinary[0], $queue) as $label => $measured) {
                 if ($label !== '') {
-                    $results[$label] = $this->summarise($samples, self::BUDGETS[explode(':', $label)[0]], []);
+                    $results[$label] = [...$this->summarise($measured['seconds'], self::BUDGETS[explode(':', $label)[0]], []), 'busy' => $measured['busy']];
                 }
             }
         }
@@ -1052,7 +1052,7 @@ final class PerfMeasureCommand extends Command
     }
 
     /**
-     * @param  array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float, cold_p95: float, wide_p95?: float, matched_median?: int, corpus?: int, gated?: string}>  $results
+     * @param  array<string, array{samples: int, p50: float, p95: float, p99: float, max: float, budget: float, cold_p95: float, wide_p95?: float, matched_median?: int, corpus?: int, busy?: int, gated?: string}>  $results
      */
     private function report(array $results): void
     {
@@ -1094,6 +1094,12 @@ final class PerfMeasureCommand extends Command
                     self::ms($r['wide_p95']).' <fg=gray>(real work, outside the budget)</>',
                 );
             }
+
+            if (isset($r['busy'])) {
+                // Said even when it is 0: it is what tells a slow search from one that waited for a place.
+                $this->components->twoColumnDetail('answered busy, then asked again', (string) $r['busy']);
+            }
+
             $this->components->twoColumnDetail(
                 'headroom at '.$gated,
                 self::gatedFigure($r) > 0.0 ? sprintf('%.1fx', $r['budget'] / self::gatedFigure($r)) : 'n/a',

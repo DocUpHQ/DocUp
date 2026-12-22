@@ -69,6 +69,7 @@ another time. Connect again to continue.
 | It cannot find a page you can open | Ask your administrator whether that project is exposed to agents. |
 | It asks you to sign in again | The connection ended, or somebody disconnected it. Connect again. |
 | It says there are too many projects to search | Name the project in your question. |
+| It says search is busy | Ask again in a few seconds. It does not mean that the documentation has no answer. |
 
 ## Next steps
 
