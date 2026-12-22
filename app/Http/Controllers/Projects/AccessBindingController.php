@@ -7,14 +7,18 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Projects;
 
+use App\Auth\PasswordPolicy;
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
+use App\Auth\Providers\Federation\ProvisioningMode;
 use App\Http\Controllers\Projects\Concerns\AuthorisesAccessConfiguration;
 use App\Models\Project;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Create, move and delete a project's bindings from the Access screen (Phase
@@ -45,7 +49,13 @@ final class AccessBindingController
             'issuer' => ['nullable', 'url:https', 'max:512'],
             'client_id' => ['nullable', 'string', 'max:255'],
             'client_secret' => ['nullable', 'string', 'max:1024'],
-            'provisioning' => ['nullable', 'string', 'in:create_reader,existing_only'],
+            /*
+             * RM-371: exactly the OIDC driver's three modes, so the value the
+             * form sends is the value the driver accepts. The form used to
+             * offer `existing_only`, which no driver knows, and could not
+             * offer `create_reader_and_map_groups` at all.
+             */
+            'provisioning' => ['nullable', 'string', Rule::enum(ProvisioningMode::class)],
             'config' => ['nullable', 'json'],
             'shareable' => ['boolean'],
         ]);
@@ -62,6 +72,16 @@ final class AccessBindingController
         $secrets = is_string($validated['client_secret'] ?? null) && $validated['client_secret'] !== ''
             ? ['client_secret' => $validated['client_secret']]
             : [];
+
+        /*
+         * RM-370: a password binding with no password lets nobody in, and
+         * the form used to make exactly that. The shared password follows
+         * the dashboard's own policy, length and the four character types
+         * only, and {@see Bindings::create()} keeps only its hash.
+         */
+        if ($validated['type'] === 'password') {
+            $secrets = ['password' => self::sharedPassword($request)];
+        }
 
         try {
             /** @var array<string, mixed> $config */
@@ -81,6 +101,30 @@ final class AccessBindingController
         }
 
         return back()->with('status', 'binding-created');
+    }
+
+    /**
+     * Give a password binding a new shared password (RM-370).
+     *
+     * 🛑 {@see Bindings::setSecrets()} stores only the hash, audits the
+     * change by key and never by value, and ends every reader session the
+     * old password opened: whoever is being shut out by a new password is
+     * shut out now, not when their session runs out.
+     *
+     * @throws NotFoundHttpException when the binding is not this project's, or not a password binding
+     */
+    public function password(Request $request, string $organisationSlug, Project $project, string $binding): RedirectResponse
+    {
+        $actor = $this->authoriseAccess($request, $project);
+        $row = $this->bindings->rowForProject($project, $binding) ?? abort(404);
+
+        if ($row->type !== 'password') {
+            abort(404);
+        }
+
+        $this->bindings->setSecrets((string) $row->id, ['password' => self::sharedPassword($request)], $actor->id);
+
+        return back()->with('status', 'binding-password-changed');
     }
 
     /** Move the binding to another state (§8.12.6). */
@@ -115,5 +159,17 @@ final class AccessBindingController
         }
 
         return back()->with('status', 'binding-deleted');
+    }
+
+    /**
+     * The shared password, checked against the dashboard's password policy.
+     *
+     * @throws ValidationException when it breaks a rule or its confirmation differs
+     */
+    private static function sharedPassword(Request $request): string
+    {
+        $validated = $request->validate(['password' => PasswordPolicy::rules()]);
+
+        return (string) $validated['password'];
     }
 }

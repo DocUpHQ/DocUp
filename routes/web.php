@@ -688,6 +688,9 @@ Route::middleware(['auth', 'tenant'])
         Route::patch('projects/{project}/access/bindings/{binding}', [AccessBindingController::class, 'update'])
             ->middleware('stepup:project.visibility.update')
             ->name('projects.access.bindings.update');
+        Route::put('projects/{project}/access/bindings/{binding}/password', [AccessBindingController::class, 'password'])
+            ->middleware('stepup:project.visibility.update')
+            ->name('projects.access.bindings.password');
         Route::delete('projects/{project}/access/bindings/{binding}', [AccessBindingController::class, 'destroy'])
             ->middleware('stepup:project.visibility.update')
             ->name('projects.access.bindings.destroy');
