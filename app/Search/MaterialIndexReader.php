@@ -73,10 +73,9 @@ final readonly class MaterialIndexReader
      *
      * Null means "no structured index here" — absent, oversized, unparseable,
      * empty, or MkDocs' own plain-text one — and the caller falls back to
-     * §8.16.3's HTML extraction. An empty
-     * **list** would mean "a structured index saying there is nothing to
-     * index", which is a different and much less likely claim, so it is not
-     * what absence returns.
+     * §8.16.3's HTML extraction. An empty **list** would mean "a structured
+     * index saying there is nothing to index", which is a different and much
+     * less likely claim, so it is not what absence returns.
      *
      * @return list<Section>|null
      */

@@ -59,7 +59,7 @@ final readonly class MysqlVocabulary
 
         // Punctuation at a word's ends is nothing to the index, and would stop the excerpt from marking "DocUp" for "DocUp?".
         $words = array_map(
-            static fn (string $word): string => (string) preg_replace('/^[^\p{L}\p{M}\p{N}_]+|[^\p{L}\p{M}\p{N}_]+$/u', '', $word),
+            static fn (string $word): string => (string) preg_replace('/(?:^[^\p{L}\p{M}\p{N}_]+)|(?:[^\p{L}\p{M}\p{N}_]+$)/u', '', $word),
             array_merge(...array_map(LiteralTerm::wordsOf(...), $query->terms)),
         );
         ['min' => $min, 'stopwords' => $stopwords] = $this->server();
