@@ -221,7 +221,7 @@ Cloudflare Access, or another gateway of its kind, may ask everybody to sign in 
 
 🛑 **Only the person can change the gateway.** Do not ask for their login to it. Give them the five paths and this:
 
-- **In Cloudflare Access,** add another self-hosted application for the dashboard's hostname with these five paths, and give it one policy: the action **Bypass**, including **Everyone**. Leave the application that is there already as it is.
+- **In Cloudflare Access,** edit the application that covers the dashboard, under **Zero Trust** > **Access controls** > **Applications**. Go to **Destinations**, and under **Public path overrides** select **Manage public paths**. Add the five paths as they are written above, each with **Add path pattern**. Select **Apply**, then **Save** on the application: nothing changes before that.
 - **Let nothing else past.** `/oauth/authorize` opens in the reader's own browser and stays behind the gateway, like the rest of the dashboard. So somebody who cannot get past the gateway cannot connect an assistant.
 - **Anybody on the internet can then reach the five paths.** DocUp's own checks protect them: nobody reads anything there without signing in, unless an operator allows it.
 
