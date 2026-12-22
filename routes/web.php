@@ -49,6 +49,7 @@ use App\Http\Controllers\Projects\AccessBindingTestLoginController;
 use App\Http\Controllers\Projects\AccessController;
 use App\Http\Controllers\Projects\AccessPolicyController;
 use App\Http\Controllers\Projects\AccessPolicyRuleController;
+use App\Http\Controllers\Projects\AccessReaderSessionsController;
 use App\Http\Controllers\Projects\AccessShareLinkController;
 use App\Http\Controllers\Projects\AnalyticsController;
 use App\Http\Controllers\Projects\ApiReferenceRendererController;
@@ -707,6 +708,10 @@ Route::middleware(['auth', 'tenant'])
         Route::delete('projects/{project}/access/bindings/{binding}', [AccessBindingController::class, 'destroy'])
             ->middleware('stepup:project.visibility.update')
             ->name('projects.access.bindings.destroy');
+        // §8.12.15 (RM-373): sign every reader out, in the same step-up window as the rest of access.
+        Route::post('projects/{project}/access/reader-sessions/revoke', AccessReaderSessionsController::class)
+            ->middleware('stepup:project.visibility.update')
+            ->name('projects.access.reader-sessions.revoke');
         Route::post('projects/{project}/access/bindings/{binding}/probe', AccessBindingProbeController::class)
             ->name('projects.access.bindings.probe');
         Route::post('projects/{project}/access/bindings/{binding}/test-login', AccessBindingTestLoginController::class)

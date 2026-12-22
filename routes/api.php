@@ -51,8 +51,10 @@ use App\Http\Controllers\Api\ProjectBindingController;
 use App\Http\Controllers\Api\ProjectController;
 use App\Http\Controllers\Api\ProjectSearchController;
 use App\Http\Controllers\Api\ProjectVisibilityController;
+use App\Http\Controllers\Api\ReaderIdentitySessionsController;
 use App\Http\Controllers\Api\ReaderPolicyController;
 use App\Http\Controllers\Api\ReaderPolicyRuleController;
+use App\Http\Controllers\Api\ReaderSessionsController;
 use App\Http\Controllers\Api\RedirectRuleController;
 use App\Http\Controllers\Api\RepositoryController;
 use App\Http\Controllers\Api\RepositoryCredentialController;
@@ -334,6 +336,20 @@ Route::prefix('api/v3')
         Route::delete('projects/{project}/bindings/{binding}', [ProjectBindingController::class, 'destroy'])
             ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
             ->name('api.v3.projects.bindings.destroy');
+
+        /*
+         * §8.12.15's revocation, now (RM-373): every reader session on a
+         * project, under the capability that decides who reads it; every
+         * session one reader holds, under the organisation's, because a
+         * reader may read any of its projects.
+         */
+        Route::post('projects/{project}/reader-sessions/revoke', ReaderSessionsController::class)
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.reader-sessions.revoke');
+
+        Route::post('reader-identities/{identity}/sessions/revoke', ReaderIdentitySessionsController::class)
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.reader-identities.sessions.revoke');
 
         Route::get('projects/{project}/reader-policy', [ReaderPolicyController::class, 'show'])
             ->middleware('token.can:'.Capability::ProjectView->value)

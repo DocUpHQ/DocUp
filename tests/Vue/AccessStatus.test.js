@@ -6,6 +6,7 @@ import { defineComponent, h, nextTick, reactive } from 'vue'
 import { alertDialog, kitEnvironment, mount, projectNav, settle } from './mount.js'
 
 const remove = vi.fn()
+const post = vi.fn()
 let errors = {}
 let formErrors = {}
 
@@ -18,7 +19,11 @@ vi.mock('@inertiajs/vue3', () => ({
         h('a', { href: props.href }, slots.default?.()),
   },
   Head: defineComponent({ render: () => null }),
-  router: { patch: vi.fn(), post: vi.fn(), delete: (...args) => remove(...args) },
+  router: {
+    patch: vi.fn(),
+    post: (...args) => post(...args),
+    delete: (...args) => remove(...args),
+  },
   usePage: () => ({ props: { errors } }),
   useForm: (fields) =>
     reactive({ ...fields, errors: formErrors, processing: false, post: vi.fn(), reset: vi.fn() }),
@@ -38,6 +43,7 @@ describe('Access page', () => {
   afterEach(() => {
     page?.unmount()
     remove.mockClear()
+    post.mockClear()
     errors = {}
     formErrors = {}
   })
@@ -269,5 +275,20 @@ describe('Access page', () => {
     const form = page.el.querySelector('[data-testid="change-password-form"]')
     expect(form.querySelector('input[name="password"]').getAttribute('type')).toBe('password')
     expect(form.querySelector('input[name="password_confirmation"]')).not.toBeNull()
+  })
+
+  // RM-373: every reader session on the project, ended now, after the question.
+  it('signs every reader out only after asking', async () => {
+    page = await mount(Access, props(null))
+
+    page.el.querySelector('[data-testid="sign-readers-out"]').click()
+    await settle()
+    expect(alertDialog().textContent).toContain('[sign_readers_out_question]')
+    expect(post).not.toHaveBeenCalled()
+
+    alertDialog().querySelector('[data-testid="confirm"]').click()
+    await settle()
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post.mock.calls[0][0]).toBe('/o/acme/projects/guide/access/reader-sessions/revoke')
   })
 })

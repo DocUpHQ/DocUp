@@ -114,6 +114,11 @@ function createBinding() {
   })
 }
 
+// RM-373: every reader session on the project, ended now.
+function signReadersOut() {
+  router.post(`${base.value}/reader-sessions/revoke`, {}, { preserveScroll: true })
+}
+
 // RM-370: a new shared password for a password binding.
 const passwordForm = useForm({ password: '', password_confirmation: '' })
 const changingPassword = ref(null)
@@ -878,6 +883,17 @@ const nextStates = {
       <p v-else class="text-muted-foreground p-5 text-sm">
         {{ t.no_share_bindings }}
       </p>
+    </PagePanel>
+
+    <!-- §8.12.15 (RM-373): end every reader session now, as after a leak. -->
+    <PagePanel :title="t.sessions_heading" :intro="t.sessions_intro" data-testid="reader-sessions">
+      <ConfirmButton
+        :label="t.sign_readers_out"
+        :question="t.sign_readers_out_question"
+        :cancel="t.cancel"
+        data-testid="sign-readers-out"
+        @confirm="signReadersOut"
+      />
     </PagePanel>
   </PageBody>
 </template>
