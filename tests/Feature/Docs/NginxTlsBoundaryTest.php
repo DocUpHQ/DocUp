@@ -52,8 +52,9 @@ final class NginxTlsBoundaryTest extends TestCase
     {
         $caddy = $this->read('deploy/Caddyfile');
 
-        $this->assertMatchesRegularExpression('#^\s*ask http://127\.0\.0\.1/_/edge/tls-permission#m', $caddy);
-        $this->assertMatchesRegularExpression('#^\s*get_certificate http http://127\.0\.0\.1/_/edge/certificate#m', $caddy);
+        // Through the settings the boot check validates, defaulting to the loopback (RM-780, B37-4).
+        $this->assertMatchesRegularExpression('#^\s*ask \{\$DOCUP_TLS_PERMISSION_ENDPOINT:http://127\.0\.0\.1/_/edge/tls-permission\}#m', $caddy);
+        $this->assertMatchesRegularExpression('#^\s*get_certificate http \{\$DOCUP_TLS_CERTIFICATE_ENDPOINT:http://127\.0\.0\.1/_/edge/certificate\}#m', $caddy);
         $this->assertStringNotContainsString('/_/edge/certificate', $this->read('deploy/nginx.conf'));
     }
 

@@ -47,6 +47,30 @@ final class OperatorCommandsTest extends TestCase
     }
 
     /**
+     * Every `docup:` command `.env.example` and the configuration files name
+     * is a command: they named `docup:retention`, which is not, beside the
+     * setting it was meant to report (RM-780, B37-9).
+     */
+    #[Test]
+    public function every_command_the_example_and_the_configuration_name_exists(): void
+    {
+        $commands = array_keys($this->app->make(Kernel::class)->all());
+        $text = (string) file_get_contents(base_path('.env.example'));
+
+        foreach (glob(base_path('config/*.php')) ?: [] as $file) {
+            $text .= (string) file_get_contents($file);
+        }
+
+        preg_match_all('/`(?:php artisan )?(docup:[a-z][a-z:-]*[a-z])/', $text, $named);
+        $this->assertGreaterThan(10, count(array_unique($named[1])));
+
+        // config/docup.php names this one as the command that never existed.
+        $history = ['docup:gate'];
+
+        $this->assertSame([], array_values(array_diff(array_unique($named[1]), $commands, $history)), 'named in .env.example or config/ and not a command');
+    }
+
+    /**
      * 🛑 cron turns an unescaped `%` into a newline, and the host has no
      * `docup` executable: every operator command is Artisan in the container.
      */

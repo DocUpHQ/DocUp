@@ -59,18 +59,10 @@ return [
     'admin_api_enabled' => false,
 
     /*
-     * SPEC 8.10.13's budget, as the CA states it. Changing these does not
-     * change the CA's own limits — it only changes whether this installation
-     * finds out from its own counter or from a rate-limit failure, and the
-     * second costs authorization-failure budget as well.
-     *
-     * Re-read 2026-10-26 against a page last updated 2026-08-05 (SPEC 18.20).
+     * SPEC 8.10.13's budget is App\Tls\IssuanceBudgets's constants, which is
+     * where the counter reads it. The `budget` keys this file held were read
+     * by nothing, so changing them changed nothing (RM-780, B37-5).
      */
-    'budget' => [
-        'capacity' => 50,
-        'refill_minutes' => 202,
-        'warn_below' => 10,
-    ],
 
     /*
      * Operator-declared public suffixes, for SPEC 8.10.13's "per registered
@@ -107,7 +99,9 @@ return [
      * number changed.
      */
     'probe' => [
-        'interval_hours' => 6,
+        // The six hours are the schedule's (`30 */6 * * *` in
+        // routes/console.php); an `interval_hours` key here was read by
+        // nothing (RM-780, B37-5).
         'timeout_seconds' => 5,
 
         /*

@@ -129,11 +129,12 @@ final class CorpusCoverageTest extends TestCase
 
         $this->assertGreaterThan(0, $floor, 'docup.gates.security_critical.corpus_min_cases is not configured');
 
-        $this->assertGreaterThanOrEqual(
+        // Equal, so a removed case cannot hide under a loose floor (RM-780, B71-1).
+        $this->assertSame(
             $floor,
             count(AbuseCorpus::all()),
-            'the abuse corpus has fewer cases than the committed floor; §9.4 says it is append-only. '
-            .'Raise the floor only when ADDING cases.',
+            'the abuse corpus and the committed floor differ. Fewer cases: §9.4 says it is append-only. '
+            .'More: raise corpus_min_cases in config/docup.php in the same commit that adds them.',
         );
     }
 

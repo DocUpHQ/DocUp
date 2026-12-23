@@ -315,9 +315,11 @@ return [
      *
      * A null digest means "resolve from the local daemon at run time", which
      * is how a development machine works before anything has been published
-     * to a registry. `docup:doctor` reports it, and SPEC 20.4's
-     * DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES is what a production installation
-     * needs in order to boot that way.
+     * to a registry. `docup:doctor` warns about it. 🛑 Nothing refuses it:
+     * an installation boots and builds from mutable tags whatever SPEC 20.4's
+     * DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES says, and setting the flag only
+     * records in doctor's warning that the operator accepts it (RM-780,
+     * B37-8). Pinning is `build-images.env`, as the install guide says.
      */
     /*
      * SPEC 8.7.12's `single_pass` composition.
@@ -455,18 +457,9 @@ return [
         'project_slots' => 1,
 
         /*
-         * SPEC 8.5.5's `simple` queued cap. Beyond this, an older queued
-         * build for the same version is superseded rather than a new one
-         * refused - SPEC 8.5.4's fourth dedup layer, which is why the cap
-         * can be small without anybody losing a build.
+         * SPEC 8.5.5's queued cap of one per version, and deficit
+         * round-robin's quantum of one, are the admission code's own. Keys
+         * for them here were read by nothing (RM-780, B37-5).
          */
-        'queued_cap_per_version' => 1,
-
-        /*
-         * Deficit round-robin's quantum, in slot-grants. An organisation's
-         * share is its weight; the deficit counter is what stops a large
-         * weight becoming a monopoly between dispatcher passes.
-         */
-        'default_organisation_weight' => 1,
     ],
 ];

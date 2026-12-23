@@ -18,7 +18,9 @@ use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
+use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
 use Laravel\Fortify\Actions\RedirectIfTwoFactorAuthenticatable;
+use Laravel\Fortify\Fortify;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Tests\TestCase;
 
@@ -179,6 +181,21 @@ final class MfaEnforcementTest extends TestCase
         $this->actingAs($this->reload($admin))
             ->get('/o/'.$this->organisation->slug.'/projects')
             ->assertSuccessful();
+    }
+
+    /**
+     * A two-step secret is 160 bits: 32 base32 characters. Fortify's default
+     * of 16 is 80, below RFC 4226's minimum (RM-780, B41-10).
+     */
+    public function test_a_new_two_step_secret_is_160_bits(): void
+    {
+        $admin = $this->member(Role::OrgAdmin);
+
+        app(EnableTwoFactorAuthentication::class)($admin);
+
+        $secret = Fortify::currentEncrypter()->decrypt((string) $this->reload($admin)->two_factor_secret);
+        $this->assertIsString($secret);
+        $this->assertSame(32, strlen($secret));
     }
 
     // ------------------------------------------- the two scopes
