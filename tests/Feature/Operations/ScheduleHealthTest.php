@@ -44,7 +44,9 @@ final class ScheduleHealthTest extends TestCase
             }
         }
 
-        $this->assertSame([true], $services, 'every scheduler has an init, and there is one');
+        // One per stack: compose.yaml's, and compose.nginx.yaml's since RM-724.
+        $this->assertNotSame([], $services, 'no stack runs a scheduler');
+        $this->assertNotContains(false, $services, 'a scheduler has no init, so its finished processes are never collected');
     }
 
     public function test_the_doctor_tells_a_scheduler_that_never_ran_from_one_that_works(): void

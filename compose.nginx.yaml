@@ -125,6 +125,8 @@ services:
       - artifacts:/var/lib/docup/artifacts
     environment:
       <<: *nginx-app-environment
+      # The partition job's own account, as compose.yaml's scheduler has it.
+      DB_MAINTENANCE_PASSWORD: ${DB_MAINTENANCE_PASSWORD:-docup-maintenance}
 
   db:
     # Tag for the reader and Dependabot, digest for the bytes (CI-10).
