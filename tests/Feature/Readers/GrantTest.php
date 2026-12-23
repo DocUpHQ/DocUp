@@ -717,6 +717,29 @@ final class GrantTest extends TestCase
     }
 
     /**
+     * RM-813: two first readers at once. The other request's key appears
+     * between this one's look and its insert, so the insert loses on the
+     * one-active-key index; the reader is served with the key that won.
+     */
+    public function test_a_first_key_made_by_another_request_meanwhile_is_used(): void
+    {
+        $other = null;
+
+        GrantSigningKey::creating(function () use (&$other): void {
+            if ($other === null) {
+                $other = false;
+                $other = $this->keys->create(activate: true);
+            }
+        });
+
+        $key = $this->keys->signing();
+
+        $this->assertInstanceOf(GrantSigningKey::class, $other);
+        $this->assertSame($other->kid, $key->kid);
+        $this->assertSame(1, GrantSigningKey::query()->count());
+    }
+
+    /**
      * 🛑 §17's "four-state key rotation", one step per call.
      *
      * The sequence is: publish a `pending` key; promote it while demoting the

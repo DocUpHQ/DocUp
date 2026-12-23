@@ -64,11 +64,17 @@ use Illuminate\Support\Facades\Route;
 |
 | The real order, stated in full because this note once claimed more than the
 | groups did. Before the router has matched a route, the global stack runs, and
-| no group can reorder it: DocUp's AssignRequestId, then Laravel's
+| no group can reorder it: Inertia's EnsureDeferredCallbacksRun, which its
+| provider prepends, DocUp's AssignRequestId, RefuseOversizedWebhook,
+| RefuseOversizedMcpRequest and RedirectForwardedPlaintext, then Laravel's
 | ValidatePathEncoding, InvokeDeferredCallbacks, TrustProxies, HandleCors,
 | PreventRequestsDuringMaintenance, ValidatePostSize, TrimStrings and
-| ConvertEmptyStringsToNull. None of them resolves anything or reads a cache
-| keyed on the request. AssignRequestId is ahead on purpose, so the 400 carries
+| ConvertEmptyStringsToNull, and last Inertia's EnsureGetOnRedirect, which
+| turns a redirect after PUT, PATCH or DELETE into a 303. None of them
+| resolves anything or reads a cache keyed on the request; the two size checks
+| and the redirect read only the request line, its headers and a fixed path.
+| ContainmentArchitectureTest pins this list. AssignRequestId is ahead on
+| purpose, so the 400 carries
 | the identifier an operator searches the log for; the maintenance check reads a
 | cache only when APP_MAINTENANCE_DRIVER is `cache`, and then one fixed key that
 | no path can choose. Then the group's own list, with this middleware at its head.

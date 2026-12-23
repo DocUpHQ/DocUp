@@ -67,6 +67,18 @@ final class ConfinedTablesTest extends TestCase
         $this->assertSame(self::ROLE_TABLE_READERS, $readers, 'a class reads role_assignments that this test does not name, or a named one stopped');
     }
 
+    /** What names the manifest table in a statement: the table, the model, and the relation onto it (RM-760). */
+    private const array MANIFEST_NEEDLES = [
+        "table('project_version_manifests')",
+        'table("project_version_manifests")',
+        'ProjectVersionManifest::',
+        '->manifests()',
+    ];
+
+    /** A write at the end of such a statement, quiet ones included. */
+    private const string MANIFEST_WRITE = '/->(?:update|updateOrInsert|upsert|increment|decrement|incrementEach|decrementEach'
+        .'|delete|forceDelete|truncate|\w+Quietly)\s*\(/';
+
     /**
      * 🛑 §10.4: a stored manifest is never changed and never deleted, and the
      * model's `updating` and `deleting` guards are the control (§8.8.5 needs
@@ -84,13 +96,21 @@ final class ConfinedTablesTest extends TestCase
 
             $builder = false;
 
-            foreach ($this->statementsNaming($code, ["table('project_version_manifests')", 'table("project_version_manifests")', 'ProjectVersionManifest::']) as $statement) {
-                if (preg_match('/->(?:update|updateOrInsert|upsert|increment|decrement|incrementEach|decrementEach|delete|forceDelete|truncate)\s*\(/', $statement) === 1) {
+            foreach ($this->statementsNaming($code, self::MANIFEST_NEEDLES) as $statement) {
+                if (preg_match(self::MANIFEST_WRITE, $statement) === 1) {
                     $builder = true;
                 }
             }
 
-            if ($raw || $builder) {
+            /*
+             * A quiet write or `withoutEvents` anywhere in a file that names
+             * the model skips the guards as surely as a query does (RM-760,
+             * B48-3).
+             */
+            $quiet = str_contains($code, 'ProjectVersionManifest')
+                && preg_match('/\w+Quietly\s*\(|withoutEvents\s*\(/', $code) === 1;
+
+            if ($raw || $builder || $quiet) {
                 $offenders[] = $relative;
             }
         }
@@ -102,13 +122,17 @@ final class ConfinedTablesTest extends TestCase
     public function test_the_manifest_scan_finds_a_planted_update(): void
     {
         $planted = "<?php\nDB::table('project_version_manifests')\n    ->where('id', \$id)\n    ->update(['mounts_json' => '[]']);\n"
-            ."ProjectVersionManifest::query()->whereKey(\$id)->delete();\n";
+            ."ProjectVersionManifest::query()->whereKey(\$id)->delete();\n"
+            ."\$version->manifests()->delete();\n"
+            ."\$version->manifests()->update(['mounts_json' => '[]']);\n";
 
-        $statements = $this->statementsNaming($planted, ["table('project_version_manifests')", 'ProjectVersionManifest::']);
+        $statements = $this->statementsNaming($planted, self::MANIFEST_NEEDLES);
 
-        $this->assertCount(2, $statements);
-        $this->assertMatchesRegularExpression('/->update\s*\(/', $statements[0]);
-        $this->assertMatchesRegularExpression('/->delete\s*\(/', $statements[1]);
+        $this->assertCount(4, $statements);
+
+        foreach ($statements as $statement) {
+            $this->assertMatchesRegularExpression(self::MANIFEST_WRITE, $statement);
+        }
     }
 
     // ------------------------------------------------------------------ helpers

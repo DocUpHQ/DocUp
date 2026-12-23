@@ -7,13 +7,28 @@ declare(strict_types=1);
 
 namespace Tests\Arch;
 
+use App\Http\Middleware\AssignRequestId;
 use App\Http\Middleware\ConvertShareLink;
 use App\Http\Middleware\PenaltyBoxLimiter;
 use App\Http\Middleware\RecordServingMetrics;
+use App\Http\Middleware\RedirectForwardedPlaintext;
+use App\Http\Middleware\RefuseOversizedMcpRequest;
+use App\Http\Middleware\RefuseOversizedWebhook;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Http\Middleware\TrustEdgeProxies;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Foundation\Http\Kernel;
+use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
+use Illuminate\Foundation\Http\Middleware\InvokeDeferredCallbacks;
+use Illuminate\Foundation\Http\Middleware\PreventRequestsDuringMaintenance;
+use Illuminate\Foundation\Http\Middleware\TrimStrings;
+use Illuminate\Http\Middleware\HandleCors;
+use Illuminate\Http\Middleware\TrustProxies;
+use Illuminate\Http\Middleware\ValidatePathEncoding;
+use Illuminate\Http\Middleware\ValidatePostSize;
 use Illuminate\Routing\Router;
+use Inertia\Middleware\EnsureDeferredCallbacksRun;
+use Inertia\Middleware\EnsureGetOnRedirect;
 use Tests\TestCase;
 
 /**
@@ -80,6 +95,37 @@ final class ContainmentArchitectureTest extends TestCase
         RejectNonCanonicalPath::class,
         TrustEdgeProxies::class,
     ];
+
+    /**
+     * 🛑 §8.12.22: the global stack, which runs on every documentation request
+     * before any group's list, is exactly this (RM-760, B48-7). A middleware
+     * prepended or appended globally reaches documentation routes without
+     * touching a group, so the group allowlists alone could not see it. The
+     * note at the top of routes/docs.php names the same list.
+     */
+    public function test_the_global_stack_ahead_of_every_documentation_route_is_exactly_this(): void
+    {
+        $kernel = $this->app->make(HttpKernel::class);
+        $this->assertInstanceOf(Kernel::class, $kernel);
+
+        $this->assertSame([
+            // Inertia's provider prepends and appends one each at boot.
+            EnsureDeferredCallbacksRun::class,
+            AssignRequestId::class,
+            RefuseOversizedWebhook::class,
+            RefuseOversizedMcpRequest::class,
+            RedirectForwardedPlaintext::class,
+            ValidatePathEncoding::class,
+            InvokeDeferredCallbacks::class,
+            TrustProxies::class,
+            HandleCors::class,
+            PreventRequestsDuringMaintenance::class,
+            ValidatePostSize::class,
+            TrimStrings::class,
+            ConvertEmptyStringsToNull::class,
+            EnsureGetOnRedirect::class,
+        ], $kernel->getGlobalMiddleware(), '§8.12.22: the global stack changed; check what the new entry reads, then update this list and routes/docs.php');
+    }
 
     /**
      * 🛑 §8.9.6 and §8.12.22: every route on a documentation group runs that
