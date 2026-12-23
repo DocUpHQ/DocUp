@@ -260,6 +260,10 @@ return [
                 'about' => 'Si les scripts et styles du tableau de bord ont été construits et installés.',
                 'fix' => 'Reconstruisez ou réinstallez l’image DocUp.',
             ],
+            'sign_in_methods' => [
+                'about' => 'Si chaque méthode de connexion des lecteurs fonctionne. DocUp les essaie toutes les cinq minutes et marque une méthode dégradée après cinq échecs de suite.',
+                'fix' => 'Exécutez docup:auth:probe sur le serveur pour voir pourquoi elle échoue, puis corrigez le fournisseur ou ses réglages sur la page des méthodes de connexion.',
+            ],
             'private_asset_containment' => [
                 'about' => 'Un test réel qui vérifie qu’une personne non connectée ne peut pas lire la documentation privée.',
                 'fix' => 'Exécutez deploy/containment-self-test.sh sur le serveur. S’il indique que l’adresse de la documentation n’a pas répondu, vérifiez que le serveur peut joindre sa propre adresse de documentation.',

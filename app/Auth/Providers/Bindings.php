@@ -747,6 +747,20 @@ final readonly class Bindings
     }
 
     /**
+     * The names of every binding in one state, across the installation: for
+     * doctor's sign-in methods check (RM-500).
+     *
+     * @return list<string>
+     */
+    public static function namesIn(BindingState $state): array
+    {
+        return array_values(array_filter(
+            DB::table('auth_provider_bindings')->where('state', $state->value)->orderBy('name')->pluck('name')->all(),
+            'is_string',
+        ));
+    }
+
+    /**
      * Every binding of one type, by id, across the installation: for
      * housekeeping that belongs to a driver (RM-494).
      *

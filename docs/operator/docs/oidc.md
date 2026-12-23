@@ -47,14 +47,15 @@ URI.
 
 ```text
 ✅ https://idp.example.com/realms/engineering
-❌ https://idp.example.com/realms/engineering/
+✅ https://tenant.auth0.com/
 ❌ https://idp.example.com/realms/engineering?x=1
 ❌ http://idp.example.com/realms/engineering
 ```
 
 DocUp compares the `iss` claim byte for byte with this value, and builds the
-discovery address from it. DocUp refuses a trailing slash rather than trimming
-it, so that what you typed and what DocUp compares are the same string.
+discovery address from it. Copy the issuer exactly as your provider publishes
+it, including a final slash if it has one: Auth0 and authentik do. DocUp never
+adds or removes one. If the two differ only by that slash, the probe says so.
 
 ## Connect a provider
 

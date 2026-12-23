@@ -9,6 +9,7 @@ namespace Tests\Feature\Oidc;
 
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\BindingRejection;
+use App\Auth\Providers\Drivers\OidcDriver;
 use App\Auth\Providers\Federation\GroupMappings;
 use App\Auth\Providers\Oidc\Discovery;
 use App\Auth\Providers\Oidc\OidcRefused;
@@ -210,6 +211,19 @@ final class OidcCorpusTest extends TestCase
                 );
             }
         }
+    }
+
+    /**
+     * 🛑 RM-501: an issuer ending in a slash is accepted and kept exactly as
+     * typed. Refusing it left Auth0 and authentik with no accepted value.
+     */
+    public function test_an_issuer_ending_in_a_slash_is_kept_as_typed(): void
+    {
+        $this->app->instance(DnsResolver::class, new FakeDnsResolver);
+
+        $config = app(OidcDriver::class)->validate(['issuer' => 'https://tenant.idp.example.test/', 'client_id' => 'docup']);
+
+        $this->assertSame('https://tenant.idp.example.test/', $config['issuer'] ?? null);
     }
 
     // ---------------------------------------------------------- fixtures

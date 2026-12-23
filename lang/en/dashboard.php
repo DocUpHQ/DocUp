@@ -268,6 +268,10 @@ return [
                 'about' => 'Whether the dashboard’s own scripts and styles have been built and installed.',
                 'fix' => 'Rebuild or reinstall the DocUp image.',
             ],
+            'sign_in_methods' => [
+                'about' => 'Whether every sign-in method readers use is working. DocUp tries each one every five minutes, and marks it degraded after five failures in a row.',
+                'fix' => 'Run docup:auth:probe on the server to see why it fails, then fix the provider or its settings on the Sign-in methods page.',
+            ],
             'private_asset_containment' => [
                 'about' => 'A live test that private documentation cannot be read by someone who is not signed in.',
                 'fix' => 'Run deploy/containment-self-test.sh on the server. If it says the documentation address did not answer, check the server can reach its own documentation address.',

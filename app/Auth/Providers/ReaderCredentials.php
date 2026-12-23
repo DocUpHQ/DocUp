@@ -163,6 +163,22 @@ final readonly class ReaderCredentials
         }
 
         /*
+         * 🛑 Nor a use limit, unless the token is for agents (RM-504). On a
+         * documentation request a token is presented on every request and
+         * nothing counts it, so a token issued with a limit of one worked
+         * for ever while the Access page showed "0 / 1". Over MCP each agent
+         * request is one use (§8.24.8, `ReaderTokenResolver`), so there the
+         * limit means something and holds. Bound any other token by its
+         * expiry and by revoking it.
+         */
+        if ($kind === 'reader_token' && $maxUses !== null && ! $forAgents) {
+            throw BindingRefused::of(
+                BindingRejection::ConfigInvalid,
+                'a reader token takes a maximum number of uses only when it is for AI agents, whose every request is a use; give it an expiry, or revoke it (§8.12.16)',
+            );
+        }
+
+        /*
          * 🛑 §8.24.8: only a reader token can carry the `mcp` audience. A
          * share link is a browser's cookie, and an agent that held one would
          * be reading as whoever the link was sent to.

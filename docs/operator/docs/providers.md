@@ -136,7 +136,10 @@ A test login makes no reader and signs nobody in.
 
 ### A degraded binding refuses readers
 
-After five probes in a row fail, an `active` binding becomes `degraded`. It
+DocUp probes every sign-in method in service every five minutes, by itself.
+After five probes in a row fail, an `active` binding becomes `degraded`, so an
+outage shows within half an hour. `docup:doctor`, and the dashboard's Health
+page, then warn under **Sign-in methods** and name it. A degraded binding
 answers readers with a `503` that names the binding, and:
 
 - it does **not** fall back to another sign-in method;
@@ -233,9 +236,11 @@ password page can be shown. The difference is proof of the link.
 ### A reader token
 
 `Authorization: Bearer <token>`, for a CI job, a link checker or a script. A
-reader token has a version and path scope, like a share link, and an optional
-number of uses. It creates **no session**: a CI job has nowhere to keep a
-cookie, so the token is sent with every request.
+reader token has a version and path scope, like a share link. It is sent with
+every request, which DocUp does not count, so DocUp refuses a maximum number of
+uses for it: limit it with an expiry date, or revoke it. The one exception is a
+token for AI agents, where each request is counted and a maximum holds. It
+creates **no session**: a CI job has nowhere to keep a cookie.
 
 Issue one as you would a share link: choose **Reader token** as the **Kind** in
 the dashboard, or add `--reader-token` to `docup:share-links:issue`.

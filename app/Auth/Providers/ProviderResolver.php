@@ -65,6 +65,9 @@ final readonly class ProviderResolver
 
         $attempts = [];
 
+        // RM-506: a credential on a binding wider than the project resolves against the project served.
+        $presented = $presented->onProject($project->id);
+
         foreach ($contexts as $binding) {
             /*
              * 🛑 §8.12.19's `degraded` is checked **before** the driver runs,

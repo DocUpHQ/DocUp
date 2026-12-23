@@ -82,6 +82,13 @@ final readonly class ReaderPresentation
          * installation declared its own.
          */
         public ?EdgeAssertion $edge = null,
+        /*
+         * The project being served, raw 16 bytes, set by
+         * {@see ProviderResolver}. A share link or reader token is issued for
+         * one project, and a binding wider than a project carries none, so
+         * this is what such a credential is resolved against (RM-506).
+         */
+        public ?string $servingProjectId = null,
     ) {}
 
     /** Nothing was presented, which is the ordinary case on a public page. */
@@ -119,6 +126,22 @@ final readonly class ReaderPresentation
             sessionSubject: $sessionSubject,
             sessionBinding: $sessionBinding,
             edge: $this->edge,
+            servingProjectId: $this->servingProjectId,
+        );
+    }
+
+    /** The same presentation, on the project being served (RM-506). */
+    public function onProject(string $projectId): self
+    {
+        return new self(
+            bearer: $this->bearer,
+            shareSecret: $this->shareSecret,
+            password: $this->password,
+            remoteAddress: $this->remoteAddress,
+            sessionSubject: $this->sessionSubject,
+            sessionBinding: $this->sessionBinding,
+            edge: $this->edge,
+            servingProjectId: $projectId,
         );
     }
 

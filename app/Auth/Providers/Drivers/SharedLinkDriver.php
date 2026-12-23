@@ -105,17 +105,21 @@ final readonly class SharedLinkDriver implements AuthComponent
             return AttemptResult::unsatisfied();
         }
 
-        if ($binding->projectId === null) {
-            /*
-             * A share link is issued against a project, so a binding with no
-             * project cannot authorise one. Reached only for an
-             * installation-scoped `shared_link` binding, which is a
-             * configuration the resolver permits and this driver cannot use.
-             */
-            return AttemptResult::rejected();
+        /*
+         * 🛑 The binding's own project, or the one being served when the
+         * binding is wider (RM-506). An organisation-wide share-link binding
+         * was always refused, and with `rejected`, so a junk cookie got a 401
+         * that told a stranger the private project existed. A link resolves
+         * only against the project it was issued for, so a wider binding
+         * widens nothing; with no project at all it is a dead link.
+         */
+        $projectId = $binding->projectId ?? $presented->servingProjectId;
+
+        if ($projectId === null) {
+            return AttemptResult::unsatisfied();
         }
 
-        $credential = $this->credentials->resolve($secret, 'shared_link', $binding->projectId);
+        $credential = $this->credentials->resolve($secret, 'shared_link', $projectId);
 
         if ($credential === null) {
             /*

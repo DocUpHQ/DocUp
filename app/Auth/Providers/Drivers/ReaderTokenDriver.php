@@ -91,8 +91,17 @@ final readonly class ReaderTokenDriver implements AuthComponent
             return AttemptResult::unsatisfied();
         }
 
-        if ($binding->projectId === null) {
-            return AttemptResult::rejected();
+        /*
+         * 🛑 The binding's own project, or the one being served when the
+         * binding is wider (RM-506): an organisation-wide token binding was
+         * always refused, because only a project binding carries a project.
+         * A token resolves only against the project it was issued for, so a
+         * wider binding widens nothing.
+         */
+        $projectId = $binding->projectId ?? $presented->servingProjectId;
+
+        if ($projectId === null) {
+            return AttemptResult::unsatisfied();
         }
 
         /*
@@ -114,7 +123,7 @@ final readonly class ReaderTokenDriver implements AuthComponent
             return AttemptResult::rejected();
         }
 
-        $credential = $this->credentials->resolve($token, 'reader_token', $binding->projectId);
+        $credential = $this->credentials->resolve($token, 'reader_token', $projectId);
 
         if ($credential === null) {
             $this->throttle->fail($key, $presented->remoteAddress);
@@ -129,12 +138,9 @@ final readonly class ReaderTokenDriver implements AuthComponent
          * is presented on every request, so counting uses per request would
          * exhaust a CI job's token on its first page. §8.12.16 lists `max_uses`
          * among a token's properties and the column is shared with share links;
-         * what bounds a token in practice is its expiry and its revocation.
-         *
-         * `ReaderCredentials::resolve()` still *honours* `max_uses` if an
-         * operator sets one — a token with `max_uses: 1` works once and then
-         * resolves to nothing — because the count is advanced by
-         * {@see self::countedUse()} only where a caller means to.
+         * what bounds a token here is its expiry and its revocation, and
+         * `ReaderCredentials::issue()` refuses a `max_uses` for one unless it
+         * is for agents, whose MCP requests are counted (RM-504).
          */
         return AttemptResult::satisfiedBy(
             AccessLeaf::Bearer,
@@ -142,21 +148,5 @@ final readonly class ReaderTokenDriver implements AuthComponent
             scope: $credential['scope'],
             credentialId: $credential['id'],
         );
-    }
-
-    /**
-     * Advance a token's use count, for a caller that means one request to be
-     * one use.
-     *
-     * 🛑 Exposed rather than called from {@see self::attempt()}, so that the
-     * decision to count is the caller's and visible at the call site.
-     * It exists because `max_uses` is in §8.12.16's list
-     * for tokens and a column nobody can advance is a column that lies.
-     *
-     * @param  string  $credentialId  raw 16 bytes
-     */
-    public function countedUse(string $credentialId): bool
-    {
-        return $this->credentials->countUse($credentialId);
     }
 }

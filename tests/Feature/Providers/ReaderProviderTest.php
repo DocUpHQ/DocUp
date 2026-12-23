@@ -355,6 +355,49 @@ final class ReaderProviderTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 RM-504: a reader token takes no use limit, unless it is for agents
+     * (whose MCP requests are counted). On a documentation request nothing
+     * counted it, and a limit of one used to work for ever.
+     */
+    public function test_a_reader_token_with_a_use_limit_is_refused(): void
+    {
+        $binding = $this->activeBinding('reader_token', 'the limited token');
+        $this->context->for($this->organisation->id);
+
+        try {
+            app(ReaderCredentials::class)->issue(
+                project: $this->project,
+                bindingId: $binding,
+                kind: 'reader_token',
+                label: 'one export',
+                maxUses: 1,
+                actorId: $this->operator->id,
+            );
+            $this->fail('a reader token was issued with a use limit');
+        } catch (BindingRefused $refused) {
+            $this->assertSame(BindingRejection::ConfigInvalid, $refused->rejection);
+        } finally {
+            $this->context->forget();
+        }
+    }
+
+    /**
+     * 🛑 RM-506: a token issued on an organisation-wide binding serves the
+     * project it was issued for. Only a project binding carries a project, so
+     * every such token used to be refused.
+     */
+    public function test_a_token_on_an_organisation_wide_binding_serves_its_project(): void
+    {
+        $binding = $this->activeBinding('reader_token', 'the organisation CI token', scope: 'organisation');
+        $this->ruleFor($binding, versionSlugs: ['v1'], leaf: 'bearer');
+
+        $token = $this->issueToken($binding, versionSlugs: ['v1']);
+
+        $this->read('v1', bearer: $token)->assertOk();
+        $this->assertNotSame(200, $this->read('v1', bearer: $token.'x')->getStatusCode(), 'a token that is not issued reads nothing');
+    }
+
     /** 🛑 A malformed `Authorization` header is nothing, not an error. */
     public function test_a_malformed_authorization_header_is_ignored(): void
     {
@@ -1015,8 +1058,9 @@ final class ReaderProviderTest extends TestCase
         array $config = [],
         array $secrets = [],
         bool $shareable = false,
+        string $scope = 'project',
     ): string {
-        $id = $this->binding($type, $name, $config, $secrets, $shareable);
+        $id = $this->binding($type, $name, $config, $secrets, $shareable, $scope);
 
         $this->context->spanAllOrganisations();
 
@@ -1053,12 +1097,13 @@ final class ReaderProviderTest extends TestCase
         array $config = [],
         array $secrets = [],
         bool $shareable = false,
+        string $scope = 'project',
     ): string {
         $this->context->spanAllOrganisations();
 
         $id = app(Bindings::class)->create(
-            scopeType: 'project',
-            scopeId: $this->project->id,
+            scopeType: $scope,
+            scopeId: $scope === 'project' ? $this->project->id : $this->organisation->id,
             type: $type,
             name: $name,
             config: $config,
