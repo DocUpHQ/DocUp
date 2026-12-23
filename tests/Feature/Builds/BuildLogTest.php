@@ -177,13 +177,11 @@ final class BuildLogTest extends TestCase
     /**
      * 🛑 A secret truncated by the 8 KiB rule is still redacted whole.
      *
-     * The order in `append()` is strip, truncate, **redact** — and it has
-     * to be. Redacting first would leave the tail of a long line
-     * unexamined; truncating a line whose secret straddles the 8 KiB
-     * boundary and then redacting leaves nothing of it, because the
-     * registry matches the prefix that survived only if it is a
-     * registered form, which it is not. What this asserts is the outcome
-     * either way: no fragment of the secret, of any length, in the file.
+     * 🛑 The order in `append()` is strip, **redact**, truncate (RM-567).
+     * Truncated first, the secret straddling the 8 KiB boundary was cut to
+     * a prefix that matched nothing the registry knew, and that prefix was
+     * kept: this test looked for 30 characters and passed with 20 in the
+     * file. Now it looks for eight.
      */
     public function test_a_secret_straddling_the_truncation_point_leaves_no_fragment(): void
     {
@@ -203,7 +201,7 @@ final class BuildLogTest extends TestCase
         $raw = (string) file_get_contents($log->path());
 
         $this->assertStringNotContainsString($secret, $raw);
-        $this->assertStringNotContainsString(substr($secret, 0, 30), $raw);
+        $this->assertStringNotContainsString(substr($secret, 0, 8), $raw, '🛑 the start of the secret survived the cut');
     }
 
     /**
@@ -252,6 +250,35 @@ final class BuildLogTest extends TestCase
         $joined = implode("\n", $texts);
         $this->assertStringContainsString('lines omitted', $joined);
         $this->assertStringContainsString('§8.5.21', $joined);
+    }
+
+    /**
+     * 🛑 RM-574 (§8.5.21): a log of very short lines is capped by the
+     * number of lines too, and capping it does not hold the log in memory.
+     *
+     * The cap counted only text, so 900,000 lines of a dozen characters fit
+     * under it, and compacting them took the worker past 128 MB.
+     */
+    public function test_a_log_of_short_lines_is_capped_by_its_line_count(): void
+    {
+        $log = BuildLog::open($this->buildHex);
+        $before = memory_get_usage();
+        memory_reset_peak_usage();
+
+        for ($i = 0; $i < 200000; $i++) {
+            $log->append((string) $i);
+        }
+
+        $peak = memory_get_peak_usage() - $before;
+        $log->close();
+
+        $this->assertTrue($log->wasCapped(), 'the cap never fired on 200,000 short lines');
+        $kept = count(file($log->path()) ?: []);
+        $this->assertLessThanOrEqual(intdiv(BuildLog::HEAD_BYTES + BuildLog::TAIL_BYTES + 1024 * 1024, 64) + 1, $kept, '🛑 a log of short lines kept more lines than the cap allows');
+        $this->assertLessThan(48 * 1024 * 1024, $peak, '🛑 compacting a log of short lines held it in memory');
+
+        $page = $log->read(max(1, 200000 - 5), 10);
+        $this->assertSame('199999', $page->lines[count($page->lines) - 1]->text, 'the last line was lost');
     }
 
     /**

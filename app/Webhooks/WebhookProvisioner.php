@@ -123,7 +123,16 @@ final readonly class WebhookProvisioner
     private function provisionLocked(Repository $repository, ?string $actorId, bool $newSecret): WebhookSetup
     {
         $integration = WebhookIntegration::query()->where('repository_id', $repository->id)->first();
-        $made = $newSecret || ! $integration instanceof WebhookIntegration;
+
+        /*
+         * 🛑 A new secret, too, when the integration was made for another
+         * provider (RM-581): a repository connected as `generic` and later
+         * known to be GitHub Enterprise kept DocUp's own signature scheme, the
+         * provider signed with its own, and every delivery was refused.
+         */
+        $made = $newSecret
+            || ! $integration instanceof WebhookIntegration
+            || $integration->provider !== $repository->provider;
 
         if ($made) {
             [$integration, $secret] = $this->secrets->provision($repository, actorId: $actorId);

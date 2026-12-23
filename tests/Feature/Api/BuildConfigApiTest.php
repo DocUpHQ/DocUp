@@ -305,6 +305,15 @@ final class BuildConfigApiTest extends TestCase
             ->assertStatus(422)
             ->assertJsonPath('error', 'variable.value_too_large');
 
+        // RM-568: a value on two lines is refused when it is set, not by every build.
+        $this->withToken($token)
+            ->putJson('/api/v3/components/'.$component.'/variables/KEY', [
+                'value' => "-----BEGIN KEY-----\nabc\n-----END KEY-----",
+                'public' => false,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('error', 'variable.value_has_line_break');
+
         config(['builds.variables.max_per_component' => 1]);
 
         $this->withToken($token)

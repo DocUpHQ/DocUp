@@ -17,6 +17,7 @@ use App\Builds\Log\BuildLogArchive;
 use App\Builds\ManualBuilds;
 use App\Builds\Runner\Spool;
 use App\Builds\Stage;
+use App\Builds\WaitingRequests;
 use App\Composition\Components;
 use App\Composition\CompositionRejection;
 use App\Composition\SelectorResolver;
@@ -41,6 +42,7 @@ use App\Source\RepositoryConnector;
 use App\Support\Uuid;
 use App\Versions\VersionOperations;
 use App\Webhooks\IntegrationSecrets;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -365,6 +367,159 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $page = (string) $store->get($store->prefixFor($second->id).'/html/index.html');
         $this->assertSame(1, substr_count($page, '<meta name="docup"'), '🛑 the copied page carries the old build\'s tags as well');
         $this->assertStringContainsString('b='.Uuid::toText($second->id), $page);
+    }
+
+    /**
+     * 🛑 RM-570 (§8.5.15): an archive the ingest refuses ends the build with
+     * the ingest's own code and sentence. It was `infra.unexpected_error`, so
+     * the author was told nothing they could act on, and no mail was sent.
+     */
+    public function test_an_archive_the_ingest_refuses_ends_with_its_own_code(): void
+    {
+        $this->runner->pages([
+            'html/index.html' => '<!doctype html><html><head></head><body>x</body></html>',
+            'pdf/one.pdf' => '%PDF-1.4 one',
+            'pdf/two.pdf' => '%PDF-1.4 two',
+        ]);
+
+        $request = app(BuildTrigger::class)->record(version: $this->version, trigger: 'manual', componentId: $this->component->id);
+        app(BuildPipeline::class)->run($request, waitSeconds: 20);
+        $build = Build::query()->where('project_version_id', $this->version->id)->latest('id')->firstOrFail();
+
+        $this->assertSame('failed', $build->state);
+        $this->assertSame('contract.multiple_pdf_files', $build->failure_identifier, $this->explain($build));
+        $this->assertStringContainsString('contract.multiple_pdf_files', $this->log($build));
+    }
+
+    /**
+     * 🛑 RM-565 (§8.5.5): a build with no slot waits `queued`, and a cancel
+     * pressed while it waits ends it before it reaches the runner.
+     *
+     * Builds were created `running`, and the dispatcher orders `queued`, so it
+     * found nothing to order and admitted everything: the slot limits and the
+     * fair profile changed nothing.
+     */
+    public function test_a_build_with_no_slot_waits_queued_and_can_be_cancelled(): void
+    {
+        config()->set('builds.admission.installation_slots', 1);
+
+        $occupying = new Build;
+        $occupying->forceFill([
+            'organisation_id' => $this->version->organisation_id,
+            'project_version_id' => $this->version->id,
+            'component_id' => $this->component->id,
+            'content_key' => bin2hex(random_bytes(32)),
+            'state' => 'running',
+            'kind' => 'preview',
+            'started_at' => now(),
+        ])->save();
+
+        // A person presses cancel while the build waits: the first time the
+        // dispatcher orders the queue, the waiting build is in it.
+        $seen = [];
+        DB::listen(function (QueryExecuted $query) use (&$seen): void {
+            if ($seen === [] && str_contains($query->sql, '`state` = ?') && in_array('queued', $query->bindings, true) && str_contains($query->sql, 'order by `queued_at`')) {
+                $seen = DB::table('builds')->where('project_version_id', $this->version->id)->where('state', 'queued')->pluck('id')->all();
+                DB::table('builds')->whereIn('id', $seen)->update(['cancel_requested_at' => now()]);
+            }
+        });
+
+        $request = app(BuildTrigger::class)->record(version: $this->version, trigger: 'manual', componentId: $this->component->id);
+        app(BuildPipeline::class)->run($request, waitSeconds: 20);
+        $build = Build::query()->where('project_version_id', $this->version->id)->where('kind', 'full')->latest('id')->firstOrFail();
+
+        $this->assertSame([$build->id], $seen, '🛑 the build was not queued while it waited for a slot');
+        $this->assertSame('cancelled.cancelled_by_request', $build->failure_identifier, $this->explain($build));
+        $this->assertSame([], $this->runner->jobs(), 'a build with no slot reached the runner');
+    }
+
+    /**
+     * 🛑 RM-572 (§8.5.4): a request that finds its version building is held,
+     * not thrown away as superseded.
+     */
+    public function test_a_request_that_finds_its_version_building_is_held(): void
+    {
+        $inFlight = new Build;
+        $inFlight->forceFill([
+            'organisation_id' => $this->version->organisation_id,
+            'project_version_id' => $this->version->id,
+            'component_id' => $this->component->id,
+            'content_key' => bin2hex(random_bytes(32)),
+            'state' => 'running',
+            'kind' => 'full',
+            'started_at' => now(),
+        ])->save();
+
+        $request = app(BuildTrigger::class)->record(version: $this->version, trigger: 'webhook', componentId: $this->component->id);
+        $this->assertNull(app(BuildPipeline::class)->run($request, waitSeconds: 20));
+
+        $this->assertSame('queued', $request->refresh()->state, '🛑 a push that arrived during a build was thrown away');
+        $this->assertSame(WaitingRequests::HELD, $request->outcome_identifier);
+        $this->assertSame([], $this->runner->jobs());
+    }
+
+    /**
+     * 🛑 RM-571 (§8.5.16): a fetch the container runtime refuses once is
+     * tried again, and the build publishes. Infrastructure failures were
+     * never retried, so a scheduled build failed for good on one refusal.
+     */
+    public function test_a_fetch_the_runtime_refuses_once_is_tried_again(): void
+    {
+        $this->runner->refusesFetches(1);
+
+        [, $build] = $this->build();
+
+        $this->assertSame('published', $build->state, $this->explain($build));
+        $this->assertStringContainsString('fetch: infra.runtime_refused_the_container — trying again', $this->log($build));
+    }
+
+    /** A fetch the runtime keeps refusing fails after §8.5.16's three attempts, not one. */
+    public function test_a_fetch_the_runtime_keeps_refusing_fails_after_three_attempts(): void
+    {
+        $this->runner->refusesFetches(10);
+
+        $request = app(BuildTrigger::class)->record(version: $this->version, trigger: 'manual', componentId: $this->component->id);
+        app(BuildPipeline::class)->run($request, waitSeconds: 20);
+        $build = Build::query()->where('project_version_id', $this->version->id)->latest('id')->firstOrFail();
+
+        $this->assertSame('infra.runtime_refused_the_container', $build->failure_identifier, $this->explain($build));
+        $this->assertCount(3, array_filter(array_column($this->runner->jobs(), 'stage'), static fn (string $stage): bool => $stage === 'fetch'));
+    }
+
+    /**
+     * 🛑 RM-564 (§8.5.18): a build that stops before the build stage still
+     * asks the runner to remove its workspace. Only the build stage did, so
+     * the checkout of a build that failed earlier stayed on the host.
+     */
+    public function test_a_build_that_stops_at_the_fetch_still_releases_its_workspace(): void
+    {
+        $this->runner->reportsNoCommit();
+
+        $request = app(BuildTrigger::class)->record(version: $this->version, trigger: 'manual', componentId: $this->component->id);
+        app(BuildPipeline::class)->run($request, waitSeconds: 20);
+        $build = Build::query()->where('project_version_id', $this->version->id)->latest('id')->firstOrFail();
+
+        $this->assertSame('failed', $build->state, $this->explain($build));
+        $this->assertNotContains('build', array_column($this->runner->jobs(), 'stage'), 'the build stage ran');
+        $this->assertContains(bin2hex($build->id), $this->runner->spool->releasesRequested(), '🛑 the workspace of a build that failed early was never released');
+    }
+
+    /**
+     * 🛑 RM-583 (§8.3.5): a repository that opted in to submodules has its
+     * checkout told to fetch them, and the probe, which checks out nothing,
+     * is not. The opt-in was stored and never reached the fetcher.
+     */
+    public function test_an_opted_in_repository_has_its_submodules_fetched(): void
+    {
+        $this->repository->forceFill(['submodules_enabled' => true])->save();
+
+        [, $build] = $this->build();
+
+        $this->assertSame('published', $build->state, $this->explain($build));
+        $fetches = array_values(array_filter($this->runner->jobs(), static fn (array $job): bool => $job['stage'] === 'fetch'));
+        $this->assertCount(2, $fetches);
+        $this->assertNotContains('DOCUP_SUBMODULES', $fetches[0]['environment'], 'the probe was told to fetch submodules');
+        $this->assertContains('DOCUP_SUBMODULES', $fetches[1]['environment'], '🛑 the checkout was not told to fetch submodules');
     }
 
     /**

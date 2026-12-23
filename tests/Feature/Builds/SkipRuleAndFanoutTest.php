@@ -119,6 +119,29 @@ final class SkipRuleAndFanoutTest extends TestCase
     }
 
     /**
+     * 🛑 RM-591 (§8.19.3): a push that names no commit, or something that is
+     * not one, leaves the version's recorded commit as it was. A generic push
+     * may leave its commit out, which blanked it, and one of 64 characters
+     * answered 500 after its delivery was recorded.
+     */
+    public function test_a_push_without_a_usable_commit_keeps_the_recorded_one(): void
+    {
+        $this->fanout->dispatch($this->repository, $this->push(['docs/alpha/index.md']));
+        $recorded = $this->versionA->refresh()->ref_commit_sha;
+        $this->assertSame('abc123'.str_repeat('0', 34), $recorded);
+
+        foreach (['', str_repeat('a', 64), 'not a commit'] as $commit) {
+            $event = $this->push(['docs/alpha/index.md']);
+            $this->fanout->dispatch($this->repository, new PushEvent(
+                deliveryId: $event->deliveryId, event: 'push', repositoryIdentifier: '7777', refName: 'main', refKind: RefKind::Branch,
+                commitSha: $commit, changedPaths: $event->changedPaths, commitMessages: [], payloadTruncated: false,
+            ));
+
+            $this->assertSame($recorded, $this->versionA->refresh()->ref_commit_sha, '🛑 a push with commit "'.$commit.'" changed the recorded commit');
+        }
+    }
+
+    /**
      * 🛑 The criterion, in one test.
      *
      * Project A builds when `docs/alpha/**` changes; project B builds when

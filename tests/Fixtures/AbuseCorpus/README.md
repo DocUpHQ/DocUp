@@ -92,6 +92,7 @@ fixed all three.
 | `config` | §8.4.9 out-of-sandbox parsing under hard caps | 09 |
 | `saml` | §8.12.18 framework-enforced protocol validation | 25 |
 | `git_url` | §8.3.4 protocol and SSRF rejection | 05 |
+| `egress` | §8.3.4 and §8.3.9 the one outbound HTTP client: a host libcurl would rewrite after the pin, refused before any lookup | Medium review (RM-579) |
 | `header` | §8.9.5 inbound header stripping, §8.9.4 no trusted resolver | 04 |
 | `runner` | §8.5.13 the typed run specification and fixed argv template, §8.5.7 credential separation, §8.5.21 log caps | 06, 07 |
 | `provider` | §8.12.4 the installation-scope narrowing, §8.12.18 framework-enforced protocol validation, §8.12.19 the binding lifecycle, §8.12.23 the disclosure boundary | 23, 26b |

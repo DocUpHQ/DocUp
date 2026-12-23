@@ -107,6 +107,12 @@ enum ConfigRejection: string
     /** §8.4.11: sparse checkout was asked for and could not be honoured. */
     case SparseCheckoutFailed = 'sparse_checkout_failed';
 
+    /** §8.3.5: `submodules` asks for submodules the repository has not opted in to (RM-583). */
+    case SubmodulesNotEnabled = 'submodules_not_enabled';
+
+    /** §8.3.5: submodules are fetched non-recursively, and `recursive: true` cannot be honoured (RM-583). */
+    case SubmodulesRecursive = 'submodules_recursive';
+
     /** `<class>.<reason>`, as §8.5.15 spells it. Always the `config` class. */
     public function identifier(): string
     {

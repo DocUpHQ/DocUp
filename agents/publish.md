@@ -118,6 +118,8 @@ curl --fail-with-body -sS -X POST "$DOCUP_URL/api/v3/projects/handbook/versions/
 
 DocUp can build the site itself on every push. It is off on a new installation, and turning it on gives DocUp control of the host. Read [Build from repositories](operate.md#build-from-repositories) with the person first.
 
+If the repository uses git submodules, connect it with `"submodules_enabled": true` (`POST /api/v3/repositories`); DocUp then checks them out one level deep, and sends the repository's token only to its own host. Without it, a configuration asking for submodules stops the build with `config.submodules_not_enabled`.
+
 Once it builds, a push starts a build. To build a version again without one, for example after a build failed for a reason outside the repository:
 
 ```sh
@@ -125,5 +127,13 @@ curl --fail-with-body -sS -X POST "$DOCUP_URL/api/v3/projects/handbook/versions/
 ```
 
 It answers `202` before the build runs, and `422` with `build.disabled` when building is off or `build.no_source` when no component of the version has a repository. A site made from several repositories builds all of them, and is published when each has a build. The token needs `project.version.publish`. In the dashboard it is **Build now** on the project's **Versions** page.
+
+A site made from several repositories has one menu section per repository unless the version has a layout. To arrange the menu by topic, set one; each item is `{"label", "children"}`, `{"label", "link"}` or `{"include": "<repository's short name>"}`, and every required repository must be included:
+
+```sh
+curl --fail-with-body -sS -X PATCH "$DOCUP_URL/api/v3/projects/handbook/versions/latest" -H "Authorization: Bearer $DOCUP_TOKEN" -H "Content-Type: application/json" -d '{"layout": [{"label": "Using it", "children": [{"include": "author"}]}, {"label": "Reference", "children": [{"include": "reference"}]}]}'
+```
+
+A `422` lists each problem under `errors.layout`; nothing is stored. The menu changes at the version's next publish. The token needs `project.update`.
 
 The API describes itself: `GET /api/v3/openapi.json` on the dashboard's hostname lists every request and response.

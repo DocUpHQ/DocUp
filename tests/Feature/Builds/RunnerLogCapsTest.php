@@ -68,12 +68,13 @@ final class RunnerLogCapsTest extends TestCase
             $this->assertStringNotContainsString("\0", $line, 'a NUL byte survived into the log');
         }
 
-        $this->assertGreaterThan(8192, $longest, 'the truncation marker is appended to the 8 KiB prefix');
-        $this->assertLessThan(8400, $longest, 'a line over 8 KiB was not truncated (§8.5.21)');
+        // RM-567: the runner keeps 16 KiB, so the worker can redact a secret crossing 8 KiB before it cuts.
+        $this->assertGreaterThan(16384, $longest, 'the truncation marker is appended to the 16 KiB prefix');
+        $this->assertLessThan(16600, $longest, 'a line over 16 KiB was not truncated (§8.5.21)');
 
         $joined = implode("\n", $outcome->log);
 
-        $this->assertStringContainsString('line truncated at 8 KiB', $joined);
+        $this->assertStringContainsString('line truncated at 16 KiB', $joined);
         $this->assertStringContainsString('beforeafter', $joined, 'the line survived; only the NUL was removed');
         $this->assertStringContainsString('TAIL-MARKER', $joined, 'the stream continued after the long line');
     }
@@ -104,7 +105,11 @@ final class RunnerLogCapsTest extends TestCase
         $bytes = strlen(implode("\n", $outcome->log));
 
         $this->assertLessThan(11 * 1024 * 1024, $bytes, 'the log exceeded §8.5.21s 10 MiB cap');
-        $this->assertStringContainsString('log capped at', implode("\n", array_slice($outcome->log, -3)));
+        $this->assertStringContainsString('log capped at', implode("\n", $outcome->log));
+
+        // 🛑 RM-575: the end survives. The runner kept the first 10 MiB, so
+        // the line a failing build prints last never reached anyone.
+        $this->assertSame('AFTER-THE-FLOOD', $outcome->log[count($outcome->log) - 1], 'the tail of a capped log was lost');
 
         // Capped, not killed.
         $this->assertSame(0, $outcome->exitCode);
@@ -136,7 +141,7 @@ final class RunnerLogCapsTest extends TestCase
 ', $outcome->log);
 
         $this->assertStringContainsString('FINAL-LINE', $joined, 'the tail of a fast container was dropped');
-        $this->assertStringContainsString('line truncated at 8 KiB', $joined);
+        $this->assertStringContainsString('line truncated at 16 KiB', $joined);
         $this->assertSame(0, $outcome->exitCode);
     }
 

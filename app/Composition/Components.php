@@ -110,6 +110,8 @@ final readonly class Components
      * @param  string  $sourcePath  '' for the repository root
      * @param  list<string>|null  $pathFilters  §8.5.4's gating, per source
      * @param  string|null  $actorId  raw 16 bytes
+     *
+     * @throws CompositionRefused when that path of that repository is already another component's source
      */
     public function attachSource(
         Component $component,
@@ -121,10 +123,31 @@ final readonly class Components
     ): ComponentSource {
         // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
         return DB::transaction(function () use ($component, $repository, $sourcePath, $module, $pathFilters, $actorId): ComponentSource {
-            $source = new ComponentSource;
+            /*
+             * 🛑 A detached source is only soft-deleted and still holds §10.2's
+             * unique key (RM-582). Attaching it again inserted a second row and
+             * answered 500 for the thirty days until the purge; it is brought
+             * back instead. One still attached elsewhere is refused by name.
+             */
+            $existing = ComponentSource::withTrashed()
+                ->where('repository_id', $repository->id)
+                ->where('source_path', $sourcePath)
+                ->where('module', $module)
+                ->lockForUpdate()
+                ->first();
+
+            if ($existing instanceof ComponentSource && ! $existing->trashed()) {
+                throw CompositionRefused::of(
+                    CompositionRejection::SourceTaken,
+                    '"'.($sourcePath === '' ? '/' : $sourcePath).'" of this repository is already a source of another component',
+                );
+            }
+
+            $source = $existing ?? new ComponentSource;
 
             $source->forceFill([
-                'id' => Uuid::v7(),
+                'id' => $existing instanceof ComponentSource ? $existing->id : Uuid::v7(),
+                'deleted_at' => null,
                 'organisation_id' => $component->organisation_id,
                 'component_id' => $component->id,
                 'repository_id' => $repository->id,
@@ -159,6 +182,7 @@ final readonly class Components
                     'component' => $component->key,
                     'repository' => Uuid::toText($repository->id),
                     'source_path' => $sourcePath,
+                    'restored' => $existing instanceof ComponentSource,
                 ],
             );
 

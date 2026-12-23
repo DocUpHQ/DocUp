@@ -36,6 +36,8 @@ final readonly class VerifiedDelivery
         public ?string $deliveryId,
         public ?string $event,
         public ?PullRequestEvent $pullRequest = null,
+        /** The key the delivery ledger recorded it under, to forget it by if acting on it fails (RM-586). */
+        public ?string $replayKey = null,
     ) {}
 
     /**
@@ -60,8 +62,9 @@ final readonly class VerifiedDelivery
         array $events,
         ?string $deliveryId,
         ?string $event,
+        ?string $replayKey = null,
     ): self {
-        return new self(null, $integration, $events, $deliveryId, $event);
+        return new self(null, $integration, $events, $deliveryId, $event, null, $replayKey);
     }
 
     /**
@@ -75,8 +78,9 @@ final readonly class VerifiedDelivery
         PullRequestEvent $pullRequest,
         ?string $deliveryId,
         ?string $event,
+        ?string $replayKey = null,
     ): self {
-        return new self(null, $integration, [], $deliveryId, $event, $pullRequest);
+        return new self(null, $integration, [], $deliveryId, $event, $pullRequest, $replayKey);
     }
 
     /** Whether the delivery was accepted. */

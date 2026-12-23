@@ -113,7 +113,33 @@ final readonly class RepositoryConnector
             );
 
             if ($existing instanceof Repository) {
-                return $this->reconcile($existing, $inspected, $canonicalId, $credential);
+                return $this->reconcile($existing, $inspected, $canonicalId, $credential, $provider);
+            }
+
+            /*
+             * 🛑 A disconnected repository is only soft-deleted and still holds
+             * its unique keys (RM-582, §8.3.2). Connecting it again inserted a
+             * second row and answered 500 for the thirty days until the purge;
+             * it is brought back instead, and its webhook set up again.
+             */
+            $disconnected = Repository::onlyTrashed()
+                ->where('normalised_url', $inspected->url->normalised)
+                ->first();
+
+            if ($disconnected instanceof Repository) {
+                $disconnected->forceFill(['deleted_at' => null, 'webhook_state' => 'unprovisioned'])->save();
+
+                Audit::record(
+                    action: 'repository.connected',
+                    actorType: ActorType::User,
+                    organisationId: $organisationId,
+                    actorId: $actorId,
+                    subjectType: 'repository',
+                    subjectId: $disconnected->id,
+                    payload: ['provider' => $disconnected->provider->value, 'restored' => true],
+                );
+
+                return $this->reconcile($disconnected, $inspected, $canonicalId, $credential, $provider);
             }
 
             $repository = new Repository;
@@ -194,8 +220,24 @@ final readonly class RepositoryConnector
         InspectedRepositoryUrl $inspected,
         ?string $canonicalId,
         ?RepositoryCredential $credential,
+        Provider $provider,
     ): Repository {
         $changes = [];
+
+        /*
+         * 🛑 A `generic` repository learns what it is (RM-581, §8.3.6). A
+         * self-hosted server connected with no account was stored as generic;
+         * connected again with one, as the guide says, it stayed generic, so
+         * its webhook expected DocUp's signature, the provider sent its own,
+         * every push was refused, and polling skipped it because the hook was
+         * "set up". Only generic is replaced: a known provider is never
+         * changed by a later connection.
+         */
+        if ($repository->provider === Provider::Generic && $provider !== Provider::Generic) {
+            $repository->provider = $provider;
+            $repository->webhook_state = 'unprovisioned';
+            $changes[] = 'provider';
+        }
 
         if ($canonicalId !== null && $repository->provider_repo_id !== $canonicalId) {
             if ($repository->provider_repo_id === null) {

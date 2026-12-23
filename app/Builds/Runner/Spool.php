@@ -39,7 +39,7 @@ use App\Builds\RunSpecification;
  */
 final readonly class Spool
 {
-    private const array DIRECTORIES = ['tmp', 'inbox', 'claimed', 'outbox', 'cred', 'live', 'cancel'];
+    private const array DIRECTORIES = ['tmp', 'inbox', 'claimed', 'outbox', 'cred', 'live', 'cancel', 'release'];
 
     /** @param  string  $root  the spool directory */
     public function __construct(private string $root) {}
@@ -139,6 +139,59 @@ final readonly class Spool
         $this->ensure();
 
         @touch($this->cancelMarker($jobId));
+    }
+
+    /**
+     * Ask the runner to remove a finished build's workspace (RM-564, §8.5.18).
+     *
+     * 🛑 Only the build stage removed it, so a build that stopped earlier (a
+     * refused configuration, a failed install, a cancel, a fragment-cache hit)
+     * left the checkout of a private repository on the host for good. The
+     * pipeline leaves this for every build it finishes; the runner removes the
+     * workspace between jobs. The marker is named by the build alone, without
+     * the `-` a job id has, so neither discardBuild() nor sweep() takes it.
+     *
+     * @param  string  $buildHex  32 lowercase hex characters
+     *
+     * @throws \InvalidArgumentException when it is not a build id
+     */
+    public function requestRelease(string $buildHex): void
+    {
+        if (preg_match('/^[0-9a-f]{32}$/', $buildHex) !== 1) {
+            throw new \InvalidArgumentException('not a build id');
+        }
+
+        $this->ensure();
+
+        @touch($this->root.'/release/'.$buildHex);
+    }
+
+    /**
+     * The builds whose workspaces are waiting to be removed.
+     *
+     * @return list<string> build ids, 32 lowercase hex characters each
+     */
+    public function releasesRequested(): array
+    {
+        $builds = [];
+
+        foreach (glob($this->root.'/release/*') ?: [] as $path) {
+            $name = basename($path);
+
+            if (preg_match('/^[0-9a-f]{32}$/', $name) === 1) {
+                $builds[] = $name;
+            }
+        }
+
+        return $builds;
+    }
+
+    /** Forget a release once its workspace is gone. */
+    public function forgetRelease(string $buildHex): void
+    {
+        if (preg_match('/^[0-9a-f]{32}$/', $buildHex) === 1) {
+            @unlink($this->root.'/release/'.$buildHex);
+        }
     }
 
     /** Whether a cancel was asked for. */

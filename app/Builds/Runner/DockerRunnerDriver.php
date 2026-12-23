@@ -32,11 +32,18 @@ use App\Support\PrivateFile;
  */
 final class DockerRunnerDriver implements RunnerDriver
 {
-    /** §8.5.21: "truncate lines over 8 KiB". */
-    private const MAX_LINE_BYTES = 8192;
+    /**
+     * 🛑 Twice §8.5.21's 8 KiB (RM-567). The runner knows no component
+     * secret, so it cannot redact; the worker does, then cuts at 8 KiB. Cut
+     * here at 8 KiB, a secret crossing the cut reached the worker in part,
+     * matched nothing it knew, and up to all but one character of it was
+     * kept. A secret is at most 4 KiB, so one that starts before 8 KiB ends
+     * inside this.
+     */
+    private const MAX_LINE_BYTES = 16384;
 
-    /** §8.5.21: "cap the log at 10 MiB". Enforced while reading, not after. */
-    private const MAX_LOG_BYTES = 10 * 1024 * 1024;
+    /** How much of the proxy's log a refused request is looked for in (RM-576). */
+    private const PROXY_LOG_LINES = 20000;
 
     /** §8.5.15: "a stall is ten minutes without output". */
     private const STALL_SECONDS = 600;
@@ -79,7 +86,7 @@ final class DockerRunnerDriver implements RunnerDriver
 
     public function createWorkspace(string $buildId): string
     {
-        $volume = BuildConfig::string('volume_prefix', 'docup-build-').$buildId;
+        $volume = Workspace::volumeFor($buildId);
         $path = Workspace::pathFor($volume);
 
         /*
@@ -380,8 +387,15 @@ final class DockerRunnerDriver implements RunnerDriver
             return null;
         }
 
+        /*
+         * 🛑 The last lines only (RM-576). Read whole, a build that made
+         * millions of refused requests made the runner hold the proxy's log
+         * since it started, past PHP's memory limit; a memory error cannot
+         * be caught, so the job stayed claimed and the restarted runner
+         * removed every build's container.
+         */
         [, $logs] = $this->cli->capture([
-            'logs', '--since', (string) (int) ($since - 1), $proxyId,
+            'logs', '--since', (string) (int) ($since - 1), '--tail', (string) self::PROXY_LOG_LINES, $proxyId,
         ]);
 
         $denied = null;
@@ -586,10 +600,7 @@ final class DockerRunnerDriver implements RunnerDriver
         stream_set_blocking($pipes[1], false);
         stream_set_blocking($pipes[2], false);
 
-        $log = [];
-        $bytes = 0;
         $buffer = ['', ''];
-        $capped = false;
         $sampler = null;
         $sample = new CgroupSample;
         $overQuota = false;
@@ -610,6 +621,9 @@ final class DockerRunnerDriver implements RunnerDriver
          */
         $spool = $this->spool();
         $live = new LiveLogWriter($spool->liveLog($spool->jobId($spec)), $credential);
+
+        // §8.5.21's cap, head and tail (RM-575). See CappedLog.
+        $capture = new CappedLog($live);
 
         $deadline = microtime(true) + $spec->timeoutSeconds;
         $lastOutput = microtime(true);
@@ -647,18 +661,7 @@ final class DockerRunnerDriver implements RunnerDriver
                     $line = substr($buffer[$slot], 0, $newline);
                     $buffer[$slot] = substr($buffer[$slot], $newline + 1);
 
-                    if (! $capped) {
-                        $line = $this->sanitiseLine($line);
-                        $live->write($line, $slot === 0 ? 'out' : 'err');
-                        $bytes += strlen($line) + 1;
-
-                        if ($bytes > self::MAX_LOG_BYTES) {
-                            $log[] = '[log capped at '.self::MAX_LOG_BYTES.' bytes (§8.5.21)]';
-                            $capped = true;
-                        } else {
-                            $log[] = $line;
-                        }
-                    }
+                    $capture->add($this->sanitiseLine($line), $slot === 0 ? 'out' : 'err');
                 }
             }
 
@@ -772,13 +775,12 @@ final class DockerRunnerDriver implements RunnerDriver
         proc_close($process);
 
         foreach ($buffer as $slot => $remainder) {
-            if ($remainder !== '' && ! $capped) {
-                $sanitised = $this->sanitiseLine($remainder);
-                $live->write($sanitised, $slot === 0 ? 'out' : 'err');
-                $log[] = $sanitised;
+            if ($remainder !== '') {
+                $capture->add($this->sanitiseLine($remainder), $slot === 0 ? 'out' : 'err');
             }
         }
 
+        $log = $capture->finish();
         $live->close();
 
         /*
@@ -817,7 +819,7 @@ final class DockerRunnerDriver implements RunnerDriver
         $line = mb_scrub(str_replace("\0", '', rtrim($line, "\r")), 'UTF-8');
 
         if (strlen($line) > self::MAX_LINE_BYTES) {
-            return mb_strcut($line, 0, self::MAX_LINE_BYTES, 'UTF-8').'… [line truncated at 8 KiB (§8.5.21)]';
+            return mb_strcut($line, 0, self::MAX_LINE_BYTES, 'UTF-8').'… [line truncated at 16 KiB (§8.5.21)]';
         }
 
         return $line;
@@ -980,7 +982,18 @@ final class DockerRunnerDriver implements RunnerDriver
             return [FailureClass::Infra->value, 'runtime_refused_the_container'];
         }
 
-        return [FailureClass::User->value, 'build_command_failed'];
+        /*
+         * 🛑 By the stage that ran (RM-569, §8.5.15). Every other exit was the
+         * author's build command, so a clone cut off by a network fault was
+         * charged to the author and counted towards disabling their webhooks
+         * (§8.5.17 excludes source failures), and a failed install read as
+         * the generator failing.
+         */
+        return match ($spec->stage->value) {
+            'fetch' => [FailureClass::Source->value, 'clone_failed'],
+            'environment' => [FailureClass::User->value, 'dependency_install_failed'],
+            default => [FailureClass::User->value, 'build_command_failed'],
+        };
     }
 
     /**

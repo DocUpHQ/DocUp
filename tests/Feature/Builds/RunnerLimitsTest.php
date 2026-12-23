@@ -121,6 +121,21 @@ final class RunnerLimitsTest extends TestCase
         $this->assertDirectoryDoesNotExist($path);
     }
 
+    /**
+     * 🛑 RM-576: a tree with more directories waiting to be read than the walk
+     * holds is over any limit. A directory with a million subdirectories put
+     * a million paths on the stack, past the runner's memory limit.
+     */
+    public function test_a_tree_wider_than_the_walk_holds_is_over_any_limit(): void
+    {
+        for ($i = 0; $i < 20; $i++) {
+            mkdir($this->workspace().'/d'.$i);
+        }
+
+        $this->assertSame(PHP_INT_MAX, Workspace::bytesUsed($this->workspace(), PHP_INT_MAX, 10));
+        $this->assertLessThan(PHP_INT_MAX, Workspace::bytesUsed($this->workspace(), PHP_INT_MAX, 100));
+    }
+
     public function test_a_directory_closed_to_the_runner_is_over_any_limit(): void
     {
         $closed = $this->workspace().'/closed';

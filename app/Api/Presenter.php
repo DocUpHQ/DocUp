@@ -205,6 +205,8 @@ final class Presenter
             'visibility' => $version->visibility->value,
             'publish_mode' => $version->publish_mode,
             'pinned' => $version->pinned,
+            // §8.7.6's layout tree, null for one section per component (RM-563).
+            'layout' => $version->layout_json,
             'published_manifest_id' => $version->published_manifest_id === null
                 ? null
                 : Uuid::toText($version->published_manifest_id),

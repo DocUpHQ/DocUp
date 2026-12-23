@@ -97,11 +97,9 @@ final readonly class PreviewVersions
     private function attempt(Project $project, PreviewRequest $request, ProjectVersion $base): PreviewOutcome
     {
         return DB::transaction(function () use ($project, $request, $base): PreviewOutcome {
-            $existing = VersionPreview::query()
+            // 🛑 By the repository, not its name (RM-587): see VersionPreview::ofPullRequest().
+            $existing = VersionPreview::ofPullRequest($request->repositoryId, $request->provider, $request->repositoryFullName, $request->number)
                 ->where('project_id', $project->id)
-                ->where('provider', $request->provider)
-                ->where('repository_full_name', $request->repositoryFullName)
-                ->where('number', $request->number)
                 ->first();
 
             if ($existing instanceof VersionPreview) {
@@ -306,6 +304,7 @@ final readonly class PreviewVersions
             'integration_id' => $request->integrationId,
             'component_mount_id' => $mounts['affected'],
             'provider' => $request->provider,
+            'repository_id' => $request->repositoryId,
             'repository_full_name' => $request->repositoryFullName,
             'number' => $request->number,
             'head_ref' => $request->headRef,
@@ -385,6 +384,10 @@ final readonly class PreviewVersions
         $preview->forceFill([
             'base_version_id' => $base->id,
             'component_mount_id' => $mounts['affected'],
+
+            // A rename reaches the row with the next delivery (RM-587).
+            'repository_id' => $request->repositoryId,
+            'repository_full_name' => $request->repositoryFullName,
             'head_ref' => $request->headRef,
             'head_sha' => $request->headSha,
 

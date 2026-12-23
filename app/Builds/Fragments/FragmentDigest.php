@@ -51,7 +51,7 @@ final readonly class FragmentDigest
      * The unit tests' `OutputContractTest` fails when what DocUp writes into
      * a build changes and this has not moved.
      */
-    public const FRAGMENT_VERSION = 6;
+    public const FRAGMENT_VERSION = 7;
 
     /**
      * @param  string  $sourceDigest  the pinned commit and the source path
@@ -137,11 +137,15 @@ final readonly class FragmentDigest
      * commit are different fragments, which is the monorepo case §8.4.1
      * exists for.
      */
-    public static function sourceDigestFor(string $commitSha, string $sourcePath): string
+    public static function sourceDigestFor(string $commitSha, string $sourcePath, string $ref): string
     {
         return hash('sha256', CanonicalJson::encode([
             'commit_sha' => $commitSha,
             'source_path' => trim($sourcePath, '/'),
+
+            // 🛑 RM-566: the build is told its ref, so one commit reached
+            // from two refs is two fragments.
+            'ref' => $ref,
         ]));
     }
 

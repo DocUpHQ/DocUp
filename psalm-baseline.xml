@@ -88,10 +88,6 @@
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_MAXREDIRS => 0,
 
-            // §8.3.9 scheme allowlist, enforced by libcurl as well as by us,
-            // so a scheme smuggled past the parser still cannot be spoken.
-            ...$this->protocolOptions($options),
-
             // §8.3.9's 5-second budget, as a wall-clock ceiling on the whole
             // transfer. A per-read timeout would let a slow-drip server hold
             // a worker open indefinitely while never technically stalling.
@@ -189,10 +185,6 @@
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_MAXREDIRS => 0,
 
-            // §8.3.9 scheme allowlist, enforced by libcurl as well as by us,
-            // so a scheme smuggled past the parser still cannot be spoken.
-            ...$this->protocolOptions($options),
-
             // §8.3.9's 5-second budget, as a wall-clock ceiling on the whole
             // transfer. A per-read timeout would let a slow-drip server hold
             // a worker open indefinitely while never technically stalling.
@@ -287,10 +279,6 @@
              */
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_MAXREDIRS => 0,
-
-            // §8.3.9 scheme allowlist, enforced by libcurl as well as by us,
-            // so a scheme smuggled past the parser still cannot be spoken.
-            ...$this->protocolOptions($options),
 
             // §8.3.9's 5-second budget, as a wall-clock ceiling on the whole
             // transfer. A per-read timeout would let a slow-drip server hold

@@ -182,44 +182,72 @@ final class NavigationTest extends TestCase
         $unarranged = LayoutTree::splice(null, $fragments, $required, $roots);
         $this->assertSame([null, 'private/', ''], array_map(static fn (NavNode $node): ?string => $node->href, $unarranged));
 
-        $named = LayoutTree::splice([['include' => 'private', 'label' => 'Staff only']], $fragments, $required, $roots);
+        $named = LayoutTree::splice([['include' => 'private', 'label' => 'Staff only'], ['include' => 'handbook'], ['include' => 'cover']], $fragments, $required, $roots);
         $this->assertSame('Staff only', $named[0]->label);
         $this->assertSame('private/', $named[0]->href);
     }
 
     /**
-     * 🛑 §8.7.6: "an unresolvable include on a **required** mount fails the
-     * publish."
+     * 🛑 RM-563 (§8.7.6): an include naming no mounted component fails the
+     * publish, whether or not it was meant to be required. A misspelt
+     * `glosary` published without its section and without a word.
      */
-    public function test_an_unresolvable_include_on_a_required_mount_fails(): void
+    public function test_an_include_naming_no_mounted_component_fails(): void
     {
+        $glossary = NavFragment::normalise([['label' => 'Terms', 'href' => 'terms.html']]);
+
         try {
             LayoutTree::splice(
-                [['include' => 'glossary']],
-                [],
-                ['glossary' => true],
-                [],
+                [['include' => 'glosary'], ['include' => 'glossary']],
+                ['glossary' => $glossary],
+                ['glossary' => false],
+                ['glossary' => 'glossary'],
             );
 
-            $this->fail('§8.7.6 fails the publish on a required include that cannot resolve');
+            $this->fail('a misspelt include published');
         } catch (CompositionRefused $refused) {
             $this->assertSame(CompositionRejection::NavIncludeUnresolvable, $refused->rejection);
+            $this->assertStringContainsString('glosary', $refused->getMessage());
         }
     }
 
-    /** And an optional one is simply absent, which is the asymmetry. */
-    public function test_an_unresolvable_include_on_an_optional_mount_is_dropped(): void
+    /** 🛑 RM-563: a required mount the layout leaves out fails the publish; an optional one may be left out. */
+    public function test_a_layout_must_include_every_required_mount(): void
     {
-        $nodes = LayoutTree::splice(
-            [['label' => 'Topic', 'children' => [['include' => 'glossary']]]],
-            [],
-            ['glossary' => false],
-            [],
-        );
+        $fragment = NavFragment::normalise([['label' => 'Terms', 'href' => 'terms.html']]);
+        $fragments = ['guide' => $fragment, 'glossary' => $fragment];
+        $roots = ['guide' => 'guide', 'glossary' => 'glossary'];
 
+        $nodes = LayoutTree::splice([['include' => 'guide']], $fragments, ['guide' => true, 'glossary' => false], $roots);
         $this->assertCount(1, $nodes);
-        $this->assertSame('Topic', $nodes[0]->label);
-        $this->assertSame([], $nodes[0]->children);
+
+        $this->expectException(CompositionRefused::class);
+        LayoutTree::splice([['include' => 'guide']], $fragments, ['guide' => true, 'glossary' => true], $roots);
+    }
+
+    /** RM-563: what the API refuses, item by item, before anything is stored. */
+    public function test_a_layout_is_checked_before_it_is_set(): void
+    {
+        $mounts = ['author' => true, 'reference' => false];
+
+        $this->assertSame([], LayoutTree::problems([
+            ['label' => 'Introduction', 'link' => 'index.html'],
+            ['label' => 'Using it', 'children' => [['include' => 'author']]],
+            ['label' => 'Reference', 'children' => [['include' => 'reference']]],
+        ], $mounts));
+        $this->assertSame([], LayoutTree::problems(null, $mounts));
+
+        // The shorthand the guide used to show, which the splice skipped item by item.
+        $shorthand = LayoutTree::problems([['Introduction' => 'index.html'], ['Using it' => [['include' => 'author']]]], $mounts);
+        $this->assertNotEmpty($shorthand);
+        $this->assertStringContainsString('"Introduction", which is not label, link, children or include', implode("\n", $shorthand));
+
+        $typo = LayoutTree::problems([['include' => 'autor']], $mounts);
+        $this->assertContains('layout[0] includes "autor", which is not a component mounted on this version', $typo);
+        $this->assertContains('"author" is a required mount and the layout does not include it', $typo);
+
+        $this->assertContains('layout[0].link must be a relative link or an http(s) address', LayoutTree::problems([['label' => 'x', 'link' => 'javascript:alert(1)'], ['include' => 'author']], $mounts));
+        $this->assertSame(['the layout must be a list of items'], LayoutTree::problems(['label' => 'x'], $mounts));
     }
 
     /**

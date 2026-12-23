@@ -300,6 +300,26 @@ final class PreviewDeliveryTest extends TestCase
      * 🛑 §8.20.4: closing the pull request expires the preview and starts
      * the seven-day artifact clock.
      */
+    /**
+     * 🛑 RM-587 (§8.20.4): a preview is found by its repository, not its
+     * name. A renamed repository's `closed` carried the new name and closed
+     * nothing, so the preview stayed on its public address for ever; and a
+     * namesake on another host of the same provider closed it.
+     */
+    public function test_a_preview_is_found_by_its_repository_not_its_name(): void
+    {
+        $this->deliver('opened')->assertStatus(202);
+        $preview = VersionPreview::query()->where('number', 41)->firstOrFail();
+        self::assertSame($this->integration->repository_id, $preview->repository_id);
+
+        // A namesake elsewhere does not find it.
+        self::assertSame(0, VersionPreview::ofPullRequest(random_bytes(16), 'github', 'docup/docs', 41)->count());
+
+        // Renamed at the provider: the closure carries the new name, and still closes it.
+        $this->deliver('closed', fullName: 'docup/handbook')->assertStatus(202)->assertJson(['previews' => 1]);
+        self::assertSame('closed', $preview->refresh()->state, '🛑 a renamed repository\'s preview was never closed');
+    }
+
     public function test_closing_the_pull_request_closes_the_preview(): void
     {
         $this->deliver('opened')->assertStatus(202);
@@ -446,6 +466,7 @@ final class PreviewDeliveryTest extends TestCase
         string $repositoryId = '4242',
         string $delivery = 'pr-delivery',
         int $number = 41,
+        string $fullName = 'docup/docs',
     ): TestResponse {
         $body = json_encode([
             'action' => $action,
@@ -459,7 +480,7 @@ final class PreviewDeliveryTest extends TestCase
                 ],
                 'base' => ['ref' => 'main'],
             ],
-            'repository' => ['id' => $repositoryId, 'full_name' => 'docup/docs'],
+            'repository' => ['id' => $repositoryId, 'full_name' => $fullName],
         ], JSON_THROW_ON_ERROR);
 
         /** @var array<array-key, mixed> $decoded */

@@ -66,6 +66,27 @@ Each build gets:
 secret, theme value, address or mount path. That is what lets three projects
 share one build of one component, and a test enforces it.
 
+## How many builds run at once
+
+The shipped stack has one `worker`, so builds run one at a time. If you add
+workers, a build waits in the queue until there is a slot for it:
+
+- `DOCUP_ADMISSION_SLOTS` is how many builds run at once across the
+  installation. The default is 4.
+- `DOCUP_ADMISSION_ORG_SLOTS` is how many of those one organisation may have.
+  The default is 2.
+- `DOCUP_ADMISSION` is `simple`, first come first served, or `fair`, which takes
+  builds from each organisation in turn so one organisation's fifty builds do
+  not hold up everyone else's.
+
+A waiting build says so in its log and shows its place in the queue. It can be
+cancelled while it waits. If it waits longer than the longest a build can run,
+it fails with `conflict.queued_behind_capacity` and can be started again.
+
+When a build finishes, however it ends, the runner removes its checkout from the
+host. Once an hour it also removes any checkout older than the longest build,
+which is what a worker that stopped mid-build leaves behind.
+
 ## When a build loses its worker
 
 The `worker` waits for the build it is on. If the host restarts, or the worker is

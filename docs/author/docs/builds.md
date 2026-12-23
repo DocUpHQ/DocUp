@@ -26,6 +26,14 @@ DocUp runs your build in fixed steps, in this order:
 The steps use Read the Docs' names, so a `.readthedocs.yaml` file's build jobs
 work unchanged.
 
+If you push while a version is building, the new push waits. Once the running
+build ends, DocUp builds the newest push. If you push several times while it
+waits, only the last push is built.
+
+A build that fails because of a fault on the DocUp side, such as the container
+runtime refusing to start the checkout, is tried up to three times before it
+is marked failed.
+
 ## Build again without a push
 
 A push, a schedule, or DocUp's check for new commits starts a build. To build
@@ -125,6 +133,10 @@ Each one also has a `DOCUP_` twin with the same value.
 Secrets your project's administrators configure reach the build as
 environment variables. DocUp removes their values from the build log,
 whatever the variable is called.
+
+A value must fit on one line: DocUp refuses one with a line break
+(`variable.value_has_line_break`). To pass a key or a JSON document, encode it,
+for example in base64, and decode it in the build.
 
 ## Produce PDF, EPUB and HTMLZip
 

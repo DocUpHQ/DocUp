@@ -633,6 +633,7 @@ final class Publisher
                 cause: 'version pointer change',
                 organisationId: $locked->organisation_id,
                 actorId: $actorId,
+                regenerate: false,
             );
 
             Audit::record(
@@ -740,6 +741,29 @@ final class Publisher
 
         $component = Component::query()->where('key', $project->slug)->first();
         $created = false;
+
+        /*
+         * 🛑 A deleted component still holds its key until the purge (RM-582).
+         * Creating another under it failed with a 500 for thirty days. This
+         * project's own is brought back; somebody else's is refused by name.
+         */
+        if (! $component instanceof Component) {
+            $deleted = Component::onlyTrashed()->where('key', $project->slug)->first();
+
+            if ($deleted instanceof Component && $deleted->canonical_project_id !== $project->id) {
+                throw CompositionRefused::of(
+                    CompositionRejection::ComponentKeyTaken,
+                    '"'.$project->slug.'" is the key of a deleted component, held until it is purged',
+                );
+            }
+
+            // This project's own, so adopted as a component just made is.
+            if ($deleted instanceof Component) {
+                $deleted->forceFill(['deleted_at' => null])->save();
+                $component = $deleted;
+                $created = true;
+            }
+        }
 
         if (! $component instanceof Component) {
             $component = new Component;
@@ -1388,6 +1412,8 @@ final class Publisher
             cause: 'version pointer change',
             organisationId: $locked->organisation_id,
             actorId: $actorId,
+            // The publish regenerates §8.11.6's files itself (RM-562).
+            regenerate: false,
         );
 
         /*

@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Builds;
 
+use App\Artifacts\RejectionCode;
+
 /**
  * The sentence an author reads for each §8.5.15 identifier.
  *
@@ -73,6 +75,8 @@ final class FailureCatalogue
         'config.no_toolchain' => 'The configuration file does not say which documentation generator to use. Add a `toolchain:` key naming one — the detail says which generators the checkout looks like — or a `sphinx:` or `mkdocs:` section, or `build.commands` to run the build yourself.',
         'config.unknown_toolchain' => 'The `toolchain:` key names a generator this installation does not ship. The detail lists the ones it does; a generator is a data file rather than code, so adding one is a change an operator can make.',
         'config.missing_generator_configuration' => 'The generator needs its own configuration file and none was found. The detail lists the names that were looked for, relative to this component\'s source path; name the file explicitly if it is somewhere else.',
+        'config.submodules_not_enabled' => 'This configuration asks for git submodules, and the repository has not opted in to them (§8.3.5), so none would be fetched and the site would build without them. Turn on submodules for the repository (`submodules_enabled`), or remove `submodules` from the configuration.',
+        'config.submodules_recursive' => 'This configuration sets `submodules.recursive: true`. DocUp fetches submodules one level deep and never their own submodules (§8.3.5), so it stops rather than build without them. Remove `recursive`, and include what the site needs directly.',
         'config.sparse_checkout_failed' => '🛑 A `sparse` checkout was requested and narrowed nothing (§8.4.11). The build is stopped rather than continued with a full checkout, because a sparse checkout that silently did not apply is a build that reads files it was told to exclude. Check that the paths exist at this commit and are directories.',
 
         // ------------------------------------------------- §8.6 versions
@@ -92,6 +96,7 @@ final class FailureCatalogue
 
         // ------------------------------------------------- the author's code
         'user.build_command_failed' => 'The documentation generator exited with an error. The build log holds its output; the last few lines are usually the cause.',
+        'source.clone_failed' => 'The repository could not be cloned (§8.5.1): the connection to its host failed or was cut off. This is not your build\'s fault and does not count against your project; build again when the host answers.',
         'user.dependency_install_failed' => 'Installing the build\'s dependencies failed (§8.4.2). The build log holds the package manager\'s output. A host that is not on this installation\'s egress allowlist and a lockfile that disagrees with `package.json` are the two usual causes.',
 
         // ------------------------------------------------- §8.5.9 egress
@@ -115,6 +120,7 @@ final class FailureCatalogue
         // ------------------------------------------------- ours, never theirs
         'infra.runtime_refused_the_container' => 'The container runtime refused to start this build. This is a fault on our side; it does not count against your project and the build can be triggered again.',
         'infra.runner_did_not_answer' => 'The build runner did not answer in time. This is a fault on our side; it does not count against your project.',
+        'conflict.queued_behind_capacity' => 'This build waited for a build slot longer than any build can run, and stopped waiting (§8.5.5). Nothing about your project caused it and it does not count against it; start it again, or ask your administrator whether this installation has room for its builds.',
         'conflict.composition_refused' => 'The components of this site cannot be published together. The line above this one in the build log says which of them, and why. Correct that, then build again.',
         'infra.runner_lost' => 'The build runner stopped while this build was running. This is a fault on our side; the build can be triggered again.',
         'infra.fetch_result_unreadable' => 'The repository was fetched, but the record of which commit was checked out could not be read, so the build stopped rather than build a commit it could not confirm (§8.5.1). This is a fault on our side; it does not count against your project, and the build can be triggered again.',
@@ -136,7 +142,9 @@ final class FailureCatalogue
      */
     public static function message(string $identifier): string
     {
+        // RM-570: an ingest refusal says what its own code says (RejectionCode::describe()).
         return self::MESSAGES[$identifier]
+            ?? RejectionCode::tryFrom($identifier)?->describe()
             ?? 'The build failed with "'.$identifier.'". No description is recorded for that '
               .'state, which is itself a defect — please report it with the build reference.';
     }
@@ -144,7 +152,7 @@ final class FailureCatalogue
     /** Whether the catalogue has a message for this failure identifier. */
     public static function has(string $identifier): bool
     {
-        return array_key_exists($identifier, self::MESSAGES);
+        return array_key_exists($identifier, self::MESSAGES) || RejectionCode::tryFrom($identifier) instanceof RejectionCode;
     }
 
     /** @return array<string, string> */

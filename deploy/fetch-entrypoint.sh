@@ -137,7 +137,18 @@ if [ -s "$CRED_FILE" ]; then
     # The helper reads a file on tmpfs. git opens it with a file descriptor,
     # which is what SPEC 8.5.7 asks for; the value is never an argument to
     # anything and never enters this shell's environment.
-    set -- "$@" -c "credential.helper=!cat $CRED_FILE"
+    #
+    # 🛑 And only for the repository's own host (RM-583). A submodule names
+    # its own address, and a helper for every host would hand the
+    # repository's credential to whichever host a .gitmodules file names.
+    CRED_ORIGIN=$(printf '%s' "$CLONE_URL" | sed -n 's#^\(https://[^/@]*\)/.*#\1#p')
+
+    if [ -z "$CRED_ORIGIN" ]; then
+        echo "docup-fetch: a credential needs an https address" >&2
+        exit 2
+    fi
+
+    set -- "$@" -c credential.helper= -c "credential.${CRED_ORIGIN}.helper=!cat $CRED_FILE"
 else
     # No credential: make sure git cannot fall back to asking anybody.
     set -- "$@" -c credential.helper=
@@ -308,6 +319,40 @@ if [ "$MODE" = "checkout" ]; then
 fi
 
 # ---------------------------------------------------------------------------
+# SPEC 8.3.5: submodules, one level deep, on the repository's opt-in (RM-583)
+# ---------------------------------------------------------------------------
+# DOCUP_SUBMODULES is `all` or one path a line, and DOCUP_SUBMODULES_EXCLUDE
+# one path a line; the worker sets them only for a repository that opted in.
+# The paths come from .gitmodules, which the repository wrote, so one that
+# starts with a dash or a slash or holds `..` is skipped, and each reaches git
+# after `--`. No `--recursive`: submodule.recurse=false above keeps it so.
+SUBMODULES_FETCHED=0
+
+if [ "$MODE" != "probe" ] && [ -n "${DOCUP_SUBMODULES:-}" ] && [ -f "$TARGET/.gitmodules" ]; then
+    git -C "$TARGET" config -f .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null \
+        | cut -d' ' -f2- > /tmp/docup-submodules || :
+
+    while IFS= read -r path; do
+        case "$path" in
+            ''|-*|/*|*..*) continue ;;
+        esac
+
+        if [ "$DOCUP_SUBMODULES" != "all" ] && ! printf '%s\n' "$DOCUP_SUBMODULES" | grep -qxF -e "$path"; then
+            continue
+        fi
+
+        if [ -n "${DOCUP_SUBMODULES_EXCLUDE:-}" ] && printf '%s\n' "$DOCUP_SUBMODULES_EXCLUDE" | grep -qxF -e "$path"; then
+            continue
+        fi
+
+        git "$@" -C "$TARGET" submodule update --init --depth 1 --no-recommend-shallow --quiet -- "$path" </dev/null
+        SUBMODULES_FETCHED=$((SUBMODULES_FETCHED + 1))
+    done < /tmp/docup-submodules
+
+    rm -f /tmp/docup-submodules
+fi
+
+# ---------------------------------------------------------------------------
 # the facts
 # ---------------------------------------------------------------------------
 
@@ -400,6 +445,7 @@ cat > "$RESULT" <<JSON
   "fetched_bytes": $BYTES,
   "sparse_requested": $SPARSE_REQUESTED,
   "sparse_applied": $SPARSE_APPLIED,
+  "submodules_fetched": $SUBMODULES_FETCHED,
   "config_found": $( [ -n "$CONFIG_FILE" ] && echo true || echo false ),
   "config_file": "$CONFIG_FILE",
   "config_oversize": $CONFIG_OVERSIZE,
@@ -419,6 +465,10 @@ JSON
 # follows removes it here before anything mounts the workspace.
 if [ "$MODE" != "probe" ]; then
     rm -rf "$TARGET/.git"
+
+    # A submodule's own `.git` is a file naming the directory just removed:
+    # nothing a build can use, and nothing it should see (RM-583).
+    find "$TARGET" -name .git -prune -exec rm -rf {} + 2>/dev/null || :
 fi
 
 rm -f "$CRED_FILE" "$SPARSE_FILE"

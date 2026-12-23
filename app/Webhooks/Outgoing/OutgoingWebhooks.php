@@ -189,6 +189,15 @@ final readonly class OutgoingWebhooks
             fn (): int => WebhookDelivery::query()
                 ->whereKey($delivery->id)
                 ->where('state', 'pending')
+                /*
+                 * 🛑 Due, too (RM-584). The sweeper queues a job for a due
+                 * delivery every minute, so a worker busy with a build
+                 * collected several, and each claimed the row the moment the
+                 * last had set it pending again: six attempts in seconds, not
+                 * seven hours, and the endpoint paused.
+                 */
+                ->where(static fn ($due) => $due->whereNull('next_attempt_at')->orWhere('next_attempt_at', '<=', now()))
+                ->where('attempts', '<', self::MAX_ATTEMPTS)
                 ->update([
                     'state' => 'delivering',
                     'attempts' => DB::raw('attempts + 1'),
@@ -223,17 +232,30 @@ final readonly class OutgoingWebhooks
 
         $body = $delivery->body;
 
+        /*
+         * 🛑 A secret no key can open is a failed attempt, counted like any
+         * other (RM-585). It threw past the claim, the sweeper set the row
+         * pending again five minutes later, and it was tried for ever: never
+         * dead-lettered, never counted against the endpoint, and in a day
+         * past the attempts column's range. A restored backup or a rotated
+         * APP_KEY is how it happens.
+         */
+        try {
+            $secret = $this->secrets->open($endpoint);
+            $previous = $this->secrets->openPrevious($endpoint);
+        } catch (\RuntimeException) {
+            $this->recordFailure($delivery, $endpoint, 'webhook.secret_unreadable', null);
+
+            return;
+        }
+
         try {
             $response = $this->egress->post(
                 $endpoint->url,
                 $body,
                 [
                     'Content-Type' => 'application/json',
-                    Signature::HEADER => Signature::header(
-                        $body,
-                        $this->secrets->open($endpoint),
-                        $this->secrets->openPrevious($endpoint),
-                    ),
+                    Signature::HEADER => Signature::header($body, $secret, $previous),
                     Signature::EVENT_HEADER => $delivery->event,
                     Signature::DELIVERY_HEADER => Uuid::toText($delivery->id),
                 ],
@@ -359,6 +381,21 @@ final readonly class OutgoingWebhooks
          * claim in `attempt()` makes a double delivery impossible; this is
          * what keeps it from making a lost one permanent.
          */
+        $this->context->acrossAllOrganisations(
+            fn (): int => WebhookDelivery::query()
+                ->where('state', 'delivering')
+                ->where('last_attempt_at', '<', now()->subMinutes(self::STUCK_AFTER_MINUTES))
+                // 🛑 One that has had all its attempts ends here (RM-585), not in another one.
+                ->where('attempts', '>=', self::MAX_ATTEMPTS)
+                ->update([
+                    'state' => 'dead',
+                    'next_attempt_at' => null,
+                    'dead_lettered_at' => now(),
+                    'failure' => 'webhook.delivery_attempt_abandoned',
+                    'updated_at' => now(),
+                ]),
+        );
+
         $this->context->acrossAllOrganisations(
             fn (): int => WebhookDelivery::query()
                 ->where('state', 'delivering')

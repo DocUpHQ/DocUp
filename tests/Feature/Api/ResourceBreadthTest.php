@@ -14,6 +14,7 @@ use App\Auth\Role;
 use App\Composition\MountPolicy;
 use App\Http\Controllers\Api\VersionManifestController;
 use App\Models\Component;
+use App\Models\ComponentMount;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -632,6 +633,73 @@ final class ResourceBreadthTest extends TestCase
             ->assertStatus(405);
     }
 
+    /**
+     * 🛑 RM-563 (§8.7.6): an operator sets a composed version's layout
+     * through the API, and a layout that would publish a broken menu is
+     * refused item by item. Nothing could set one before, and the shape the
+     * guide showed was skipped into an empty menu.
+     */
+    public function test_a_version_layout_is_set_through_the_api_and_checked(): void
+    {
+        [$organisation, $token] = $this->tenant();
+
+        $project = $this->withToken($token)
+            ->postJson('/api/v3/projects', ['slug' => 'layout', 'name' => 'Layout'])
+            ->assertCreated()
+            ->json('data');
+        $this->assertIsArray($project);
+        $version = $this->withToken($token)
+            ->postJson('/api/v3/projects/'.$project['slug'].'/versions', ['slug' => 'v1'])
+            ->assertCreated()
+            ->json('data');
+        $this->assertIsArray($version);
+
+        $this->context->for($organisation->id);
+        $versionId = Uuid::toBytes((string) $version['id']);
+
+        foreach (['author' => true, 'reference' => false] as $key => $required) {
+            $component = Component::query()->create(['key' => $key.'-'.bin2hex(random_bytes(3)), 'name' => $key, 'min_access' => 'public']);
+            $keys[$key] = $component->key;
+            $mount = new ComponentMount;
+            $mount->forceFill([
+                'organisation_id' => $organisation->id,
+                'project_version_id' => $versionId,
+                'component_id' => $component->id,
+                'mount_path' => $key,
+                'is_primary' => $key === 'author',
+                'is_required' => $required,
+                'min_access_snapshot' => 'public',
+            ])->save();
+        }
+
+        $this->context->forget();
+        $url = '/api/v3/projects/'.$project['slug'].'/versions/v1';
+
+        // The shape the guide used to show, and a misspelt include: both refused, and nothing stored.
+        $this->withToken($token)
+            ->patchJson($url, ['layout' => [['Introduction' => 'index.html'], ['include' => 'autor']]])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.layout', fn (array $problems): bool => count($problems) >= 3);
+
+        $layout = [
+            ['label' => 'Introduction', 'link' => 'index.html'],
+            ['label' => 'Using it', 'children' => [['include' => $keys['author']]]],
+        ];
+
+        $this->withToken($token)
+            ->patchJson($url, ['layout' => $layout])
+            ->assertOk()
+            // Equal, not identical: the JSON column orders an object's keys its own way.
+            ->assertJsonPath('data.layout', fn (array $stored): bool => self::keySorted($stored) === self::keySorted($layout));
+
+        $this->assertSame(1, DB::table('audit_events')->where('action', 'version.layout_set')->where('subject_id', $versionId)->count());
+
+        $this->withToken($token)
+            ->patchJson($url, ['layout' => null])
+            ->assertOk()
+            ->assertJsonPath('data.layout', null);
+    }
+
     // -------------------------------------------------------------- capability
 
     public function test_a_token_without_the_team_capability_cannot_create_one(): void
@@ -655,6 +723,21 @@ final class ResourceBreadthTest extends TestCase
     }
 
     // ----------------------------------------------------------------- fixtures
+
+    /**
+     * An array with every object's keys in order, to compare two layouts as JSON compares them.
+     *
+     * @param  array<array-key, mixed>  $value
+     * @return array<array-key, mixed>
+     */
+    private static function keySorted(array $value): array
+    {
+        if (! array_is_list($value)) {
+            ksort($value);
+        }
+
+        return array_map(static fn (mixed $item): mixed => is_array($item) ? self::keySorted($item) : $item, $value);
+    }
 
     /** @return array{0: Organisation, 1: string} */
     private function tenant(): array

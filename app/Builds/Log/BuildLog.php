@@ -58,6 +58,9 @@ final class BuildLog
      */
     private const COMPACT_SLACK = 1024 * 1024;
 
+    /** The least a line counts against the cap, however short (RM-574). */
+    private const MIN_LINE_CHARGE = 64;
+
     private int $seq = 0;
 
     private int $bytes = 0;
@@ -127,13 +130,18 @@ final class BuildLog
      */
     public function append(string $text, string $stream = 'out'): LogLine
     {
-        $text = str_replace("\0", '', rtrim($text, "\r\n"));
+        /*
+         * 🛑 Redacted, then cut (RM-567, §8.5.21). Cut first, a secret
+         * crossing the cut was no longer the value the redactor knew, and all
+         * of it but the part beyond the cut was kept.
+         */
+        $text = $this->redactor->scrub(str_replace("\0", '', rtrim($text, "\r\n")));
 
         if (strlen($text) > self::MAX_LINE_BYTES) {
-            $text = substr($text, 0, self::MAX_LINE_BYTES).'… [line truncated at 8 KiB (§8.5.21)]';
+            $text = mb_strcut($text, 0, self::MAX_LINE_BYTES, 'UTF-8').'… [line truncated at 8 KiB (§8.5.21)]';
         }
 
-        $line = new LogLine(++$this->seq, (int) (microtime(true) * 1000), $stream, $this->redactor->scrub($text));
+        $line = new LogLine(++$this->seq, (int) (microtime(true) * 1000), $stream, $text);
 
         $this->write($line);
 
@@ -290,8 +298,8 @@ final class BuildLog
 
         // The cap counts the TEXT, not the JSON framing: §8.5.21 is about
         // how much log there is, and an encoding change must not move the
-        // ceiling.
-        $this->bytes += strlen($line->text) + 1;
+        // ceiling. A short line counts as MIN_LINE_CHARGE (RM-574).
+        $this->bytes += self::charge($line->text);
 
         if ($this->bytes > self::HEAD_BYTES + self::TAIL_BYTES + self::COMPACT_SLACK) {
             $this->compact();
@@ -313,50 +321,60 @@ final class BuildLog
     {
         $this->closeHandle();
 
-        $handle = @fopen($this->path, 'rb');
+        $in = @fopen($this->path, 'rb');
+        $temporary = $this->path.'.compact';
+        $out = $in === false ? false : @fopen($temporary, 'wb');
 
-        if ($handle === false) {
+        if ($in === false || $out === false) {
+            if ($in !== false) {
+                fclose($in);
+            }
+
             return;
         }
 
-        $head = [];
+        /*
+         * 🛑 Streamed, and the tail held as raw strings (RM-574). Every line
+         * was decoded into an object and held, and a build printing 900,000
+         * short lines took the worker past its memory limit here. The head
+         * goes straight to the new file; the tail is a queue of the lines as
+         * they are on disk, which MIN_LINE_CHARGE bounds in number.
+         */
         $headBytes = 0;
-        $tail = [];
+        $lastHeadSeq = null;
+        /** @var \SplQueue<string> $tail */
+        $tail = new \SplQueue;
         $tailBytes = 0;
 
-        while (($raw = fgets($handle)) !== false) {
+        while (($raw = fgets($in)) !== false) {
             $line = LogLine::decode($raw);
 
             if ($line === null) {
                 continue;
             }
 
-            $size = strlen($line->text) + 1;
+            $size = self::charge($line->text);
 
-            if ($headBytes + $size <= self::HEAD_BYTES) {
-                $head[] = $line;
+            if ($tail->isEmpty() && $headBytes + $size <= self::HEAD_BYTES) {
+                fwrite($out, $line->encode());
                 $headBytes += $size;
+                $lastHeadSeq = $line->seq;
 
                 continue;
             }
 
-            $tail[] = $line;
+            $tail->enqueue($line->encode());
             $tailBytes += $size;
 
-            // A ring, kept by dropping from the front. `array_shift` on a
-            // list of a few thousand entries is cheap next to the file read
-            // that already happened.
-            while ($tailBytes > self::TAIL_BYTES && $tail !== []) {
-                $dropped = array_shift($tail);
-                $tailBytes -= strlen($dropped->text) + 1;
+            while ($tailBytes > self::TAIL_BYTES && ! $tail->isEmpty()) {
+                $tailBytes -= self::charge(LogLine::decode($tail->dequeue())->text ?? '');
             }
         }
 
-        fclose($handle);
+        fclose($in);
 
-        $omitted = ($head === [] || $tail === [])
-            ? 0
-            : max(0, ($tail[0]->seq - ($head[count($head) - 1]->seq + 1)));
+        $firstTail = $tail->isEmpty() ? null : LogLine::decode($tail->bottom());
+        $omitted = ($lastHeadSeq === null || $firstTail === null) ? 0 : max(0, $firstTail->seq - ($lastHeadSeq + 1));
 
         /*
          * 🛑 The marker takes the sequence number of the FIRST line it
@@ -365,27 +383,20 @@ final class BuildLog
          * client that had already rendered that address would never see
          * the marker at all.
          */
-        $marker = LogLine::system(
-            $head === [] ? 1 : $head[count($head) - 1]->seq + 1,
-            sprintf(
-                '[%d lines omitted — this log exceeded 10 MiB, so the first 2 MiB and the last 8 MiB are kept (§8.5.21)]',
-                $omitted,
-            ),
-        );
-
-        $body = '';
-
-        foreach ($head as $line) {
-            $body .= $line->encode();
-        }
-
         if ($omitted > 0) {
-            $body .= $marker->encode();
+            fwrite($out, LogLine::system(
+                $lastHeadSeq + 1,
+                sprintf('[%d lines omitted — this log exceeded 10 MiB, so the first 2 MiB and the last 8 MiB are kept (§8.5.21)]', $omitted),
+            )->encode());
         }
 
-        foreach ($tail as $line) {
-            $body .= $line->encode();
+        $written = true;
+
+        foreach ($tail as $raw) {
+            $written = fwrite($out, $raw) !== false && $written;
         }
+
+        fclose($out);
 
         /*
          * Written beside and renamed, because a reader may be polling this
@@ -393,9 +404,9 @@ final class BuildLog
          * truncate-and-rewrite would show a client an empty log for as long
          * as the write took.
          */
-        $temporary = $this->path.'.compact';
+        if (! $written) {
+            @unlink($temporary);
 
-        if (@file_put_contents($temporary, $body) === false) {
             return;
         }
 
@@ -403,6 +414,18 @@ final class BuildLog
 
         $this->bytes = $headBytes + $tailBytes;
         $this->capped = true;
+    }
+
+    /**
+     * What a line counts against §8.5.21's cap.
+     *
+     * 🛑 Its text, and never less than MIN_LINE_CHARGE (RM-574). Counting
+     * only the text let a log of very short lines hold millions of them under
+     * a 10 MiB cap, and every one is a line to store, page and render.
+     */
+    private static function charge(string $text): int
+    {
+        return max(strlen($text) + 1, self::MIN_LINE_CHARGE);
     }
 
     /** Close the log's file. A later append opens it again. */
@@ -444,7 +467,7 @@ final class BuildLog
             }
 
             $this->seq = max($this->seq, $line->seq);
-            $this->bytes += strlen($line->text) + 1;
+            $this->bytes += self::charge($line->text);
         }
 
         fclose($handle);

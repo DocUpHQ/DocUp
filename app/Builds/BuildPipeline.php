@@ -9,6 +9,7 @@ namespace App\Builds;
 
 use App\Artifacts\ArtifactReaper;
 use App\Artifacts\ArtifactStore;
+use App\Artifacts\Exceptions\IngestRejected;
 use App\Artifacts\Publisher;
 use App\Artifacts\PublishOutcome;
 use App\Artifacts\StoredTree;
@@ -59,6 +60,7 @@ use App\Models\VersionPreview;
 use App\Search\SearchRanking;
 use App\Source\GitLogin;
 use App\Source\GitLogins;
+use App\Source\Submodules;
 use App\Support\Uuid;
 use App\Versions\RefSync;
 use Illuminate\Database\QueryException;
@@ -177,6 +179,9 @@ final class BuildPipeline
 
     /** The hold on the step being run, renewed while the runner works on it. */
     private ?StepLease $lease = null;
+
+    /** Which attempt of the current stage is running (§8.5.16). */
+    private int $attempt = 1;
 
     /** The build being run, so the cancel check knows which row to read. */
     private ?Build $running = null;
@@ -337,25 +342,11 @@ final class BuildPipeline
             }
 
             /*
-             * Still running, or genuinely superseded. Settled with an
-             * identifier that says which, because "my project did not
-             * publish and another did" is a question an operator will ask
-             * and `superseded.build_already_in_flight` does not answer it.
-             *
-             * 🛑 **Owed, and stated rather than hidden:** this version is
-             * not published by the build it was waiting on. The next
-             * trigger — the §8.5.3 schedule, the next push, a manual build
-             * — finds that build published and reuses it in under a
-             * second. A pending-publish queue would close the gap and is
-             * P14's, where several mounts per version make it necessary
-             * anyway.
+             * 🛑 Still running: held, not thrown away (RM-572, §8.5.4). It
+             * runs again once the build in flight ends, and then builds its
+             * newer commit or reuses that build. See WaitingRequests.
              */
-            $request->settle(
-                'superseded',
-                $identity->isInFlight()
-                    ? 'superseded.identical_build_in_flight_elsewhere'
-                    : 'superseded.build_already_in_flight',
-            );
+            WaitingRequests::hold($request);
 
             return null;
         }
@@ -526,6 +517,10 @@ final class BuildPipeline
             $this->durations->record($build->refresh());
 
             $this->spool->discardBuild($buildHex);
+
+            // 🛑 RM-564: every finished build, not only one that reached the
+            // build stage, so no checkout outlives its build.
+            $this->spool->requestRelease($buildHex);
             $this->lease = null;
         }
     }
@@ -1134,9 +1129,15 @@ final class BuildPipeline
                 'pipeline_version' => $plan->pipelineVersion,
                 // 🛑 What keeps it out of every version but a preview (§8.20.1).
                 'kind' => $request->untrustedSource() ? 'preview' : 'full',
-                'state' => 'running',
+                /*
+                 * 🛑 Queued, and running only once admitted (RM-565, §8.5.5).
+                 * Created running, the dispatcher (which orders `queued`)
+                 * found nothing to order, so the slot limits and the fair
+                 * profile changed nothing. `queued` is in-flight to §10.3's
+                 * index as `running` is.
+                 */
+                'state' => 'queued',
                 'queued_at' => now(),
-                'started_at' => now(),
             ])->save();
 
             return $build;
@@ -1226,9 +1227,10 @@ final class BuildPipeline
     ): RunOutcome {
         $probe = $this->fetchPass($build, $repository, $source, $ref, 'probe', [], $waitSeconds, $target, $slot);
 
-        $sparse = $this->sparsePatternsFrom($probe);
+        $sparse = ConfigParser::sparseOf($probe->configBytes());
 
-        $outcome = $this->fetchPass($build, $repository, $source, $ref, 'checkout', $sparse, $waitSeconds, $target, $slot);
+        // §8.3.5's submodules, from the same file (RM-583).
+        $outcome = $this->fetchPass($build, $repository, $source, $ref, 'checkout', $sparse, $waitSeconds, $target, $slot, Submodules::environment($repository, $probe->configBytes()));
 
         if ($sparse !== []) {
             $this->narrate('sparse checkout: '.implode(' ', $sparse).' (§8.4.11)');
@@ -1349,47 +1351,10 @@ final class BuildPipeline
     }
 
     /**
-     * §8.4.11's patterns, from a configuration nothing has validated yet.
-     *
-     * Deliberately forgiving: anything that is not a clean parse yielding a
-     * `sparse` list means no narrowing, and `validate_config` will report
-     * whatever was actually wrong. The one thing this must not do is throw.
-     *
-     * @return list<string>
-     */
-    private function sparsePatternsFrom(RunOutcome $probe): array
-    {
-        $bytes = $this->configBytesFrom($probe);
-
-        if ($bytes === null) {
-            return [];
-        }
-
-        try {
-            return ConfigParser::parse($bytes, 'probe')->sparse();
-        } catch (ConfigRefused) {
-            return [];
-        }
-    }
-
-    /** The configuration file's bytes as the fetcher carried them, or null. */
-    private function configBytesFrom(RunOutcome $outcome): ?string
-    {
-        $encoded = $outcome->facts['config_b64'] ?? null;
-
-        if (! is_string($encoded) || $encoded === '') {
-            return null;
-        }
-
-        $decoded = base64_decode($encoded, true);
-
-        return $decoded === false ? null : $decoded;
-    }
-
-    /**
      * One pass of the fetcher.
      *
      * @param  list<string>  $sparse
+     * @param  array<string, string>  $environment  the fetcher's, as Submodules gives it (§8.3.5)
      */
     private function fetchPass(
         Build $build,
@@ -1401,6 +1366,7 @@ final class BuildPipeline
         ?int $waitSeconds,
         string $target = BuildEnvironment::REPOSITORY_PATH,
         string $slot = '',
+        array $environment = [],
     ): RunOutcome {
         $buildId = bin2hex($build->id);
 
@@ -1441,7 +1407,7 @@ final class BuildPipeline
                 $mode,
                 ...$sparse,
             ],
-            environment: [],
+            environment: $environment,
             volume: BuildConfig::string('volume_prefix', 'docup-build-').$buildId,
             workdir: '/workspace',
             timeoutSeconds: Stage::Fetch->timeoutSeconds(),
@@ -1654,7 +1620,7 @@ final class BuildPipeline
             throw ConfigRefused::of(ConfigRejection::TooLarge, 'over '.ConfigRejection::MAX_BYTES.' bytes');
         }
 
-        $bytes = $this->configBytesFrom($fetch);
+        $bytes = $fetch->configBytes();
         $filename = is_string($fetch->facts['config_file'] ?? null) ? $fetch->facts['config_file'] : '';
 
         $config = $bytes === null || $filename === ''
@@ -1834,6 +1800,7 @@ final class BuildPipeline
             sourceDigest: FragmentDigest::sourceDigestFor(
                 $plan->sources[0]['commit_sha'],
                 $plan->sources[0]['source_path'],
+                $plan->sources[0]['ref'],
             ),
             envDigest: FragmentDigest::envDigestFor(
                 $toolchain->preset->image,
@@ -2181,6 +2148,18 @@ final class BuildPipeline
 
         try {
             return $this->publisher->publishFrom($source, $build);
+        } catch (IngestRejected $rejected) {
+            /*
+             * 🛑 The ingest's own code, not `infra.unexpected_error` (RM-570,
+             * §8.5.15). No index.html, two PDF files or a full quota is the
+             * author's to fix, and the code and its sentence are what tell
+             * them how; reported as DocUp's own fault, the log said nothing
+             * and no mail was sent.
+             */
+            $this->narrate('store: '.$rejected->getMessage());
+            [$class, $reason] = explode('.', $rejected->rejection->value, 2) + [1 => 'refused'];
+
+            throw BuildFailure::of(FailureClass::tryFrom($class) ?? FailureClass::Contract, $reason, Stage::Store);
         } catch (CompositionRefused $refused) {
             // In the log because it names the components and the path, which no identifier can.
             $this->narrate('publish: '.$refused->getMessage());
@@ -2222,6 +2201,11 @@ final class BuildPipeline
          * repository that is an authentication failure reported as a
          * missing ref, which is the least useful true thing we could say.
          */
+        // A retry's job starts clean: the last attempt's answer is still there (RM-571).
+        if ($this->attempt > 1) {
+            $this->spool->discard($this->spool->jobId($spec));
+        }
+
         $channel = $credential === null
             ? null
             : $this->spool->openCredentialChannel($this->spool->jobId($spec), $credential);
@@ -2368,28 +2352,22 @@ final class BuildPipeline
     /**
      * §8.5.5's admission, and §8.22.11's audit of an unsandboxed run.
      *
-     * 🛑 The build is already in `running` by the time this stage executes —
-     * §10.3's `inflight` index put it there, which is what stops a second
-     * build for the same version existing at all. So admission here asks
-     * the narrower question the index cannot: is there room at the
-     * installation and organisation ceilings, and is this build next in the
-     * fair order? A refusal leaves the build queued rather than failing it.
+     * 🛑 The build arrives `queued` (RM-565) and waits here until the
+     * dispatcher has room for it at the installation and organisation
+     * ceilings and it is next in the profile's order; then, and only then, it
+     * is `running`. While it waits it keeps its step's lease and listens for a
+     * cancel. A slot frees at least once in the longest build, so a build that
+     * waits longer than that is told so rather than waiting for ever.
      *
-     * @throws BuildFailure when the installation has no room right now
+     * @throws BuildFailure when it waited longer than any build runs, or was cancelled while it waited
      */
     private function admit(Build $build): void
     {
-        $decision = $this->dispatcher->admit($build);
-
-        if (! $decision->admitted && $decision->reason !== 'admission.not_queued') {
-            /*
-             * `conflict` rather than `rejected`: the build is legitimate and
-             * will run, which is what §8.5.15's `conflict` class means and
-             * what makes it safe to retrigger. A `rejected` build is one
-             * that could never have run.
-             */
-            throw BuildFailure::of(FailureClass::Conflict, 'queued_behind_capacity', Stage::Admit);
-        }
+        // The pause is here, where the strict preset allows a wait (tests/Arch/PresetsTest.php).
+        $this->dispatcher->await($build, function (): void {
+            $this->lease?->keep();
+            usleep(1_000_000);
+        }, $this->narrate(...));
 
         /*
          * 🛑 §8.5.11's "writes an audit event", recorded per BUILD rather
@@ -2668,7 +2646,7 @@ final class BuildPipeline
         $this->narrate($stage->value.': started');
 
         try {
-            $result = $work();
+            $result = $this->attempts($stage, $work);
         } catch (BuildFailure $failure) {
             $recorder->fail($step, $failure);
             $this->narrate($stage->value.': '.$failure->identifier().' — '.$failure->userMessage());
@@ -2700,6 +2678,35 @@ final class BuildPipeline
         $this->narrate($stage->value.': ok');
 
         return $result;
+    }
+
+    /**
+     * §8.5.16: a stage's work, again where its failure was ours (RM-571).
+     *
+     * 🛑 Only an infrastructure failure, in a stage that may retry
+     * ({@see BuildFailure::isRetryable()}), and only one whose job came back:
+     * a runner that never answered may still be running it, and a second
+     * attempt under it would be two of us at once. Each attempt starts from
+     * fresh job files, because the last attempt's answer is still in the spool.
+     *
+     * @throws BuildFailure the last attempt's failure
+     */
+    private function attempts(Stage $stage, \Closure $work): mixed
+    {
+        for ($this->attempt = 1; ; $this->attempt++) {
+            try {
+                return $work();
+            } catch (BuildFailure $failure) {
+                if (! $failure->isRetryable() || $this->attempt >= $stage->maxAttempts()
+                    || in_array($failure->identifier(), ['infra.runner_lost', 'infra.runner_did_not_answer'], true)) {
+                    throw $failure;
+                }
+
+                $this->narrate(sprintf('%s: %s — trying again in %d s (attempt %d of %d)', $stage->value, $failure->identifier(), 2 ** $this->attempt, $this->attempt + 1, $stage->maxAttempts()));
+                $this->lease?->keep();
+                usleep(2 ** $this->attempt * 1_000_000);
+            }
+        }
     }
 
     /**
