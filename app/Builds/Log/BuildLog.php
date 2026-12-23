@@ -127,13 +127,18 @@ final class BuildLog
      */
     public function append(string $text, string $stream = 'out'): LogLine
     {
-        $text = str_replace("\0", '', rtrim($text, "\r\n"));
+        /*
+         * 🛑 Redacted, then cut (RM-567, §8.5.21). Cut first, a secret
+         * crossing the cut was no longer the value the redactor knew, and all
+         * of it but the part beyond the cut was kept.
+         */
+        $text = $this->redactor->scrub(str_replace("\0", '', rtrim($text, "\r\n")));
 
         if (strlen($text) > self::MAX_LINE_BYTES) {
-            $text = substr($text, 0, self::MAX_LINE_BYTES).'… [line truncated at 8 KiB (§8.5.21)]';
+            $text = mb_strcut($text, 0, self::MAX_LINE_BYTES, 'UTF-8').'… [line truncated at 8 KiB (§8.5.21)]';
         }
 
-        $line = new LogLine(++$this->seq, (int) (microtime(true) * 1000), $stream, $this->redactor->scrub($text));
+        $line = new LogLine(++$this->seq, (int) (microtime(true) * 1000), $stream, $text);
 
         $this->write($line);
 

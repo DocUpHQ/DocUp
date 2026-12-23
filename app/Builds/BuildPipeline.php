@@ -9,6 +9,7 @@ namespace App\Builds;
 
 use App\Artifacts\ArtifactReaper;
 use App\Artifacts\ArtifactStore;
+use App\Artifacts\Exceptions\IngestRejected;
 use App\Artifacts\Publisher;
 use App\Artifacts\PublishOutcome;
 use App\Artifacts\StoredTree;
@@ -2181,6 +2182,18 @@ final class BuildPipeline
 
         try {
             return $this->publisher->publishFrom($source, $build);
+        } catch (IngestRejected $rejected) {
+            /*
+             * 🛑 The ingest's own code, not `infra.unexpected_error` (RM-570,
+             * §8.5.15). No index.html, two PDF files or a full quota is the
+             * author's to fix, and the code and its sentence are what tell
+             * them how; reported as DocUp's own fault, the log said nothing
+             * and no mail was sent.
+             */
+            $this->narrate('store: '.$rejected->getMessage());
+            [$class, $reason] = explode('.', $rejected->rejection->value, 2) + [1 => 'refused'];
+
+            throw BuildFailure::of(FailureClass::tryFrom($class) ?? FailureClass::Contract, $reason, Stage::Store);
         } catch (CompositionRefused $refused) {
             // In the log because it names the components and the path, which no identifier can.
             $this->narrate('publish: '.$refused->getMessage());

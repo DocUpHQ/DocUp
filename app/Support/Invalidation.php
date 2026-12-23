@@ -58,7 +58,21 @@ final class Invalidation
         string $cause,
         ?string $organisationId = null,
         ?string $actorId = null,
+        bool $regenerate = true,
     ): void {
+        /*
+         * 🛑 §8.11.6's files follow what routing serves (RM-562). Hiding,
+         * deactivating, renaming or deleting a version, and mounting or
+         * unmounting a domain, moved this epoch and nothing else, so
+         * sitemap.xml and llms.txt kept listing a hidden version and a new
+         * canonical domain kept the old one's `Disallow: /` until somebody
+         * published. After the commit, as an authorisation change is; a
+         * publish regenerates itself and passes `false`.
+         */
+        if ($regenerate) {
+            RegenerateAfterAuthorisation::schedule($projectId);
+        }
+
         $affected = DB::table('projects')
             ->where('id', $projectId)
             // Atomic. See the class note: a value computed in PHP loses a

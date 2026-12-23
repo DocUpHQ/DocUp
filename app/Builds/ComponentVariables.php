@@ -259,6 +259,11 @@ final class ComponentVariables
             throw VariableRefused::of(VariableRejection::ValueTooLarge, (string) $maxValue);
         }
 
+        // Refused when it is set, not when a build reads it (RM-568).
+        if (strpbrk($value, "\0\r\n") !== false) {
+            throw VariableRefused::of(VariableRejection::ValueHasLineBreak);
+        }
+
         /** @var list<ComponentVariable> $others */
         $others = array_values(
             ComponentVariable::query()

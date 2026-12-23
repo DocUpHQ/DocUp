@@ -126,6 +126,10 @@ Secrets your project's administrators configure reach the build as
 environment variables. DocUp removes their values from the build log,
 whatever the variable is called.
 
+A value must fit on one line: DocUp refuses one with a line break
+(`variable.value_has_line_break`). To pass a key or a JSON document, encode it,
+for example in base64, and decode it in the build.
+
 ## Produce PDF, EPUB and HTMLZip
 
 List the offline formats to build alongside the HTML site:

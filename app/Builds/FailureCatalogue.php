@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Builds;
 
+use App\Artifacts\RejectionCode;
+
 /**
  * The sentence an author reads for each §8.5.15 identifier.
  *
@@ -92,6 +94,7 @@ final class FailureCatalogue
 
         // ------------------------------------------------- the author's code
         'user.build_command_failed' => 'The documentation generator exited with an error. The build log holds its output; the last few lines are usually the cause.',
+        'source.clone_failed' => 'The repository could not be cloned (§8.5.1): the connection to its host failed or was cut off. This is not your build\'s fault and does not count against your project; build again when the host answers.',
         'user.dependency_install_failed' => 'Installing the build\'s dependencies failed (§8.4.2). The build log holds the package manager\'s output. A host that is not on this installation\'s egress allowlist and a lockfile that disagrees with `package.json` are the two usual causes.',
 
         // ------------------------------------------------- §8.5.9 egress
@@ -136,7 +139,9 @@ final class FailureCatalogue
      */
     public static function message(string $identifier): string
     {
+        // RM-570: an ingest refusal says what its own code says (RejectionCode::describe()).
         return self::MESSAGES[$identifier]
+            ?? RejectionCode::tryFrom($identifier)?->describe()
             ?? 'The build failed with "'.$identifier.'". No description is recorded for that '
               .'state, which is itself a defect — please report it with the build reference.';
     }
@@ -144,7 +149,7 @@ final class FailureCatalogue
     /** Whether the catalogue has a message for this failure identifier. */
     public static function has(string $identifier): bool
     {
-        return array_key_exists($identifier, self::MESSAGES);
+        return array_key_exists($identifier, self::MESSAGES) || RejectionCode::tryFrom($identifier) instanceof RejectionCode;
     }
 
     /** @return array<string, string> */
