@@ -177,7 +177,7 @@ body and a new signature. The original keeps its history.
 Two behaviours to expect:
 
 - **A receiver that answers `410 Gone` is believed.** The delivery gives up at
-  once, rather than trying six more times. You can still send it again.
+  once, rather than trying the rest of its six attempts. You can still send it again.
 - **After five failed deliveries in a row, DocUp pauses the endpoint**, which
   shows as **Paused after failures**, so you can tell it from one you paused
   yourself. Select **Send again** on the endpoint to resume it, or send

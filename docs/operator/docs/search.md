@@ -35,17 +35,25 @@ MySQL setting, so changing it changes the answer.
 
 ### Find shorter words
 
-`innodb_ft_min_token_size` is a setting of the MySQL server, not of DocUp. To
-make two-character words searchable, set it to 2:
+`innodb_ft_min_token_size` is a setting of the MySQL server, not of DocUp, and
+`compose.yaml` sets it on the `db` service's command line, which wins over any
+option file. To make two-character words searchable, change the flag with a
+Compose file of your own, for example `compose.search.yaml`, which repeats the
+service's other flags:
 
-```ini
-[mysqld]
-innodb_ft_min_token_size = 2
+```yaml
+services:
+  db:
+    command:
+      - --innodb-buffer-pool-size=${DB_BUFFER_POOL_SIZE:-512M}
+      - --innodb-ft-min-token-size=2
 ```
 
-Restart MySQL, then rebuild the index:
+Add `compose.search.yaml` to `COMPOSE_FILE` in `.env`. Then recreate MySQL and
+rebuild the index:
 
 ```bash
+docker compose up -d db
 docker compose exec app php artisan docup:search-index --force
 ```
 
@@ -135,8 +143,8 @@ minute: `Searches are being answered busy: every place for one was taken
 passing. Seen every minute, the limit is too low for your readers, or one
 reader is searching far more than the others.
 
-To change the number, set `DOCUP_SEARCH_CONCURRENCY` in `.env`, then restart
-DocUp. Allow for the largest search you expect: 8 searches of a word in every
+To change the number, set `DOCUP_SEARCH_CONCURRENCY` in `.env`, then run
+`docker compose up -d`. `docker compose restart` keeps the old value. Allow for the largest search you expect: 8 searches of a word in every
 one of 500,000 sections hold about 2.9 GB, while 8 searches over 10,000
 sections hold about 56 MB. `0` turns the limit off.
 
@@ -457,11 +465,17 @@ PHP and JavaScript count characters differently.
 
 ### Rate limits
 
-Both readers' searches and the API are limited. Beyond **60 requests a minute**
-from one source, the next request gets `429` with a `Retry-After` header. The
-wait starts at 60 seconds and doubles for each repeat, up to an hour, and DocUp
-remembers a source for 24 hours, so a scraper that returns every hour does not
-get a new allowance each time.
+Readers' searches and the API are limited in two different ways.
+
+- **Readers' searches**: beyond **60 requests a minute** from one source, the
+  next request gets `429` with a `Retry-After` header. The wait starts at 60
+  seconds and doubles for each repeat, up to an hour, and DocUp remembers a
+  source for 24 hours, so a scraper that returns every hour does not get a new
+  allowance each time.
+- **The API**: **120 requests a minute** for each token, 30 a minute for a
+  request with no token, and 600 a minute from one address whatever the
+  token. A request over a limit gets `429` with a `Retry-After` header, and the
+  allowance returns the next minute: the wait does not double.
 
 Keep a large job under the limit, rather than retrying through it: each retry
 lengthens the wait.

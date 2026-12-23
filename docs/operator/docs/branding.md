@@ -298,8 +298,8 @@ the defaults.
 
 | Option | What it gives up | Where it is set |
 |---|---|---|
-| Shell commands | A build command is run by a shell, rather than as a list of arguments. | Per project |
-| Collision precedence | A later component may overwrite an earlier one's files. | Per project |
+| Shell commands | A build command is run by a shell, rather than as a list of arguments. | Not settable in 1.0: off for every component |
+| Collision precedence | A later component may overwrite an earlier one's files. | Not settable in 1.0: off for every component |
 | Shadowing override | A component may hide a path another component owns. | Per component |
 | `allow_network_only_access` | A reader on an allowed network needs no identity. | Per project |
 | Contrast override | A theme below 3:1 may be published. | Per theme revision |

@@ -17,10 +17,12 @@ so that its addresses keep working.
   project](first-project.md#step-1-create-an-organisation) shows how to create
   one.
 - **A Read the Docs API token**, if the project has redirects. Read the Docs
-  shows a project's redirects only to a signed-in maintainer. Set it as
-  `DOCUP_RTD_TOKEN` in your environment. There is no `--token` option, because
-  an option's value is visible in `ps`, in your shell history and in the logs
-  of whatever ran the command.
+  shows a project's redirects only to a signed-in maintainer. Export it as
+  `DOCUP_RTD_TOKEN` in your shell; the commands below pass it into the
+  container with `-e DOCUP_RTD_TOKEN`, because `docker compose exec` does not
+  forward your shell's variables. There is no `--token` option, because an
+  option's value is visible in `ps`, in your shell history and in the logs of
+  whatever ran the command.
 
 Without a token, the import still works for a public project. It reads at 5
 requests a minute instead of 60, and reports that the redirects are missing.
@@ -32,13 +34,13 @@ everything, reports what it would do and what it cannot do, and changes
 nothing.
 
 ```bash
-docker compose exec app php artisan docup:import:rtd acme-sdk --organisation=acme
+docker compose exec -e DOCUP_RTD_TOKEN app php artisan docup:import:rtd acme-sdk --organisation=acme
 ```
 
 When the report reads as you expect, run it again with `--commit`:
 
 ```bash
-docker compose exec app php artisan docup:import:rtd acme-sdk --organisation=acme --commit
+docker compose exec -e DOCUP_RTD_TOKEN app php artisan docup:import:rtd acme-sdk --organisation=acme --commit
 ```
 
 ### What the import brings across
