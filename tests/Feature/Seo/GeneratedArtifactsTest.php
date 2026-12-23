@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Seo;
 
 use App\Access\ReaderPolicies;
+use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Composition\Navigation\LayoutTree;
@@ -342,6 +343,35 @@ final class GeneratedArtifactsTest extends TestCase
 
         $this->assertStringContainsString('Runbook', $llms);
         $this->assertStringContainsString('https://docs.example.test/en/v1/internal/runbook/', $llms);
+    }
+
+    /**
+     * 🛑 RM-651, RM-654 (§8.12.21, §8.11.6): a publish rebuilds the files
+     * after it commits. Inside its transaction the rebuild read versions
+     * through the transaction's snapshot, so an access change committed in
+     * between was missed under the new epoch; and a rebuild that failed
+     * rolled the publish back. Rolled back, nothing is written; committed,
+     * the files are.
+     */
+    public function test_a_publish_rebuilds_the_files_only_after_it_commits(): void
+    {
+        $version = $this->version('v1');
+        $mount = $this->mount('docs.example.test', indexable: true);
+        $rebuild = new \ReflectionMethod(Publisher::class, 'regenerateSeoArtefacts');
+        $store = app(GeneratedStore::class);
+
+        DB::beginTransaction();
+        $rebuild->invoke(app(Publisher::class), $version);
+        $this->assertNull($store->get((string) $mount->id, 1, 'sitemap.xml'), '🛑 the files were rebuilt inside the publish transaction');
+        DB::rollBack();
+
+        $this->assertNull($store->get((string) $mount->id, 1, 'sitemap.xml'), 'a rolled-back publish rebuilt the files');
+        $this->assertSame(0, (int) $this->refreshed($mount)->generated_revision);
+
+        DB::transaction(static fn () => $rebuild->invoke(app(Publisher::class), $version));
+
+        $this->assertSame(1, (int) $this->refreshed($mount)->generated_revision, 'the committed publish did not rebuild');
+        $this->assertNotNull($store->get((string) $mount->id, 1, 'sitemap.xml'));
     }
 
     /**

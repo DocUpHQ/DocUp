@@ -119,6 +119,16 @@ final readonly class GeneratedArtifacts
         $bodies = [];
 
         foreach ($versions as $version) {
+            /*
+             * 🛑 RM-654: stop collecting once a sitemap could hold no more. A
+             * project with a hundred listed versions of 2,000-entry menus held
+             * them all at once and passed PHP's memory limit; the sitemap
+             * kept only its first Sitemap::MAX_URLS anyway.
+             */
+            if (count($entries) >= Sitemap::MAX_URLS) {
+                break;
+            }
+
             $root = $this->rootOf($project, $mount, $version);
 
             $entries[] = new SitemapEntry(
