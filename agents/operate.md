@@ -96,7 +96,7 @@ curl -sS -o /dev/null -w 'revoke %{http_code}\n' -d token=none "$DOCUP/oauth/rev
 
 ### Tell the person
 
-1. **The address to give an AI application** is `https://docs-admin.example.com/mcp/acme`. `docs/operator/docs/agents-connect.md`, in the checkout, has the steps for readers.
+1. **The address to give an AI application** is `https://docs-admin.example.com/mcp/acme`. `docs/operator/docs/agents-connect.md`, in the checkout, has the steps for readers. ChatGPT, on the web, and Claude have been tested. Do not promise that another application works.
 2. **The first connection waits for approval.** An administrator approves each new application on the organisation's **AI agents** page.
 3. **Readers need a DocUp account,** or an identity provider that serves the whole organisation.
 4. **To stop it all,** run `docup:mcp --enabled=off`. `docs/operator/docs/agents.md` has everything smaller than that.

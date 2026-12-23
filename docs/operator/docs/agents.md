@@ -4,8 +4,8 @@ Let people's AI assistants search and read your documentation, each limited to
 what the person using it may read. This page is for the operator who turns it
 on and for the administrators who decide what agents may reach.
 
-If you want to connect your own assistant, see
-[Connect an AI application](agents-connect.md). Before you turn this on for
+ChatGPT and Claude have been tested with DocUp. To connect your own assistant,
+see [Connect an AI application](agents-connect.md). Before you turn this on for
 private documentation, read
 [What an AI agent can do with what it reads](agents-security.md).
 

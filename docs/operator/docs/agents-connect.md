@@ -8,9 +8,8 @@ DocUp, see [Let AI agents read your documentation](agents.md).
 
 You need three things:
 
-- **An AI application that supports remote MCP servers.** It must be able to
-  connect to a web address and sign in. One that runs only local commands
-  cannot connect.
+- **An AI application that supports remote MCP servers.** ChatGPT and Claude
+  do; see [Which applications work](#which-applications-work).
 - **Your organisation's connection address.** An administrator finds it on the
   organisation's **AI agents** page. It ends in `/mcp/` and your organisation's
   short name, such as `https://docs-admin.example.com/mcp/acme`.
@@ -19,10 +18,28 @@ You need three things:
 🛑 **What the application reads is sent to the company that runs it.** If the
 documentation is private, check that you may share it with them.
 
+## Which applications work
+
+Two applications were tested with DocUp on 22 December 2026. Each connected,
+then searched and read documentation:
+
+| Application | Where to add the connection address |
+|---|---|
+| ChatGPT, on the web | [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) |
+| Claude | [Get started with custom connectors using remote MCP](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) |
+
+Your plan decides whether you can add a connection yourself. On a company plan,
+an administrator of that application might have to add it first.
+
+Other applications can work, but have not been tested. An application needs to
+connect to a web address, not only run local commands. It also needs to sign in
+with OAuth, and either publish a description of itself (a Client ID Metadata
+Document) or use a client ID that your administrator gives you.
+
 ## Connect it
 
 1. In your AI application, add a remote MCP server or a custom connector, and
-   paste the connection address. Applications name this setting differently.
+   paste the connection address.
 2. If it asks how to sign in, choose OAuth. Leave any client ID and secret
    empty, unless your administrator gave you them.
 3. Your browser opens DocUp's page **Sign in to connect an AI agent**. Sign in
