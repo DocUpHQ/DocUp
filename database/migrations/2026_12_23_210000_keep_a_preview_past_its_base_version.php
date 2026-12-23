@@ -24,29 +24,26 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('version_previews', function (Blueprint $table): void {
-            $table->dropForeign(['base_version_id']);
-        });
-
-        DB::statement('ALTER TABLE `version_previews` MODIFY `base_version_id` BINARY(16) NULL');
-
-        Schema::table('version_previews', function (Blueprint $table): void {
-            $table->foreign('base_version_id')->references('id')->on('project_versions')->nullOnDelete();
-        });
+        $this->baseKey(survivesThePurge: true);
     }
 
     public function down(): void
     {
-        Schema::table('version_previews', function (Blueprint $table): void {
-            $table->dropForeign(['base_version_id']);
-        });
-
         // A preview whose base was purged cannot be kept under the old key.
         DB::table('version_previews')->whereNull('base_version_id')->delete();
-        DB::statement('ALTER TABLE `version_previews` MODIFY `base_version_id` BINARY(16) NOT NULL');
+        $this->baseKey(survivesThePurge: false);
+    }
 
-        Schema::table('version_previews', function (Blueprint $table): void {
-            $table->foreign('base_version_id')->references('id')->on('project_versions')->cascadeOnDelete();
+    /** Re-declare the base version's key: nullable and set null, or required and cascading. */
+    private function baseKey(bool $survivesThePurge): void
+    {
+        Schema::table('version_previews', static fn (Blueprint $table) => $table->dropForeign(['base_version_id']));
+
+        DB::statement('ALTER TABLE `version_previews` MODIFY `base_version_id` BINARY(16) '.($survivesThePurge ? 'NULL' : 'NOT NULL'));
+
+        Schema::table('version_previews', static function (Blueprint $table) use ($survivesThePurge): void {
+            $key = $table->foreign('base_version_id')->references('id')->on('project_versions');
+            $survivesThePurge ? $key->nullOnDelete() : $key->cascadeOnDelete();
         });
     }
 };
