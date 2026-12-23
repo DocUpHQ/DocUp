@@ -66,9 +66,9 @@ steps:
 
   # Antora's CLI is pre-baked globally in the node image, because unlike the
   # ESM toolchains it is a CommonJS program invoked as a binary and does not
-  # need to resolve anything out of the repository's own node_modules. A
-  # repository that ships its own Antora still wins: `npx --no-install` below
-  # prefers node_modules/.bin when it exists.
+  # need to resolve anything out of the repository's own node_modules. The
+  # image's Antora (deploy/node/package.json) builds every repository, even
+  # one that installs its own in a hook (RM-783, B42-9).
   install: []
 
 formats:

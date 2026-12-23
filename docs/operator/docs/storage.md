@@ -226,6 +226,24 @@ It is also the only one the job will not fix for you, because adding one means
 reorganising a partition that holds live rows. Nothing starts that on your
 behalf.
 
+## Scan built documentation for malware
+
+DocUp does not scan documentation for malware. It refuses an archive with an
+entry of an unknown type, runs nothing it serves, and serves every file with
+`X-Content-Type-Options: nosniff`. If a repository you build from is
+compromised, DocUp still serves whatever that repository produced.
+
+If you need a malware scan, run one on the storage:
+
+- **Local storage (the default).** Built documentation is in the `artifacts`
+  volume, mounted at `/var/lib/docup/artifacts`. Point a scanner at the
+  volume's directory on the host.
+- **Object storage (`DOCUP_ARTIFACT_DRIVER=s3`).** Use your provider's
+  bucket scanning. It sees each build as DocUp writes it.
+
+A scanner that deletes or quarantines a file breaks that build's pages. Set it
+to report, and remove a bad build by publishing a good one.
+
 ## Next steps
 
 - [Data protection and retention](data-protection.md): the retention classes,

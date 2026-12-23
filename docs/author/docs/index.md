@@ -101,8 +101,8 @@ readers, it would decide something that belongs to each project's
 administrators.
 
 The one exception is `suggested_mount_path`, and it is only a suggestion.
-DocUp reads it once, when the repository is first added to a project, and
-never again.
+DocUp checks it and does not yet use it: the project's administrators choose
+the address when they add the repository.
 
 ## Next steps
 

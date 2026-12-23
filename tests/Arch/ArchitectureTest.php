@@ -1633,6 +1633,15 @@ final class ArchitectureTest extends TestCase
                 }
             }
 
+            /*
+             * A raw socket to anything but a Unix socket (RM-783, B42-8). The
+             * runner's credential channel is a Unix socket on this host, and
+             * a literal `'unix://'` is the only form let through.
+             */
+            if (preg_match('/stream_socket_client\s*\(\s*(?![\'"]unix:\/\/)/', $source) === 1) {
+                $offenders[] = $relative.' opens a socket';
+            }
+
             // A URL handed to a stream function, in either quoting style.
             if (preg_match('/(file_get_contents|fopen|readfile|simplexml_load_file)\s*\(\s*[\'"]https?:/', $source) === 1) {
                 $offenders[] = $relative.' fetches a URL through a stream function';
