@@ -64,8 +64,8 @@ off.
 - [Connect a SAML provider](saml.md): the same, for a SAML 2.0 identity
   provider.
 - [Directories and edge identity](directories.md): LDAP, client
-  certificates, and sign-in handled by a proxy in front of DocUp. Not available
-  to set up in 1.0.
+  certificates, and sign-in handled by a proxy in front of DocUp, set up from
+  the command line for the whole installation.
 - [Check your access rules](assurance.md): the policy simulator, the nightly
   policy linter and multi-factor enforcement.
 

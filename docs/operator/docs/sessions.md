@@ -106,7 +106,7 @@ Any session can be ended. These are the ways DocUp 1.0 offers:
 |---|---|
 | A reader's own session | The reader signs out, with `POST /_/auth/logout`. |
 | Every session that a shared password opened | Change the password. |
-| A reader's sessions, when they leave | Remove them at your identity provider. DocUp revokes the reader identity when it next checks the provider. |
+| A reader's sessions, when they leave | Run `docup:readers:revoke` (below). Removing them at an OpenID Connect or SAML provider alone ends nothing until their session does, up to 24 hours. An LDAP directory is read again every ten minutes while they read. |
 | One reader's sessions, now | Run `docup:readers:revoke`, naming the reader (below), or send `POST /api/v3/reader-identities/{identity}/sessions/revoke`. |
 | Every reader's session on a project, now | On the project's **Access** page, select **Sign every reader out**. Or run `docup:readers:revoke --project=<organisation>/<project>`, or send `POST /api/v3/projects/{project}/reader-sessions/revoke`. |
 | Every reader's access to a project, at once | Change a policy rule or the project's visibility, to bump the authorisation epoch. |
@@ -147,15 +147,24 @@ the provider, and no product that keeps a session can honestly say otherwise.
 
 The delay is the sum of three things:
 
-1. **The epoch bump.** Removing a reader bumps the epoch, which takes effect on
+1. **The epoch bump.** Revoking a reader bumps the epoch, which takes effect on
    their next request.
 2. **The grant TTL.** A grant already made stays valid for up to ten minutes.
-3. **The refresh-session ceiling.** DocUp checks a session against the provider
-   on its own schedule, not on every request.
+3. **The refresh-session ceiling.** 🛑 DocUp never asks an OpenID Connect or
+   SAML provider about a session after sign-in. Disabling an account there
+   stops the next sign-in, not the session already open: unless something
+   revokes it, that reader keeps reading until it ends, after 8 hours idle or
+   24 hours at most. Revoking the reader takes this term away.
 
-So the worst case is the grant's lifetime plus the time until DocUp next checks
-the provider, not zero. To end a departing reader's access sooner, also change
-the project's policy so that it no longer admits them.
+So the worst case is not zero. It is ten minutes after you revoke a reader with
+`docup:readers:revoke` or the API (see [How a session ends](#how-a-session-ends)),
+and up to 24 hours if they are only removed at an OpenID Connect or SAML
+provider.
+
+An LDAP directory is different. While a reader is reading, DocUp reads their
+entry again once it is ten minutes old, and ends their sessions if the entry is
+gone. Removing them from the directory ends their access within about twenty
+minutes.
 
 ## What DocUp does not offer
 

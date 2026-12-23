@@ -67,9 +67,11 @@ sudo certbot certonly --non-interactive --agree-tos -m grace@example.com \
 sudo rm -rf /run/docup-dns && sudo install -d -m 755 /run/docup-dns
 printf '%s\n' '#!/bin/sh' 'echo "_acme-challenge.$CERTBOT_DOMAIN TXT $CERTBOT_VALIDATION" >> /run/docup-dns/records' '[ "$CERTBOT_REMAINING_CHALLENGES" -gt 0 ] && exit 0' 'touch /run/docup-dns/ready' 'while [ ! -e /run/docup-dns/added ]; do sleep 2; done' | sudo tee /run/docup-dns/hook >/dev/null
 sudo chmod 755 /run/docup-dns/hook
-sudo sh -c 'nohup certbot certonly --non-interactive --agree-tos --force-renewal -m grace@example.com --manual --preferred-challenges dns --manual-auth-hook /run/docup-dns/hook --cert-name docup -d docs-admin.example.com -d docs.example.net -d "*.docs.example.net" > /run/docup-dns/log 2>&1 &'
+sudo sh -c 'nohup certbot certonly --non-interactive --agree-tos --force-renewal -m grace@example.com --manual --preferred-challenges dns --manual-auth-hook "sh /run/docup-dns/hook" --cert-name docup -d docs-admin.example.com -d docs.example.net -d "*.docs.example.net" > /run/docup-dns/log 2>&1 &'
 for i in $(seq 60); do [ -e /run/docup-dns/ready ] && break; sleep 1; done; cat /run/docup-dns/records
 ```
+
+The hook is run as `sh /run/docup-dns/hook` because Debian and Ubuntu mount `/run` with `noexec`, and certbot refuses a hook it cannot execute there.
 
 Expect three `TXT` records. Two have the same name and different values: both must exist at once. Give all three to the person. When they have added them, check each with `dig +short TXT _acme-challenge.docs.example.net @1.1.1.1`, then let certbot go on:
 

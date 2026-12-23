@@ -130,12 +130,27 @@ To restore one, read `docs/operator/docs/backup.md` in the checkout first. `docu
 
 ## Upgrade
 
-Any `1.x` to `1.y`, at most two minor versions apart. There is no way back but a restore, so back up first. Set `RELEASE` to the new release's tag:
+Any `1.x` to `1.y`, at most two minor versions apart. Read the release notes of every release between the two first, and tell the person about anything they must do. There is no way back but a restore, so back up first. Set `RELEASE` to the new release's tag:
 
 ```sh
 cd /srv/docup
 docker compose exec -T app php artisan docup:backup </dev/null
 git fetch --quiet --tags && git checkout --quiet "$RELEASE"
+```
+
+If building is on (`COMPOSE_FILE` in `.env` names `compose.builds.yaml`), fetch the new release's build images too, or every build fails until someone does:
+
+```sh
+cd /srv/docup
+docker compose -f compose.images.yaml create
+```
+
+🛑 If `.env` has `DOCUP_IMAGE_*` lines, those images are pinned by digest and stay on the old release. Replace the lines with the new release's `build-images.env`, after checking its signature, as `docs/operator/docs/installing.md` ("Pin the images builds run in") describes. If you cannot check the signature, stop and hand that step to the person.
+
+Then:
+
+```sh
+cd /srv/docup
 docker compose up -d --quiet-pull --wait --wait-timeout 600 app
 docker compose exec -T app php artisan docup:upgrade </dev/null
 ```
