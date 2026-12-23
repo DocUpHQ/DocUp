@@ -173,6 +173,50 @@ final class AgentDocsTest extends TestCase
         $this->assertSame($sorted, $order);
     }
 
+    /**
+     * 🛑 RM-757: the upgrade an agent runs does what the manual's does. The
+     * agent page never fetched the new release's build images or replaced
+     * digest pins, so an installation with building on could not build
+     * after an upgrade until somebody noticed.
+     */
+    #[Test]
+    public function the_upgrade_does_what_the_manual_does(): void
+    {
+        $agent = $this->section('agents/operate.md', 'Upgrade');
+        $manual = $this->read('docs/operator/docs/upgrading.md');
+
+        foreach (['release notes', 'docker compose -f compose.images.yaml create', 'DOCUP_IMAGE_', 'build-images.env', 'docup:upgrade'] as $step) {
+            $this->assertStringContainsString($step, $manual, 'the manual\'s upgrade no longer has: '.$step);
+            $this->assertStringContainsString($step, $agent, 'the agent\'s upgrade leaves out what the manual does: '.$step);
+        }
+
+        // The build images before the application starts on the new release.
+        $order = array_map(static fn (string $step): int|false => strpos($agent, $step), [
+            'docup:backup', 'git checkout', 'compose.images.yaml create', 'docker compose up -d --quiet-pull', 'docup:upgrade </dev/null', 'docup:upgrade --confirm',
+        ]);
+        $this->assertNotContains(false, $order);
+        $sorted = $order;
+        sort($sorted);
+        $this->assertSame($sorted, $order);
+    }
+
+    /**
+     * 🛑 RM-758: no certbot hook is executed from `/run`. Debian and Ubuntu
+     * mount it `noexec`, certbot refuses a hook it cannot execute, and the
+     * installation got no certificate. A hook there is handed to `sh`.
+     */
+    #[Test]
+    public function no_hook_is_executed_from_a_noexec_mount(): void
+    {
+        preg_match_all('/--manual-(?:auth|cleanup)-hook\s+(?:"([^"]+)"|\'([^\']+)\'|(\S+))/', $this->read('agents/dns-and-tls.md'), $hooks, PREG_SET_ORDER);
+        $this->assertNotSame([], $hooks, 'the page has no by-hand hook, so this test checks nothing');
+
+        foreach ($hooks as $hook) {
+            $command = implode('', array_slice($hook, 1));
+            $this->assertDoesNotMatchRegularExpression('#^(?:/run|/tmp|/dev/shm)/#', $command, 'certbot executes this hook from a noexec mount: '.$command);
+        }
+    }
+
     /** The settings the page writes are in the file it writes them to, and DocUp starts with its hostnames. */
     #[Test]
     public function the_example_settings_are_ones_docup_starts_with(): void

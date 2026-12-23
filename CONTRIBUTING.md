@@ -100,6 +100,7 @@ for you than a redirected issue, and scope is the usual reason for rejection.
 
 ```bash
 cp .env.example .env
+sed -i "s|^APP_KEY=$|APP_KEY=base64:$(openssl rand -base64 32)|; s/^DOCUP_AUDIT_KEY=$/DOCUP_AUDIT_KEY=$(openssl rand -hex 32)/; s/^DB_PASSWORD=$/DB_PASSWORD=$(openssl rand -hex 24)/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=$(openssl rand -hex 24)/; s/^DB_MAINTENANCE_PASSWORD=$/DB_MAINTENANCE_PASSWORD=$(openssl rand -hex 24)/" .env
 export COMPOSE_FILE=compose.yaml:compose.source.yaml:compose.dev.yaml:compose.builds.yaml:compose.builds-source.yaml
 docker compose -f compose.images.yaml create
 docker compose up -d
@@ -115,8 +116,10 @@ edit is live. An installation never uses it: it runs the images' own code,
 read-only (`compose.yaml`). `COMPOSE_FILE` saves naming the five files on every
 command; on Windows the separator is `;`. The last two are for building
 documentation, which is off without them: the runner they add holds your
-Docker's socket, so leave them out if you are not working on builds. The second `up` picks up the keys
-`docup:install` writes to `.env`.
+Docker's socket, so leave them out if you are not working on builds. The `sed`
+line is the README's: `.env.example` ships the keys and database passwords
+empty, and `docker compose up` refuses to start without the passwords. The
+second `up` picks up anything `docup:install` writes to `.env`.
 
 🛑 **Both build steps are required and neither is optional on a fresh clone.**
 `vendor/` and `public/build/` are gitignored, and `compose.source.yaml` mounts

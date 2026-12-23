@@ -9,11 +9,29 @@ each one works and what it requires.
 
 Create an installation-wide method from the command line, on the server. The
 first argument is the word `installation`, so the widest scope is never chosen
-by accident. This creates a header-trust binding in `draft`:
+by accident.
+
+A header-trust binding needs four settings in `.env` before it can be created
+and probed. Set them, then recreate the application with `docker compose up -d`:
+
+| Setting | Value |
+|---|---|
+| `DOCUP_PERMITTED_AUTH_TYPES` | A list that names `header_trust` and every other type you use. See below. |
+| `DOCUP_TRUSTED_PROXIES` | Your proxy's address or CIDR. Not `*` or `private`. |
+| `DOCUP_ASSERTED_SUBJECT_HEADER` | The header your proxy puts the reader's identity in, such as `X-Forwarded-User`. |
+| `DOCUP_ASSERTED_SECRET_HEADER` | The header your proxy puts the shared secret in, such as `X-Docup-Assertion`. |
+
+Then create the binding in `draft`, with the shared secret read from standard
+input. Your proxy sends the same value (see [below](#the-identity-header-alone-proves-nothing)):
 
 ```bash
-docker compose exec app php artisan docup:auth:create installation header_trust "Front proxy" --scope=installation --config=subject_format=email
+DOCUP_ASSERTION_SECRET="$(openssl rand -base64 32)"
+printf '%s' "$DOCUP_ASSERTION_SECRET" | docker compose exec -T app php artisan docup:auth:create installation header_trust "Front proxy" --scope=installation --config=subject_format=email --secret=assertion_secret
 ```
+
+Keep `$DOCUP_ASSERTION_SECRET` for your proxy's configuration. The probe fails
+until all four settings are in place and the binding holds the secret, and
+names the one that is missing.
 
 Then move it on as any binding: `docup:auth:transition <binding-id> verifying`,
 `docup:auth:probe <binding-id>`, a [test

@@ -64,6 +64,54 @@ final class InstallSequenceTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 RM-756: each setup fills every setting the compose files refuse to
+     * start without, before its first `docker compose up`. `.env.example`
+     * ships the database passwords empty and compose.yaml requires them with
+     * `${VAR:?}`, so CONTRIBUTING's sequence stopped at its first `up`.
+     */
+    #[Test]
+    public function each_setup_fills_the_required_blank_settings_before_its_first_up(): void
+    {
+        $required = [];
+
+        foreach (['compose.yaml', 'compose.dev.yaml', 'compose.source.yaml'] as $file) {
+            preg_match_all('/\$\{([A-Z0-9_]+):\?/', (string) file_get_contents(base_path($file)), $names);
+            $required = [...$required, ...$names[1]];
+        }
+
+        preg_match_all('/^([A-Z0-9_]+)=$/m', (string) file_get_contents(base_path('.env.example')), $blank);
+        $required = array_values(array_unique(array_intersect($required, $blank[1])));
+        $this->assertContains('DB_PASSWORD', $required, 'the guard must see the password compose refuses to start without');
+
+        $setups = [
+            'README.md' => $this->between((string) file_get_contents(base_path('README.md')), '## Install it', '### 6. Open it'),
+            'CONTRIBUTING.md' => $this->between((string) file_get_contents(base_path('CONTRIBUTING.md')), '## 3. Local setup', '## 4.'),
+        ];
+
+        foreach ($setups as $document => $section) {
+            $before = [];
+
+            foreach ($this->commands($section) as $command) {
+                if (str_starts_with($command, 'docker compose up')) {
+                    break;
+                }
+
+                $before[] = $command;
+            }
+
+            $edits = implode("\n", array_filter($before, static fn (string $line): bool => str_starts_with($line, 'sed ')));
+
+            foreach ($required as $name) {
+                $this->assertMatchesRegularExpression(
+                    '/s[|\/]\^'.$name.'=\$[|\/]/',
+                    $edits,
+                    "{$document} reaches `docker compose up` with {$name} empty, which compose refuses",
+                );
+            }
+        }
+    }
+
     /** The guard: a sequence that differs, by one dropped command, fails. */
     #[Test]
     public function a_dropped_command_is_seen(): void
