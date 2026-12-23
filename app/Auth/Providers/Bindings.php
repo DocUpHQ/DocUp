@@ -833,14 +833,32 @@ final readonly class Bindings
                 );
             }
 
+            /*
+             * A sign-in attempt keeps its exchange row for an hour past expiry,
+             * and the row's key restricts this delete. An active binding with
+             * no readers was refused by MySQL as a 500 for that hour (RM-782,
+             * B36-7). Spent and expired attempts are let go; one still in
+             * progress is a refusal that says so, unless the binding is
+             * disabled, which has already stopped it.
+             */
+            $inProgress = app(OidcExchange::class)->inProgress($bindingId) + app(SamlExchange::class)->inProgress($bindingId);
+
+            if ($inProgress > 0 && ! $disabled) {
+                throw BindingRefused::of(
+                    BindingRejection::StillReferenced,
+                    $inProgress.' sign-in(s) through this binding are in progress; disable it first, or try again in ten minutes (§8.12.19)',
+                );
+            }
+
             DB::transaction(static function () use ($bindingId, $actorId, $disabled): void {
                 // Before the row goes, because it says which projects it reached.
                 self::settle($bindingId, $actorId);
 
+                // Sign-ins in flight first: their foreign keys restrict the delete.
+                app(OidcExchange::class)->forgetBinding($bindingId);
+                app(SamlExchange::class)->forgetBinding($bindingId);
+
                 if ($disabled) {
-                    // Sign-ins in flight first: their foreign keys restrict the delete.
-                    app(OidcExchange::class)->forgetBinding($bindingId);
-                    app(SamlExchange::class)->forgetBinding($bindingId);
                     DB::table('reader_credentials')->where('binding_id', $bindingId)->delete();
                     // Their sessions go with them (`docs_sessions` cascades).
                     DB::table('reader_identities')->where('binding_id', $bindingId)->delete();

@@ -10,6 +10,7 @@ namespace App\Console\Commands;
 use App\Auth\Providers\Oidc\OidcExchange;
 use App\Auth\Providers\ReaderCredentials;
 use App\Auth\Providers\Saml\SamlExchange;
+use App\Auth\Providers\TestLogins\PendingTestLogins;
 use App\OAuth\AssertionReplays;
 use App\OAuth\AuthorizationCodes;
 use App\OAuth\MetadataDocuments;
@@ -108,6 +109,7 @@ final class ReaderMaintenanceCommand extends Command
          */
         $this->line('oidc_requests_swept='.$oidc->sweep());
         $this->line('saml_requests_swept='.$saml->sweep());
+        $this->line('test_logins_swept='.app(PendingTestLogins::class)->sweep());
 
         /*
          * §8.24.8: an agent's sign-in abandoned before consent, for the same

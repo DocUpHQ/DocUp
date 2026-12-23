@@ -118,4 +118,22 @@ final readonly class PendingTestLogins
             ->where('expires_at', '>', $at)
             ->update(['consumed_at' => $at, 'updated_at' => $at]) === 1;
     }
+
+    /**
+     * Delete test logins an hour past their expiry, spent or not.
+     *
+     * Each row holds the operator's id and, for OIDC, the PKCE verifier in
+     * clear. Neither is any use once the exchange is over, so keeping them is
+     * retention without a purpose. The reader exchanges were swept hourly and
+     * this table, added later, was not (RM-782, B36-9). The hour's delay is
+     * theirs: a refusal under investigation keeps the row it was judged on.
+     *
+     * @return int the rows deleted
+     */
+    public function sweep(?int $now = null): int
+    {
+        return DB::table('binding_test_logins')
+            ->where('expires_at', '<=', date('Y-m-d H:i:s.v', ($now ?? time()) - 3600))
+            ->delete();
+    }
 }

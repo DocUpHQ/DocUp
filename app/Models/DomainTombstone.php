@@ -35,7 +35,7 @@ use Illuminate\Support\Carbon;
  * the only tenant who may reclaim, which is the opposite of a scope.
  *
  * @property-read string $id
- * @property string $organisation_id the only organisation that may reclaim
+ * @property string|null $organisation_id the only organisation that may reclaim; null once it is purged
  * @property string $host
  * @property Carbon|null $released_at
  * @property Carbon|null $expires_at
