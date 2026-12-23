@@ -578,6 +578,61 @@ final readonly class ReaderSessions
     }
 
     /**
+     * End every documentation session a dashboard user holds, on every
+     * project (§8.12.15, RM-491).
+     *
+     * 🛑 Called when the password changes or is reset. A person whose
+     * password was taken would otherwise go on reading every private host
+     * the taker had opened, at the victim's own level, until each session ran
+     * out a day later; the dashboard's own sessions ended and these did not.
+     * Each project's `identity_epoch` moves once, so no grant minted from
+     * those sessions outlives them.
+     *
+     * @return int the number of sessions ended
+     */
+    public function revokeUser(User $user, string $reason, ?string $actorId = null): int
+    {
+        $live = DB::table('docs_sessions')
+            ->where('user_id', $user->id)
+            ->whereNull('revoked_at')
+            ->distinct()
+            ->get(['project_id', 'organisation_id']);
+
+        if ($live->isEmpty()) {
+            return 0;
+        }
+
+        $affected = DB::table('docs_sessions')
+            ->where('user_id', $user->id)
+            ->whereNull('revoked_at')
+            ->update([
+                'revoked_at' => now()->format('Y-m-d H:i:s.v'),
+                'revoked_reason' => $reason,
+                'updated_at' => now()->format('Y-m-d H:i:s.v'),
+            ]);
+
+        foreach ($live as $row) {
+            Invalidation::bumpIdentity(
+                projectId: (string) $row->project_id,
+                cause: 'session revoke',
+                organisationId: (string) $row->organisation_id,
+                actorId: $actorId,
+            );
+        }
+
+        Audit::record(
+            action: 'reader.session.revoked_user',
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
+            actorId: $actorId,
+            subjectType: 'user',
+            subjectId: $user->id,
+            payload: ['reason' => $reason, 'sessions' => (string) $affected, 'projects' => (string) $live->count()],
+        );
+
+        return $affected;
+    }
+
+    /**
      * Revoke every live session for a project — §8.12.26's deprovisioning
      * primitive and the dashboard's "sign everyone out".
      *
@@ -618,6 +673,51 @@ final readonly class ReaderSessions
             subjectId: $project->id,
             payload: ['reason' => $reason, 'sessions' => (string) $affected],
         );
+
+        return $affected;
+    }
+
+    /**
+     * End every session a binding's readers hold, in one statement
+     * (RM-494).
+     *
+     * 🛑 A shared password makes a new reader identity at every sign-in, so
+     * a busy portal holds tens of thousands of them. Walking them one at a
+     * time on a password change ran six figures of statements in the request
+     * that changed the password, and a timeout part way left an arbitrary
+     * part of the old readers signed in. Each project's `identity_epoch`
+     * moves once.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     * @return int the number of sessions ended
+     */
+    public function revokeBinding(string $bindingId, string $reason, ?int $now = null): int
+    {
+        $stamp = date('Y-m-d H:i:s.v', $now ?? time());
+        $identities = DB::table('reader_identities')->select('id')->where('binding_id', $bindingId);
+
+        $projects = DB::table('docs_sessions')
+            ->whereIn('reader_identity_id', $identities)
+            ->whereNull('revoked_at')
+            ->distinct()
+            ->get(['project_id', 'organisation_id']);
+
+        if ($projects->isEmpty()) {
+            return 0;
+        }
+
+        $affected = DB::table('docs_sessions')
+            ->whereIn('reader_identity_id', DB::table('reader_identities')->select('id')->where('binding_id', $bindingId))
+            ->whereNull('revoked_at')
+            ->update(['revoked_at' => $stamp, 'revoked_reason' => $reason, 'updated_at' => $stamp]);
+
+        foreach ($projects as $row) {
+            Invalidation::bumpIdentity(
+                projectId: (string) $row->project_id,
+                cause: 'identity '.$reason,
+                organisationId: is_string($row->organisation_id) ? $row->organisation_id : null,
+            );
+        }
 
         return $affected;
     }

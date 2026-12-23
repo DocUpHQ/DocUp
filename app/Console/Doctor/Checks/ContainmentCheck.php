@@ -38,6 +38,13 @@ final class ContainmentCheck implements DoctorCheck
                 'nothing private is published on this installation, so there is no asset to probe',
                 'SPEC 8.12.22',
             ),
+            'unprobeable' => $report->warn(
+                'Private-asset containment',
+                'private documentation exists, but none of it is served anywhere the self-test can '
+                .'reach: its domains are not verified, or its versions are inactive or outside every '
+                .'mount\'s scope. Nothing private is exposed, and nothing has been proved either (RM-492).',
+                'SPEC 8.12.22',
+            ),
             'never_run' => $report->fail(
                 'Private-asset containment',
                 'this installation publishes private documentation and the containment self-test '

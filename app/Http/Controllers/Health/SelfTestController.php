@@ -91,7 +91,8 @@ final class SelfTestController extends Controller
          * something and has never checked it is in the state §8.5.12's note
          * describes — "the same operational fact as a failure".
          */
-        $containmentHealthy = in_array($containmentState, ['passed', 'not_applicable'], true);
+        // `unprobeable` serves nothing private either (RM-492); doctor warns about it.
+        $containmentHealthy = in_array($containmentState, ['passed', 'not_applicable', 'unprobeable'], true);
 
         $healthy = $sandboxHealthy && $containmentHealthy;
 

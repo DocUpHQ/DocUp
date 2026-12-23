@@ -348,8 +348,8 @@ final class ContainmentTest extends TestCase
 
     /**
      * A host the edge would not serve is not probed: a 404 from it proves
-     * nothing. The choice is made once, for the oldest private project, not
-     * retried on another.
+     * nothing. With no other address, the private version is `unprobeable`,
+     * never "nothing private" (RM-492).
      */
     public function test_a_host_the_edge_would_not_serve_is_not_probed(): void
     {
@@ -360,9 +360,58 @@ final class ContainmentTest extends TestCase
 
         $this->domain(kind: 'custom', state: 'active', verified: false);
         $this->assertNull(app(Containment::class)->plan(), 'a custom domain without its proof');
+        $this->assertSame('unprobeable', app(Containment::class)->state());
 
         $this->domain(kind: 'default_subdomain', state: 'suspended', verified: true);
         $this->assertNull(app(Containment::class)->plan(), 'a suspended domain');
+    }
+
+    /**
+     * 🛑 RM-492: an unproven address does not hide one that is served. The
+     * walk goes past it to the project's next mount.
+     */
+    public function test_an_unproven_address_does_not_hide_a_served_one(): void
+    {
+        $this->domain(kind: 'custom', state: 'pending', verified: false);
+
+        $served = Uuid::v7();
+        $organisationId = DB::table('domains')->where('id', $this->domainId)->value('organisation_id');
+        $projectId = DB::table('project_versions')->where('id', $this->version->id)->value('project_id');
+        DB::table('domains')->insert([
+            'id' => $served, 'organisation_id' => $organisationId, 'host' => 'served.'.$this->host,
+            'kind' => 'default_subdomain', 'state' => 'active', 'verified_at' => now(),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('domain_mounts')->insert([
+            'id' => Uuid::v7(), 'organisation_id' => $organisationId, 'domain_id' => $served,
+            'project_id' => $projectId, 'path_prefix' => '', 'mode' => 'serve',
+            'mount_exposure' => 'inherit', 'position' => 2, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $plan = app(Containment::class)->plan();
+        $this->assertNotNull($plan);
+        $this->assertSame('served.'.$this->host, $plan['host']);
+    }
+
+    /**
+     * 🛑 RM-492: a version nobody is served is never the probe: inactive,
+     * on a redirect mount, or outside the mount's version scope.
+     */
+    public function test_a_version_nobody_is_served_is_never_chosen(): void
+    {
+        $this->assertNotNull(app(Containment::class)->plan(), 'the control');
+
+        DB::table('project_versions')->where('id', $this->version->id)->update(['active' => false]);
+        $this->assertNull(app(Containment::class)->plan(), 'an inactive version');
+        DB::table('project_versions')->where('id', $this->version->id)->update(['active' => true]);
+
+        DB::table('domain_mounts')->where('domain_id', $this->domainId)->update(['mode' => 'redirect']);
+        $this->assertNull(app(Containment::class)->plan(), 'a redirect mount');
+        DB::table('domain_mounts')->where('domain_id', $this->domainId)->update(['mode' => 'canonical']);
+
+        DB::table('domain_mounts')->where('domain_id', $this->domainId)->update(['version_scope' => json_encode(['v2'])]);
+        $this->assertNull(app(Containment::class)->plan(), 'a version outside the scope');
+        $this->assertSame('unprobeable', app(Containment::class)->state());
     }
 
     /**

@@ -10,6 +10,7 @@ namespace App\Console\Commands;
 use App\Auth\OrganisationContext;
 use App\Models\Project;
 use App\Models\ReaderIdentity;
+use App\Models\User;
 use App\Readers\ReaderSessions;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
@@ -41,9 +42,10 @@ final class RevokeReaderSessionsCommand extends Command
         {--identity= : End every session this reader identity holds (its id)}
         {--binding= : With --subject: the binding that knows the reader (its id)}
         {--subject= : With --binding: the reader as the binding knows them, such as an email address}
+        {--user= : End every documentation session this dashboard user holds (their email address)}
         {--reason=operator_revoke : Recorded with each ended session and in the audit log}';
 
-    protected $description = 'End reader sessions now: every one on a project, or every one a reader holds';
+    protected $description = 'End reader sessions now: every one on a project, every one a reader holds, or every one a dashboard user holds';
 
     /** End the sessions the options name, and say how many. */
     public function handle(ReaderSessions $sessions, OrganisationContext $context): int
@@ -54,13 +56,29 @@ final class RevokeReaderSessionsCommand extends Command
         $identity = $this->stringOption('identity');
         $binding = $this->stringOption('binding');
         $subject = $this->stringOption('subject');
+        $user = $this->stringOption('user');
 
-        $named = count(array_filter([$project !== null, $identity !== null, $binding !== null || $subject !== null]));
+        $named = count(array_filter([$project !== null, $identity !== null, $binding !== null || $subject !== null, $user !== null]));
 
         if ($named !== 1 || (($binding === null) !== ($subject === null))) {
-            $this->error('Name exactly one of: --project, --identity, or --binding with --subject.');
+            $this->error('Name exactly one of: --project, --identity, --user, or --binding with --subject.');
 
             return self::INVALID;
+        }
+
+        if ($user !== null) {
+            // RM-491: one person's sessions, on every project, as a password change ends them.
+            $person = User::query()->where('email', $user)->first();
+
+            if (! $person instanceof User) {
+                $this->error('No dashboard user has that email address.');
+
+                return self::FAILURE;
+            }
+
+            $this->line('sessions_revoked='.$sessions->revokeUser($person, $reason));
+
+            return self::SUCCESS;
         }
 
         if ($project !== null) {

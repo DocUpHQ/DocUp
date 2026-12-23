@@ -614,7 +614,7 @@ final readonly class Domains
         $wasCanonical = $mount->mode === 'canonical';
 
         $promoted = DB::transaction(function () use ($domain, $mount, $projectId, $wasCanonical, $actorId): ?DomainMount {
-            $promoted = $this->detach($domain, $mount, $projectId, $wasCanonical);
+            $promoted = $this->detach($domain, $mount, $projectId, $wasCanonical, $actorId);
 
             /*
              * 🛑 §8.22.4 (RM-230): the audit entry and the ledger record commit
@@ -647,38 +647,6 @@ final readonly class Domains
                 ],
             );
 
-            /*
-             * The promotion, on the other hand, IS a `mode_changed` — the ledger's
-             * own words for it — because it changes which hostname is the canonical
-             * answer for a project, which is exactly what §10.5 says this chain
-             * records.
-             */
-            if ($wasCanonical && $promoted instanceof DomainMount) {
-                /*
-                 * The **promoted** mount's own hostname, which is usually not the
-                 * one just detached: the chain is read by host, and recording the
-                 * detached host here would file the promotion under the hostname it
-                 * did not happen on.
-                 */
-                $successorDomain = $promoted->domain;
-                $successorHost = $successorDomain instanceof Domain
-                    ? $successorDomain->host
-                    : $domain->host;
-
-                $this->ledger->record(
-                    $mount->organisation_id,
-                    $promoted->domain_id,
-                    $successorHost,
-                    'mode_changed',
-                    [
-                        'project' => Uuid::toText($projectId),
-                        'to' => 'canonical',
-                        'because' => 'the canonical mount was detached',
-                    ],
-                    $actorId,
-                );
-            }
-
             return $promoted;
         });
 
@@ -701,7 +669,7 @@ final readonly class Domains
      * The detachment itself: lock, delete, reconcile, and promote a successor
      * when the canonical mount went. Inside unmount()'s transaction.
      */
-    private function detach(Domain $domain, DomainMount $mount, string $projectId, bool $wasCanonical): ?DomainMount
+    private function detach(Domain $domain, DomainMount $mount, string $projectId, bool $wasCanonical, ?string $actorId): ?DomainMount
     {
         // 🛑 First, before the DELETE: SharedOrigin::lock() says why.
         SharedOrigin::lock($domain);
@@ -721,6 +689,33 @@ final readonly class Domains
             return null;
         }
 
+        return $this->promoteSuccessor($projectId, $mount->organisation_id, $actorId);
+    }
+
+    /**
+     * 🛑 §8.10.2 and §8.10.3: after a project's canonical mount goes, the next
+     * of its mounts becomes canonical, and the domain ledger records it.
+     *
+     * Public because two things remove a canonical mount: unmounting a domain
+     * and taking a project out of a collection, whose member mount is the
+     * canonical one for a Read the Docs subproject. The collection path had a
+     * copy without this step (RM-493), so the project was left with no
+     * canonical address: `is_indexable` derives from the canonical mode, so
+     * its only site became noindex, with no `rel=canonical` and nothing for a
+     * redirect mount to point at. Call it inside the transaction that deleted
+     * the mount.
+     *
+     * The promotion IS a `mode_changed`, the ledger's own words for it,
+     * because it changes which hostname is the canonical answer for a
+     * project, which is exactly what §10.5 says this chain records; it is
+     * filed under the **promoted** mount's own hostname, which is usually not
+     * the one just detached.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     * @param  string  $organisationId  raw 16 bytes
+     */
+    public function promoteSuccessor(string $projectId, string $organisationId, ?string $actorId = null): ?DomainMount
+    {
         $successor = DomainMount::query()
             ->where('project_id', $projectId)
             ->orderBy('position')
@@ -732,6 +727,23 @@ final readonly class Domains
         }
 
         $successor->forceFill(['mode' => 'canonical'])->save();
+
+        $successorDomain = $successor->domain;
+
+        if ($successorDomain instanceof Domain) {
+            $this->ledger->record(
+                $organisationId,
+                $successor->domain_id,
+                $successorDomain->host,
+                'mode_changed',
+                [
+                    'project' => Uuid::toText($projectId),
+                    'to' => 'canonical',
+                    'because' => 'the canonical mount was detached',
+                ],
+                $actorId,
+            );
+        }
 
         return $successor;
     }

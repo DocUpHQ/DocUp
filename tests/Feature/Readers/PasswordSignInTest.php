@@ -368,6 +368,42 @@ final class PasswordSignInTest extends TestCase
         $this->assertFalse($sessions->contextFor($record, $this->project)->isAuthenticated());
     }
 
+    /**
+     * 🛑 RM-494: a password change ends every session in a fixed number of
+     * statements however many readers signed in, and the nightly sweep
+     * forgets identities nothing can use again while keeping any a live
+     * session holds.
+     */
+    public function test_password_identities_are_ended_together_and_swept(): void
+    {
+        $this->signIn(self::PASSWORD);
+        $live = DB::table('reader_identities')->where('binding_id', $this->bindingId)->sole();
+
+        $organisationId = (string) $live->organisation_id;
+        $old = date('Y-m-d H:i:s.v', time() - 3 * 86_400);
+        foreach (range(1, 100) as $n) {
+            DB::table('reader_identities')->insert([
+                'id' => Uuid::v7(), 'organisation_id' => $organisationId, 'binding_id' => $this->bindingId,
+                'subject_hash' => random_bytes(32), 'display_label' => 'Shared password',
+                'last_seen_at' => $old, 'created_at' => $old, 'updated_at' => $old,
+            ]);
+        }
+
+        $statements = 0;
+        DB::listen(static function () use (&$statements): void {
+            $statements++;
+        });
+        app(PasswordReaders::class)->endSessions($this->bindingId);
+        $this->assertLessThan(20, $statements, 'one statement for every identity is what timed out');
+        $this->assertSame(0, DB::table('docs_sessions')->where('reader_identity_id', $live->id)->whereNull('revoked_at')->count());
+
+        $this->signIn(self::PASSWORD);
+        DB::table('reader_identities')->where('binding_id', $this->bindingId)->update(['last_seen_at' => $old]);
+
+        $this->assertSame(101, app(PasswordReaders::class)->sweep(), 'every identity with no live session goes');
+        $this->assertSame(1, DB::table('reader_identities')->where('binding_id', $this->bindingId)->count(), 'the one with a live session stays');
+    }
+
     /** One sentence for every failure, and the challenge never in the retry URL. */
     public function test_a_wrong_password_returns_to_the_bare_form(): void
     {

@@ -507,6 +507,13 @@ default), checks once and exits. A failure shows in three places:
 `docker compose up containment` runs the check again. Run the script in your
 deployment pipeline too, against your real edge.
 
+The check probes the first private version that DocUp actually serves: on a
+domain that is proved, from an active version, on a mount that is not a
+redirect and whose version list includes it. If you have private documentation
+but none of it is served yet, for example while every one of its domains waits
+for DNS, the check passes and `docup:doctor` warns that nothing could be
+probed. Nothing private is exposed then, and nothing has been proved either.
+
 🛑 An edge that does not answer is a failure, not a pass. No response, or a
 `502` or `504` from an edge with nothing behind it, never reached DocUp's
 decision, so it proves nothing. A `503` counts as a refusal, because it is what

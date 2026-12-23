@@ -104,7 +104,8 @@ Any session can be ended. These are the ways DocUp 1.0 offers:
 | One reader's sessions, now | Run `docup:readers:revoke`, naming the reader (below), or send `POST /api/v3/reader-identities/{identity}/sessions/revoke`. |
 | Every reader's session on a project, now | On the project's **Access** page, select **Sign every reader out**. Or run `docup:readers:revoke --project=<project>`, or send `POST /api/v3/projects/{project}/reader-sessions/revoke`. |
 | Every reader's access to a project, at once | Change a policy rule or the project's visibility, to bump the authorisation epoch. |
-| Your own other dashboard sessions | Change your password. |
+| Your own other dashboard sessions, and your documentation sessions on every project | Change your password. A password reset ends them too. |
+| One dashboard user's documentation sessions, on every project | Run `docup:readers:revoke --user=<their email address>`. |
 
 Bumping the authorisation epoch is the fast way: DocUp checks it on every
 request, so it takes effect on the **next** request for everyone it applies to.

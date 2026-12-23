@@ -747,6 +747,20 @@ final readonly class Bindings
     }
 
     /**
+     * Every binding of one type, by id, across the installation: for
+     * housekeeping that belongs to a driver (RM-494).
+     *
+     * @return list<string> raw 16 bytes each
+     */
+    public static function idsOfType(string $type): array
+    {
+        return array_values(array_filter(
+            DB::table('auth_provider_bindings')->where('type', $type)->pluck('id')->all(),
+            'is_string',
+        ));
+    }
+
+    /**
      * Delete a binding, refusing while a policy rule names it.
      *
      * 🛑 §8.12.19: "A referenced binding MUST NOT be deletable." A rule names
