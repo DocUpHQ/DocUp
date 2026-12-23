@@ -59,7 +59,7 @@ final class ComponentCeilingArchitectureTest extends TestCase
         'app/Serving/ManifestReader.php' => 'no published manifest, or no mount matches the path: there is no component to consult',
         'app/Search/SearchScopes.php' => 'the stale-generation refusal, which the kernel makes before any of the five conjuncts',
         'app/Access/DecisionTable.php' => 'no component is one value of the decision table\'s component axis, beside the four levels',
-        'app/Portability/BundleExporter.php' => 'no published manifest or no primary mount, so the export writes no files',
+        'app/Portability/StaticExporter.php' => 'a version with no published file: there is no component to consult, and nothing to write',
     ];
 
     /**
@@ -77,6 +77,7 @@ final class ComponentCeilingArchitectureTest extends TestCase
     private const array BATCH_ENTRY_POINTS = [
         [ReaderGate::class, 'mayReadEach'],
         [ReaderGate::class, 'anonymousMayReadEach'],
+        [PublicReadability::class, 'anonymousMayReadEach'],
     ];
 
     /** The calls into the kernel that must state the ceiling where a reader can see it. */

@@ -162,14 +162,24 @@ final class Requirement
      * reporting the share link would apply the link's narrower scope to
      * somebody who did not need it and deny them a page they may read.
      *
+     * 🛑 And only a leaf from a branch that is itself satisfied (RM-431). Under
+     * `any: [all: [binding, gate], share]` a reader who is signed in but off
+     * the network meets the rule through the link alone. Crediting `binding`
+     * there, because the reader does hold it, credits a leaf with no scope, and
+     * the link would then open every page the rule covers.
+     *
      * Returns null when the requirement is not satisfied at all.
+     *
+     * @param  (\Closure(AccessLeaf): bool)|null  $covers  whether the scope of a
+     *                                                     share link or a bearer
+     *                                                     token reaches the page
+     *                                                     asked for. A scoped
+     *                                                     leaf that does not is
+     *                                                     not satisfied. Null asks
+     *                                                     without regard to scope.
      */
-    public function satisfyingLeaf(ReaderContext $reader): ?AccessLeaf
+    public function satisfyingLeaf(ReaderContext $reader, ?\Closure $covers = null): ?AccessLeaf
     {
-        if (! $this->satisfiedBy($reader)) {
-            return null;
-        }
-
         /*
          * 🛑 Each leaf is tested with **its own** `binding_id`, not with null.
          *
@@ -182,27 +192,11 @@ final class Requirement
          * leaf, and the scope check would therefore be skipped. They would read
          * `/v2/` on a `/v1/` link.
          */
-        $satisfied = [];
-
-        $this->walk($this->tree, static function (AccessLeaf $leaf, ?string $bindingId) use ($reader, &$satisfied): void {
-            if ($reader->satisfies($leaf, $bindingId) && ! in_array($leaf, $satisfied, true)) {
-                $satisfied[] = $leaf;
-            }
-        });
-
-        /*
-         * 🛑 The ordering lives in {@see AccessLeaf::strongestFirst()} and the
-         * reason it does is beside it: a reader the lattice admits with no rule needs
-         * the same ordering, and a second copy of a security ordering is how one of them
-         * goes stale.
-         */
-        foreach (AccessLeaf::strongestFirst() as $leaf) {
-            if (in_array($leaf, $satisfied, true)) {
-                return $leaf;
-            }
-        }
-
-        return null;
+        return $this->credit(
+            $this->tree,
+            static fn (AccessLeaf $leaf, ?string $bindingId): bool => $reader->satisfies($leaf, $bindingId)
+                && ($covers === null || ! $leaf->carriesScope() || $covers($leaf)),
+        );
     }
 
     /** Whether the tree mentions a leaf kind at all. */
@@ -291,6 +285,52 @@ final class Requirement
             $this->tree,
             static fn (AccessLeaf $leaf): bool => ! $leaf->bearsIdentity(),
         );
+    }
+
+    /**
+     * The strongest leaf among the satisfied branches of a node, or null when
+     * the node is not satisfied.
+     *
+     * Satisfaction itself is {@see self::evaluate()}'s answer and nobody
+     * else's: this only chooses among the branches it said yes to.
+     *
+     * @param  array<string, mixed>  $node
+     * @param  callable(AccessLeaf, ?string): bool  $oracle
+     */
+    private function credit(array $node, callable $oracle): ?AccessLeaf
+    {
+        if (! $this->evaluate($node, $oracle)) {
+            return null;
+        }
+
+        if (isset($node['leaf'])) {
+            return AccessLeaf::tryFrom(is_string($node['leaf']) ? $node['leaf'] : '');
+        }
+
+        $credited = [];
+
+        foreach (['all', 'any'] as $operator) {
+            foreach (is_array($node[$operator] ?? null) ? $node[$operator] : [] as $child) {
+                if (is_array($child)) {
+                    /** @var array<string, mixed> $child */
+                    $credited[] = $this->credit($child, $oracle);
+                }
+            }
+        }
+
+        /*
+         * 🛑 The ordering lives in {@see AccessLeaf::strongestFirst()} and the
+         * reason it does is beside it: a reader the lattice admits with no rule needs
+         * the same ordering, and a second copy of a security ordering is how one of them
+         * goes stale.
+         */
+        foreach (AccessLeaf::strongestFirst() as $leaf) {
+            if (in_array($leaf, $credited, true)) {
+                return $leaf;
+            }
+        }
+
+        return null;
     }
 
     /**

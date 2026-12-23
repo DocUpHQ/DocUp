@@ -22,6 +22,7 @@ use App\Notifications\NotificationAudience;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
 use App\Readers\ReaderSessions;
+use App\Support\Invalidation;
 use App\Support\Uuid;
 use Illuminate\Contracts\Session\Session;
 use Illuminate\Support\Facades\DB;
@@ -192,6 +193,14 @@ final readonly class BreakGlass
                 ],
             );
 
+            /*
+             * 🛑 The window is asked for where a session is read, and a live
+             * grant means it is not read (RM-428). Without this an owner who
+             * was already reading the project would get no override until their
+             * grant ran out, which is most of the window.
+             */
+            Invalidation::bumpIdentity($project->id, 'break_glass.opened', $project->organisation_id, $actor->id);
+
             return $grant;
         });
 
@@ -260,6 +269,9 @@ final readonly class BreakGlass
                 subjectId: $grant->id,
                 payload: ['closed_early' => true],
             );
+
+            // §8.12.20: closed means closed on the next request, whatever the reader is holding.
+            Invalidation::bumpIdentity($grant->project_id, 'break_glass.closed', $grant->organisation_id, $actor->id);
         });
     }
 

@@ -82,6 +82,50 @@ final readonly class PublicReadability
     }
 
     /**
+     * Which of a version's files an anonymous reader may read, each decided at
+     * the address it is served from (RM-434).
+     *
+     * 🛑 The version root cannot answer for its pages. A path rule never
+     * matches `/`, so a version whose root is open can hold a directory only
+     * signed-in readers may see. A page is asked for by both of its addresses,
+     * `guide/` and `guide/index.html`, and both must be allowed.
+     *
+     * @param  list<string>  $files  relative to the version root, as stored: not percent-encoded
+     * @param  \Closure(string): ComponentCeiling  $componentCeiling  §8.7.7's ceiling at a path
+     * @return array<string, bool> by file
+     */
+    public function anonymousMayReadEach(Project $project, ProjectVersion $version, array $files, \Closure $componentCeiling): array
+    {
+        $addresses = [];
+
+        foreach ($files as $file) {
+            $address = implode('/', array_map(rawurlencode(...), explode('/', $file)));
+            $addresses[$file] = [$address];
+
+            if ($address === 'index.html' || str_ends_with($address, '/index.html')) {
+                $addresses[$file][] = substr($address, 0, -strlen('index.html'));
+            }
+        }
+
+        $answers = (new ReaderGate($this->policies))->anonymousMayReadEach(
+            projectId: (string) $project->id,
+            projectVisibility: $project->visibility->value,
+            versionVisibility: $version->visibility->value,
+            mountExposure: 'inherit',
+            versionSlug: $version->slug,
+            authzEpoch: (int) $project->authz_epoch,
+            paths: array_merge(...array_values($addresses)),
+            componentCeiling: $componentCeiling,
+            language: $version->language,
+        );
+
+        return array_map(
+            static fn (array $asked): bool => array_all($asked, static fn (string $address): bool => $answers[$address] ?? false),
+            $addresses,
+        );
+    }
+
+    /**
      * The whole decision, for a caller that wants to report the reason.
      *
      * Returned rather than reduced to a boolean because "skipped: this version

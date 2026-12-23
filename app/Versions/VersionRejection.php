@@ -35,6 +35,13 @@ enum VersionRejection: string
     case SlugTaken = 'slug_taken';
 
     /**
+     * 🛑 §12.3 (RM-432): an access rule names versions by slug, so taking a
+     * slug a rule already names is taking its access. That is for somebody who
+     * may change who can read, which is a separate permission.
+     */
+    case SlugNamedByRule = 'slug_named_by_rule';
+
+    /**
      * 🛑 §8.6.12: two versions of one project in one language cannot be
      * translations of each other — that is what a *version* is. Allowing
      * it would make the language switcher ambiguous.

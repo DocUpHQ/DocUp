@@ -74,8 +74,10 @@ final readonly class Grant
      *                              in `$combinedEpoch` — so the grant is
      *                              refused on the next request rather than
      *                              honoured for its remaining TTL.
-     * @param  AccessLeaf|null  $satisfiedBy  the leaf kind that admitted the
-     *                                        reader, for §12.3's scope conjunct
+     * @param  AccessLeaf|null  $satisfiedBy  the leaf kind the reader holds:
+     *                                        `binding` for a signed-in one,
+     *                                        whatever leaf admitted them to the
+     *                                        page the grant came with (RM-429)
      * @param  string|null  $pathPrefix  the narrowest prefix the satisfying
      *                                   rule admitted, when it was path-scoped
      * @param  list<string>  $satisfiedBindings  binding ids this reader

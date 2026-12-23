@@ -19,15 +19,15 @@ use App\Auth\AccessLevel;
  * | Axis | Values | What it is |
  * |---|---|---|
  * | project visibility | the four levels | conjunct 1, §8.2.10 |
- * | reader policy | {@see self::POLICIES}, eight | conjunct 2, §8.12.6 |
+ * | reader policy | {@see self::POLICIES}, eleven | conjunct 2, §8.12.6 |
  * | mount exposure | `inherit` and the four levels | conjunct 4, §8.10.1 |
  * | component ceiling | none and the four levels | conjunct 5, §8.7.7 |
  * | version visibility | the four levels | conjunct 3, §8.6.2 |
  * | listed | active, hidden | §8.6.2: must change nothing |
- * | reader | {@see self::READERS}, twelve, each with its share or bearer scope | conjunct 6 |
+ * | reader | {@see self::READERS}, thirteen, each with its share or bearer scope | conjunct 6 |
  * | surface | §8.12.21's four | must change nothing while the index is current |
  *
- * 4 × 8 × 5 × 5 × 4 × 2 × 12 × 4 = **307,200** cases. That is the full product,
+ * 4 × 11 × 5 × 5 × 4 × 2 × 13 × 4 = **457,600** cases. That is the full product,
  * not a pairwise or covering sample, so "exhaustive" means every combination
  * of every value and not merely every pair. A fifth level or surface changes
  * the count and the test pins the count, so whoever adds one has to state the
@@ -161,7 +161,8 @@ final class DecisionTable
      * exists and whether it is empty (§8.12.19), the position of the rule that
      * decides this table's request (null when none does), that rule's effect,
      * the leaves any one of which satisfies it, whether it names the resource
-     * by version or path (which lets an allow establish §12.3's `restricted`),
+     * by version or path (which lets an allow an identity satisfied establish
+     * §12.3's `restricted`),
      * whether it permits public caching (§9.3.2), and the shadow rule that
      * would have matched.
      *
@@ -171,7 +172,13 @@ final class DecisionTable
      * `identity` puts a shadow deny in front, which must be recorded and never
      * enforced.
      *
-     * @var array<string, array{means: string, row: bool, empty: bool, decides: int|null, allow: bool, leaves: list<AccessLeaf>, names: bool, cacheable: bool, shadow: int|null}>
+     * `public-named` and `network-named` name the version and are met by
+     * somebody who proved nothing, so they must open no more than the wildcard
+     * form does (RM-427). `nested` is met by either of two branches, given in
+     * `branches`, so a leaf held in the branch that failed must not be credited
+     * (RM-431). Where `branches` is absent, each leaf is a branch of its own.
+     *
+     * @var array<string, array{means: string, row: bool, empty: bool, decides: int|null, allow: bool, leaves: list<AccessLeaf>, names: bool, cacheable: bool, shadow: int|null, branches?: list<list<AccessLeaf>>}>
      */
     public const array POLICIES = [
         'none' => [
@@ -216,6 +223,23 @@ final class DecisionTable
             'row' => true, 'empty' => false, 'decides' => 1, 'allow' => true,
             'leaves' => [AccessLeaf::Gate], 'names' => false, 'cacheable' => false, 'shadow' => null,
         ],
+        'public-named' => [
+            'means' => 'a `{public}` rule naming the version',
+            'row' => true, 'empty' => false, 'decides' => 1, 'allow' => true,
+            'leaves' => [AccessLeaf::Public], 'names' => true, 'cacheable' => true, 'shadow' => null,
+        ],
+        'network-named' => [
+            'means' => 'a network-only `{gate}` rule naming the version',
+            'row' => true, 'empty' => false, 'decides' => 1, 'allow' => true,
+            'leaves' => [AccessLeaf::Gate], 'names' => true, 'cacheable' => false, 'shadow' => null,
+        ],
+        'nested' => [
+            'means' => 'signed in on the network, or a share link',
+            'row' => true, 'empty' => false, 'decides' => 1, 'allow' => true,
+            'leaves' => [AccessLeaf::Binding, AccessLeaf::Gate, AccessLeaf::Share], 'names' => false,
+            'cacheable' => false, 'shadow' => null,
+            'branches' => [[AccessLeaf::Binding, AccessLeaf::Gate], [AccessLeaf::Share]],
+        ],
     ];
 
     /**
@@ -257,6 +281,11 @@ final class DecisionTable
         'member' => [
             'means' => 'signed in, with a role here',
             'level' => AccessLevel::Members, 'leaves' => [AccessLeaf::Public, AccessLeaf::Binding], 'unscoped' => AccessLevel::Members,
+            'covers' => [], 'presented' => true, 'rejected' => false, 'break_glass' => false,
+        ],
+        'on-site' => [
+            'means' => 'signed in, with no role here, from an allowlisted address',
+            'level' => AccessLevel::Authenticated, 'leaves' => [AccessLeaf::Public, AccessLeaf::Binding, AccessLeaf::Gate], 'unscoped' => AccessLevel::Authenticated,
             'covers' => [], 'presented' => true, 'rejected' => false, 'break_glass' => false,
         ],
         'share-in-scope' => [
@@ -305,7 +334,7 @@ final class DecisionTable
      * Built once per axis value, and memoised rather than rebuilt: each is
      * immutable and a function of its key alone, so the memo changes how often
      * a policy's requirement trees are parsed and never what a case decides.
-     * Parsing them for each of 307,200 requests would be most of the table's
+     * Parsing them for each of 457,600 requests would be most of the table's
      * running time.
      *
      * @var array<string, ReaderPolicy>
@@ -351,7 +380,7 @@ final class DecisionTable
     /**
      * Every case, numbered from 1 in a stable order.
      *
-     * A generator rather than a list, because 307,200 rows held at once would
+     * A generator rather than a list, because 457,600 rows held at once would
      * cost far more memory than any test needs.
      *
      * The expectation is computed once per combination of the six axes that
@@ -512,7 +541,7 @@ final class DecisionTable
      *
      * 🛑 Rendered from the same axes and the same expectations the test
      * drives, so the published table is the tested one. The axes are listed
-     * in full and the rows are {@see self::phase21()}'s, because 307,200 rows
+     * in full and the rows are {@see self::phase21()}'s, because 457,600 rows
      * would be a table nobody reads.
      */
     public static function toMarkdown(): string
@@ -590,14 +619,38 @@ final class DecisionTable
         // §8.12.8: on an ordered scale the intersection of demands is the strongest of them.
         $required = self::strongest([$projectLevel, $versionLevel, $mountLevel, $componentLevel ?? AccessLevel::Public]);
 
-        // §8.12.6: the first match decides. The leaf credited is the strongest
-        // the reader holds among those the rule accepts.
-        $ruleLeaf = $rules['decides'] !== null && $rules['allow']
-            ? self::strongestHeld($rules['leaves'], $holds['leaves'])
-            : null;
+        /*
+         * §8.12.6: the first match decides. A branch is met when the reader
+         * holds every leaf in it, and conjunct 6 lets a share link or a bearer
+         * token count only where its own scope covers the page. The leaf
+         * credited is the strongest in the branches that are met. Where the
+         * scope alone stands in the way, the leaf is the one that would have
+         * been credited, and the refusal is the scope's.
+         */
+        $met = [];
+        $metButForScope = [];
 
-        // §12.3's `restricted`: only a satisfied allow rule naming the resource establishes it.
-        $established = $ruleLeaf !== null && $rules['names'] ? AccessLevel::Restricted : $holds['level'];
+        foreach ($rules['allow'] ? $rules['branches'] ?? array_map(static fn (AccessLeaf $leaf): array => [$leaf], $rules['leaves']) : [] as $branch) {
+            $held = array_filter($branch, static fn (AccessLeaf $leaf): bool => $leaf === AccessLeaf::Public || in_array($leaf, $holds['leaves'], true));
+
+            if (count($held) !== count($branch)) {
+                continue;
+            }
+
+            $metButForScope = [...$metButForScope, ...$branch];
+
+            if (array_filter($branch, static fn (AccessLeaf $leaf): bool => $leaf->carriesScope() && ! ($holds['covers'][$leaf->value] ?? false)) === []) {
+                $met = [...$met, ...$branch];
+            }
+        }
+
+        $scopeRefuses = $met === [] && $metButForScope !== [];
+        $ruleLeaf = self::strongestHeld($scopeRefuses ? $metButForScope : $met, $holds['leaves']);
+
+        // §12.3's `restricted`: only an allow rule naming the resource, met by a reader who proved an identity, establishes it.
+        $established = $rules['names'] && in_array($ruleLeaf, [AccessLeaf::Binding, AccessLeaf::Share, AccessLeaf::Bearer], true)
+            ? AccessLevel::Restricted
+            : $holds['level'];
 
         /*
          * §8.12.20: the override admits after the rule match, so the decision
@@ -667,12 +720,11 @@ final class DecisionTable
          */
         $satisfiedBy = $rules['row'] ? $ruleLeaf : self::strongestHeld(AccessLeaf::strongestFirst(), $holds['leaves']);
 
-        if ($ruleLeaf !== null && $ruleLeaf->carriesScope()) {
-            if (! ($holds['covers'][$ruleLeaf->value] ?? false)) {
-                $refusals[] = AccessReason::ScopeMismatch;
-            }
+        if ($scopeRefuses) {
+            $refusals[] = AccessReason::ScopeMismatch;
         } elseif (($ruleLeaf !== null || ! $rules['row'])
-            && ! ($ruleLeaf !== null && $rules['names'])
+            && ! ($ruleLeaf !== null && $ruleLeaf->carriesScope())
+            && ! ($rules['names'] && $established === AccessLevel::Restricted)
             && ! $required->permittedBy($holds['unscoped'])) {
             /*
              * 🛑 And wherever nothing scoped was credited — no policy row, or a
@@ -897,6 +949,18 @@ final class DecisionTable
             'network' => ReaderPolicy::of([
                 self::rule(1, 'the office network', true, ['leaf' => AccessLeaf::Gate->value], $listedOverride, networkOnly: true),
             ], allowNetworkOnlyAccess: true),
+            'public-named' => ReaderPolicy::of([
+                self::rule(1, 'everybody, on this version', true, $everybody, $listedOverride, versionSlugs: [self::VERSION], publicCacheMode: true),
+            ]),
+            'network-named' => ReaderPolicy::of([
+                self::rule(1, 'the office network, on this version', true, ['leaf' => AccessLeaf::Gate->value], $listedOverride, versionSlugs: [self::VERSION], networkOnly: true),
+            ], allowNetworkOnlyAccess: true),
+            'nested' => ReaderPolicy::of([
+                self::rule(1, 'signed in at the office, or a link', true, ['any' => [
+                    ['all' => [['leaf' => AccessLeaf::Binding->value], ['leaf' => AccessLeaf::Gate->value]]],
+                    ['leaf' => AccessLeaf::Share->value],
+                ]], $listedOverride),
+            ]),
             default => throw new \InvalidArgumentException('no policy '.$policy),
         };
     }

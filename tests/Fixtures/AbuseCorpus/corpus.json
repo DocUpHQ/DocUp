@@ -4557,6 +4557,54 @@
       "input": "anonymous GETs of /.well-known/tdmrep.json on an unknown host and on a members-only project's host whose project refuses AI training",
       "expect": "404",
       "note": "RM-401. The file lists the mounts that reserve their rights and did not ask whether anything on them is public, so a private project that refused training answered 200 where an unknown host answers 404. Expected: identical responses, status, every header and body."
+    },
+    {
+      "id": "cache_deception-007",
+      "category": "cache_deception",
+      "defends": "9.3.2",
+      "input": "a signed-in reader with no grant GETs a public page of a public project, whole and conditionally, as HTML and as Markdown",
+      "expect": "no cookie",
+      "note": "RM-436, CWE-524. The response was publicly cacheable and carried the reader's grant. RFC 9111 section 7.3 lets a shared cache store a response with its Set-Cookie, so the next visitor could be handed the grant and read the project's private versions with it."
+    },
+    {
+      "id": "authz-036",
+      "category": "authz",
+      "defends": "8.2.10",
+      "input": "an allow rule met by {public} or by {gate} that names a version or a path, against a project, version, mount or component at members or restricted",
+      "expect": "project_visibility",
+      "note": "RM-427, CWE-863. A rule naming the resource established the restricted level whoever met it, so an anonymous visitor passed all four levels and the project kill switch did not stop them. Only a leaf that proves an identity may establish it."
+    },
+    {
+      "id": "authz-037",
+      "category": "authz",
+      "defends": "12.3",
+      "input": "any: [all: [binding, gate], share], asked by a signed-in reader off the network holding a share link to /guide, for /secret.html",
+      "expect": "scope_mismatch",
+      "note": "RM-431, CWE-863. The binding was credited from the branch that failed. It carries no scope, so the link's scope was never checked, and two credentials opened together what neither opens alone."
+    },
+    {
+      "id": "authz-038",
+      "category": "authz",
+      "defends": "12.3",
+      "input": "a public project with \"partners needs a sign-in\" and \"everything else is open\"; rename partners to partners-2026 and read it anonymously",
+      "expect": "requirement_unsatisfied",
+      "note": "RM-432, CWE-863. A rule matches a stored slug, so the rename left it matching nothing and the open rule decided. The person renaming needs project.update only, which does not allow changing who can read."
+    },
+    {
+      "id": "composition-019",
+      "category": "composition",
+      "defends": "8.7.7",
+      "input": "a component published at public, tightened to members, on a project that is then made public; anonymous GET of its page, before and after a rollback",
+      "expect": "401",
+      "note": "RM-447, CWE-863. The published manifest is immutable and still said public, so opening the project opened a component its owner had closed. The stricter of the published and the current ceiling applies."
+    },
+    {
+      "id": "portability-010",
+      "category": "portability",
+      "defends": "8.21.4",
+      "input": "docup:export --static of a public project whose /internal needs a sign-in",
+      "expect": "not written",
+      "note": "RM-434, CWE-200. The export asked whether an anonymous reader may read the version root, and a path rule never matches the root. The protected pages were written into a folder with no access control, and the manifest did not say so."
     }
   ]
 }

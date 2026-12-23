@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Portability;
 
+use App\Access\ReaderPolicies;
 use App\Artifacts\ArtifactStore;
 use App\Artifacts\FileManifest;
 use App\Auth\AccessLevel;
@@ -43,6 +44,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Console\Output\BufferedOutput;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -606,6 +608,83 @@ final class ExportBundleTest extends TestCase
 
         $this->assertSame(['handbook/en/internal'], $manifest['skipped_non_public']);
         $this->assertFalse($manifest['includes_private']);
+    }
+
+    /**
+     * 🛑 §8.21.4, §8.12.9 (RM-434), abuse corpus `portability-010`: a page an access
+     * rule protects is not written into a folder that protects nothing.
+     *
+     * The version's root is open, and one directory needs a sign-in. The
+     * export asked about the root only.
+     */
+    public function test_a_page_a_path_rule_protects_is_left_out_and_named(): void
+    {
+        $this->publishedVersion('stable', ['html/index.html', 'html/guide/index.html', 'html/internal/index.html', 'html/internal/plan b.html']);
+
+        $policies = app(ReaderPolicies::class);
+        $policies->createFor($this->project);
+        $policies->addRule($this->project, label: 'staff only', allow: true, requirement: ['leaf' => 'binding'], pathPatterns: ['/internal']);
+        $policies->addRule($this->project, label: 'everybody', allow: true, requirement: ['leaf' => 'public']);
+        $this->project->refresh();
+
+        $manifest = app(StaticExporter::class)->export([$this->project], $this->scratch);
+
+        $this->assertFileExists($this->scratch.'/handbook/en/stable/guide/index.html');
+        $this->assertSame(AbuseCorpus::expect('portability-010'), is_dir($this->scratch.'/handbook/en/stable/internal') ? 'written' : 'not written');
+        $this->assertSame(
+            ['handbook/en/stable/internal/index.html', 'handbook/en/stable/internal/plan b.html'],
+            $manifest['skipped_protected_paths'],
+        );
+        $this->assertSame([], $manifest['skipped_non_public']);
+        $this->assertFalse($manifest['trees'][0]['public']);
+
+        $this->removeTree($this->scratch);
+        mkdir($this->scratch, 0o755, true);
+
+        $everything = app(StaticExporter::class)->export([$this->project], $this->scratch, includePrivate: true);
+        $this->assertFileExists($this->scratch.'/handbook/en/stable/internal/plan b.html');
+        $this->assertSame([], $everything['skipped_protected_paths']);
+    }
+
+    /**
+     * 🛑 §8.21.4 (RM-473): every component's pages leave, not only the
+     * primary's, each under its own address.
+     *
+     * The primary has a page under `api/` as well. It is not served while a
+     * component is mounted there, so it is not exported over the one that is.
+     */
+    public function test_every_mounted_component_is_exported_at_its_own_address(): void
+    {
+        $handbook = $this->publishedVersion('stable', ['html/index.html', 'html/api/old.html', 'pdf/handbook.pdf']);
+        $reference = $this->publishedVersion('reference', ['html/index.html', 'html/users/index.html', 'pdf/reference.pdf']);
+        $closed = $this->publishedVersion('closed', ['html/index.html']);
+
+        $build = static fn (ProjectVersion $version): string => (string) json_decode(
+            (string) DB::table('project_version_manifests')->where('id', $version->published_manifest_id)->value('mounts_json'),
+            true,
+        )['mounts'][0]['build_id'];
+
+        DB::table('project_version_manifests')->where('id', $handbook->published_manifest_id)->update(['mounts_json' => json_encode(['mounts' => [
+            ['mount_path' => '', 'build_id' => $build($handbook), 'is_primary' => true, 'min_access' => 'public'],
+            ['mount_path' => 'api', 'build_id' => $build($reference), 'is_primary' => false, 'min_access' => 'public'],
+            ['mount_path' => 'staff', 'build_id' => $build($closed), 'is_primary' => false, 'min_access' => 'members'],
+        ]])]);
+        Cache::flush();
+
+        $manifest = app(StaticExporter::class)->export([$this->project], $this->scratch);
+        $root = $this->scratch.'/handbook/en/stable/';
+
+        $this->assertStringContainsString('html/users/index.html', (string) file_get_contents($root.'api/users/index.html'));
+        $this->assertFileExists($root.'api/index.html');
+        $this->assertFileExists($root.'pdf/handbook.pdf');
+        $this->assertFileDoesNotExist($root.'pdf/reference.pdf', '§8.7.19: the offline formats are the primary component\'s');
+        $this->assertFileDoesNotExist($root.'api/old.html', 'a page the mount hides is not one DocUp serves');
+        $this->assertFileDoesNotExist($root.'staff/index.html', '🛑 §8.7.7: each component has its own level');
+        $this->assertSame(['handbook/en/stable/staff/index.html'], $manifest['skipped_protected_paths']);
+
+        /* The portable bundle carries the same files. */
+        $this->assertContains('api/users/index.html', app(BundleExporter::class)->pathsOf($handbook));
+        $this->assertContains('staff/index.html', app(BundleExporter::class)->pathsOf($handbook));
     }
 
     public function test_a_non_public_version_is_exported_only_when_asked_for_in_so_many_words(): void

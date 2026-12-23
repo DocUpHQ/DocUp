@@ -26,7 +26,9 @@ the strongest:
 
 A reader reaches a `restricted` version only through an allow rule that
 **names that version or path**. A rule that matches every version does not let
-anybody into a `restricted` one, however strong their sign-in. Use
+anybody into a `restricted` one, however strong their sign-in. Neither does a rule that
+asks for no sign-in: `public` and an IP allowlist say nothing about who the
+reader is, so a rule built only from those opens nothing above `public`. Use
 `restricted` for the one area that must be granted by name. Use `members` for
 "our people only".
 
@@ -46,8 +48,15 @@ setting can only tighten what a reader gets. A domain's exposure can narrow
 access and never widen it: DocUp refuses a change that would widen it when you
 save it.
 
-A new version starts at `restricted`, whatever the project's visibility, so
-nothing is public before someone has checked it.
+A version you create starts at `restricted`, whatever the project's visibility,
+so nothing is public before someone has checked it. A version DocUp finds in a
+repository, such as a new branch, starts at the project's own level.
+
+🛑 **On a project that was ever private, a new branch starts at `restricted`**,
+even after you make the project public. The same holds once the project has had
+a private version, or a rule that keeps anybody out. Open each new version when
+you have checked it: on the **Versions** page, select **⋯**, then **Change who
+can read it**.
 
 ### Pages that stay locked
 
@@ -71,6 +80,11 @@ DocUp tells you when that happens:
 project that shows it, until someone publishes that version again. That is
 deliberate: pages nobody outside could read must not appear because of a
 change made somewhere else.
+
+Tightening a component works at once, everywhere. Its pages are held to its
+level now or its level when they were published, whichever is stricter, so
+opening a project, or rolling back to an older publish, never brings back a
+page the component's owner has since closed.
 
 ## How DocUp decides
 
@@ -153,6 +167,19 @@ you can rely on, and it is the opposite of how a list of allows reads.
   with `composition.path_rules_need_reconfirmation`, naming the rules, until
   the request names each of them in `confirm_path_rules`. The audit log
   records which rules each change confirmed.
+
+### When you rename a version
+
+Rules, share links and reader tokens name versions by slug, and they follow the
+version when its slug changes. A version that needed a sign-in as `partners`
+still needs one as `partners-2026`, and a link to `v2` still opens the same
+version. The audit log records each rule that changed, as
+`reader_policy_rule.version_renamed`.
+
+A rename is refused with `version.slug_named_by_rule` when it would change who
+can read something: when a rule already names the new slug, or when a rule for
+this version would start to cover another language's version. Choose another
+slug. Somebody who can change the project's visibility can make that rename.
 
 ### What a path rule hides, and what it cannot
 
@@ -585,17 +612,17 @@ turn out instead.
 
 <!-- BEGIN GENERATED: decision-table -->
 
-The suite drives **307,200** cases through the decision function: every combination of these eight axes.
+The suite drives **457,600** cases through the decision function: every combination of these eight axes.
 
 | Axis | Values |
 |---|---|
 | project visibility | `public`, `authenticated`, `members`, `restricted` |
-| reader policy | no policy row; a policy row with no rules; no rule matches; the first match denies; the first match allows `{public}`; the first match allows any identity; an identity rule naming the version; a network-only rule allowing `{gate}` |
+| reader policy | no policy row; a policy row with no rules; no rule matches; the first match denies; the first match allows `{public}`; the first match allows any identity; an identity rule naming the version; a network-only rule allowing `{gate}`; a `{public}` rule naming the version; a network-only `{gate}` rule naming the version; signed in on the network, or a share link |
 | mount exposure | `inherit`, `public`, `authenticated`, `members`, `restricted` |
 | component ceiling | `none`, `public`, `authenticated`, `members`, `restricted` |
 | version visibility | `public`, `authenticated`, `members`, `restricted` |
 | listed | active, hidden |
-| reader | no credential; an IP allowlist match and nothing else; signed in, with no role here; signed in, with a role here; a share link whose scope covers the page; a share link whose scope does not cover the page; a reader token whose scope covers the page; a reader token whose scope does not cover the page; a member holding a share link that does not cover the page; a share link that does not cover the page and a reader token that does; an expired or revoked credential; a signed-in operator with an open break-glass window |
+| reader | no credential; an IP allowlist match and nothing else; signed in, with no role here; signed in, with a role here; signed in, with no role here, from an allowlisted address; a share link whose scope covers the page; a share link whose scope does not cover the page; a reader token whose scope covers the page; a reader token whose scope does not cover the page; a member holding a share link that does not cover the page; a share link that does not cover the page and a reader token that does; an expired or revoked credential; a signed-in operator with an open break-glass window |
 | surface | `proxy`, `download`, `search`, `addons` |
 
 The 48 cases below are a public project with no reader policy, no mount override and no component. "private" means the version is at `members`.
@@ -614,42 +641,42 @@ The 48 cases below are a public project with no reader policy, no mount override
 | 14 | public | active | member | `download` | **allow** | `200` | yes | — | `allowed` |
 | 15 | public | active | member | `search` | **allow** | `200` | yes | — | `allowed` |
 | 16 | public | active | member | `addons` | **allow** | `200` | yes | — | `allowed` |
-| 49 | public | hidden | anonymous | `proxy` | **allow** | `200` | yes | — | `allowed` |
-| 50 | public | hidden | anonymous | `download` | **allow** | `200` | yes | — | `allowed` |
-| 51 | public | hidden | anonymous | `search` | **allow** | `200` | yes | — | `allowed` |
-| 52 | public | hidden | anonymous | `addons` | **allow** | `200` | yes | — | `allowed` |
-| 57 | public | hidden | non-member | `proxy` | **allow** | `200` | yes | — | `allowed` |
-| 58 | public | hidden | non-member | `download` | **allow** | `200` | yes | — | `allowed` |
-| 59 | public | hidden | non-member | `search` | **allow** | `200` | yes | — | `allowed` |
-| 60 | public | hidden | non-member | `addons` | **allow** | `200` | yes | — | `allowed` |
-| 61 | public | hidden | member | `proxy` | **allow** | `200` | yes | — | `allowed` |
-| 62 | public | hidden | member | `download` | **allow** | `200` | yes | — | `allowed` |
-| 63 | public | hidden | member | `search` | **allow** | `200` | yes | — | `allowed` |
-| 64 | public | hidden | member | `addons` | **allow** | `200` | yes | — | `allowed` |
-| 193 | private | active | anonymous | `proxy` | **deny** | `404` | no | — | `version_visibility` |
-| 194 | private | active | anonymous | `download` | **deny** | `404` | no | — | `version_visibility` |
-| 195 | private | active | anonymous | `search` | **deny** | `404` | no | — | `version_visibility` |
-| 196 | private | active | anonymous | `addons` | **deny** | `404` | no | — | `version_visibility` |
-| 201 | private | active | non-member | `proxy` | **deny** | `404` | no | — | `version_visibility` |
-| 202 | private | active | non-member | `download` | **deny** | `404` | no | — | `version_visibility` |
-| 203 | private | active | non-member | `search` | **deny** | `404` | no | — | `version_visibility` |
-| 204 | private | active | non-member | `addons` | **deny** | `404` | no | — | `version_visibility` |
-| 205 | private | active | member | `proxy` | **allow** | `200` | no | — | `allowed` |
-| 206 | private | active | member | `download` | **allow** | `200` | no | — | `allowed` |
-| 207 | private | active | member | `search` | **allow** | `200` | no | — | `allowed` |
-| 208 | private | active | member | `addons` | **allow** | `200` | no | — | `allowed` |
-| 241 | private | hidden | anonymous | `proxy` | **deny** | `404` | no | — | `version_visibility` |
-| 242 | private | hidden | anonymous | `download` | **deny** | `404` | no | — | `version_visibility` |
-| 243 | private | hidden | anonymous | `search` | **deny** | `404` | no | — | `version_visibility` |
-| 244 | private | hidden | anonymous | `addons` | **deny** | `404` | no | — | `version_visibility` |
-| 249 | private | hidden | non-member | `proxy` | **deny** | `404` | no | — | `version_visibility` |
-| 250 | private | hidden | non-member | `download` | **deny** | `404` | no | — | `version_visibility` |
-| 251 | private | hidden | non-member | `search` | **deny** | `404` | no | — | `version_visibility` |
-| 252 | private | hidden | non-member | `addons` | **deny** | `404` | no | — | `version_visibility` |
-| 253 | private | hidden | member | `proxy` | **allow** | `200` | no | — | `allowed` |
-| 254 | private | hidden | member | `download` | **allow** | `200` | no | — | `allowed` |
-| 255 | private | hidden | member | `search` | **allow** | `200` | no | — | `allowed` |
-| 256 | private | hidden | member | `addons` | **allow** | `200` | no | — | `allowed` |
+| 53 | public | hidden | anonymous | `proxy` | **allow** | `200` | yes | — | `allowed` |
+| 54 | public | hidden | anonymous | `download` | **allow** | `200` | yes | — | `allowed` |
+| 55 | public | hidden | anonymous | `search` | **allow** | `200` | yes | — | `allowed` |
+| 56 | public | hidden | anonymous | `addons` | **allow** | `200` | yes | — | `allowed` |
+| 61 | public | hidden | non-member | `proxy` | **allow** | `200` | yes | — | `allowed` |
+| 62 | public | hidden | non-member | `download` | **allow** | `200` | yes | — | `allowed` |
+| 63 | public | hidden | non-member | `search` | **allow** | `200` | yes | — | `allowed` |
+| 64 | public | hidden | non-member | `addons` | **allow** | `200` | yes | — | `allowed` |
+| 65 | public | hidden | member | `proxy` | **allow** | `200` | yes | — | `allowed` |
+| 66 | public | hidden | member | `download` | **allow** | `200` | yes | — | `allowed` |
+| 67 | public | hidden | member | `search` | **allow** | `200` | yes | — | `allowed` |
+| 68 | public | hidden | member | `addons` | **allow** | `200` | yes | — | `allowed` |
+| 209 | private | active | anonymous | `proxy` | **deny** | `404` | no | — | `version_visibility` |
+| 210 | private | active | anonymous | `download` | **deny** | `404` | no | — | `version_visibility` |
+| 211 | private | active | anonymous | `search` | **deny** | `404` | no | — | `version_visibility` |
+| 212 | private | active | anonymous | `addons` | **deny** | `404` | no | — | `version_visibility` |
+| 217 | private | active | non-member | `proxy` | **deny** | `404` | no | — | `version_visibility` |
+| 218 | private | active | non-member | `download` | **deny** | `404` | no | — | `version_visibility` |
+| 219 | private | active | non-member | `search` | **deny** | `404` | no | — | `version_visibility` |
+| 220 | private | active | non-member | `addons` | **deny** | `404` | no | — | `version_visibility` |
+| 221 | private | active | member | `proxy` | **allow** | `200` | no | — | `allowed` |
+| 222 | private | active | member | `download` | **allow** | `200` | no | — | `allowed` |
+| 223 | private | active | member | `search` | **allow** | `200` | no | — | `allowed` |
+| 224 | private | active | member | `addons` | **allow** | `200` | no | — | `allowed` |
+| 261 | private | hidden | anonymous | `proxy` | **deny** | `404` | no | — | `version_visibility` |
+| 262 | private | hidden | anonymous | `download` | **deny** | `404` | no | — | `version_visibility` |
+| 263 | private | hidden | anonymous | `search` | **deny** | `404` | no | — | `version_visibility` |
+| 264 | private | hidden | anonymous | `addons` | **deny** | `404` | no | — | `version_visibility` |
+| 269 | private | hidden | non-member | `proxy` | **deny** | `404` | no | — | `version_visibility` |
+| 270 | private | hidden | non-member | `download` | **deny** | `404` | no | — | `version_visibility` |
+| 271 | private | hidden | non-member | `search` | **deny** | `404` | no | — | `version_visibility` |
+| 272 | private | hidden | non-member | `addons` | **deny** | `404` | no | — | `version_visibility` |
+| 273 | private | hidden | member | `proxy` | **allow** | `200` | no | — | `allowed` |
+| 274 | private | hidden | member | `download` | **allow** | `200` | no | — | `allowed` |
+| 275 | private | hidden | member | `search` | **allow** | `200` | no | — | `allowed` |
+| 276 | private | hidden | member | `addons` | **allow** | `200` | no | — | `allowed` |
 
 <!-- END GENERATED: decision-table -->
 

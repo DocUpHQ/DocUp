@@ -22,7 +22,7 @@ use PHPUnit\Framework\TestCase;
  * criterion inside it.
  *
  * The table is {@see DecisionTable}: every combination of the inputs §12.3's
- * conjunction reads, 307,200 cases, each with an expectation stated from the
+ * conjunction reads, 457,600 cases, each with an expectation stated from the
  * specification rather than read back from the kernel. The operator guide
  * renders the same class, so this test and the documentation cannot disagree.
  * The alternative has a known cost: §8.7.13's mode matrix was prose that had
@@ -90,11 +90,11 @@ final class DecisionTableTest extends TestCase
      * 🛑 The full product of the axes: every value of every type the kernel
      * reads, and every combination of them exactly once.
      *
-     * Pinned at 307,200, so a fifth level or surface cannot leave the table
+     * Pinned at 457,600, so a fifth level or surface cannot leave the table
      * partial: the number moves, this fails, and whoever added the value has
      * to state the new expectations. The numbering is checked as a mixed-radix
      * count over the axes, which proves that each combination appears once and
-     * that none is missing, without holding 307,200 keys in memory.
+     * that none is missing, without holding 457,600 keys in memory.
      */
     public function test_the_table_is_the_full_product_of_its_axes(): void
     {
@@ -130,8 +130,8 @@ final class DecisionTableTest extends TestCase
             $this->assertArrayHasKey($leaf->value, $accepted, 'no policy in the table accepts '.$leaf->value);
         }
 
-        $this->assertSame(4 * 8 * 5 * 5 * 4 * 2 * 12 * 4, DecisionTable::count());
-        $this->assertSame(307_200, DecisionTable::count());
+        $this->assertSame(4 * 11 * 5 * 5 * 4 * 2 * 13 * 4, DecisionTable::count());
+        $this->assertSame(457_600, DecisionTable::count());
 
         $positions = [];
         $radix = [];

@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Access;
 
+use App\Access\AccessDecision;
 use App\Access\AccessLeaf;
 use App\Access\AccessReason;
 use App\Access\AccessRequest;
@@ -60,6 +61,118 @@ final class EffectiveAccessTest extends TestCase
             AccessLevel::Members,
             $decision->required,
             'the strongest demand is reported even when an earlier conjunct refused',
+        );
+    }
+
+    /**
+     * 🛑 §8.2.10 and §12.3 (RM-427), abuse corpus `authz-036`: a rule met by
+     * somebody who proved nothing confers no level, however precisely it names
+     * the page.
+     *
+     * `{public}` on one version made that version outrank the project's own
+     * setting, so the kill switch did not stop an anonymous visitor. All four
+     * columns are asked, because all four were passed.
+     */
+    public function test_a_rule_anybody_meets_opens_nothing_the_levels_refuse(): void
+    {
+        $network = new ReaderContext(satisfiedLeaves: [AccessLeaf::Public, AccessLeaf::Gate]);
+
+        $rules = [
+            'public, by version' => [$this->publicRule(versionSlugs: ['v2']), ReaderContext::anonymous(), false],
+            'public, by path' => [$this->rule(['leaf' => 'public'], pathPrefixes: ['/guide']), ReaderContext::anonymous(), false],
+            'network, by version' => [$this->rule(['leaf' => 'gate'], versionSlugs: ['v2'], networkOnly: true), $network, true],
+        ];
+
+        /** @var array<string, array{projectVisibility?: AccessLevel, versionVisibility?: AccessLevel, mountExposure?: string, componentMinAccess?: AccessLevel}> $columns */
+        $columns = [
+            AbuseCorpus::expect('authz-036') => ['projectVisibility' => AccessLevel::Members],
+            'version_visibility' => ['versionVisibility' => AccessLevel::Restricted],
+            'mount_exposure' => ['mountExposure' => 'members'],
+            'component_min_access' => ['componentMinAccess' => AccessLevel::Members],
+        ];
+
+        foreach ($rules as $what => [$rule, $reader, $networkOnly]) {
+            $policy = ReaderPolicy::of([$rule], allowNetworkOnlyAccess: $networkOnly);
+
+            $this->assertTrue(EffectiveAccess::decide($this->request(policy: $policy, reader: $reader))->allowed, $what.' opens a public page');
+
+            foreach ($columns as $reason => $column) {
+                $decision = EffectiveAccess::decide($this->request(...$column, policy: $policy, reader: $reader));
+
+                $this->assertFalse($decision->allowed, "🛑 {$what}, against {$reason}");
+                $this->assertSame($reason, $decision->reason->value, $what);
+            }
+        }
+    }
+
+    /**
+     * 🛑 §12.3, §8.12.6 (RM-431), abuse corpus `authz-037`: only a branch the
+     * reader met is credited, and a link or a token counts only where it
+     * reaches.
+     *
+     * "Signed in at the office, or a link": the reader is signed in, at home,
+     * with a link to one directory. Neither credential opens the rest.
+     */
+    public function test_a_branch_the_reader_did_not_meet_is_not_credited(): void
+    {
+        $rule = $this->rule(['any' => [
+            ['all' => [['leaf' => 'binding'], ['leaf' => 'gate']]],
+            ['leaf' => 'share'],
+        ]]);
+
+        $holding = static fn (AccessLeaf ...$leaves): ReaderContext => new ReaderContext(
+            level: AccessLevel::Authenticated,
+            satisfiedLeaves: [AccessLeaf::Public, ...array_values($leaves)],
+            credentialPresented: true,
+            subject: 'subject',
+            scopes: ['share' => new CredentialScope(pathPrefixes: ['/guide'])],
+        );
+
+        $ask = fn (ReaderContext $reader, string $path): AccessDecision => EffectiveAccess::decide(
+            $this->request(policy: ReaderPolicy::of([$rule]), reader: $reader, path: $path),
+        );
+
+        $this->assertSame(AccessReason::RequirementUnsatisfied, $ask($holding(AccessLeaf::Binding), '/secret.html')->reason, 'signed in, off the network');
+        $this->assertSame(AccessReason::ScopeMismatch, $ask($holding(AccessLeaf::Share), '/secret.html')->reason, 'the link alone');
+
+        $both = $holding(AccessLeaf::Binding, AccessLeaf::Share);
+        $refused = $ask($both, '/secret.html');
+        $this->assertFalse($refused->allowed, '🛑 the two together opened what neither does');
+        $this->assertSame(AbuseCorpus::expect('authz-037'), $refused->reason->value);
+
+        $guide = $ask($both, '/guide/intro.html');
+        $this->assertTrue($guide->allowed);
+        $this->assertSame(AccessLeaf::Share, $guide->satisfiedBy, 'the link is what admitted them');
+
+        $office = $ask($holding(AccessLeaf::Binding, AccessLeaf::Gate, AccessLeaf::Share), '/secret.html');
+        $this->assertTrue($office->allowed, 'at the office the first branch is met, and the link narrows nothing');
+        $this->assertSame(AccessLeaf::Binding, $office->satisfiedBy);
+    }
+
+    /** §12.3: a link that stops short does not hide a token that reaches (RM-431). */
+    public function test_a_credential_that_reaches_is_credited_ahead_of_one_that_does_not(): void
+    {
+        $reader = new ReaderContext(
+            level: AccessLevel::Authenticated,
+            satisfiedLeaves: [AccessLeaf::Public, AccessLeaf::Share, AccessLeaf::Bearer],
+            credentialPresented: true,
+            subject: 'subject',
+            scopes: [
+                'share' => new CredentialScope(pathPrefixes: ['/guide']),
+                'bearer' => new CredentialScope,
+            ],
+        );
+        $policy = ReaderPolicy::of([$this->rule(['any' => [['leaf' => 'share'], ['leaf' => 'bearer']]])]);
+
+        $api = EffectiveAccess::decide($this->request(policy: $policy, reader: $reader, path: '/api/index.html'));
+        $this->assertTrue($api->allowed);
+        $this->assertSame(AccessLeaf::Bearer, $api->satisfiedBy);
+
+        /* And `all` needs both to reach, whichever is the stronger. */
+        $both = ReaderPolicy::of([$this->rule(['all' => [['leaf' => 'share'], ['leaf' => 'bearer']]])]);
+        $this->assertSame(
+            AccessReason::ScopeMismatch,
+            EffectiveAccess::decide($this->request(policy: $both, reader: $reader, path: '/api/index.html'))->reason,
         );
     }
 
@@ -887,6 +1000,24 @@ final class EffectiveAccessTest extends TestCase
             publicCacheMode: true,
             notBefore: $notBefore,
             notAfter: $notAfter,
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $requirement
+     * @param  list<string>  $versionSlugs
+     * @param  list<string>  $pathPrefixes
+     */
+    private function rule(array $requirement, array $versionSlugs = [], array $pathPrefixes = [], bool $networkOnly = false): PolicyRule
+    {
+        return new PolicyRule(
+            id: null,
+            position: 1,
+            label: 'the rule under test',
+            allow: true,
+            requirement: Requirement::parse($requirement, $networkOnly),
+            versionSlugs: $versionSlugs,
+            pathPrefixes: $pathPrefixes,
         );
     }
 

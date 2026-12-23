@@ -581,6 +581,8 @@ final readonly class McpTools implements McpCatalogue
      */
     private function readableVersions(AgentProject $project): array
     {
+        $this->manifests->prepare(array_map(static fn (SnapshotVersion $version): ?string => $version->publishedManifestId, $project->versions()));
+
         return array_values(array_filter(
             $project->versions(),
             fn (SnapshotVersion $version): bool => $this->agentGate->mayRead($project, $version, ''),

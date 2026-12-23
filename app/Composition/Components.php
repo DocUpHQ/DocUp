@@ -16,6 +16,7 @@ use App\Models\ComponentMount;
 use App\Models\ComponentSource;
 use App\Models\ProjectVersion;
 use App\Models\Repository;
+use App\Support\Invalidation;
 use App\Support\Uuid;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -313,6 +314,10 @@ final readonly class Components
                 ->where('component_id', $locked->id)
                 ->update(['min_access_snapshot' => $level->value]);
 
+            if ($level->stricter($previous)) {
+                self::settleTightened($locked, $actorId);
+            }
+
             Audit::record(
                 action: $level->stricter($previous) ? 'component.ceiling.tightened' : 'component.ceiling.loosened',
                 actorType: $actorId === null ? ActorType::System : ActorType::User,
@@ -336,6 +341,31 @@ final readonly class Components
         $component->setRawAttributes($locked->getAttributes(), sync: true);
 
         return $component;
+    }
+
+    /**
+     * 🛑 A tightened ceiling is an access change, so it moves `authz_epoch` like
+     * every other (§10.8, RM-447): the crawler files that name the component's
+     * pages are written again.
+     *
+     * Every project that still serves or could roll back to the component, found
+     * through what was published and not through `component_mounts`: a component
+     * detached since the last publish is still in the published manifest.
+     */
+    private static function settleTightened(Component $component, ?string $actorId): void
+    {
+        $projects = DB::table('manifest_builds')
+            ->join('project_version_manifests', 'project_version_manifests.id', '=', 'manifest_builds.manifest_id')
+            ->join('project_versions', 'project_versions.id', '=', 'project_version_manifests.project_version_id')
+            ->where('manifest_builds.component_id', $component->id)
+            ->distinct()
+            ->pluck('project_versions.project_id');
+
+        foreach ($projects as $projectId) {
+            if (is_string($projectId)) {
+                Invalidation::bumpAuthz($projectId, 'component ceiling', organisationId: $component->organisation_id, actorId: $actorId);
+            }
+        }
     }
 
     /**

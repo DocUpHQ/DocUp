@@ -7,12 +7,14 @@ declare(strict_types=1);
 
 namespace App\Versions;
 
+use App\Access\ReaderPolicies;
 use App\Artifacts\ArtifactReaper;
 use App\Artifacts\LiveBuilds;
 use App\Artifacts\Quotas;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\AccessLevel;
+use App\Auth\Providers\ReaderCredentials;
 use App\Automation\AutomationAction;
 use App\Automation\AutomationEngine;
 use App\Builds\RebuildAfterMove;
@@ -182,11 +184,18 @@ final readonly class VersionOperations
     /**
      * §8.6.6: rename a version, leaving a 301 behind.
      *
+     * 🛑 What names the version by its slug goes with it, in the same
+     * transaction (§12.3, RM-432): access rules, share links and reader tokens,
+     * and the project's own version order. Otherwise a rename lifts a rule.
+     *
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     * @param  bool  $mayChangeAccess  whether the actor may also change who can
+     *                                 read (`project.visibility.update`), and so
+     *                                 may take a slug an access rule already names
      *
      * @throws VersionRefused
      */
-    public function rename(ProjectVersion $version, string $slug, ?string $actorId = null): ProjectVersion
+    public function rename(ProjectVersion $version, string $slug, ?string $actorId = null, bool $mayChangeAccess = false): ProjectVersion
     {
         $normalised = VersionSlug::normalise($slug);
 
@@ -223,9 +232,15 @@ final readonly class VersionOperations
             throw VersionRefused::of(VersionRejection::SlugTaken, $normalised);
         }
 
+        $policies = app(ReaderPolicies::class);
+
+        if (! $mayChangeAccess && $policies->renameWouldChangeAccess($version, $normalised)) {
+            throw VersionRefused::of(VersionRejection::SlugNamedByRule, $normalised);
+        }
+
         $previous = $version->slug;
 
-        DB::transaction(function () use ($version, $normalised, $previous, $actorId): void {
+        DB::transaction(function () use ($version, $normalised, $previous, $actorId, $policies): void {
             /*
              * 🛑 The history row FIRST, and the unique key is why the order
              * is safe either way: `version_slug_history_unique` is
@@ -263,6 +278,10 @@ final readonly class VersionOperations
 
             $version->forceFill(['slug' => $normalised])->save();
 
+            $policies->followRename($version, $previous, $actorId);
+            app(ReaderCredentials::class)->followRename($version, $previous);
+            self::renameInOrder($version, $previous);
+
             /*
              * §10.8: a version's URL changed, so every resolution cache
              * entry keyed on the old routing epoch is addressing a URL that
@@ -292,6 +311,30 @@ final readonly class VersionOperations
         );
 
         return $version;
+    }
+
+    /**
+     * The project's own version order (§8.6.9) names slugs too. The version
+     * keeps its place, or `stable` could move because of a rename.
+     */
+    private static function renameInOrder(ProjectVersion $version, string $previous): void
+    {
+        $project = $version->project;
+        $order = ExplicitVersionOrder::slugsOf($project?->version_order);
+
+        if (! $project instanceof Project || ! in_array($previous, $order, true)) {
+            return;
+        }
+
+        $shared = ProjectVersion::query()
+            ->where('project_id', $version->project_id)
+            ->where('slug', $previous)
+            ->exists();
+
+        $project->forceFill(['version_order' => ExplicitVersionOrder::slugsOf(array_merge(...array_map(
+            static fn (string $slug): array => $slug === $previous ? [$version->slug, ...($shared ? [$previous] : [])] : [$slug],
+            $order,
+        )))])->save();
     }
 
     /**

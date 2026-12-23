@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Portability;
 
+use App\Access\ComponentCeiling;
 use App\Access\PublicReadability;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -79,6 +80,7 @@ final readonly class StaticExporter
 
         $exported = [];
         $skipped = [];
+        $protected = [];
         $empty = [];
         $files = 0;
         $bytes = 0;
@@ -87,16 +89,30 @@ final readonly class StaticExporter
             $scheme = VersioningScheme::of($project->getAttribute('versioning_scheme'));
 
             foreach ($this->versionsOf($project) as $version) {
-                if (! $this->isPublic($project, $version) && ! $includePrivate) {
-                    $skipped[] = $project->slug.'/'.$version->language.'/'.$version->slug;
+                $paths = $this->bundles->pathsOf($version);
+                $readable = $this->readableOf($project, $version, $paths);
+                $name = $project->slug.'/'.$version->language.'/'.$version->slug;
+
+                /*
+                 * Nothing here is for the public: either every file is refused,
+                 * or there is no file and the version itself is.
+                 */
+                if (! $includePrivate && $readable === [] && ($paths !== [] || ! $this->rootIsPublic($project, $version))) {
+                    $skipped[] = $name;
 
                     continue;
+                }
+
+                $withheld = array_values(array_diff($paths, $readable));
+
+                if (! $includePrivate) {
+                    $protected = [...$protected, ...array_map(static fn (string $path): string => $name.'/'.$path, $withheld)];
                 }
 
                 $prefix = $this->prefixFor($project, $version, $scheme);
                 $wrote = 0;
 
-                foreach ($this->bundles->filesOf($version) as $path => $contents) {
+                foreach ($this->bundles->filesOf($version, $includePrivate ? null : $readable) as $path => $contents) {
                     $writer->file($prefix.$path, $contents);
                     $wrote++;
                     $bytes += strlen($contents);
@@ -128,7 +144,7 @@ final readonly class StaticExporter
                     'version' => $version->slug,
                     'path' => rtrim($prefix, '/'),
                     'files' => $wrote,
-                    'public' => $this->isPublic($project, $version),
+                    'public' => $withheld === [],
                 ];
             }
 
@@ -148,6 +164,7 @@ final readonly class StaticExporter
              * check against what their readers can reach.
              */
             'skipped_non_public' => $skipped,
+            'skipped_protected_paths' => $protected,
             'published_but_no_files' => $empty,
             'includes_private' => $includePrivate,
             'files' => $files,
@@ -160,7 +177,8 @@ final readonly class StaticExporter
                     .'because a symlink does not survive an archive and a redirect needs a server.',
                 $includePrivate
                     ? '🛑 PRIVATE CONTENT IS INCLUDED. This tree enforces no access control at all.'
-                    : 'Non-public versions were skipped; see skipped_non_public.',
+                    : 'Only what an anonymous reader may read was exported. skipped_non_public names the versions left '
+                        .'out, and skipped_protected_paths the single files an access rule or a component protects.',
                 $empty === []
                     ? 'Every published version contributed files.'
                     : 'Some published versions contributed no files; see published_but_no_files. Their '
@@ -200,29 +218,31 @@ final readonly class StaticExporter
     }
 
     /**
-     * 🛑 Whether an **anonymous reader** may read this version, asked of
-     * §12.3's one decision function and not computed here.
+     * 🛑 The files of a version an anonymous reader may read today, each asked
+     * for at its own address (§8.12.9, RM-434).
      *
-     * The first draft of this method read `$project->visibility === 'public'
-     * && $version->visibility === 'public'` and was wrong in the direction
-     * that matters least and embarrasses most: §10.4 defaults a version's
-     * `visibility` to the **strictest** level and §12.3 evaluates the
-     * project's own visibility first, so every version of every public project
-     * looked private and the exit path exported nothing at all.
+     * Asking once, at the version root, exported every page a path rule
+     * protects into a folder that enforces nothing, and said nothing about it.
      *
-     * §4.3/7 gives a reader access decision exactly one call site for
-     * precisely this reason, and an exporter with its own two-column lattice
-     * is a second one — the same shape as the three defects this phase has
-     * already found. `App\Access\PublicReadability` asks the function, as an
-     * anonymous request at the version root, which is what somebody opening
-     * the exported folder is; the architecture test on the `app/Access` path
-     * is what forced the question into the right namespace rather than into
-     * this file.
+     * @param  list<string>  $paths
+     * @return list<string>
      */
-    private function isPublic(Project $project, ProjectVersion $version): bool
+    private function readableOf(Project $project, ProjectVersion $version, array $paths): array
     {
-        // The ceiling of the component whose files the bundle carries (B-02).
-        return $this->readability->anonymousMayRead($project, $version, componentCeiling: $this->bundles->ceilingOf($version));
+        $answers = $this->readability->anonymousMayReadEach(
+            $project,
+            $version,
+            $paths,
+            componentCeiling: fn (string $path): ComponentCeiling => $this->bundles->ceilingAt($version, rawurldecode($path)),
+        );
+
+        return array_values(array_filter($paths, static fn (string $path): bool => $answers[$path] ?? false));
+    }
+
+    /** The version itself, for one that has no file to ask about. */
+    private function rootIsPublic(Project $project, ProjectVersion $version): bool
+    {
+        return $this->readability->anonymousMayRead($project, $version, componentCeiling: ComponentCeiling::none());
     }
 
     /**

@@ -9,6 +9,7 @@ namespace Tests\Feature\Readers;
 
 use App\Access\EffectiveAccess;
 use App\Access\ReaderGate;
+use App\Access\ReaderPolicies;
 use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
@@ -595,6 +596,11 @@ final class ReaderSessionTest extends TestCase
 
         $this->alphaVersion->forceFill(['visibility' => 'public'])->save();
         Invalidation::bumpAuthz(projectId: $this->alpha->id, cause: 'visibility change', organisationId: $this->organisation->id);
+
+        /* Open to everybody, and not to a shared cache: the one kind of public page that sets a grant (RM-436). */
+        $policies = app(ReaderPolicies::class);
+        $policies->createFor($this->alpha);
+        $policies->addRule($this->alpha, label: 'everybody', allow: true, requirement: ['leaf' => 'public']);
         Cache::flush();
 
         $control = $this->read($this->alphaOne, $session);

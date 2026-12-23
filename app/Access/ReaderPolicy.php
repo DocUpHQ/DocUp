@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Access;
 
+use App\Readers\ReaderResolver;
+
 /**
  * One project's reader policy: §8.12.6's ordered, first-match-wins rule list.
  *
@@ -107,5 +109,16 @@ final class ReaderPolicy
     public function isEmpty(): bool
     {
         return $this->exists && $this->rules === [];
+    }
+
+    /**
+     * Whether any rule mentions a leaf kind, shadow rules included.
+     *
+     * {@see ReaderResolver} asks it of `{gate}`: a network
+     * condition is a fact about one request, so no grant may answer for it.
+     */
+    public function usesLeaf(AccessLeaf $kind): bool
+    {
+        return array_any($this->rules, static fn (PolicyRule $rule): bool => $rule->requirement->usesLeaf($kind));
     }
 }

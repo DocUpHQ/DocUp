@@ -37,7 +37,7 @@ use App\Auth\AccessLevel;
  *
  * **Pure.** No database, no cache, no clock, no request. `now` is a parameter.
  * That is what makes {@see DecisionTable} able to assert the *entire* table:
- * every combination of the inputs the conjunction reads, 307,200 of them, in
+ * every combination of the inputs the conjunction reads, 457,600 of them, in
  * about a second. A function reaching for I/O could only be sampled.
  *
  * **Blind to headers.** §8.12.23: "The denial outcome is decided by the
@@ -175,7 +175,7 @@ final class EffectiveAccess
         );
 
         $satisfied = false;
-        $satisfiedBy = null;
+        [$satisfiedBy, $outOfScope] = self::credited($request, $rule);
         $established = $request->reader->level;
         $establishedByRule = false;
         $publicCacheMode = false;
@@ -187,9 +187,8 @@ final class EffectiveAccess
          * had `$rule !== null` repeated in them before, which is noise around
          * the only interesting condition.
          */
-        if ($rule !== null && $rule->allow && $rule->requirement->satisfiedBy($request->reader)) {
+        if ($rule !== null && $satisfiedBy !== null) {
             $satisfied = true;
-            $satisfiedBy = $rule->requirement->satisfyingLeaf($request->reader);
             $publicCacheMode = $rule->publicCacheMode;
 
             /*
@@ -203,8 +202,16 @@ final class EffectiveAccess
              * rule has to name it. So `restricted` is the level an operator
              * uses for the one directory that must be listed explicitly, and a
              * policy written with wildcards cannot reach it by accident.
+             *
+             * 🛑 And only for a reader who proved who they are (RM-427).
+             * `{public}` is met by everybody and `{gate}` by everybody on a
+             * network, so neither names a reader. Letting them establish
+             * `restricted` made a rule for one version outrank all four
+             * columns for an anonymous visitor, and §8.2.10's kill switch did
+             * not stop them: "a project at `members` serves nothing publicly
+             * however permissive a version or a reader-policy rule is".
              */
-            if ($rule->namesResourceExplicitly()) {
+            if ($rule->namesResourceExplicitly() && $satisfiedBy->bearsIdentity()) {
                 $established = AccessLevel::Restricted;
                 $establishedByRule = true;
             }
@@ -340,22 +347,8 @@ final class EffectiveAccess
          * stronger leaf, so the link's narrow scope is not applied to somebody
          * who did not need it.
          */
-        if ($satisfiedBy !== null && $satisfiedBy->carriesScope()) {
-            /*
-             * 🛑 `scopeFor($satisfiedBy)`, not `->scope`. One reader may present two
-             * scoped credentials — a
-             * share link and a bearer token — and §12.3's conditional is on the
-             * **satisfying** leaf, so the scope has to be looked up by it. The
-             * single field read a scope the transport happened to store, which
-             * for a reader holding a wide link and a narrow token judged them
-             * on the link while the rule named the token.
-             */
-            $scope = $request->reader->scopeFor($satisfiedBy);
-
-            if ($scope === null
-                || ! $scope->covers($request->projectId, $request->versionSlug, $request->path)) {
-                return self::denied($request, AccessReason::ScopeMismatch, $required, $established, $rule, $shadow);
-            }
+        if ($outOfScope) {
+            return self::denied($request, AccessReason::ScopeMismatch, $required, $established, $rule, $shadow);
         }
 
         /*
@@ -422,7 +415,7 @@ final class EffectiveAccess
              * was satisfied by: it is the one whose scope was checked, and the
              * one an investigator reading §8.22.2's record needs named.
              */
-            satisfiedBy: $latticeLeaf ?? $satisfiedBy ?? ($request->policy->exists ? null : $request->reader->strongestLeaf()),
+            satisfiedBy: $latticeLeaf ?? $satisfiedBy ?? $request->reader->strongestLeaf(),
             /*
              * 🛑 §9.3.2's third input, and **two** conditions rather than one.
              *
@@ -476,6 +469,61 @@ final class EffectiveAccess
     }
 
     /**
+     * The leaf that meets the matched rule's requirement, and whether that leaf
+     * stops short of this page.
+     *
+     * 🛑 Conjunct 6 is asked here, inside the requirement, and not of whichever
+     * leaf was credited afterwards (RM-431): a share link or a bearer token
+     * counts as satisfied only where its own scope reaches this page. Asked
+     * afterwards it went wrong both ways. A branch the reader had not met could
+     * supply an unscoped leaf, and a link that stopped short was credited ahead
+     * of a token that did not.
+     *
+     * @return array{0: AccessLeaf|null, 1: bool} the second is true only for a
+     *                                            requirement met but for the
+     *                                            scope, which conjunct 6 refuses
+     *                                            by its own name
+     */
+    private static function credited(AccessRequest $request, ?PolicyRule $rule): array
+    {
+        if ($rule === null || ! $rule->allow) {
+            return [null, false];
+        }
+
+        $covering = $rule->requirement->satisfyingLeaf(
+            $request->reader,
+            static fn (AccessLeaf $leaf): bool => self::scopeCovers($request, $leaf),
+        );
+
+        if ($covering !== null) {
+            return [$covering, false];
+        }
+
+        $short = $rule->requirement->satisfyingLeaf($request->reader);
+
+        return [$short, $short !== null];
+    }
+
+    /**
+     * Whether the credential behind a scoped leaf reaches the page asked for.
+     *
+     * 🛑 `scopeFor($leaf)`, not `->scope`. One reader may present two scoped
+     * credentials — a share link and a bearer token — and §12.3's conditional
+     * is on the **satisfying** leaf, so the scope has to be looked up by it.
+     * The single field read a scope the transport happened to store, which for
+     * a reader holding a wide link and a narrow token judged them on the link
+     * while the rule named the token. A scoped leaf with no scope reaches
+     * nothing.
+     */
+    private static function scopeCovers(AccessRequest $request, AccessLeaf $leaf): bool
+    {
+        $scope = $request->reader->scopeFor($leaf);
+
+        return $scope !== null
+            && $scope->covers($request->projectId, $request->versionSlug, $request->path);
+    }
+
+    /**
      * The first scoped leaf whose own scope covers this request, or null.
      *
      * 🛑 Any one covering leaf is enough, and each leaf is judged on **its
@@ -490,9 +538,7 @@ final class EffectiveAccess
                 continue;
             }
 
-            $scope = $request->reader->scopeFor($leaf);
-
-            if ($scope !== null && $scope->covers($request->projectId, $request->versionSlug, $request->path)) {
+            if (self::scopeCovers($request, $leaf)) {
                 return $leaf;
             }
         }

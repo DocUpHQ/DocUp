@@ -249,6 +249,23 @@ after `docup:upgrade --confirm`:
 docker compose exec app php artisan docup:generated-files
 ```
 
+## Check your access rules after an upgrade
+
+Releases after 0.0.1 correct two access faults. Each correction can refuse a
+reader who was let in before:
+
+- **A rule for everyone no longer opens a private version or project.** If a
+  rule with the requirement `public`, or an IP allowlist alone, names a version
+  or a path, it used to open that version even where the version or the project
+  was set to a private level. It now opens only what is `public`. To publish
+  the version, change its own visibility.
+- **New branches of a project that was once private now start private.** The
+  upgrade finds those projects from the audit log, their versions and their
+  rules. Versions that are public already stay public.
+
+To see what a rule does now, open the project's **Policy simulator** page and
+try the page's address as an anonymous reader.
+
 ## From an installation that ran its own checkout
 
 Before DocUp published images, its containers ran the code in the directory you

@@ -118,6 +118,10 @@ final class ComponentCeilingCorpusTest extends TestCase
             BuildIdentityTest::class,
             'test_a_composed_build_is_never_reused_as_one_components',
         ],
+        'composition-019' => [
+            ComponentCeilingServingTest::class,
+            'test_a_component_tightened_after_publishing_stays_closed_when_the_project_opens',
+        ],
     ];
 
     /** 🛑 Every case's `expect` is something this product can actually answer. */

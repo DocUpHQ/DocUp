@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Api\Presenter;
+use App\Auth\Capability;
 use App\Http\Controllers\Api\Concerns\ResolvesApiSubjects;
 use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
 use App\Http\Controllers\Api\Dashboard\ProjectVersionController;
@@ -158,6 +159,7 @@ final class VersionController
                 $resolved,
                 (string) $validated['slug'],
                 $this->actor($request),
+                mayChangeAccess: $this->tokenMay($request, Capability::ProjectVisibilityUpdate),
             );
         }
 

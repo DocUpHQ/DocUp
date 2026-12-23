@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Readers\Grants;
 
 use App\Access\AccessDecision;
+use App\Access\AccessLeaf;
 use App\Access\AccessSurface;
 use App\Access\ReaderContext;
 use App\Readers\SessionRecord;
@@ -161,7 +162,17 @@ final readonly class GrantMinter
              * matching rule on each request.
              */
             level: $reader->level,
-            satisfiedBy: $decision->satisfiedBy,
+            /*
+             * 🛑 What the reader HOLDS, not what admitted them to this page
+             * (RM-429). A signed-in reader is admitted to an open page by
+             * `{public}`, and a grant recording that would forget they had
+             * signed in and refuse them the next page that asks.
+             *
+             * And only these two. `{gate}` is a fact about one request's
+             * address, and a share link or a token has a scope of its own that
+             * a grant would replace with the whole version.
+             */
+            satisfiedBy: $reader->satisfies(AccessLeaf::Binding) ? AccessLeaf::Binding : AccessLeaf::Public,
             /*
              * 🛑 Carried even when empty — see {@see Grant}
              * for why a grant without it would be refused by a rule naming a
