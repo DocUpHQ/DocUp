@@ -40,6 +40,12 @@ return [
         'action' => 'Continue',
         'failed' => 'That password is not right. Check it with whoever sent you the link.',
     ],
+    'share_password_accepted' => [
+        'title' => 'Password accepted',
+        'heading' => 'Password accepted',
+        'body' => 'This browser can now read what the link covers.',
+        'action' => 'Continue',
+    ],
     'forbidden' => [
         'title' => 'Not available to you',
         'heading' => 'You do not have access to this page',

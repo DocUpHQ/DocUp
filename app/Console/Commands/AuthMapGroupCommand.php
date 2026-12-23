@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\Federation\GroupMappings;
 use App\Auth\Scope;
@@ -38,7 +37,7 @@ final class AuthMapGroupCommand extends Command
     protected $description = 'Map a sign-in provider\'s group to a reader group or a dashboard role, list mappings, or remove one';
 
     /** Map, list or remove, as the options say; one line of output per result. */
-    public function handle(GroupMappings $mappings, OrganisationContext $context): int
+    public function handle(GroupMappings $mappings): int
     {
         $binding = Uuid::tryToBytes((string) $this->argument('binding'));
 
@@ -49,7 +48,7 @@ final class AuthMapGroupCommand extends Command
         }
 
         if ($this->option('list') === true) {
-            foreach ($context->acrossAllOrganisations(static fn (): array => $mappings->listFor($binding)) as $row) {
+            foreach ($mappings->listFor($binding) as $row) {
                 $this->line(Uuid::toText($row['id'])."\t".$row['provider_group']."\t".$row['target'].'='.$row['target_value']
                     .($row['scope_type'] === null ? '' : ' at '.$row['scope_type']));
             }
@@ -61,7 +60,7 @@ final class AuthMapGroupCommand extends Command
 
         if (is_string($remove) && $remove !== '') {
             $id = Uuid::tryToBytes($remove);
-            $removed = $id !== null && $context->acrossAllOrganisations(static fn (): bool => $mappings->unmap($id));
+            $removed = $id !== null && $mappings->unmap($id);
             $this->line('removed='.($removed ? 'yes' : 'no'));
 
             return $removed ? self::SUCCESS : self::FAILURE;
@@ -81,14 +80,20 @@ final class AuthMapGroupCommand extends Command
         $scopeId = is_string($this->option('scope-id')) ? Uuid::tryToBytes($this->option('scope-id')) : null;
 
         try {
-            $id = $context->acrossAllOrganisations(static fn (): string => $mappings->map(
+            /*
+             * Called directly, not through OrganisationContext: GroupMappings
+             * reads and writes with the query builder, which no tenancy scope
+             * touches, and the generic helper would merge this value's taint
+             * with every other caller's (Psalm).
+             */
+            $id = $mappings->map(
                 bindingId: $binding,
                 providerGroup: $group,
                 target: is_string($role) ? 'role' : 'group',
                 targetValue: (string) ($role ?? $readerGroup),
                 scope: $scope,
                 scopeId: $scopeId,
-            ));
+            );
         } catch (BindingRefused $refused) {
             $this->error($refused->getMessage());
 

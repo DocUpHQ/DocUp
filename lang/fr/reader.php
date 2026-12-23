@@ -32,6 +32,12 @@ return [
         'action' => 'Continuer',
         'failed' => 'Ce mot de passe n’est pas le bon. Vérifiez-le auprès de la personne qui vous a envoyé le lien.',
     ],
+    'share_password_accepted' => [
+        'title' => 'Mot de passe accepté',
+        'heading' => 'Mot de passe accepté',
+        'body' => 'Ce navigateur peut désormais lire ce que couvre le lien.',
+        'action' => 'Continuer',
+    ],
     'forbidden' => [
         'title' => 'Accès refusé',
         'heading' => 'Vous n’avez pas accès à cette page',

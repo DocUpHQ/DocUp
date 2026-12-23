@@ -367,7 +367,8 @@ final class ReaderProviderTest extends TestCase
         $this->send('POST', "https://{$this->host}/_/auth/share", [ReaderCookies::SHARE => $link], ['return' => '/en/v1/', 'password' => 'wrong'])->assertStatus(401);
 
         $unlocked = $this->send('POST', "https://{$this->host}/_/auth/share", [ReaderCookies::SHARE => $link], ['return' => '/en/v1/', 'password' => 'open sesame']);
-        $unlocked->assertStatus(303);
+        $unlocked->assertOk();
+        $this->assertStringContainsString('href="/en/v1/"', (string) $unlocked->getContent());
 
         $cookie = null;
         foreach ($unlocked->baseResponse->headers->getCookies() as $set) {

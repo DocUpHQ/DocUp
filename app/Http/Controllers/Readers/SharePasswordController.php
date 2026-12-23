@@ -14,7 +14,6 @@ use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Serving\ReaderPages;
 use App\Serving\RoutingSnapshotLoader;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -51,7 +50,7 @@ final readonly class SharePasswordController
 
     /**
      * Check the password once and, if it is right, add its proof to the
-     * share cookie and send the reader on.
+     * share cookie and offer the reader the way on.
      */
     public function store(Request $request): Response
     {
@@ -85,10 +84,11 @@ final readonly class SharePasswordController
 
         $proof = $credential['passworded'] ? ReaderCredentials::passwordProof($credential['id'], $secret) : null;
 
-        return (new RedirectResponse($returnPath, 303, [
-            'Cache-Control' => 'private, no-store',
-            'Referrer-Policy' => 'no-referrer',
-        ]))->withCookie(ReaderCookies::share($secret, $credential['expiresIn'], $proof));
+        return (new \Illuminate\Http\Response(
+            ReaderPages::sharePasswordAccepted(ReaderPages::languageOfPath($returnPath), $returnPath),
+            200,
+            self::headers(),
+        ))->withCookie(ReaderCookies::share($secret, $credential['expiresIn'], $proof));
     }
 
     private static function page(string $returnPath, bool $failed, int $status): Response
@@ -96,13 +96,19 @@ final readonly class SharePasswordController
         return new Response(
             ReaderPages::sharePassword(ReaderPages::languageOfPath($returnPath), $returnPath, $failed),
             $status,
-            [
-                'Content-Type' => 'text/html; charset=utf-8',
-                'Cache-Control' => 'private, no-store',
-                'Vary' => 'Cookie',
-                'X-Robots-Tag' => 'noindex, nofollow',
-                'Referrer-Policy' => 'no-referrer',
-            ],
+            self::headers(),
         );
+    }
+
+    /** @return array<string, string> */
+    private static function headers(): array
+    {
+        return [
+            'Content-Type' => 'text/html; charset=utf-8',
+            'Cache-Control' => 'private, no-store',
+            'Vary' => 'Cookie',
+            'X-Robots-Tag' => 'noindex, nofollow',
+            'Referrer-Policy' => 'no-referrer',
+        ];
     }
 }

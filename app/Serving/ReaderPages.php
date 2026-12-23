@@ -150,6 +150,24 @@ final class ReaderPages
         );
     }
 
+    /**
+     * The page after a share link's password was right (RM-505): a link on to
+     * the reader's page. A page and not a redirect, because a redirect to a
+     * path the reader posted is a flow Psalm's taint analysis cannot clear,
+     * however the path was checked.
+     */
+    public static function sharePasswordAccepted(?string $language, string $returnPath): string
+    {
+        $locale = self::locale($language);
+
+        return self::page(
+            $locale,
+            'share_password_accepted',
+            // A literal `/` first, so the reader's part can only ever be the path (and Psalm can see so).
+            '<p class="a"><a href="/'.self::e(ltrim($returnPath, '/')).'">'.self::e(self::string($locale, 'share_password_accepted.action')).'</a></p>',
+        );
+    }
+
     /** §8.12.23's 403, for an authenticated principal on a `deny_status='403'` project. */
     public static function forbidden(?string $language): string
     {
