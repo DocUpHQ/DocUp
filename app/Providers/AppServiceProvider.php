@@ -19,6 +19,7 @@ use App\Features\Features;
 use App\Http\Middleware\AuthenticateApiToken;
 use App\Limits\LimiterRegistry;
 use App\Listeners\RecordAccountEvent;
+use App\Listeners\RecordFailedSignIn;
 use App\Listeners\StampAuthenticatedSession;
 use App\Listeners\StampSecondFactor;
 use App\Listeners\TellAccountHolder;
@@ -54,6 +55,7 @@ use App\Support\LimiterAddress;
 use App\Support\Origins;
 use App\Support\TrustedProxies;
 use App\Unsafe\UnsafeMode;
+use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Auth\Events\PasswordReset;
@@ -73,6 +75,7 @@ use Laravel\Fortify\Events\RecoveryCodesGenerated;
 use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
 use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
 use Laravel\Fortify\Events\TwoFactorAuthenticationEnabled;
+use Laravel\Fortify\Events\TwoFactorAuthenticationFailed;
 use Laravel\Fortify\Events\ValidTwoFactorAuthenticationCodeProvided;
 
 final class AppServiceProvider extends ServiceProvider
@@ -264,6 +267,9 @@ final class AppServiceProvider extends ServiceProvider
             [ValidTwoFactorAuthenticationCodeProvided::class, TwoFactorAuthenticationConfirmed::class],
             StampSecondFactor::class,
         );
+
+        // RM-708: and a failed sign-in, bounded, since anyone may cause one.
+        Event::listen([Failed::class, TwoFactorAuthenticationFailed::class], RecordFailedSignIn::class);
 
         // §8.22.4: the account changes that Laravel and Fortify make, not DocUp.
         Event::listen(

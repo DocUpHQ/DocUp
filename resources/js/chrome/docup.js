@@ -507,6 +507,16 @@ function hostTokens(tokens, scheme) {
     const declarations = []
 
     for (const [name, pair] of Object.entries(tokens || {})) {
+        /*
+         * 🛑 RM-701: a token that is words, not CSS, is never declared. The
+         * chrome reads `brand.name` as text; written into this one rule, an
+         * apostrophe in "O'Reilly" opened a string that swallowed the next
+         * declaration, and the page background colour was lost.
+         */
+        if (TEXT_TOKENS.has(name)) {
+            continue
+        }
+
         const value = scheme === 'dark' ? (pair.dark ?? pair.light) : (pair.light ?? pair.dark)
 
         if (typeof value !== 'string' || !safeTokenValue(value)) {
@@ -517,6 +527,37 @@ function hostTokens(tokens, scheme) {
     }
 
     return ':host {\n  ' + declarations.join('\n  ') + '\n}'
+}
+
+/** The tokens whose value is text the chrome shows, never a CSS value (RM-701). */
+const TEXT_TOKENS = new Set(['brand.name', 'banner.text', 'security.frame-ancestors'])
+
+/** Whether every quote is closed and every bracket matched, outside quotes. */
+function balanced(value) {
+    const stack = []
+    let quote = null
+
+    for (const character of value) {
+        if (quote !== null) {
+            if (character === quote) {
+                quote = null
+            }
+
+            continue
+        }
+
+        if (character === '"' || character === "'") {
+            quote = character
+        } else if (character === '(' || character === '[') {
+            stack.push(character === '(' ? ')' : ']')
+        } else if (character === ')' || character === ']') {
+            if (stack.pop() !== character) {
+                return false
+            }
+        }
+    }
+
+    return quote === null && stack.length === 0
 }
 
 /**
@@ -533,6 +574,11 @@ function hostTokens(tokens, scheme) {
  */
 function safeTokenValue(value) {
     if (value.length > 512) {
+        return false
+    }
+
+    // RM-701: an unbalanced quote or bracket carries into the next declaration.
+    if (!balanced(value)) {
         return false
     }
 
@@ -804,6 +850,30 @@ class VersionSwitcher {
         this.button.addEventListener('click', () => this.toggle())
         this.button.addEventListener('keydown', (event) => this.onButtonKey(event))
         this.list.addEventListener('keydown', (event) => this.onListKey(event))
+
+        /*
+         * 🛑 RM-700 (§8.15.8): a list opened by a click, a tap or a screen
+         * reader's activate keeps the focus on the button, so the list's own
+         * keys never ran: Escape did nothing and the list stayed over the
+         * page. It now closes when the focus leaves it, and on a press
+         * anywhere else. A press inside is marked here first, because the
+         * document's listener cannot see into a closed shadow root.
+         */
+        this.wrapper.addEventListener('focusout', (event) => {
+            if (this.open && !this.wrapper.contains(event.relatedTarget)) {
+                this.toggle(false)
+            }
+        })
+        this.wrapper.addEventListener('pointerdown', () => {
+            this.pressedInside = true
+        })
+        this.button.ownerDocument.addEventListener('pointerdown', () => {
+            if (this.open && !this.pressedInside) {
+                this.toggle(false)
+            }
+
+            this.pressedInside = false
+        })
     }
 
     get node() {
@@ -821,6 +891,20 @@ class VersionSwitcher {
     }
 
     onButtonKey(event) {
+        // RM-700: the list opened by a click closes from its button, as from itself.
+        if (this.open && event.key === 'Escape') {
+            event.preventDefault()
+            this.toggle(false)
+
+            return
+        }
+
+        if (this.open && event.key === 'Tab') {
+            this.toggle(false)
+
+            return
+        }
+
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
             event.preventDefault()
             this.toggle(true)
@@ -1083,6 +1167,10 @@ class SearchModal {
 
     /** 🛑 §8.15.8: "Escape closes, focus returns, no trap." */
     restoreFocus() {
+        if (this.leaving) {
+            return
+        }
+
         if (this.opener && typeof this.opener.focus === 'function') {
             this.opener.focus()
         }
@@ -1097,7 +1185,16 @@ class SearchModal {
         }
 
         if (event.key === 'Tab') {
-            // No trap, for the reason VersionSwitcher gives.
+            /*
+             * No trap, for the reason VersionSwitcher gives. 🛑 RM-700: and
+             * the dialog closes, because it is aria-modal: left open, it held
+             * the page beneath it hidden from assistive technology while the
+             * focus moved there. The focus goes where Tab sends it, not back.
+             */
+            this.leaving = true
+            this.hide()
+            this.leaving = false
+
             return
         }
 

@@ -125,6 +125,26 @@ final class AccountAuditTest extends TestCase
         $this->assertSame([['system', null]], $this->events('user.signed_out', $person));
     }
 
+    /**
+     * 🛑 RM-708 (§8.22.4): a failed sign-in is audited against the account,
+     * at most once a minute from one address, and an unknown address leaves
+     * nothing. Only success was recorded, though the ASVS matrix said both.
+     */
+    public function test_a_failed_sign_in_is_audited_once_a_minute(): void
+    {
+        $person = User::factory()->create();
+
+        $this->post('/login', ['email' => $person->email, 'password' => 'wrong-one']);
+        $this->post('/login', ['email' => $person->email, 'password' => 'wrong-two']);
+        $this->post('/login', ['email' => 'nobody-'.bin2hex(random_bytes(4)).'@example.test', 'password' => 'x']);
+
+        $this->assertSame([['system', null]], $this->events('user.sign_in_failed', $person), '🛑 a failed sign-in was not recorded once');
+        $this->assertSame(
+            1,
+            DB::table('audit_events')->where('action', 'user.sign_in_failed')->where('subject_id', $person->id)->count(),
+        );
+    }
+
     public function test_a_reset_link_is_audited_for_a_known_address_only(): void
     {
         $person = User::factory()->create();

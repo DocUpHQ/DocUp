@@ -207,11 +207,10 @@ export const adapters = {}
  * payload's theme: `color.brand.primary` and the rest, by path.
  */
 export function token(payload, path, scheme = 'light') {
-  let node = payload?.branding?.theme?.tokens
-
-  for (const key of path.split('.')) {
-    node = node?.[key]
-  }
+  // 🛑 RM-707: the payload keys a token by its whole dotted name, as
+  // DeliveredTheme::tokenPayload() writes it. Walking it as nested objects
+  // found nothing, so ReDoc never took a project's colours or fonts.
+  const node = payload?.branding?.theme?.tokens?.[path]
 
   const value = node?.[scheme]
 

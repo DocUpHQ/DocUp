@@ -197,6 +197,19 @@ test('every token is re-declared on :host from the payload (§18.11, inherited c
     context.close()
 })
 
+test('🛑 RM-701: a brand name is never a CSS value, so an apostrophe in it costs no colour', async () => {
+    const data = payload()
+    data.branding.theme.tokens['brand.name'] = { light: "O'Reilly", dark: "O'Reilly" }
+
+    const context = await run({ data })
+    const css = shadowCss(context)
+
+    assert.ok(!css.includes('--docup-brand-name'), 'a text token was written into the stylesheet')
+    assert.match(css, /--docup-color-surface-page:\s*#ffffff\s*!important/)
+
+    context.close()
+})
+
 test('every inheritable property is reset on :host with !important (§18.11)', async () => {
     const context = await run()
     const css = shadowCss(context)
