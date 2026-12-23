@@ -687,7 +687,41 @@ final readonly class SectionExtractor
             $sections[] = $section;
         }
 
-        return $this->withoutEmptyPreamble($sections);
+        return $this->onePerAnchor($this->withoutEmptyPreamble($sections));
+    }
+
+    /**
+     * 🛑 One section per anchor on a page (RM-646, §8.16.3).
+     *
+     * The engines key a document by build, path and anchor. Headings with no
+     * id, as hand-written HTML, Doxygen and parts of TypeDoc have, all got a
+     * null anchor and so one key, and each section replaced the one before:
+     * only the page's last section could be found. A later section is joined
+     * to the first with its anchor, which keeps every word and still links to
+     * where that anchor is.
+     *
+     * @param  list<Section>  $sections
+     * @return list<Section>
+     */
+    private function onePerAnchor(array $sections): array
+    {
+        $kept = [];
+        $at = [];
+
+        foreach ($sections as $section) {
+            $key = $section->anchor ?? '';
+
+            if (isset($at[$key])) {
+                $kept[$at[$key]] = $kept[$at[$key]]->joinedWith($section);
+
+                continue;
+            }
+
+            $at[$key] = count($kept);
+            $kept[] = $section;
+        }
+
+        return array_values($kept);
     }
 
     /**

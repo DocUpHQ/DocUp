@@ -70,7 +70,8 @@ final class MeilisearchSettingsTest extends TestCase
 
     /**
      * An engine over an index that exists, declares this filter set and holds
-     * this many documents. Writes answer with no task, so nothing waits on one.
+     * this many documents. Writes answer with a task that has already
+     * finished, as Meilisearch's do once they are done (RM-647).
      *
      * @param  list<string>  $filterable
      */
@@ -108,6 +109,8 @@ final class MeilisearchSettingsTest extends TestCase
                 return match (true) {
                     $method === 'GET' && str_ends_with($path, '/settings/filterable-attributes') => ['status' => 200, 'body' => $this->filterable],
                     $method === 'GET' && str_ends_with($path, '/stats') => ['status' => 200, 'body' => ['numberOfDocuments' => $this->documents]],
+                    str_starts_with($path, '/tasks/') => ['status' => 200, 'body' => ['status' => 'succeeded']],
+                    $method !== 'GET' => ['status' => 202, 'body' => ['taskUid' => 1]],
                     default => ['status' => 200, 'body' => []],
                 };
             }

@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Search;
 
+use App\Search\LiteralTerm;
 use App\Search\QueryParser;
 use App\Search\SearchRanking;
 use PHPUnit\Framework\TestCase;
@@ -86,6 +87,26 @@ final class QueryBoundsTest extends TestCase
             array_slice($parsed->terms, 1),
             'the character past the cap is gone, so `bc` arrives as `b`',
         );
+    }
+
+    /**
+     * 🛑 RM-649 (§8.16.12): what an engine is asked for is capped in words.
+     * Six hyphenated tokens of a hundred characters were six terms to the
+     * parser and 128 required words to MySQL.
+     */
+    public function test_hyphens_do_not_get_round_the_cap(): void
+    {
+        $token = implode('-', array_map(static fn (int $i): string => 'w'.$i, range(1, 22)));
+        $parsed = $this->parser->parse(implode(' ', array_fill(0, 6, $token)));
+
+        $words = LiteralTerm::wordsOfAll($parsed->terms, count($parsed->phrases));
+        $this->assertCount(QueryParser::MAX_TERMS, $words, '🛑 more words than the cap reach the engine');
+
+        $repeated = $this->parser->parse(implode(' ', array_fill(0, 6, implode('-', array_fill(0, 20, 'api')))));
+        $this->assertSame(['api'], LiteralTerm::wordsOfAll($repeated->terms), 'a repeated word is asked for once');
+
+        $mixed = $this->parser->parse($token.' "a phrase" "another phrase"');
+        $this->assertCount(QueryParser::MAX_TERMS - 2, LiteralTerm::wordsOfAll($mixed->terms, count($mixed->phrases)));
     }
 
     /**

@@ -119,6 +119,27 @@ final readonly class Section
     }
 
     /**
+     * This section with a later one of the same page and anchor joined on:
+     * its heading and text appended, its removals counted (RM-646, §8.16.3).
+     */
+    public function joinedWith(self $later): self
+    {
+        return new self(
+            path: $this->path,
+            anchor: $this->anchor,
+            title: $this->title,
+            headingPath: $this->headingPath,
+            pageTitle: $this->pageTitle,
+            content: trim($this->content.' '.$later->title.' '.$later->content),
+            rank: $this->rank,
+            position: $this->position,
+            markdown: trim($this->markdown."\n\n".$later->markdown),
+            removedCodePoints: $this->removedCodePoints + $later->removedCodePoints,
+            flaggedCodePoints: $this->flaggedCodePoints + $later->flaggedCodePoints,
+        );
+    }
+
+    /**
      * This section as it can be stored, or null for one that cannot be.
      *
      * 🛑 Every writer goes through here. MySQL refuses a value longer than its

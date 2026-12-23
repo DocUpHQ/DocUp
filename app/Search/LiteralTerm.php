@@ -102,4 +102,43 @@ final readonly class LiteralTerm
 
         return is_array($words) ? array_values(array_filter($words, static fn (string $w): bool => $w !== '')) : [];
     }
+
+    /**
+     * Every term's words, each once, and no more than §8.16.12's cap less the
+     * phrases: what an engine is actually asked for.
+     *
+     * 🛑 RM-649. The parser caps tokens, keeping each as typed, and every
+     * engine split a token here into its words: `api-api-…` was one term
+     * there and 128 required words here, so six tokens made MySQL look one
+     * word up hundreds of times. The cap and the duplicates are settled in
+     * this one step, which every engine and the vocabulary use.
+     *
+     * @param  list<string>  $terms  the parser's terms, as typed
+     * @param  int  $phrases  how many phrases share the cap
+     * @return list<string>
+     */
+    public static function wordsOfAll(array $terms, int $phrases = 0): array
+    {
+        $words = [];
+        $seen = [];
+
+        foreach ($terms as $term) {
+            foreach (self::wordsOf($term) as $word) {
+                $key = mb_strtolower($word);
+
+                if (isset($seen[$key])) {
+                    continue;
+                }
+
+                if (count($words) + $phrases >= QueryParser::MAX_TERMS) {
+                    return $words;
+                }
+
+                $seen[$key] = true;
+                $words[] = $word;
+            }
+        }
+
+        return $words;
+    }
 }

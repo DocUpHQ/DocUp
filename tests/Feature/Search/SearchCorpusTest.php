@@ -10,12 +10,14 @@ namespace Tests\Feature\Search;
 use App\Access\ReaderContext;
 use App\Search\Indexer;
 use App\Search\LiteralTerm;
+use App\Search\MaterialIndexReader;
 use App\Search\ParsedQuery;
 use App\Search\QueryParser;
 use App\Search\ScopeKind;
 use App\Search\SearchQuery;
 use App\Search\SearchScopes;
 use App\Search\SearchState;
+use App\Search\SectionExtractor;
 use App\Search\StructuredIndex;
 use App\Support\Invalidation;
 use App\Support\Uuid;
@@ -122,6 +124,7 @@ final class SearchCorpusTest extends TestCase
     private const array DRIVEN_BY_HAND = [
         'search-013', 'search-014', 'search-015', 'search-016',
         'search-017', 'search-018', 'search-019', 'search-020', 'search-021', 'search-022', 'search-023',
+        'search-025',
     ];
 
     /** Cases another file drives, and the file. */
@@ -577,6 +580,41 @@ final class SearchCorpusTest extends TestCase
             $query->forMount('structuredonlyword', $mount)->results,
             "search-022: the index's own text is not in the corpus, which is what falling back means",
         );
+    }
+
+    /**
+     * 🛑 `search-025` (RM-645, §9.2): an index small in bytes and dense in
+     * nodes falls back too, and a page over the extractor's limit is skipped
+     * before it is read. Either one ended the installation-wide pass by
+     * memory before.
+     */
+    public function test_a_node_dense_index_falls_back_and_a_huge_page_is_not_read(): void
+    {
+        $fixture = $this->searchFixture('corpus-dense');
+        $version = $fixture->version('v1');
+
+        $dense = array_map(
+            static fn (): array => [random_int(100_000, 999_999), random_int(100_000, 999_999)],
+            range(1, intdiv(MaterialIndexReader::MAX_NODES, 3) + 1_000),
+        );
+
+        $fixture->publish($version, [
+            'html/index.html' => $this->page('landingword'),
+            'html/real/index.html' => $this->page('htmlrouteword'),
+            'html/huge/index.html' => $this->page(base64_encode(random_bytes((int) (SectionExtractor::MAX_DOCUMENT_BYTES * 0.8)))),
+            'html/search/search_index.json' => (string) json_encode(['config' => [], 'docs' => $dense]),
+        ]);
+
+        $fixture->channels(default: $version, stable: $version, latest: $version);
+
+        app(Indexer::class)->indexProject($fixture->project);
+
+        $this->assertSame(
+            'html',
+            DB::table('search_build_index')->where('state', 'live')->where('build_id', Uuid::toBytes($fixture->buildIdOf($version)))->value('extracted_from'),
+            'search-025: the dense index was declined and HTML extraction took over',
+        );
+        $this->assertNotSame([], app(SearchQuery::class)->forMount('htmlrouteword', $fixture->mount('/'))->results);
     }
 
     /**

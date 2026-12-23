@@ -61,6 +61,17 @@ final readonly class MaterialIndexReader
     public const int MAX_ENTRIES = 200_000;
 
     /**
+     * The most JSON nodes decoded from one index (RM-645, §9.2).
+     *
+     * 🛑 Bytes do not bound memory: 8 MiB of `[1],` decodes to about 466 MiB
+     * of arrays, and the image runs PHP at 128 MiB, so one author's file ended
+     * the installation-wide index pass. At about 160 bytes a node, this is
+     * under 50 MiB; an ordinary entry is six nodes, so 50,000 entries fit. A
+     * larger index falls back to the HTML route, which reads a page at a time.
+     */
+    public const int MAX_NODES = 300_000;
+
+    /**
      * @param  SectionExtractor  $extractor  parses each entry's text, which
      *                                       Material writes as an HTML fragment
      *                                       keeping `p`, lists and `pre`
@@ -98,7 +109,7 @@ final readonly class MaterialIndexReader
 
         $raw = $files->raw(StructuredIndex::MATERIAL_PATH);
 
-        if ($raw === null || $raw === '') {
+        if ($raw === null || $raw === '' || self::nodes($raw) > self::MAX_NODES) {
             return null;
         }
 
@@ -352,5 +363,18 @@ final readonly class MaterialIndexReader
         $value = trim((string) preg_replace('/\s+/u', ' ', $value));
 
         return mb_substr($value, 0, $chars);
+    }
+
+    /** An upper bound on the values json_decode() would build: the structural tokens outside strings. */
+    private static function nodes(string $raw): int
+    {
+        $bare = preg_replace('/"(?:[^"\\\\]|\\\\.)*+"/s', '""', $raw);
+
+        // A pattern that failed counts as too many: fail closed, to the HTML route.
+        if (! is_string($bare)) {
+            return PHP_INT_MAX;
+        }
+
+        return substr_count($bare, '{') + substr_count($bare, '[') + substr_count($bare, ',') + substr_count($bare, ':');
     }
 }

@@ -58,7 +58,9 @@ final class FilterSetChangeTest extends TestCase
                     $path === '/indexes/docup_search' => ['status' => 200, 'body' => ['uid' => 'docup_search']],
                     str_ends_with($path, '/settings/filterable-attributes') => ['status' => 200, 'body' => ['project_id']],
                     str_ends_with($path, '/stats') => ['status' => 200, 'body' => ['numberOfDocuments' => 12]],
-                    $method === 'PATCH' => ['status' => 202, 'body' => []],
+                    // An accepted write is a task, and the task finishes (RM-647).
+                    $method === 'PATCH' => ['status' => 202, 'body' => ['taskUid' => 1]],
+                    str_starts_with($path, '/tasks/') => ['status' => 200, 'body' => ['status' => 'succeeded']],
                     // Unreachable after the settings, so the pass stops before indexing.
                     default => ['status' => 503, 'body' => []],
                 };

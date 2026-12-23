@@ -2691,6 +2691,15 @@
       "note": "C-02 (review of 2026-12-10). Search decided each version once, at its root, and a rule written with path_patterns never matches the root, so a reader the proxy refused the page was handed its title, excerpt and URL by search. Expected: no result for the protected page at any limit (the title match the engine ranks first is withheld and the page is refilled from the matches behind it); /internal-notes/ is still found, because a prefix covers whole segments; a member, who satisfies the rule, finds the page first. Driven on both engines by EngineContractTest."
     },
     {
+      "id": "search-025",
+      "category": "search",
+      "subject": "search_index",
+      "defends": "9.2",
+      "input": "a search_index.json under the size cap whose docs list holds hundreds of thousands of tiny arrays",
+      "expect": "falls_back",
+      "note": "RM-645. Bytes do not bound decoded memory: 8 MiB of `[1],` decodes to about 466 MiB of arrays, past PHP's 128 MiB, and the uncatchable error ended the installation-wide index pass. MaterialIndexReader counts the structural tokens before json_decode and declines an index over MAX_NODES, as search-022 declines one over the byte cap; the build is indexed by the HTML route."
+    },
+    {
       "id": "preview-001",
       "category": "preview",
       "defends": "8.20.1",
