@@ -19,6 +19,7 @@ use App\Builds\Log\LogPage;
 use App\Http\Controllers\Api\BuildLogController;
 use App\Http\Controllers\Projects\Concerns\ResolvesProjectSubjects;
 use App\Models\Build;
+use App\Models\BuildRequest;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Projects\ProjectNavigation;
@@ -45,6 +46,11 @@ final class BuildsController
     /** How many builds a page of the list holds. */
     public const int PER_PAGE = 25;
 
+    /** How many refused requests the first page shows, and from how many days back. */
+    public const int REFUSED_SHOWN = 10;
+
+    public const int REFUSED_DAYS = 30;
+
     /** @param  BuildLogArchive  $archive  where a finished build's log is kept (§8.5.21) */
     public function __construct(private readonly BuildLogArchive $archive) {}
 
@@ -70,6 +76,7 @@ final class BuildsController
             'nav' => ProjectNavigation::for($actor, $organisationSlug, $project, 'builds'),
             'project' => ['uuid' => $project->uuid, 'slug' => $project->slug, 'name' => $project->name],
             'builds' => $rows,
+            'refused' => $page->currentPage() === 1 ? $this->refused($project) : [],
             'pages' => [
                 'current' => $page->currentPage(),
                 'previous' => $page->previousPageUrl(),
@@ -79,6 +86,48 @@ final class BuildsController
             // The state names are the overview's: one name for a state.
             't' => [...(array) __('dashboard.builds'), 'states' => __('dashboard.overview.states')],
         ]);
+    }
+
+    /**
+     * Recent requests refused before they made a build, with the reason.
+     *
+     * 🛑 A deleted branch or a repository with no credential is found while
+     * the build is planned, before a build row exists, so there was no build,
+     * no log and no e-mail. The reason was kept only on the request, which no
+     * page showed (RM-791, B13-20).
+     *
+     * @return list<array{id: string, version: string, trigger: string, at: string|null, identifier: string, message: string}>
+     */
+    private function refused(Project $project): array
+    {
+        $requests = BuildRequest::query()
+            ->join('project_versions', 'project_versions.id', '=', 'build_requests.project_version_id')
+            ->where('project_versions.project_id', $project->id)
+            ->whereIn('build_requests.state', ['failed', 'rejected'])
+            ->whereNull('build_requests.build_id')
+            ->where('build_requests.created_at', '>=', now()->subDays(self::REFUSED_DAYS))
+            ->orderByDesc('build_requests.created_at')
+            ->orderByDesc('build_requests.id')
+            ->limit(self::REFUSED_SHOWN)
+            ->get(['build_requests.*', 'project_versions.slug as version_slug']);
+
+        $rows = [];
+
+        foreach ($requests as $request) {
+            $identifier = (string) $request->outcome_identifier;
+            $version = $request->getAttribute('version_slug');
+
+            $rows[] = [
+                'id' => bin2hex($request->id),
+                'version' => is_string($version) ? $version : '',
+                'trigger' => $request->trigger,
+                'at' => $request->created_at?->toJSON(),
+                'identifier' => $identifier,
+                'message' => FailureCatalogue::message($identifier),
+            ];
+        }
+
+        return $rows;
     }
 
     /** One build: its state, why it failed if it did, and its log. */

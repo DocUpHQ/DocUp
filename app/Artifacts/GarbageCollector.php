@@ -531,21 +531,6 @@ final readonly class GarbageCollector
             }
 
             /*
-             * Audited before the bytes go, because the event is the permanent
-             * record (§8.22.1) and an event written after a delete that threw
-             * would leave the bytes gone and nothing saying so.
-             */
-            Audit::record(
-                action: 'artifact.failed_discarded',
-                actorType: ActorType::System,
-                organisationId: $build->organisation_id,
-                subjectType: 'build',
-                subjectId: $build->id,
-                reasonCode: 'failed_terminal_state',
-                payload: ['bytes' => $size, 'quarantined' => false],
-            );
-
-            /*
              * 🛑 Through `discardIfFailed`, not `discard`, so the predicate
              * deciding which states may be deleted outright lives in ONE place
              * ({@see ArtifactReaper::discardIfFailed()}). The query above and

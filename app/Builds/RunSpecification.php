@@ -49,7 +49,9 @@ final readonly class RunSpecification
      * @param  string  $imageKey  a key of `config('builds.images')`, never a reference
      * @param  list<string>  $command  argv for the container; each element is passed
      *                                 as one argument and is never interpreted
-     * @param  array<string, string>  $environment  §8.4.6-classified; never a secret
+     * @param  array<string, string>  $environment  §8.4.6-classified; in the build stage it holds the
+     *                                              component's secret variables, which is why it
+     *                                              reaches Docker in a file and never in argv
      * @param  bool  $acceptsStdin  §8.5.7: the fetch stage reads its credential
      *                              from stdin, which is the only channel that is
      *                              neither argv, nor the environment, nor the URL
@@ -106,8 +108,9 @@ final readonly class RunSpecification
          * arguments would make argv itself repository-shaped, which is the
          * opposite of §8.5.13's "fixed argv template".
          *
-         * So the script crosses as its own field, the runner writes it into
-         * the build's workspace at {@see SCRIPT_PATH}, and argv becomes the
+         * So the script crosses as its own field, the runner writes it
+         * OUTSIDE the workspace ({@see BuildScript}, S2-01) and
+         * mounts it read-only at {@see SCRIPT_PATH}, and argv becomes the
          * **completely fixed** `[shell, SCRIPT_PATH]` — no repository string
          * in it at all, not even the generator's own flags.
          */

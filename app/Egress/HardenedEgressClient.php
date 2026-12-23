@@ -143,6 +143,9 @@ final readonly class HardenedEgressClient
             throw new EgressRefused(EgressRejection::PortNotAllowed, $host, ['port' => $port]);
         }
 
+        // 🛑 One deadline for the lookups and the transfer (§8.3.9, RM-791 B15-9).
+        $started = hrtime(true);
+
         $inspection = $this->guard->inspect(
             $host,
             $this->options->enforceAddressPolicy,
@@ -161,6 +164,20 @@ final readonly class HardenedEgressClient
             throw new EgressRefused($inspection->rejection, $host, $inspection->context());
         }
 
+        /*
+         * 🛑 The transfer gets what the guard's lookups left of the limit.
+         * curl's timeout began only after the guard, which resolves up to
+         * three times and twice when the first answer is public, so a name
+         * server that never answered held a web thread for many times the
+         * limit, and a few at once held the server every tenant shares
+         * (RM-791, B15-9). Under a second left is refused without connecting.
+         */
+        $remaining = $this->options->timeoutSeconds - intdiv(hrtime(true) - $started, 1_000_000_000);
+
+        if ($remaining < 1) {
+            throw new EgressRefused(EgressRejection::Timeout, $host, ['stage' => 'resolve']);
+        }
+
         $response = $this->transport->send(
             $method,
             $url,
@@ -168,7 +185,7 @@ final readonly class HardenedEgressClient
             $port,
             (string) $inspection->pinnedAddress,
             $headers,
-            $this->options,
+            $remaining === $this->options->timeoutSeconds ? $this->options : $this->options->withTimeout($remaining),
             $body,
         );
 

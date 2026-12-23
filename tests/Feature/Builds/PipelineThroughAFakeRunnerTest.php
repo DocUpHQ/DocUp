@@ -35,6 +35,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\Repository;
+use App\Models\User;
 use App\Models\VersionPreview;
 use App\Serving\ManifestReader;
 use App\Source\Provider;
@@ -849,6 +850,52 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->assertIsArray($payload);
         $this->assertFalse($payload['published']);
         $this->assertSame('pinned', $payload['refusal']);
+    }
+
+    /**
+     * 🛑 A person's Build now on a pinned version publishes a reused build as
+     * it would publish a new one, and the audit names that person. The reuse
+     * forgot who asked, so the pin refused it and the system was the actor
+     * (RM-791, B13-22).
+     */
+    public function test_a_reused_build_is_published_on_the_authority_of_who_asked(): void
+    {
+        [, $first] = $this->build();
+
+        $person = User::query()->create(['name' => 'Asker', 'email' => 'ask-'.bin2hex(random_bytes(4)).'@example.test', 'password' => 'x']);
+        $project = Project::query()->create(['slug' => 'asked-'.bin2hex(random_bytes(3)), 'name' => 'Asked', 'visibility' => 'public']);
+        $pinned = new ProjectVersion;
+        $pinned->forceFill([
+            'organisation_id' => $this->version->organisation_id,
+            'project_id' => $project->id,
+            'slug' => 'latest',
+            'kind' => 'channel',
+            'language' => 'en',
+            'visibility' => 'public',
+            'pinned' => true,
+        ])->save();
+
+        $mount = new ComponentMount;
+        $mount->forceFill([
+            'organisation_id' => $this->version->organisation_id,
+            'project_version_id' => $pinned->id,
+            'component_id' => $this->component->id,
+            'mount_path' => '',
+            'is_primary' => true,
+            'min_access_snapshot' => 'public',
+        ])->save();
+
+        $request = app(BuildTrigger::class)->record(version: $pinned, trigger: 'manual', componentId: $this->component->id, actorId: $person->id);
+        $reused = app(BuildPipeline::class)->run($request, waitSeconds: 20);
+
+        $this->assertInstanceOf(Build::class, $reused);
+        $this->assertSame($first->id, $reused->id, 'the second version built again instead of reusing');
+        $this->assertSame('completed.reused_existing_build', $request->refresh()->outcome_identifier);
+        $this->assertNotNull($pinned->refresh()->published_manifest_id, 'a person\'s Build now was refused by the pin');
+
+        $audit = DB::table('audit_events')->where('action', 'build.reused')->where('subject_id', $first->id)->sole();
+        $this->assertSame('user', $audit->actor_type);
+        $this->assertSame($person->id, $audit->actor_id);
     }
 
     /**

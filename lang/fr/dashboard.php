@@ -1426,6 +1426,8 @@ return [
         'intro' => 'Tous les builds de ce projet, du plus récent au plus ancien.',
         'list' => 'Tous les builds',
         'empty' => 'Aucun build pour l’instant. Envoyez un site construit depuis la page Versions.',
+        'refused' => 'Demandes qui n’ont rien construit',
+        'refused_intro' => 'Demandées ces 30 derniers jours et refusées avant le début d’un build, de la plus récente à la plus ancienne. Un build qui a commencé puis échoué figure dans la liste ci-dessus.',
         'col_build' => 'Build',
         'col_version' => 'Version',
         'col_state' => 'État',

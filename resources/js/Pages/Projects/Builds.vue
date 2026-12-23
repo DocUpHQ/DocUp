@@ -25,6 +25,8 @@ defineProps({
   nav: { type: Object, required: true },
   project: { type: Object, required: true },
   builds: { type: Array, required: true },
+  // Requests refused before a build began, with the reason (RM-791).
+  refused: { type: Array, default: () => [] },
   pages: { type: Object, required: true },
   // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
   t: { type: Object, required: true },
@@ -102,6 +104,20 @@ function when(iso) {
           </tr>
         </tbody>
       </Table>
+    </PagePanel>
+
+    <PagePanel v-if="refused.length > 0" :title="t.refused" data-refused-requests>
+      <p class="text-muted-foreground mb-4">{{ t.refused_intro }}</p>
+      <ul class="flex flex-col gap-4">
+        <li v-for="request in refused" :key="request.id" :data-refused-request="request.id">
+          <p class="text-muted-foreground text-[0.8125rem]">
+            <time v-if="request.at" :datetime="request.at">{{ when(request.at) }}</time>
+            · <code class="font-mono break-all">{{ request.version }}</code> ·
+            <code class="font-mono break-all">{{ request.identifier }}</code>
+          </p>
+          <p>{{ request.message }}</p>
+        </li>
+      </ul>
     </PagePanel>
 
     <nav

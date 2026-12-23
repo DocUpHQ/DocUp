@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Artifacts;
 
+use App\Audit\ActorType;
+use App\Audit\Audit;
 use App\Models\Build;
 use App\Serving\ManifestReader;
 use App\Support\Uuid;
@@ -135,6 +137,23 @@ final readonly class ArtifactReaper
         if ($held === 0) {
             return 0;
         }
+
+        /*
+         * 🛑 Audited here, for both callers, before the bytes go: the event is
+         * the permanent record (§8.22.1), and one written after a delete that
+         * threw would leave the bytes gone and nothing saying so. Only the
+         * nightly collector audited, and it usually found nothing left,
+         * because the pipeline had already discarded them (RM-791, B51-2).
+         */
+        Audit::record(
+            action: 'artifact.failed_discarded',
+            actorType: ActorType::System,
+            organisationId: $build->organisation_id,
+            subjectType: 'build',
+            subjectId: $build->id,
+            reasonCode: 'failed_terminal_state',
+            payload: ['bytes' => $this->store->sizeOfPrefix($this->store->prefixFor($build->id)), 'objects' => $held, 'quarantined' => false],
+        );
 
         $this->discard($build);
 

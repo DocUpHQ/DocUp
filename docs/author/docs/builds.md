@@ -171,7 +171,10 @@ build fails, rather than quietly fetching the whole repository.
 `sparse` decides what a build checks out, not which pushes start one. A push
 that changes only code outside those paths still starts a build. To skip those
 pushes, ask a project administrator to set path filters on the repository's
-source in the project (`path_filters` in the API). A force push from GitHub
+source in the project (`path_filters` in the API). A filter is a pattern
+like `.gitignore`'s: `docs/**` matches everything under `docs/`, and
+`**/*.md` matches every Markdown file, `README.md` at the root included.
+A force push from GitHub
 always starts a build, because it can remove pages that are already published.
 GitLab, Gitea, Forgejo and Bitbucket Data Center do not say when a push was
 forced, so after a force push there that removes pages, select **Build now** on
@@ -223,6 +226,12 @@ GitLab at `/-/edit/`, and Bitbucket's templates continue after `{path}`, with
 `?mode=edit` or `?at=` and the branch.
 
 ## Read the build log
+
+A request can be refused before a build begins, for example when its branch
+has been deleted or the repository needs a credential DocUp does not have.
+There is then no build and no log. The project's **Builds** page lists such
+requests from the last 30 days under **Requests that built nothing**, each
+with what to do about it.
 
 The build log appears line by line while the build runs. A very long log
 keeps its first and last lines, so you still see how a build with a million

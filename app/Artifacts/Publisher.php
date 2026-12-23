@@ -454,6 +454,7 @@ final class Publisher
      * reaches a manifest through, so it refuses rather than trusts (RM-766).
      *
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     * @param  bool|null  $deliberate  whether a person chose to publish now; by default, whether there is an actor
      *
      * @throws \LogicException when the build failed
      */
@@ -461,6 +462,7 @@ final class Publisher
         ProjectVersion $version,
         Build $build,
         ?string $actorId = null,
+        ?bool $deliberate = null,
     ): PublishOutcome {
         if ($build->state === 'failed') {
             throw new \LogicException('A failed build is never published (§8.7.13).');
@@ -472,7 +474,7 @@ final class Publisher
             expectedManifestId: $version->published_manifest_id,
             reason: 'publish',
             actorId: $actorId,
-            deliberate: $actorId !== null,
+            deliberate: $deliberate ?? $actorId !== null,
             wasPublished: $version->published,
         );
     }

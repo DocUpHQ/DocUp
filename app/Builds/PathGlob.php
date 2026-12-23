@@ -74,6 +74,18 @@ final readonly class PathGlob
             $char = $glob[$i];
 
             if ($char === '*') {
+                // 🛑 A double star and a slash, at the start or after a
+                // slash, is zero or more directories, as in `.gitignore` and
+                // GitHub Actions. It needed at least one, so the pattern for
+                // every Markdown file missed `README.md`, and a push that
+                // changed only a root page was skipped (RM-791, B14-18).
+                if (($i === 0 || $glob[$i - 1] === '/') && substr($glob, $i, 3) === '**/') {
+                    $regex .= '(?:.*/)?';
+                    $i += 2;
+
+                    continue;
+                }
+
                 if ($i + 1 < $length && $glob[$i + 1] === '*') {
                     $regex .= '.*';
                     $i++;

@@ -9,7 +9,7 @@ namespace App\Builds\Log;
 
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
@@ -35,10 +35,15 @@ use Illuminate\Queue\SerializesModels;
  * from asking every second.
  *
  * Broadcast on a **private** channel, authorised in `routes/channels.php`
- * by the same policy as the endpoint. Nothing is sent at all under the
- * default `null` connection, which is what keeps the profile optional.
+ * by the same policy as the endpoint.
+ *
+ * 🛑 Sent at once, never queued, and not at all under the default `null`
+ * connection. Queued, a steadily printing build added a job a tick to send
+ * nothing, about 9,000 rows in half an hour on a default installation; and
+ * where WebSockets were on, the one worker was busy with the build itself,
+ * so the live updates went out after it ended (RM-791, B13-19).
  */
-final class BuildLogAppended implements ShouldBroadcast
+final class BuildLogAppended implements ShouldBroadcastNow
 {
     use Dispatchable;
     use SerializesModels;
@@ -58,6 +63,12 @@ final class BuildLogAppended implements ShouldBroadcast
         /** Whether the build has reached a terminal state. */
         public readonly bool $complete,
     ) {}
+
+    /** Whether there is anywhere to send it: never under the `null` connection. */
+    public function broadcastWhen(): bool
+    {
+        return config('broadcasting.default') !== 'null';
+    }
 
     public function broadcastOn(): Channel
     {

@@ -174,10 +174,11 @@ final class ComponentVariables
      *
      * 🛑 Nothing is rebuilt. A secret variable makes its fragment
      * non-cacheable (§8.5.19), so removing one does not invalidate a cached
-     * fragment that was built with it — there is none. A public one is in the
-     * digest, so the next build's content key already differs. Either way the
-     * change reaches readers when something rebuilds, which is the same
-     * contract every other build-input change has.
+     * fragment that was built with it — there is none. A public one is NOT
+     * in the build's content key (§8.7.9), so a Build now at the same commit
+     * answers `unchanged` and the old value stays until the next commit.
+     * RM-825 puts public values in the key; until then, this is why a changed
+     * variable seems to do nothing (RM-791, B13-21).
      *
      * @param  string|null  $actorId  raw 16 bytes, or null for the system
      */

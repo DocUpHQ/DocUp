@@ -51,8 +51,11 @@ final readonly class BuildPlan
      *
      * The unit tests' `OutputContractTest` fails when what DocUp writes into
      * a build changes and this has not moved.
+     *
+     * **9** (RM-791): every Python install method is pip, and the chrome
+     * injector is at version 4 (RM-790), which this had not followed.
      */
-    public const PIPELINE_VERSION = 8;
+    public const PIPELINE_VERSION = 9;
 
     /**
      * @param  string  $versionId  raw 16 bytes

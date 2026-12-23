@@ -124,7 +124,7 @@ final class OutputContractTest extends TestCase
         );
         $python = (string) $rendered['python_and_hooks']['environment_script'].$rendered['python_and_hooks']['build_script'];
 
-        foreach (['uv pip install', "python './tools/setup.py' install", 'echo pre_install', 'echo post_build'] as $line) {
+        foreach (["python -m pip install --no-input './tools/'", 'echo pre_install', 'echo post_build'] as $line) {
             $this->assertStringContainsString($line, $python);
         }
 

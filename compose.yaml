@@ -312,6 +312,13 @@ x-app-hardening: &app-hardening
   cap_drop: [ALL]
   security_opt:
     - no-new-privileges:true
+  # 🛑 §8.3.9's 5-second egress limit includes the DNS lookups the address
+  # guard makes, and the resolver's own default is 5 seconds and 2 attempts
+  # for each. A name server that never answers AAAA held a web request for
+  # about 20 seconds (RM-791, B15-9). One attempt of 2 seconds bounds each.
+  dns_opt:
+    - timeout:2
+    - attempts:1
   read_only: true
   # uid and gid 33 are www-data. A tmpfs owned by root would be a directory
   # the process cannot write.

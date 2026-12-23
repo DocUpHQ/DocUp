@@ -1043,7 +1043,14 @@ final class BuildPipeline
      */
     private function publishReused(BuildRequest $request, ProjectVersion $version, Build $reused): Build
     {
-        $outcome = $this->publisher->publishExistingBuild($version, $reused);
+        /*
+         * 🛑 On the authority of whoever asked, exactly as a build that runs
+         * is published (§8.7.9). Without it, a Build now on a pinned version
+         * was refused by the pin when an identical build existed and
+         * published when one did not, and the audit named the system
+         * (RM-791, B13-22).
+         */
+        $outcome = $this->publisher->publishExistingBuild($version, $reused, $request->requester(), $request->isDeliberate());
         $refusal = $outcome->refusal();
 
         /*
@@ -1054,9 +1061,7 @@ final class BuildPipeline
          */
         $request->forceFill([
             'state' => 'completed',
-            'outcome_identifier' => $refusal === null
-                ? 'completed.reused_existing_build'
-                : 'completed.reused_existing_build.'.$refusal,
+            'outcome_identifier' => 'completed.reused_existing_build'.($refusal === null ? '' : '.'.$refusal),
             'build_id' => $reused->id,
         ])->save();
 
@@ -1064,8 +1069,9 @@ final class BuildPipeline
 
         Audit::record(
             action: 'build.reused',
-            actorType: ActorType::System,
+            actorType: $request->requester() === null ? ActorType::System : ActorType::User,
             organisationId: $version->organisation_id,
+            actorId: $request->requester(),
             subjectType: 'build',
             subjectId: $reused->id,
             payload: [
@@ -2133,7 +2139,7 @@ final class BuildPipeline
         $source = new RunnerArtifact(
             archivePath: $archive,
             version: $version,
-            actorId: is_string($request->requested_by) ? $request->requested_by : null,
+            actorId: $request->requester(),
             provenance: [
                 ...$plan->toArray(),
                 'image' => [
@@ -2143,7 +2149,7 @@ final class BuildPipeline
                 ],
             ],
             // `api` is a token, which a pipeline holds; only the dashboard is a person.
-            deliberate: $request->trigger === 'manual' && is_string($request->requested_by),
+            deliberate: $request->isDeliberate(),
         );
 
         try {
@@ -2312,8 +2318,9 @@ final class BuildPipeline
          * more, not how much — and an event per line would make the
          * optional profile the most expensive thing in the pipeline.
          *
-         * Under the default `null` connection this is a no-op, which is
-         * what keeps the profile optional (§19/22).
+         * Under the default `null` connection the event says it has
+         * nowhere to go and nothing is queued or sent, which is what keeps
+         * the profile optional (§19/22, RM-791 B13-19).
          */
         if ($appended && $this->running instanceof Build) {
             BuildLogAppended::dispatch(

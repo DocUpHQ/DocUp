@@ -52,8 +52,9 @@ final class ToolchainPlanTest extends TestCase
         foreach ([
             "python -m pip install --no-input -r 'docs/it'\\''s \$(touch pwned).txt'",
             "python -m pip install --no-input '.[docs,a b]'",
-            "uv pip install --no-input './packages/core'",
-            "python './tools/setup.py' install",
+            // RM-791 (B14-15): neither uv nor setuptools is in the images, so pip installs both.
+            "python -m pip install --no-input './packages/core'",
+            "python -m pip install --no-input './tools/'",
             // 🛑 RM-577: a bare directory name is a path, never a PyPI package of that name.
             "python -m pip install --no-input './plain'",
         ] as $command) {

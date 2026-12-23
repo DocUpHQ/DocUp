@@ -180,6 +180,24 @@ final class IsolationSelfTest
      * is easy to invert by accident, so each line states its own verdict
      * rather than leaving a caller to interpret an exit code.
      */
+    /**
+     * The `host:port` the proxied request asks for: `DOCUP_SELF_TEST_URL`'s.
+     *
+     * It was always `pypi.org:443`, whatever the setting said, so an
+     * operator who took PyPI off the allowlist, or used a mirror, had a
+     * runner that refused to start (RM-791, B14-14). Cleaned as the
+     * forbidden targets are, because it is written into a shell script.
+     */
+    public static function reachable(): string
+    {
+        $url = config('builds.sandbox.self_test.reachable');
+        $parts = parse_url(is_string($url) ? $url : '');
+        $host = preg_replace('/[^A-Za-z0-9._-]/', '', (string) ($parts['host'] ?? '')) ?? '';
+        $port = $parts['port'] ?? (($parts['scheme'] ?? 'https') === 'http' ? 80 : 443);
+
+        return $host === '' ? 'pypi.org:443' : $host.':'.$port;
+    }
+
     private function script(?string $proxy, ?string $runtime, string $prefix = ''): string
     {
         $port = BuildConfig::positiveInt('sandbox.proxy_port', 3128);
@@ -232,10 +250,11 @@ final class IsolationSelfTest
         }
 
         // §8.5.12's other half: a proxied request must succeed.
+        $reachable = self::reachable();
         $lines[] = sprintf(
             'R=$(printf "CONNECT %s HTTP/1.1\\r\\nHost: %s\\r\\n\\r\\n" | nc -w 8 %s %d 2>/dev/null | head -n 1); '
             .'case "$R" in *" 200"*) echo "%s proxy_tunnel OK $R";; *) echo "%s proxy_tunnel FAIL ${R:-no answer}";; esac',
-            'pypi.org:443', 'pypi.org:443', $proxy, $port, self::MARKER, self::MARKER,
+            $reachable, $reachable, $proxy, $port, self::MARKER, self::MARKER,
         );
 
         /*

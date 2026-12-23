@@ -87,6 +87,27 @@ final class RunnerArgvRecordingTest extends TestCase
      * is private from the moment it exists; this records its mode from
      * inside the `docker run` the driver makes, and then that it is gone.
      */
+    /**
+     * 🛑 §8.5.14's pin keeps a registry's port. The first colon was taken as
+     * the tag's, so a private registry's images could not be pinned at all
+     * (RM-791, B14-16).
+     */
+    public function test_a_digest_replaces_the_tag_and_keeps_a_registry_port(): void
+    {
+        $digest = 'sha256:'.str_repeat('a', 64);
+
+        foreach ([
+            'registry.example:5000/docup/fetch:1' => 'registry.example:5000/docup/fetch',
+            'registry.example:5000/docup/fetch' => 'registry.example:5000/docup/fetch',
+            'ghcr.io/docuphq/fetch:1.2.3' => 'ghcr.io/docuphq/fetch',
+            'fetch:latest' => 'fetch',
+            'fetch' => 'fetch',
+            'registry.example:5000/fetch@sha256:'.str_repeat('b', 64) => 'registry.example:5000/fetch',
+        ] as $reference => $name) {
+            $this->assertSame($name.'@'.$digest, DockerRunnerDriver::pinned($reference, $digest), $reference);
+        }
+    }
+
     public function test_the_env_file_is_private_while_docker_reads_it(): void
     {
         config(['builds.images.argv-test' => ['reference' => 'docup/argv-test:1', 'digest' => null]]);
@@ -212,6 +233,31 @@ final class RunnerArgvRecordingTest extends TestCase
     public function test_the_utility_image_names_a_digest(): void
     {
         $this->assertMatchesRegularExpression('/^busybox:[a-z0-9.]+@sha256:[0-9a-f]{64}$/', ArgvTemplate::UTILITY_IMAGE);
+    }
+
+    /**
+     * 🛑 §8.5.12's proxied request asks for `DOCUP_SELF_TEST_URL`'s host. It
+     * always asked for pypi.org, so an installation without PyPI on its
+     * allowlist had a runner that would not start (RM-791, B14-14).
+     */
+    public function test_the_proxied_request_asks_for_the_configured_host(): void
+    {
+        config(['builds.sandbox.egress' => 'none', 'builds.sandbox.self_test.reachable' => 'http://mirror.internal:8080/simple/']);
+
+        $docker = new Docker($this->stub);
+        (new IsolationSelfTest($docker, new Warden($docker)))->run();
+
+        $script = (string) end($this->selfTestRuns()[0]);
+        $this->assertStringContainsString('CONNECT mirror.internal:8080 HTTP/1.1', $script);
+        $this->assertStringNotContainsString('pypi.org', $script);
+
+        // Written into a shell script, so cleaned as the forbidden targets are.
+        config(['builds.sandbox.self_test.reachable' => 'https://mirror.example.com/simple/']);
+        $this->assertSame('mirror.example.com:443', IsolationSelfTest::reachable());
+        config(['builds.sandbox.self_test.reachable' => 'https://a$(id).example/']);
+        $this->assertSame('aid.example:443', IsolationSelfTest::reachable());
+        config(['builds.sandbox.self_test.reachable' => 'not a url']);
+        $this->assertSame('pypi.org:443', IsolationSelfTest::reachable());
     }
 
     /**

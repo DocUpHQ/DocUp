@@ -246,8 +246,10 @@ final class DockerRunnerDriver implements RunnerDriver
 
         $envFile = $this->writeEnvFile($spec, $this->proxyEnvironment($spec, $proxyAddress));
 
-        // A name collision means this stage is already running for this build.
-        // Removing it would be racing the other runner; refusing is correct.
+        // A container already holding this name is one a runner left when it
+        // died between `run` and `rm`: the spool's rename lets one runner
+        // claim a job, so no live runner is using it. It is removed so this
+        // stage can run (RM-791, B14-19: the comment said it was refused).
         $this->cli->capture(['rm', '--force', $name]);
 
         // The template names `docker`; the stage runs through the same CLI
@@ -1083,10 +1085,25 @@ final class DockerRunnerDriver implements RunnerDriver
          * `env_digest` can describe.
          */
         if (is_string($digest) && $digest !== '') {
-            return explode(':', $reference)[0].'@'.$digest;
+            return self::pinned($reference, $digest);
         }
 
         return $reference;
+    }
+
+    /**
+     * An image reference with its tag replaced by a digest.
+     *
+     * 🛑 Only a colon after the last slash is a tag's. The first colon was
+     * taken, so `registry.example:5000/docup/fetch:1` became
+     * `registry.example@sha256:…`, which does not exist, and every build
+     * failed until the operator gave up the pin (RM-791, B14-16).
+     */
+    public static function pinned(string $reference, string $digest): string
+    {
+        $name = explode('@', $reference, 2)[0];
+
+        return preg_replace('#:[^/:@]+$#', '', $name).'@'.$digest;
     }
 
     /** @param array<string, string> $extra */

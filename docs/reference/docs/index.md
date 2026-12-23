@@ -339,7 +339,7 @@ Limits: at most 1024 characters.
 
 ### `python.install[].method`
 
-How to install the package.
+How to install the package. DocUp installs it with pip whichever is named: pip builds a setup.py project itself, and the build images do not carry uv.
 
 | Accepts | Default | Required |
 |---|---|---|

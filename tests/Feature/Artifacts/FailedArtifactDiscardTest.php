@@ -12,6 +12,7 @@ use App\Artifacts\GarbageCollector;
 use App\Builds\BuildPipeline;
 use App\Models\GcCandidate;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Tests\Support\MakesCollectableBuilds;
 use Tests\TestCase;
 
@@ -69,6 +70,23 @@ final class FailedArtifactDiscardTest extends TestCase
         // served this one.
         $this->assertSame([], $this->store->list('quarantine'));
         $this->assertSame(0, GcCandidate::query()->count());
+
+        /*
+         * 🛑 And audited by the call itself, for the pipeline as for the
+         * collector. Only the collector audited, and it usually found the
+         * pipeline had already taken everything (RM-791, B51-2).
+         */
+        $event = DB::table('audit_events')
+            ->where('action', 'artifact.failed_discarded')
+            ->where('subject_id', $this->raw($failed))
+            ->first();
+        $this->assertNotNull($event, '§8.22: a discard left no audit event');
+        $this->assertSame('failed_terminal_state', $event->reason_code);
+        $this->assertSame(2, json_decode((string) $event->payload, true)['objects'] ?? null);
+
+        // The second caller finds nothing, and claims nothing.
+        $this->reaper()->discardIfFailed($failed);
+        $this->assertSame(1, DB::table('audit_events')->where('action', 'artifact.failed_discarded')->where('subject_id', $this->raw($failed))->count());
     }
 
     /**
