@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Readers;
 
+use App\Auth\Providers\ReaderCredentials;
 use App\Readers\PkceChallenge;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderHandoff;
@@ -42,11 +43,13 @@ final readonly class AuthStartController
      * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
      *                                  origin
      * @param  SignInMethods  $methods  which of the project's sign-in methods serves a page
+     * @param  ReaderCredentials  $credentials  the one reader of share links, for a link's password page
      */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private ReaderHandoff $handoff,
         private SignInMethods $methods,
+        private ReaderCredentials $credentials,
     ) {}
 
     /**
@@ -92,6 +95,26 @@ final readonly class AuthStartController
 
         if ($match === null) {
             return ReaderRejection::notFound();
+        }
+
+        /*
+         * 🛑 A share link with a password is answered on this host, by its own
+         * page (RM-505). Sent on from here, its reader reached a sign-in meant
+         * for another kind of reader, and the link could never be opened.
+         */
+        [$shareSecret, $shareProof] = ReaderCookies::shareParts(ReaderInput::string($request->cookies->get(ReaderCookies::SHARE)));
+
+        if ($shareSecret !== null) {
+            $credential = $this->credentials->resolve($shareSecret, 'shared_link', $match->mount->project->id, opened: true);
+
+            if ($credential !== null && $credential['passworded']
+                && ! ReaderCredentials::passwordProven($credential['id'], $shareSecret, $shareProof)) {
+                return new RedirectResponse(
+                    '/_/auth/share?'.http_build_query(['return' => $returnPath], '', '&', PHP_QUERY_RFC3986),
+                    302,
+                    ['Cache-Control' => 'private, no-store', 'Referrer-Policy' => 'no-referrer'],
+                );
+            }
         }
 
         /*

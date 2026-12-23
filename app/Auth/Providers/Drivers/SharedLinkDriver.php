@@ -119,7 +119,8 @@ final readonly class SharedLinkDriver implements AuthComponent
             return AttemptResult::unsatisfied();
         }
 
-        $credential = $this->credentials->resolve($secret, 'shared_link', $projectId);
+        // Opened already: its one use was counted when it became this cookie (RM-503).
+        $credential = $this->credentials->resolve($secret, 'shared_link', $projectId, opened: true);
 
         if ($credential === null) {
             /*
@@ -161,44 +162,30 @@ final readonly class SharedLinkDriver implements AuthComponent
         }
 
         /*
-         * 🛑 A passworded link needs the password too, and the ordering here is
-         * the security property: the password is checked **after** the secret
-         * resolves, so a wrong password against a non-existent link costs one
-         * prefix lookup and no Argon2 verification. Checking the password first
-         * would make this endpoint an Argon2 oracle for anybody sending noise.
+         * 🛑 A passworded link needs the password too. Here that is a keyed
+         * digest compared after the secret resolves, so nothing is hashed for
+         * a link that does not exist. The Argon2 check itself is made once, on
+         * the link's password page, behind its own rate limit.
          */
-        if ($credential['passworded']) {
-            if ($presented->password === null || $presented->password === '') {
-                /*
-                 * The link is real and needs a password nobody typed. A
-                 * rejection rather than an absence, so the credential page can
-                 * be offered — which is the whole flow a passworded link is
-                 * for.
-                 */
-                return AttemptResult::rejected();
-            }
-
-            if (! $this->credentials->passwordMatches(
-                $credential['id'],
-                $presented->password,
-                $presented->remoteAddress,
-            )) {
-                return AttemptResult::rejected();
-            }
+        if ($credential['passworded']
+            && ! ReaderCredentials::passwordProven($credential['id'], $secret, $presented->shareProof)) {
+            /*
+             * 🛑 A link with a password is satisfied only by the proof its own
+             * password page set in the share cookie (RM-505,
+             * {@see \App\Http\Controllers\Readers\SharePasswordController}).
+             * `rejected`, so the reader is sent to that page.
+             */
+            return AttemptResult::rejected();
         }
 
         /*
-         * 🛑 Count the use **atomically**, and refuse if the count fails.
-         *
-         * `resolve()` already checked `max_uses`, but between that read and
-         * this write another request may have taken the last use. The `UPDATE`
-         * carries the guard in its own `WHERE`, so a single-use link admits one
-         * reader even under concurrency — which is the whole of what
-         * "single-use" means.
+         * 🛑 No use is counted here (RM-503). Every request runs this, a
+         * page's stylesheets, scripts and images included, so counting here
+         * spent a one-use link on its own page's first asset and a twenty-use
+         * link on one visit. A use is counted once, atomically, when the link
+         * is opened and becomes this cookie ({@see \App\Http\Middleware\ConvertShareLink}),
+         * which is what "admits one reader" means.
          */
-        if (! $this->credentials->countUse($credential['id'])) {
-            return AttemptResult::rejected();
-        }
 
         return AttemptResult::satisfiedBy(
             AccessLeaf::Share,

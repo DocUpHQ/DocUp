@@ -19,6 +19,7 @@ use App\Http\Controllers\Readers\AuthCallbackController;
 use App\Http\Controllers\Readers\AuthStartController;
 use App\Http\Controllers\Readers\EdgeTestLoginController;
 use App\Http\Controllers\Readers\LogoutController;
+use App\Http\Controllers\Readers\SharePasswordController;
 use App\Http\Controllers\Serving\AddonsController;
 use App\Http\Controllers\Serving\AnalyticsBeaconController;
 use App\Http\Controllers\Serving\ChromeLoaderController;
@@ -160,6 +161,9 @@ $readerRoutes = static function (string $suffix, bool $labelled): void {
 
     $constrain(Route::get('/_/auth/start', AuthStartController::class)->name('docs.auth.start'.$suffix));
     $constrain(Route::get('/_/auth/callback', AuthCallbackController::class)->name('docs.auth.callback'.$suffix));
+    // §8.12.16 (RM-505): a share link's password, typed once in this browser.
+    $constrain(Route::get('/_/auth/share', [SharePasswordController::class, 'create'])->name('docs.auth.share'.$suffix));
+    $constrain(Route::post('/_/auth/share', [SharePasswordController::class, 'store'])->name('docs.auth.share.store'.$suffix));
     $constrain(Route::get(EdgeTestLogin::PATH, EdgeTestLoginController::class)->name('docs.auth.test-login'.$suffix));
 
     /*

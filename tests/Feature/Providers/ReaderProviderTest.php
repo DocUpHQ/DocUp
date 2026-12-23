@@ -309,8 +309,12 @@ final class ReaderProviderTest extends TestCase
      * 🛑 A single-use link admits one reader, and the count is atomic.
      *
      * `max_uses` is enforced by the `UPDATE`'s own `WHERE`, so two concurrent
-     * requests cannot both see the last use available — which for a
+     * openings cannot both see the last use available — which for a
      * single-use link is the whole of its value.
+     *
+     * 🛑 RM-503: the use is counted when the link is **opened**, not on every
+     * request, so the reader who opened it reads the page, its assets and the
+     * next page, and a second opening is refused.
      */
     public function test_a_single_use_link_admits_one_reader(): void
     {
@@ -318,9 +322,61 @@ final class ReaderProviderTest extends TestCase
         $this->ruleFor($binding, versionSlugs: ['v1', 'v2'], leaf: 'share');
 
         $link = $this->issueLink($binding, expiresIn: 3600, maxUses: 1);
+        $opening = "https://{$this->host}/en/v1/?".ConvertShareLink::PARAMETER.'='.$link;
+
+        $opened = $this->fetch($opening);
+        $opened->assertStatus(302);
+        $this->assertContains(ReaderCookies::SHARE, array_map(
+            static fn ($cookie): string => $cookie->getName(),
+            $opened->baseResponse->headers->getCookies(),
+        ), 'the first opening sets the cookie');
 
         $this->read('v1', share: $link)->assertOk();
-        $this->assertNotFound($this->read('v1', share: $link));
+        $this->read('v1', share: $link)->assertOk();
+        $this->read('v1', path: '/missing-asset.css', share: $link)->assertNotFound();
+        $this->assertSame(1, (int) DB::table('reader_credentials')->where('binding_id', $binding)->value('uses'), 'one opening, one use');
+
+        $second = $this->fetch($opening);
+        $this->assertNotContains(ReaderCookies::SHARE, array_map(
+            static fn ($cookie): string => $cookie->getName(),
+            $second->baseResponse->headers->getCookies(),
+        ), 'a second opening is refused');
+    }
+
+    /**
+     * 🛑 RM-505: a share link with a password is opened through its own page.
+     * The reader is sent there from sign-in, types the password once, and
+     * reads with the cookie alone; a wrong password is refused and the old
+     * query-string password no longer opens anything.
+     */
+    public function test_a_share_link_with_a_password_is_opened_through_its_page(): void
+    {
+        $binding = $this->activeBinding('shared_link', 'the board pack', shareable: true);
+        $this->ruleFor($binding, versionSlugs: ['v1'], leaf: 'share');
+        $link = $this->issueLink($binding, password: 'open sesame');
+
+        $this->fetch("https://{$this->host}/en/v1/?".ConvertShareLink::PARAMETER.'='.$link)->assertStatus(302);
+        $this->assertNotSame(200, $this->read('v1', share: $link)->getStatusCode(), 'refused until the password is typed');
+        $this->assertNotSame(200, $this->read('v1', share: $link, password: 'open sesame')->getStatusCode(), 'never from the address');
+
+        $start = $this->send('GET', "https://{$this->host}/_/auth/start?return=/en/v1/", [ReaderCookies::SHARE => $link]);
+        $start->assertStatus(302);
+        $this->assertStringStartsWith('/_/auth/share?return=', (string) $start->headers->get('Location'));
+
+        $this->send('GET', "https://{$this->host}/_/auth/share?return=/en/v1/", [ReaderCookies::SHARE => $link])->assertOk();
+        $this->send('POST', "https://{$this->host}/_/auth/share", [ReaderCookies::SHARE => $link], ['return' => '/en/v1/', 'password' => 'wrong'])->assertStatus(401);
+
+        $unlocked = $this->send('POST', "https://{$this->host}/_/auth/share", [ReaderCookies::SHARE => $link], ['return' => '/en/v1/', 'password' => 'open sesame']);
+        $unlocked->assertStatus(303);
+
+        $cookie = null;
+        foreach ($unlocked->baseResponse->headers->getCookies() as $set) {
+            $cookie = $set->getName() === ReaderCookies::SHARE ? (string) $set->getValue() : $cookie;
+        }
+
+        $this->assertNotNull($cookie);
+        $this->read('v1', share: $cookie)->assertOk();
+        $this->assertNotSame(200, $this->read('v1', share: $link.'.forged')->getStatusCode(), 'a proof that is not this link\'s opens nothing');
     }
 
     /**
@@ -1050,6 +1106,7 @@ final class ReaderProviderTest extends TestCase
      *
      * @param  array<string, mixed>  $config
      * @param  array<string, string>  $secrets
+     * @param  'project'|'organisation'|'installation'  $scope
      * @return string raw 16 bytes
      */
     private function activeBinding(
@@ -1089,6 +1146,7 @@ final class ReaderProviderTest extends TestCase
      *
      * @param  array<string, mixed>  $config
      * @param  array<string, string>  $secrets
+     * @param  'project'|'organisation'|'installation'  $scope
      * @return string raw 16 bytes
      */
     private function binding(
@@ -1275,6 +1333,18 @@ final class ReaderProviderTest extends TestCase
     }
 
     /** @return TestResponse<Response> */
+    /**
+     * @param  array<string, string>  $cookies
+     * @param  array<string, string>  $parameters
+     * @return TestResponse<Response>
+     */
+    private function send(string $method, string $url, array $cookies = [], array $parameters = []): TestResponse
+    {
+        return TestResponse::fromBaseResponse($this->app->handle(
+            Request::create($url, $method, $parameters, $cookies, [], ['REMOTE_ADDR' => '127.0.0.1']),
+        ));
+    }
+
     private function fetch(string $url): TestResponse
     {
         return TestResponse::fromBaseResponse($this->app->handle(

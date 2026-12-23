@@ -126,6 +126,30 @@ final class ReaderPages
         );
     }
 
+    /**
+     * The password page of a share link that has one (RM-505): one field,
+     * posted to itself, and the reader's own return path carried in a hidden
+     * field.
+     *
+     * @param  bool  $failed  whether the last password was wrong
+     */
+    public static function sharePassword(?string $language, string $returnPath, bool $failed): string
+    {
+        $locale = self::locale($language);
+        $error = $failed ? '<p class="s" role="alert">'.self::e(self::string($locale, 'share_password.failed')).'</p>' : '';
+
+        return self::page(
+            $locale,
+            'share_password',
+            $error.'<form class="a" method="post" action="/_/auth/share">'
+            .'<input type="hidden" name="return" value="'.self::e($returnPath).'">'
+            .'<p><label for="p">'.self::e(self::string($locale, 'share_password.label')).'</label><br>'
+            .'<input id="p" name="password" type="password" autocomplete="current-password" required autofocus></p>'
+            .'<p class="s"><button type="submit">'.self::e(self::string($locale, 'share_password.action')).'</button></p>'
+            .'</form>',
+        );
+    }
+
     /** §8.12.23's 403, for an authenticated principal on a `deny_status='403'` project. */
     public static function forbidden(?string $language): string
     {

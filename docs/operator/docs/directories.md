@@ -114,8 +114,9 @@ on the internet could lock a named employee out of their real account.
 ### Groups
 
 Set `provisioning` to `create_reader_and_map_groups`, then map each directory
-group to a reader group. The group name is whatever your directory puts in
-`groups_attribute`. For `memberOf`, that is the group's **DN**, not its `cn`:
+group to a reader group with `docup:auth:map-group`, as
+[OpenID Connect](oidc.md#group-mappings-follow-your-provider) shows. The group
+name is whatever your directory puts in `groups_attribute`. For `memberOf`, that is the group's **DN**, not its `cn`:
 
 ```text
 Directory group:  cn=docs-readers,ou=groups,dc=example,dc=com

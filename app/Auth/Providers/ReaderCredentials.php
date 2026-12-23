@@ -300,8 +300,14 @@ final readonly class ReaderCredentials
      * A caller that checked three would be a caller that serves a revoked link
      * until it expires, or an expired one until it is revoked.
      *
+     * 🛑 `$opened` (RM-503): a share link's uses are counted once, when it
+     * is opened and becomes the reader's cookie, so a cookie presented later
+     * is not refused because its own opening used the last one. Revocation,
+     * expiry and the binding still hold on every request.
+     *
      * @param  'shared_link'|'reader_token'  $kind
      * @param  string  $projectId  raw 16 bytes, from the resolved snapshot
+     * @param  bool  $opened  true for a link this browser already opened, whose use is counted
      * @return array{id: string, bindingId: string, scope: CredentialScope, passworded: bool, expiresIn: int}|null
      */
     public function resolve(
@@ -309,6 +315,7 @@ final readonly class ReaderCredentials
         string $kind,
         string $projectId,
         ?int $now = null,
+        bool $opened = false,
     ): ?array {
         $now ??= time();
 
@@ -357,7 +364,7 @@ final readonly class ReaderCredentials
                 return null;
             }
 
-            if ($row->max_uses !== null && (int) $row->uses >= (int) $row->max_uses) {
+            if (! $opened && $row->max_uses !== null && (int) $row->uses >= (int) $row->max_uses) {
                 return null;
             }
 
@@ -493,6 +500,41 @@ final readonly class ReaderCredentials
         }
 
         return false;
+    }
+
+    /**
+     * The proof that this browser typed a share link's password (RM-505),
+     * carried in the share cookie beside the secret.
+     *
+     * 🛑 A keyed digest of the credential and its own secret, so it proves
+     * nothing for any other link and cannot be made without the application
+     * key. It replaces a password read from the query string on every
+     * request, which no page sent and which reached every proxy log. Nothing
+     * about the credential is decided by it: {@see self::resolve()} still
+     * checks revocation, expiry and the binding on every request.
+     *
+     * @param  string  $credentialId  raw 16 bytes
+     */
+    public static function passwordProof(string $credentialId, string $secret): string
+    {
+        $key = config('app.key');
+
+        return rtrim(strtr(base64_encode(hash_hmac(
+            'sha256',
+            'share-password|'.bin2hex($credentialId).'|'.$secret,
+            is_string($key) ? $key : '',
+            true,
+        )), '+/', '-_'), '=');
+    }
+
+    /**
+     * Whether a presented proof is this link's own (RM-505).
+     *
+     * @param  string  $credentialId  raw 16 bytes
+     */
+    public static function passwordProven(string $credentialId, string $secret, ?string $proof): bool
+    {
+        return $proof !== null && $proof !== '' && hash_equals(self::passwordProof($credentialId, $secret), $proof);
     }
 
     /**

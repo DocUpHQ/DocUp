@@ -89,6 +89,11 @@ final readonly class ReaderPresentation
          * this is what such a credential is resolved against (RM-506).
          */
         public ?string $servingProjectId = null,
+        /*
+         * RM-505: the proof, carried in the share cookie, that this browser
+         * typed the link's password ({@see ReaderCredentials::passwordProof()}).
+         */
+        public ?string $shareProof = null,
     ) {}
 
     /** Nothing was presented, which is the ordinary case on a public page. */
@@ -127,6 +132,7 @@ final readonly class ReaderPresentation
             sessionBinding: $sessionBinding,
             edge: $this->edge,
             servingProjectId: $this->servingProjectId,
+            shareProof: $this->shareProof,
         );
     }
 
@@ -142,6 +148,7 @@ final readonly class ReaderPresentation
             sessionBinding: $this->sessionBinding,
             edge: $this->edge,
             servingProjectId: $projectId,
+            shareProof: $this->shareProof,
         );
     }
 

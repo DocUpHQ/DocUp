@@ -334,7 +334,8 @@ final readonly class ReaderResolver
             $project,
             new ReaderPresentation(
                 bearer: self::bearer($request),
-                shareSecret: self::cookie($request, ReaderCookies::SHARE),
+                shareSecret: ReaderCookies::shareParts(self::cookie($request, ReaderCookies::SHARE))[0],
+                shareProof: ReaderCookies::shareParts(self::cookie($request, ReaderCookies::SHARE))[1],
                 /*
                  * 🛑 §8.12.16's password, from the request rather than a
                  * session.

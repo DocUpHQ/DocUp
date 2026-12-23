@@ -654,6 +654,8 @@ final class ReaderCredentialsTest extends TestCase
             maxUses: $maxUses,
             password: $password,
             actorId: $actorId,
+            // RM-504: only a token for agents, whose MCP requests are counted, takes a use limit.
+            forAgents: $kind === 'reader_token' && $maxUses !== null,
         );
     }
 

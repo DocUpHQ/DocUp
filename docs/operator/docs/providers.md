@@ -191,7 +191,9 @@ outside your organisation. A share link has:
   `/internal/`.
 - **An optional password**, on top of the link.
 - **An optional number of uses**, enforced so that a one-use link admits
-  exactly one reader, even when two open it at once.
+  exactly one reader, even when two open it at once. A use is one opening of
+  the link. The browser that opened it then reads every page and file the link
+  covers, until it expires or you revoke it.
 - **A rate limit**, for each link and each address.
 
 A share link works only on a binding marked shareable, so a binding nobody
@@ -230,8 +232,17 @@ or never existed, gets the project's ordinary refusal, with no sign-in prompt.
 page is real and protected. An expired link is your revocation taking effect,
 so its holder is someone you decided should not have access.
 
-A live link with a wrong password does get a sign-in prompt, so that the
-password page can be shown. The difference is proof of the link.
+A live link with a password gets a sign-in prompt until its password is typed,
+so that the password page can be shown. The difference is proof of the link.
+
+#### A link with a password asks for it once
+
+The reader opens the link, selects **Sign in** on the page that asks for it, and
+types the password on the link's own password page. DocUp checks it once, with
+the link's limit on attempts, and records in the link's cookie that this browser
+typed it. That record works for this one link only, in this browser. The reader
+then reads every page and file the link covers. Revoking the link, or its
+expiry, ends it as it ends any link. The password is never put in an address.
 
 ### A reader token
 

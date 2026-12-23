@@ -31,6 +31,15 @@ return [
         'body' => 'You are not signed in, or your sign-in has expired.',
         'action' => 'Sign in',
     ],
+    // RM-505: a share link that has a password.
+    'share_password' => [
+        'title' => 'Password needed',
+        'heading' => 'This link needs a password',
+        'body' => 'Whoever sent you this link has the password. You type it once in this browser.',
+        'label' => 'Password',
+        'action' => 'Continue',
+        'failed' => 'That password is not right. Check it with whoever sent you the link.',
+    ],
     'forbidden' => [
         'title' => 'Not available to you',
         'heading' => 'You do not have access to this page',

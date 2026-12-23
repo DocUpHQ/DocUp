@@ -165,6 +165,17 @@ does not before they tell you.
 
 ### Group mappings follow your provider
 
+Map each of your provider's groups to a reader group, which reader rules can
+name, with `docup:auth:map-group`. List a binding's mappings with `--list`, and
+remove one with `--remove=<mapping-id>`:
+
+```bash
+docker compose exec app php artisan docup:auth:map-group <binding-id> engineers --reader-group=engineering
+docker compose exec app php artisan docup:auth:map-group <binding-id> --list
+```
+
+The audit log records each change, and it takes effect from the next request.
+
 With `create_reader_and_map_groups`, each sign-in compares the groups your
 provider sends with the ones DocUp has recorded, and **adds and removes**
 groups to match.

@@ -23,6 +23,15 @@ return [
         'body' => 'Vous n’êtes pas connecté, ou votre connexion a expiré.',
         'action' => 'Se connecter',
     ],
+    // RM-505 : un lien de partage protégé par un mot de passe.
+    'share_password' => [
+        'title' => 'Mot de passe requis',
+        'heading' => 'Ce lien demande un mot de passe',
+        'body' => 'La personne qui vous a envoyé ce lien a le mot de passe. Vous le saisissez une seule fois dans ce navigateur.',
+        'label' => 'Mot de passe',
+        'action' => 'Continuer',
+        'failed' => 'Ce mot de passe n’est pas le bon. Vérifiez-le auprès de la personne qui vous a envoyé le lien.',
+    ],
     'forbidden' => [
         'title' => 'Accès refusé',
         'heading' => 'Vous n’avez pas accès à cette page',

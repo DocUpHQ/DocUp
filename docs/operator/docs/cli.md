@@ -72,6 +72,7 @@ list of commands, so it cannot miss one.
 | `docup:auth:create` | Create an authentication binding for a project, an organisation or the installation, in draft | yes |
 | `docup:auth:delete` | Delete an authentication binding nothing depends on | no — writes |
 | `docup:auth:list` | List every authentication binding, its state and its warnings | yes |
+| `docup:auth:map-group` | Map a sign-in provider's group to a reader group or a dashboard role, list mappings, or remove one | no — writes |
 | `docup:auth:probe` | Probe authentication bindings and record the verdict | yes |
 | `docup:auth:test-login` | Run a binding's human test login: print the address to open, or check a credential | yes |
 | `docup:auth:transition` | Move an authentication binding to another state | no — writes |
