@@ -9,6 +9,7 @@ namespace Tests\Feature\Operations;
 
 use App\Operations\MaintenanceMode;
 use App\Operations\MaintenanceWindow;
+use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Config;
@@ -145,5 +146,30 @@ final class MaintenanceScheduleTest extends TestCase
 
         $this->assertSame(3, $window->dayOfWeek());
         $this->assertSame('23:15', $window->startsAt());
+
+        /*
+         * And the schedule itself, rebuilt from routes/console.php with the
+         * window declared: reading the window object passed with a
+         * hard-coded Sunday in the schedule (RM-770, B60-6).
+         */
+        $schedule = new Schedule('UTC');
+        $this->app->instance(Schedule::class, $schedule);
+        // The facade holds the schedule it resolved at boot.
+        \Illuminate\Support\Facades\Schedule::clearResolvedInstances();
+        require base_path('routes/console.php');
+
+        $reclaim = $this->eventFor('docup:search-retention --optimize');
+
+        $this->assertSame('15 23 * * 3', $reclaim->expression);
+
+        try {
+            CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-23 23:20:00', 'UTC'));
+            $this->assertTrue($reclaim->filtersPass($this->app), 'inside the declared window, the reclaim runs');
+
+            CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-23 21:00:00', 'UTC'));
+            $this->assertFalse($reclaim->filtersPass($this->app), 'outside it, it does not');
+        } finally {
+            CarbonImmutable::setTestNow();
+        }
     }
 }

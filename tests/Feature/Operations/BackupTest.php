@@ -13,6 +13,7 @@ use App\Operations\BackupKind;
 use App\Operations\FileDate;
 use App\Operations\KeyFingerprint;
 use App\Operations\Restore;
+use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -170,16 +171,38 @@ final class BackupTest extends TestCase
     /** A skipped table is recorded, so an omission can never be invisible. */
     public function test_a_skipped_table_is_recorded_in_the_manifest(): void
     {
+        /*
+         * A row in the skipped table, so leaving it out is visible: the table
+         * was empty, so a dump that recorded the skip and dumped it anyway
+         * passed (RM-770, B59-8). The dump reads through this connection, so
+         * it sees the transaction's row; the control backup shows it.
+         */
+        DB::table('access_decisions')->insert([
+            'id' => Uuid::v7(),
+            'decided_on' => now()->toDateString(),
+            'decided_at' => now()->format('Y-m-d H:i:s.v'),
+            'outcome' => 'deny',
+            'surface' => 'proxy',
+            'status' => 403,
+            'reason_code' => 'backup_skip_marker',
+            'required_level' => 'members',
+            'established_level' => 'public',
+        ]);
+
         $manifest = $this->backup($this->temporary.'/out', ['access_decisions']);
 
         /** @var array<string, array<string, mixed>> $items */
         $items = $manifest['items'];
 
         $this->assertSame(['access_decisions'], $items[BackupItem::Database->value]['skipped_tables']);
-        $this->assertStringNotContainsString(
-            'INSERT INTO `access_decisions`',
-            (string) file_get_contents($this->temporary.'/out/database.sql'),
-        );
+
+        $dump = (string) file_get_contents($this->temporary.'/out/database.sql');
+        $this->assertStringNotContainsString('INSERT INTO `access_decisions`', $dump);
+        $this->assertStringNotContainsString('backup_skip_marker', $dump);
+        $this->assertStringContainsString('INSERT INTO `migrations`', $dump, 'the rest of the database was dumped');
+
+        $this->backup($this->temporary.'/control');
+        $this->assertStringContainsString('backup_skip_marker', (string) file_get_contents($this->temporary.'/control/database.sql'), 'the control: unskipped, the row is in the dump');
     }
 
     /** `--checksums` is what the drill uses to claim byte-identity. */

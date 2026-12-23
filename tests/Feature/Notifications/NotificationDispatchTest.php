@@ -24,6 +24,7 @@ use App\Notifications\Subscriptions;
 use App\Notifications\SuppressionReason;
 use App\Notifications\Suppressions;
 use App\Support\Uuid;
+use App\Webhooks\Outgoing\Endpoints;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\DB;
@@ -302,6 +303,17 @@ final class NotificationDispatchTest extends TestCase
      */
     public function test_the_webhook_fan_out_is_independent_of_every_mail_gate(): void
     {
+        /*
+         * An endpoint for the event, so the fan-out has somewhere to go:
+         * with none, queued was 0 whatever the dispatcher did, and one that
+         * skipped webhooks whenever mail was suppressed passed (RM-770, B59-5).
+         */
+        app(Endpoints::class)->create(
+            organisationId: $this->organisation->id,
+            url: 'https://hooks.example.com/docup',
+            events: [NotificationEvent::BuildFailed->value],
+        );
+
         foreach ([$this->projectOwner, $this->organisationOwner] as $user) {
             app(Suppressions::class)->record(
                 address: $user->email,
@@ -313,12 +325,7 @@ final class NotificationDispatchTest extends TestCase
 
         $this->assertSame(0, $outcome->sent);
         $this->assertSame(2, $outcome->suppressed);
-        /*
-         * Zero because this installation has no endpoint registered, which is
-         * the point: the count is the endpoints' answer and not the mail
-         * path's. `OutgoingWebhookTest` covers a registered one.
-         */
-        $this->assertSame(0, $outcome->queued);
+        $this->assertSame(1, $outcome->queued, '🛑 every mailbox suppressed, and the endpoint is still told');
     }
 
     /** @param array<string, mixed> $data */

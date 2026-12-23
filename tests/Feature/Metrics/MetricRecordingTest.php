@@ -311,13 +311,15 @@ final class MetricRecordingTest extends TestCase
     }
 
     /**
-     * 🛑 Two label sets are two series, and a label value cannot collide them.
+     * 🛑 A separator in a label value cannot break the key, and no
+     * observation is lost.
      *
-     * The label value becomes part of a cache key. A value carrying the key
-     * separator would merge two series into one, and a metric quietly counting
-     * two things is worse than a metric that is missing.
+     * The label value becomes part of a cache key. Values carrying the key's
+     * separators are escaped to one form, so `a:b`, `a=b` and `a_b` count as
+     * one series, deliberately; the test was named as if they stayed apart,
+     * which is the opposite of what it asserts (RM-770, B59-10).
      */
-    public function test_label_values_cannot_collide_two_series(): void
+    public function test_a_separator_in_a_label_value_cannot_break_the_key(): void
     {
         $this->store()->observe(Sli::BuildDuration, 1.0, ['failure_class' => 'a:b']);
         $this->store()->observe(Sli::BuildDuration, 2.0, ['failure_class' => 'a=b']);

@@ -10,6 +10,7 @@ namespace Tests\Feature\Operations;
 use App\Console\Doctor\Checks\ApplicationKeyCheck;
 use App\Console\Doctor\Checks\CompiledAssetsCheck;
 use App\Console\Doctor\DoctorCheck;
+use App\Console\Doctor\DoctorReport;
 use App\Providers\AppServiceProvider;
 use App\Support\Origins;
 use Illuminate\Foundation\Application;
@@ -73,21 +74,28 @@ final class FirstRunCorpusTest extends TestCase
         $this->assertNotNull($check, 'the corpus commits to this check existing');
 
         /*
-         * 🛑 The remedy is in the detail. This checkout is built, so the live
-         * detail is the passing one — the failing path's wording is asserted
-         * from the method's source, which is the only way to see it without
-         * deleting the manifest out from under a parallel suite run.
+         * 🛑 Run, against a public directory with no build in it, rather than
+         * read from the source: the wording survived a check changed to pass
+         * (RM-770, B60-1). The real public/ is never touched, so a parallel
+         * run is safe.
          */
-        $source = $this->checkSource(CompiledAssetsCheck::class);
-        $this->assertStringContainsString('npm ci && npm run build', $source);
-        $this->assertStringContainsString('blank', $source);
+        $detail = $this->runInAnotherPublicDirectory(static function (): array {
+            $report = new DoctorReport;
+            (new CompiledAssetsCheck)->run($report);
+
+            return $report->results()[0];
+        });
+
+        $this->assertSame('fail', $detail['status']);
+        $this->assertStringContainsString('npm ci && npm run build', $detail['detail']);
+        $this->assertStringContainsString('blank', $detail['detail']);
 
         /*
          * 🛑 And the detail says documentation serving is unaffected, because
          * that is the fact that makes this failure confusing: everything an
          * operator can see from outside is working.
          */
-        $this->assertStringContainsString('Documentation serving is unaffected', $source);
+        $this->assertStringContainsString('Documentation serving is unaffected', $detail['detail']);
     }
 
     /** `firstrun-003` — no documented command expands an undefined host variable. */
@@ -105,23 +113,30 @@ final class FirstRunCorpusTest extends TestCase
          * way only a clean host reveals, so the whole class is checked.
          */
         foreach (['README.md', 'docs/operator/docs/installing.md', 'docs/operator/docs/backup.md'] as $file) {
-            $text = (string) file_get_contents(base_path($file));
+            foreach (explode("\n", (string) file_get_contents(base_path($file))) as $number => $line) {
+                preg_match_all('/-p"\$([A-Z_]+)"/', $line, $matches, PREG_OFFSET_CAPTURE);
 
-            preg_match_all('/-p"\$([A-Z_]+)"/', $text, $matches);
+                foreach ($matches[0] as [$found, $offset]) {
+                    /*
+                     * 🛑 Expanded inside a container, by a single-quoted
+                     * `sh -c '...'`, where the compose file has put the value,
+                     * and nowhere else. `.env.example` defining the name is no
+                     * defence: it defines DB_ROOT_PASSWORD, and the operator's
+                     * shell still does not hold it, so the defect this case
+                     * records passed when it came back (RM-770, B60-2).
+                     */
+                    $before = substr($line, 0, $offset);
+                    $inContainer = str_contains($before, "sh -c '") && substr_count($before, "'") % 2 === 1;
 
-            foreach ($matches[1] as $variable) {
-                /*
-                 * Either `.env.example` defines it — so `cp .env.example .env`
-                 * plus a shell that sources it gives the operator a value — or
-                 * it is read from inside a container, where the compose file
-                 * has already put it.
-                 */
-                $this->assertTrue(
-                    str_contains($env, $variable.'=') || $variable === 'MYSQL_ROOT_PASSWORD',
-                    "{$file} expands \${$variable}, which a clean host does not define",
-                );
+                    $this->assertTrue(
+                        $inContainer,
+                        "{$file}:".($number + 1)." expands {$found} in the operator's own shell, which a clean host does not have",
+                    );
+                }
             }
         }
+
+        $this->assertStringContainsString('DB_ROOT_PASSWORD=', $env, 'the premise: .env.example names the variable, and that is no defence');
     }
 
     /** `firstrun-004` — a key the containers never picked up is diagnosed. */
@@ -133,13 +148,25 @@ final class FirstRunCorpusTest extends TestCase
         $check = $this->doctorCheck('Application key');
         $this->assertNotNull($check, 'the corpus commits to this check existing');
 
-        $source = $this->checkSource(ApplicationKeyCheck::class);
+        /*
+         * Run, with no key in the process and one in a .env the containers
+         * never read (RM-770, B60-1): the strings stayed in the source with
+         * the fail() turned into a pass().
+         */
+        $predates = $this->runWithEnvFile('APP_KEY=base64:'.base64_encode(random_bytes(32))."\n");
+        $nowhere = $this->runWithEnvFile("APP_NAME=DocUp\n");
+
+        $this->assertSame('fail', $predates['status']);
+        $this->assertSame('fail', $nowhere['status']);
 
         // The remedy, and 🛑 the anti-remedy, which is the whole point: an
         // operator told to restart would see no change and conclude the
         // product is broken.
-        $this->assertStringContainsString('docker compose up -d', $source);
-        $this->assertStringContainsString('NOT `docker compose restart`', $source);
+        $this->assertStringContainsString('docker compose up -d', $predates['detail']);
+        $this->assertStringContainsString('NOT `docker compose restart`', $predates['detail']);
+        $this->assertNotSame($predates['detail'], $nowhere['detail'], 'the two failures are told apart');
+
+        $source = $this->checkSource(ApplicationKeyCheck::class);
 
         /*
          * 🛑 And the detail distinguishes the two failures. "No key anywhere"
@@ -326,6 +353,57 @@ final class FirstRunCorpusTest extends TestCase
      *
      * @throws \ReflectionException when the check has no run() method
      */
+    /**
+     * The key check's verdict with no key in the process and this as `.env`,
+     * in a scratch base path so the real one is never touched.
+     *
+     * @return array{status: string, check: string, detail: string, ref: string}
+     */
+    private function runWithEnvFile(string $contents): array
+    {
+        $original = base_path();
+        $scratch = sys_get_temp_dir().'/docup-firstrun-'.bin2hex(random_bytes(4));
+        mkdir($scratch);
+        file_put_contents($scratch.'/.env', $contents);
+
+        config(['app.key' => '']);
+        $this->app->setBasePath($scratch);
+
+        try {
+            $report = new DoctorReport;
+            (new ApplicationKeyCheck)->run($report);
+
+            return $report->results()[0];
+        } finally {
+            $this->app->setBasePath($original);
+            @unlink($scratch.'/.env');
+            @rmdir($scratch);
+        }
+    }
+
+    /**
+     * Run with an empty public directory in place of the real one.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $run
+     * @return T
+     */
+    private function runInAnotherPublicDirectory(callable $run): mixed
+    {
+        $original = public_path();
+        $scratch = sys_get_temp_dir().'/docup-public-'.bin2hex(random_bytes(4));
+        mkdir($scratch);
+        $this->app->usePublicPath($scratch);
+
+        try {
+            return $run();
+        } finally {
+            $this->app->usePublicPath($original);
+            @rmdir($scratch);
+        }
+    }
+
     private function checkSource(string $check): string
     {
         $reflected = new \ReflectionMethod($check, 'run');

@@ -12,6 +12,7 @@ use App\Domains\AgreeingResolvers;
 use App\Egress\DnsResolver;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Tests\Support\FakeDnsRecords;
 use Tests\Support\FakeDnsResolver;
 use Tests\TestCase;
@@ -270,6 +271,48 @@ final class DoctorClockAndDnsTest extends TestCase
         $this->assertSame('fail', $report['status'], $report['detail']);
         $this->assertStringContainsString('Europe/London', $report['detail']);
         $this->assertStringContainsString('UTC', $report['detail']);
+    }
+
+    /**
+     * 🛑 A database session zone other than UTC fails: retention and
+     * partition boundaries compare raw NOW() values, so an offset deletes
+     * data early (RM-770, B60-4: nothing tested this branch).
+     */
+    public function test_a_non_utc_database_zone_is_a_failure(): void
+    {
+        $this->resolversSeeing([]);
+        DB::statement("SET SESSION time_zone = '+01:00'");
+
+        try {
+            $report = $this->check('Clock');
+        } finally {
+            DB::statement("SET SESSION time_zone = '+00:00'");
+        }
+
+        $this->assertSame('fail', $report['status'], $report['detail']);
+    }
+
+    /**
+     * 🛑 §15.4's skew: the database clock moved by the session's own
+     * timestamp, a few seconds to a warning and minutes to a failure
+     * (RM-770, B60-4).
+     */
+    public function test_clock_skew_warns_then_fails(): void
+    {
+        $this->resolversSeeing([]);
+
+        try {
+            DB::statement('SET SESSION timestamp = UNIX_TIMESTAMP() + 10');
+            $warned = $this->check('Clock');
+
+            DB::statement('SET SESSION timestamp = UNIX_TIMESTAMP() + 600');
+            $failed = $this->check('Clock');
+        } finally {
+            DB::statement('SET SESSION timestamp = DEFAULT');
+        }
+
+        $this->assertSame('warn', $warned['status'], $warned['detail']);
+        $this->assertSame('fail', $failed['status'], $failed['detail']);
     }
 
     // ------------------------------------------------------------------ helpers

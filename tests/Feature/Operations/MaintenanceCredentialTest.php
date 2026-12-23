@@ -115,6 +115,16 @@ final class MaintenanceCredentialTest extends TestCase
             return false;
         }
 
+        /*
+         * Anywhere in the definition, under any name: a worker given
+         * `DEBUG_DB_PASSWORD: ${DB_MAINTENANCE_PASSWORD}`, or the variable in
+         * its command or healthcheck, holds the secret as surely (RM-770,
+         * B60-9). The checks below only read its own name in `environment`.
+         */
+        if (str_contains((string) json_encode($definition), self::VARIABLE)) {
+            return true;
+        }
+
         $environment = $definition['environment'] ?? [];
 
         if (! is_array($environment)) {
