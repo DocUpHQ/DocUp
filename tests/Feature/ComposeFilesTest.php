@@ -167,6 +167,33 @@ final class ComposeFilesTest extends TestCase
     }
 
     /**
+     * 🛑 RM-723 (§8.5.9, §8.5.18): a setting offered in .env reaches every
+     * service that uses it. Four reached half the stack: a changed workspace
+     * root, proxy port or sandbox network stopped every build, and a Redis
+     * password made every request's cache and rate limiter fail.
+     */
+    public function test_each_offered_setting_reaches_every_service_that_uses_it(): void
+    {
+        $builds = Yaml::parseFile(base_path('compose.builds.yaml'));
+        $main = Yaml::parseFile(base_path('compose.yaml'));
+        $runner = $builds['services']['runner'] ?? [];
+        $root = '${DOCUP_WORKSPACE_ROOT:-/var/lib/docup/workspaces}';
+
+        $this->assertContains($root.':'.$root, $runner['volumes'] ?? [], 'the workspace is not at the same path on both sides');
+        $this->assertArrayHasKey('DOCUP_WORKSPACE_ROOT', $runner['environment'] ?? [], 'the runner is not told the workspace root');
+
+        $this->assertArrayHasKey('DOCUP_PROXY_PORT', $runner['environment'] ?? []);
+        $this->assertArrayHasKey('DOCUP_PROXY_PORT', $builds['services']['proxy']['environment'] ?? [], 'squid is not told the port the builds use');
+
+        $this->assertArrayHasKey('DOCUP_SANDBOX_NETWORK', $runner['environment'] ?? []);
+        $this->assertSame('${DOCUP_SANDBOX_NETWORK:-docup_sandboxes}', $builds['networks']['sandboxes']['name'] ?? null, 'the network is not named from the setting the runner reads');
+
+        $cache = $main['services']['cache'] ?? [];
+        $this->assertArrayHasKey('REDIS_PASSWORD', $cache['environment'] ?? [], 'Valkey is not told the password the application sends');
+        $this->assertStringContainsString('--requirepass "$$REDIS_PASSWORD"', implode(' ', (array) ($cache['command'] ?? [])));
+    }
+
+    /**
      * 🛑 The runner must declare its own healthcheck.
      *
      * The FrankenPHP base image ships a HEALTHCHECK that curls Caddy's admin
