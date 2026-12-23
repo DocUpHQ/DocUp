@@ -640,6 +640,36 @@ final class ResourceApiTest extends TestCase
         $this->assertSame('canonical', $remaining->first()?->mode);
     }
 
+    /**
+     * 🛑 RM-599 (§8.10.2): releasing the domain that holds a project's
+     * canonical mount promotes its other mount, as detaching does, and
+     * audits both. The foreign key removed the mount, nothing was promoted,
+     * and every other address answered noindex.
+     */
+    public function test_releasing_the_canonical_domain_promotes_the_next_mount(): void
+    {
+        [$organisationId, $token, $project] = $this->tenantWithProject();
+
+        $this->context->for($organisationId);
+        $old = app(Domains::class)->add($organisationId, 'old-'.bin2hex(random_bytes(4)).'.example');
+        $new = app(Domains::class)->add($organisationId, 'new-'.bin2hex(random_bytes(4)).'.example');
+        $this->context->forget();
+
+        $this->assertSame('canonical', $this->mountOn($token, $old, $project)['mode']);
+        $this->mountOn($token, $new, $project);
+
+        $this->context->for($organisationId);
+        app(Domains::class)->release($old->refresh());
+
+        $remaining = DomainMount::query()->where('project_id', $project->id)->get();
+        $unmounted = DB::table('audit_events')->where('action', 'domain.unmounted')->where('organisation_id', $organisationId)->count();
+        $this->context->forget();
+
+        $this->assertCount(1, $remaining);
+        $this->assertSame('canonical', $remaining->first()?->mode, '🛑 the project was left with no canonical address');
+        $this->assertSame(1, $unmounted, 'the mount the release took was not audited');
+    }
+
     // ------------------------------------------------------------------ fixtures
 
     /** `{slug}.{docs apex}`, the apex read from the configuration the container exports. */

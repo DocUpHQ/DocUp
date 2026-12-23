@@ -145,7 +145,7 @@ final readonly class AntoraPlaybook
             return '';
         }
 
-        return HtmlContext::fromCloneUrl($slot->repository->clone_url, $ref)->editUrlTemplate();
+        return HtmlContext::fromCloneUrl($slot->repository->clone_url, $ref, $slot->repository->provider)->editUrlTemplate();
     }
 
     /**

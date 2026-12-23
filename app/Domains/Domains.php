@@ -223,6 +223,7 @@ final readonly class Domains
             if ($domain->verified_at === null && $domain->kind !== 'default_subdomain') {
                 $this->ledger->record($organisationId, null, $host, 'released', ['unproven' => true], $actorId);
                 $this->bumpRouting($domain);
+                $this->detachEveryMount($domain, $actorId);
                 $domain->delete();
 
                 return null;
@@ -264,6 +265,7 @@ final readonly class Domains
             ], $actorId);
 
             $this->bumpRouting($domain);
+            $this->detachEveryMount($domain, $actorId);
 
             $domain->delete();
 
@@ -710,6 +712,88 @@ final readonly class Domains
 
         $this->bumpRouting($domain);
 
+    }
+
+    /**
+     * Set or clear a domain's HSTS policy (§8.10.19, RM-598).
+     *
+     * 🛑 The one write path, and checked by HstsPolicy::assertUsable() against
+     * every other hostname claimed beneath this one. Nothing could set the
+     * policy but SQL, so the check the tests prove was never run, and a value
+     * written by hand could send `includeSubDomains` or `preload` for
+     * another tenant's hostnames.
+     *
+     * @param  int|null  $maxAge  null turns HSTS off
+     * @param  string|null  $actorId  raw 16 bytes, or null when an operator ran a command
+     *
+     * @throws DomainRefused when the policy would decide HTTPS for another tenant, or is out of range
+     */
+    public function setHsts(Domain $domain, ?int $maxAge, bool $includeSubdomains, bool $preload, ?string $actorId = null): Domain
+    {
+        // Every organisation's hostnames and parent claims beneath this one; assertUsable() decides which sit under it.
+        $others = array_values(array_map(static fn (mixed $host): string => is_string($host) ? $host : '', [
+            ...DB::table('domains')->where('host', 'like', '%.'.$domain->host)->pluck('host')->all(),
+            ...DB::table('domain_claims')->where('apex', 'like', '%.'.$domain->host)->whereNotNull('verified_at')->pluck('apex')->all(),
+        ]));
+
+        HstsPolicy::assertUsable($domain, $maxAge, $includeSubdomains, $preload, $others);
+
+        // §8.22.4: the policy and its audit event commit together.
+        DB::transaction(function () use ($domain, $maxAge, $includeSubdomains, $preload, $actorId): void {
+            $domain->forceFill([
+                'hsts_max_age' => $maxAge,
+                'hsts_include_subdomains' => $maxAge !== null && $includeSubdomains,
+                'hsts_preload' => $maxAge !== null && $preload,
+            ])->save();
+
+            Audit::record(
+                action: 'domain.hsts_set',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $domain->organisation_id,
+                actorId: $actorId,
+                subjectType: 'domain',
+                subjectId: $domain->id,
+                payload: ['max_age' => $maxAge, 'include_subdomains' => $includeSubdomains, 'preload' => $preload],
+            );
+
+            $this->bumpRouting($domain);
+        });
+
+        return $domain;
+    }
+
+    /**
+     * Detach every mount of a domain being released, as unmount() would.
+     *
+     * 🛑 RM-599 (§8.10.2): the foreign key removed them, and a project whose
+     * canonical mount went with the domain got no successor, so every other
+     * address of it answered noindex with no canonical link, and its pages
+     * dropped out of search with nothing said; no `domain.unmounted` was
+     * written either. Inside release()'s transaction, after its routing bump,
+     * which named every project these mounts served.
+     */
+    private function detachEveryMount(Domain $domain, ?string $actorId): void
+    {
+        foreach (DomainMount::query()->where('domain_id', $domain->id)->orderBy('id')->get() as $mount) {
+            $wasCanonical = $mount->mode === 'canonical';
+            $this->detach($domain, $mount, $mount->project_id, $wasCanonical, $actorId);
+
+            Audit::record(
+                action: 'domain.unmounted',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $mount->organisation_id,
+                actorId: $actorId,
+                subjectType: 'domain_mount',
+                subjectId: $mount->id,
+                payload: [
+                    'host' => $domain->host,
+                    'project' => Uuid::toText($mount->project_id),
+                    'path_prefix' => $mount->path_prefix,
+                    'was_canonical' => $wasCanonical,
+                    'released' => true,
+                ],
+            );
+        }
     }
 
     /**

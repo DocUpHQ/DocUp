@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Domains;
 
+use App\Access\ComponentCeiling;
 use App\Access\ReaderGate;
 use App\Access\ReaderPolicies;
 use App\Auth\AccessLevel;
@@ -404,46 +405,82 @@ final class SharedOrigin
 
         foreach ($paired as [$mount, $project]) {
             foreach (self::versionsServedBy($domain, $mount) as $version) {
-                $admitted = $gate->anonymousMayRead(
-                    projectId: $mount->project_id,
-                    projectVisibility: $project['visibility'],
-                    versionVisibility: $version->visibility,
-                    mountExposure: $mount->mount_exposure,
-                    versionSlug: $version->slug,
-                    authzEpoch: $project['authz_epoch'],
-                    /*
-                     * 🛑 The version root's ceiling, as the flyout and the
-                     * sitemap ask it (B-02): a reader refused at the root by
-                     * a restricted primary component is refused, whatever the
-                     * version's own visibility says, and comparing without it
-                     * would call that version public. `none()` for a version
-                     * that has never published, because nothing answers there.
-                     */
-                    componentCeiling: $manifests->ceilingForPath(
-                        is_string($version->published_manifest_id) ? $version->published_manifest_id : null,
-                        '',
-                    ),
-                    language: $version->language,
-                    /*
-                     * 🛑 Uncached, always. admit() and recheck() both ask from
-                     * inside a write that may still roll back, and a rolled-back
-                     * epoch is reused by the next real bump, so an answer cached
-                     * here would be served under that future epoch (RM-229).
-                     * doctor's read is rare enough not to need the cache.
-                     */
-                    uncommitted: true,
-                );
-
-                $answers[$admitted ? 'admitted' : 'refused'] = true;
-
-                if (count($answers) > 1) {
-                    throw DomainRefused::of(
-                        DomainRejection::SharedOriginExposureMismatch,
-                        $domain->host.' would admit a reader with no credential to some of its documentation and not to the rest',
+                foreach (self::ceilingsOf($manifests, $version) as $ceiling) {
+                    $admitted = $gate->anonymousMayRead(
+                        projectId: $mount->project_id,
+                        projectVisibility: $project['visibility'],
+                        versionVisibility: $version->visibility,
+                        mountExposure: $mount->mount_exposure,
+                        versionSlug: $version->slug,
+                        authzEpoch: $project['authz_epoch'],
+                        /*
+                         * 🛑 The version root's ceiling, as the flyout and the
+                         * sitemap ask it (B-02): a reader refused at the root by
+                         * a restricted primary component is refused, whatever the
+                         * version's own visibility says, and comparing without it
+                         * would call that version public. `none()` for a version
+                         * that has never published, because nothing answers there.
+                         */
+                        componentCeiling: $ceiling,
+                        language: $version->language,
+                        /*
+                         * 🛑 Uncached, always. admit() and recheck() both ask from
+                         * inside a write that may still roll back, and a rolled-back
+                         * epoch is reused by the next real bump, so an answer cached
+                         * here would be served under that future epoch (RM-229).
+                         * doctor's read is rare enough not to need the cache.
+                         */
+                        uncommitted: true,
                     );
+
+                    $answers[$admitted ? 'admitted' : 'refused'] = true;
+
+                    if (count($answers) > 1) {
+                        throw DomainRefused::of(
+                            DomainRejection::SharedOriginExposureMismatch,
+                            $domain->host.' would admit a reader with no credential to some of its documentation and not to the rest',
+                        );
+                    }
                 }
             }
         }
+    }
+
+    /**
+     * Every distinct component ceiling a version serves under (RM-600).
+     *
+     * 🛑 Each, not only the root's. Asked about the path '' alone, a public
+     * project with a members-only component at `/internal` looked public, so
+     * a second public project could share its hostname, and a script from
+     * that project's repository could read the members' pages same-origin in
+     * a signed-in reader's browser. `none()` for a version that has never
+     * published, because nothing answers there.
+     *
+     * @param  object{published_manifest_id: mixed}  $version  a row from versionsServedBy()
+     * @return list<ComponentCeiling>
+     */
+    private static function ceilingsOf(ManifestReader $manifests, object $version): array
+    {
+        $manifestId = is_string($version->published_manifest_id) ? $version->published_manifest_id : null;
+
+        if ($manifestId === null) {
+            // The reader's own answer for a version with nothing published, as before.
+            return [$manifests->ceilingForPath(null, '')];
+        }
+
+        $levels = [];
+
+        foreach ($manifests->mounts($manifestId) as $mount) {
+            $levels[$mount['min_access']] = true;
+        }
+
+        $ceilings = [$manifests->ceilingForPath($manifestId, '')];
+
+        foreach (array_keys($levels) as $level) {
+            $ceilings[] = ComponentCeiling::of(AccessLevel::tryFrom((string) $level) ?? AccessLevel::Restricted);
+        }
+
+        return $ceilings;
     }
 
     /**
@@ -498,24 +535,23 @@ final class SharedOrigin
             }
 
             foreach (self::versionsServedBy($domain, $mount) as $version) {
-                $admitted = $gate->anonymousMayRead(
-                    projectId: $mount->project_id,
-                    projectVisibility: $project['visibility'],
-                    versionVisibility: $version->visibility,
-                    mountExposure: $mount->mount_exposure,
-                    versionSlug: $version->slug,
-                    authzEpoch: $project['authz_epoch'],
-                    componentCeiling: $manifests->ceilingForPath(
-                        is_string($version->published_manifest_id) ? $version->published_manifest_id : null,
-                        '',
-                    ),
-                    language: $version->language,
-                );
+                foreach (self::ceilingsOf($manifests, $version) as $ceiling) {
+                    $admitted = $gate->anonymousMayRead(
+                        projectId: $mount->project_id,
+                        projectVisibility: $project['visibility'],
+                        versionVisibility: $version->visibility,
+                        mountExposure: $mount->mount_exposure,
+                        versionSlug: $version->slug,
+                        authzEpoch: $project['authz_epoch'],
+                        componentCeiling: $ceiling,
+                        language: $version->language,
+                    );
 
-                if (! $admitted) {
-                    $refusing[$mount->project_id] = true;
+                    if (! $admitted) {
+                        $refusing[$mount->project_id] = true;
 
-                    break;
+                        break 2;
+                    }
                 }
             }
         }

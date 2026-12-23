@@ -1659,7 +1659,7 @@ final class BuildPipeline
             presentFiles: $this->filesFrom($fetch),
             // §8.4.7: placed in the configuration's directory by the plan,
             // which is the only side that knows where the configuration is.
-            htmlContext: HtmlContext::fromCloneUrl($repository->clone_url, $plan->sources[0]['ref']),
+            htmlContext: HtmlContext::fromCloneUrl($repository->clone_url, $plan->sources[0]['ref'], $repository->provider),
             semantics: ShellSemantics::fromStored($component?->shell_semantics),
         );
 

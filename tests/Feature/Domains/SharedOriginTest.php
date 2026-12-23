@@ -19,6 +19,7 @@ use App\Models\DomainMount;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\ProjectVersionManifest;
 use App\Projects\Projects;
 use App\Support\Invalidation;
 use App\Support\Uuid;
@@ -185,6 +186,40 @@ final class SharedOriginTest extends TestCase
         $this->domains->unmount(DomainMount::query()->where('project_id', $second->id)->sole());
         $this->assertFalse($this->refreshed($domain)->shared_origin, 'one mount left');
         $this->assertNull($this->refreshed($domain)->shared_origin_acknowledged_at, 'cleared, so a hostname shared again is acknowledged again');
+    }
+
+    /**
+     * 🛑 RM-600 (§8.10.20): a public project with a members-only component
+     * under a sub-path is not one privacy level, so another public project
+     * may not share its hostname. Asked only about the path '', it looked
+     * public, and a script from the other project's repository could read
+     * the members' pages same-origin in a signed-in reader's browser.
+     */
+    public function test_a_members_only_component_below_a_public_root_is_another_privacy_level(): void
+    {
+        $handbook = $this->project('handbook', AccessLevel::Public);
+        $version = ProjectVersion::query()->where('project_id', $handbook->id)->sole();
+
+        $manifest = ProjectVersionManifest::query()->create([
+            'organisation_id' => $this->organisation->id,
+            'project_version_id' => $version->id,
+            'revision' => 1,
+            'mounts_json' => ['mounts' => [
+                ['mount_path' => '', 'build_id' => null, 'is_primary' => true, 'min_access' => 'public'],
+                ['mount_path' => 'internal', 'build_id' => null, 'is_primary' => false, 'min_access' => 'members'],
+            ]],
+        ]);
+        $version->forceFill(['published' => true, 'published_manifest_id' => $manifest->id])->save();
+
+        $domain = $this->domain();
+        $this->domains->mount($domain, $handbook);
+
+        try {
+            $this->domains->mount($domain, $this->project('cookbook', AccessLevel::Public), 'cookbook', exposure: 'public');
+            $this->fail('🛑 a public project shared a hostname with a members-only component');
+        } catch (DomainRefused $refused) {
+            $this->assertSame(DomainRejection::SharedOriginExposureMismatch, $refused->rejection);
+        }
     }
 
     /**

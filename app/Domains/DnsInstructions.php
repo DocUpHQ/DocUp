@@ -8,7 +8,9 @@ declare(strict_types=1);
 namespace App\Domains;
 
 use App\Models\Domain;
+use App\Support\Origins;
 use App\Support\Uuid;
+use App\Tls\RegisteredDomain;
 
 /**
  * 🛑 §8.10.8's per-case DNS instructions: the exact records to publish.
@@ -51,7 +53,15 @@ final readonly class DnsInstructions
     public static function for(Domain $domain, string $docsApex, array $ingressAddresses = []): self
     {
         $host = $domain->host;
-        $isApex = Hostname::looksLikeApex($host);
+        /*
+         * 🛑 A zone apex by its registrable domain, not by counting dots
+         * (RM-601). `acme.co.uk` has two dots, so its owner was told to
+         * publish a CNAME at the apex of their zone, which DNS forbids, and
+         * was offered no ALIAS or address record to send readers there.
+         */
+        $isApex = Hostname::looksLikeApex($host)
+            || Origins::registrable($host) === $host
+            || RegisteredDomain::fromConfig($host) === $host;
         $target = Challenge::cnameTarget(Uuid::toBytes($domain->id), $docsApex);
         $token = (string) $domain->verification_token;
 

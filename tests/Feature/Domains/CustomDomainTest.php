@@ -41,6 +41,7 @@ use App\Tls\PermittedHosts;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -482,6 +483,29 @@ final class CustomDomainTest extends TestCase
 
         $other = $this->otherOrganisation();
         $this->assertSame('pending', $this->domains->add($other->id, 'docs.acme.example')->state, 'the apex stayed claimed');
+    }
+
+    /**
+     * 🛑 RM-598 (§8.10.19): a domain's HSTS policy is set through
+     * `docup:domains:hsts`, which runs the check the tests had only proved on
+     * a method nothing called; `includeSubDomains` over another tenant's
+     * hostname is refused.
+     */
+    public function test_hsts_is_set_through_its_command_and_checked(): void
+    {
+        $apex = $this->verifiedDomain('acme.example');
+
+        $this->assertSame(0, Artisan::call('docup:domains:hsts', ['host' => 'acme.example', '--max-age' => '31536000']));
+        $this->assertSame(31_536_000, $this->refreshed($apex)->hsts_max_age);
+        $this->assertSame(1, DB::table('audit_events')->where('action', 'domain.hsts_set')->where('subject_id', $apex->id)->count());
+
+        // Another organisation holds a hostname beneath it: includeSubDomains would decide its HTTPS.
+        $this->domains->add($this->otherOrganisation()->id, 'docs.acme.example');
+        $this->assertSame(1, Artisan::call('docup:domains:hsts', ['host' => 'acme.example', '--max-age' => '31536000', '--include-subdomains' => true]));
+        $this->assertFalse($this->refreshed($apex)->hsts_include_subdomains, '🛑 includeSubDomains spanned another tenant');
+
+        $this->assertSame(0, Artisan::call('docup:domains:hsts', ['host' => 'acme.example', '--off' => true]));
+        $this->assertNull($this->refreshed($apex)->hsts_max_age);
     }
 
     // ------------------------------------------------------- exit criterion 4
@@ -1350,6 +1374,26 @@ final class CustomDomainTest extends TestCase
             'a hosted documentation service cannot offer you',
             $instructions->alternatives[1]['note'],
         );
+    }
+
+    /**
+     * 🛑 RM-601 (§8.10.8): an apex under a two-label suffix, such as
+     * `acme.co.uk`, is told to publish an apex's records. Counted by its dots,
+     * it was told to put a CNAME at its zone apex, which DNS forbids, and was
+     * offered no ALIAS or address record.
+     */
+    public function test_an_apex_under_a_two_label_suffix_gets_an_apexs_instructions(): void
+    {
+        $domain = $this->domains->add($this->organisation->id, 'acme.co.uk');
+        $instructions = DnsInstructions::for($domain, $this->docsApex(), ['203.0.113.10']);
+
+        $this->assertTrue($instructions->isApex);
+        $this->assertNotContains('CNAME', array_column($instructions->records, 'type'), '🛑 a CNAME at a zone apex');
+        $this->assertSame(['ALIAS', 'A'], array_column($instructions->alternatives, 'type'));
+
+        // A subdomain under the same suffix is still told its one CNAME.
+        $sub = $this->domains->add($this->organisation->id, 'docs.acme.co.uk');
+        $this->assertSame(['CNAME'], array_column(DnsInstructions::for($sub, $this->docsApex())->records, 'type'));
     }
 
     // ---------------------------------------------------------------- helpers

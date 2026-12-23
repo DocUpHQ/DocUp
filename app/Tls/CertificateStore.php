@@ -32,10 +32,24 @@ use Illuminate\Support\Facades\DB;
  * 🛑 `pem()` is the only reader of key material and writes §8.10.15's audit
  * event. Everything else here handles the chain, which is public.
  */
-final readonly class CertificateStore
+final class CertificateStore
 {
+    /** How long an opened certificate is kept in this process (RM-603). */
+    private const OPENED_SECONDS = 300;
+
+    /** How many opened certificates this process keeps at most. */
+    private const OPENED_MAX = 256;
+
+    /**
+     * Opened certificates, in this process only: never a shared cache, which
+     * would put private keys where another process could read them.
+     *
+     * @var array<string, array{pem: string, until: int}>
+     */
+    private static array $opened = [];
+
     /** @param  EnvelopeCipher  $cipher  seals each private key at rest, and opens it to serve */
-    public function __construct(private EnvelopeCipher $cipher) {}
+    public function __construct(private readonly EnvelopeCipher $cipher) {}
 
     /**
      * The certificate a handshake for this hostname should present, if any.
@@ -136,8 +150,48 @@ final readonly class CertificateStore
      * so this runs once per host per issuance, not once per connection. If
      * that ever stops being true the answer is a cache in front of the
      * endpoint, never a quieter audit.
+     *
+     * 🛑 It stopped being true (RM-603): a wildcard answers every name
+     * beneath it, so a stranger asking for `anything.docs.example.net` in a
+     * loop made every handshake decrypt the key and append a permanent audit
+     * row under the chain's lock, until lock waits failed real handshakes.
+     * So the opened certificate is kept for five minutes in this process,
+     * keyed by its row and fingerprint, and each load into that cache is
+     * audited. A certificate stored or revoked is found by activeFor()
+     * first, so neither change waits for the cache.
      */
     public function pem(Certificate $certificate): string
+    {
+        $key = $certificate->id.'|'.$certificate->fingerprint.'|'.$certificate->state;
+        $held = self::$opened[$key] ?? null;
+
+        if ($held !== null && $held['until'] > time()) {
+            return $held['pem'];
+        }
+
+        $pem = $this->open($certificate);
+
+        if (count(self::$opened) >= self::OPENED_MAX) {
+            array_shift(self::$opened);
+        }
+
+        self::$opened[$key] = ['pem' => $pem, 'until' => time() + self::OPENED_SECONDS];
+
+        return $pem;
+    }
+
+    /** Forget every certificate opened in this process. */
+    public static function forgetOpened(): void
+    {
+        self::$opened = [];
+    }
+
+    /**
+     * Open a certificate's sealed key, and audit the read (§8.10.15).
+     *
+     * @throws CertificateRefused when the key does not open
+     */
+    private function open(Certificate $certificate): string
     {
         $opened = $this->cipher->open(
             $certificate->sealed(),
@@ -166,6 +220,7 @@ final readonly class CertificateStore
     public function revoke(Certificate $certificate, string $reason): void
     {
         $certificate->forceFill(['state' => 'revoked', 'revoked_at' => now()])->save();
+        self::forgetOpened();
 
         Audit::record(
             action: 'tls.certificate.revoked',
