@@ -52,14 +52,16 @@ final class ToolchainPlanTest extends TestCase
         foreach ([
             "python -m pip install --no-input -r 'docs/it'\\''s \$(touch pwned).txt'",
             "python -m pip install --no-input '.[docs,a b]'",
-            "uv pip install --no-input 'packages/core'",
-            "python 'tools/setup.py' install",
-            "python -m pip install --no-input 'plain'",
+            "uv pip install --no-input './packages/core'",
+            "python './tools/setup.py' install",
+            // 🛑 RM-577: a bare directory name is a path, never a PyPI package of that name.
+            "python -m pip install --no-input './plain'",
         ] as $command) {
             $this->assertStringContainsString($command, $script);
         }
 
-        $this->assertStringNotContainsString("'plain[]'", $script, 'a path with no extras takes no brackets');
+        $this->assertStringNotContainsString("'./plain[]'", $script, 'a path with no extras takes no brackets');
+        $this->assertStringNotContainsString("install --no-input 'plain'", $script, '🛑 a bare name went to PyPI');
     }
 
     /**

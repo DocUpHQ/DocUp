@@ -71,22 +71,59 @@ final class IsolationSelfTest
             );
         }
 
-        /*
-         * 🛑 The self-test runs in the placement BUILDS ACTUALLY GET, not
-         * in the strictest one available. Under §8.5.11's acknowledged
-         * `open` egress there is no warden and no backstop, and a
-         * self-test that quietly built one anyway would certify a sandbox
-         * no build ever runs in — which is the precise shape of a control
-         * that reports success about something it did not check.
-         */
         $policy = SandboxPolicy::fromConfig();
-        $egress = $policy->egressFor(Stage::Build);
-        $id = bin2hex(random_bytes(16));
+
+        /*
+         * 🛑 The allowlist placement is always tested: the fetch and every
+         * untrusted build run in it whatever the mode (SandboxPolicy::
+         * egressFor()), so it is a placement builds actually get.
+         */
+        $output = $this->probe(EgressMode::Allowlist, $proxy, $policy->runtime);
+
+        if ($output instanceof SelfTestResult) {
+            return $output;
+        }
+
+        /*
+         * 🛑 And the placement the build stage gets, when it is another one,
+         * without the proxy checks (RM-578). Under `none` the container has
+         * no network and under `open` it is on Docker's bridge, so neither can
+         * reach the proxy, and the proxy checks failed the self-test and with
+         * it the runner: two of the three documented modes could not be used.
+         * What they are tested for is what they must not reach.
+         *
+         * Not the strictest placement available instead: under §8.5.11's
+         * acknowledged `open` egress there is no warden and no backstop, and a
+         * self-test that built one anyway would certify a sandbox no build
+         * runs in.
+         */
+        $mode = $policy->egressFor(Stage::Build);
+
+        if ($mode !== EgressMode::Allowlist) {
+            $other = $this->probe($mode, $proxy, $policy->runtime);
+
+            if ($other instanceof SelfTestResult) {
+                return $other;
+            }
+
+            $output .= "\n".$other;
+        }
+
+        return SelfTestResult::fromOutput($output, self::MARKER);
+    }
+
+    /**
+     * Run the checks in one placement.
+     *
+     * @return string|SelfTestResult the container's output, or why it could not be run
+     */
+    private function probe(EgressMode $egress, string $proxy, ?string $declaredRuntime): string|SelfTestResult
+    {
         $warden = null;
 
         if ($egress === EgressMode::Allowlist) {
             try {
-                $warden = $this->warden->start($id, Stage::Build, $proxy);
+                $warden = $this->warden->start(bin2hex(random_bytes(16)), Stage::Build, $proxy);
             } catch (\RuntimeException $failed) {
                 return SelfTestResult::failed(['warden' => [false, $failed->getMessage()]]);
             }
@@ -101,7 +138,7 @@ final class IsolationSelfTest
          * not start, and the runner refuses to boot: the declaration is
          * tested, not just read.
          */
-        $runtime = $policy->runtime === null ? [] : ['--runtime', $policy->runtime];
+        $runtime = $declaredRuntime === null ? [] : ['--runtime', $declaredRuntime];
 
         try {
             [$status, $output] = $this->cli->capture([
@@ -118,7 +155,7 @@ final class IsolationSelfTest
                 '--memory', '64m', '--memory-swap', '64m', '--pids-limit', '32',
                 '--label', ArgvTemplate::OWNER_LABEL,
                 ArgvTemplate::UTILITY_IMAGE,
-                'sh', '-c', $this->script($proxy, $policy->runtime),
+                'sh', '-c', $this->script($warden === null ? null : $proxy, $declaredRuntime, $warden === null ? $egress->value.'_' : ''),
             ]);
         } finally {
             if ($warden !== null) {
@@ -132,7 +169,7 @@ final class IsolationSelfTest
             ]);
         }
 
-        return SelfTestResult::fromOutput($output, self::MARKER);
+        return $output;
     }
 
     /**
@@ -143,7 +180,7 @@ final class IsolationSelfTest
      * is easy to invert by accident, so each line states its own verdict
      * rather than leaving a caller to interpret an exit code.
      */
-    private function script(string $proxy, ?string $runtime): string
+    private function script(?string $proxy, ?string $runtime, string $prefix = ''): string
     {
         $port = BuildConfig::positiveInt('sandbox.proxy_port', 3128);
         /*
@@ -153,8 +190,9 @@ final class IsolationSelfTest
          * starts none under a runtime it lacks.
          */
         $lines = [sprintf(
-            'echo "%s runtime OK %s"',
+            'echo "%s %sruntime OK %s"',
             self::MARKER,
+            $prefix,
             $runtime === null ? 'the daemon default (no isolation declared)' : 'started under '.$runtime,
         )];
 
@@ -169,7 +207,7 @@ final class IsolationSelfTest
             [$host, $hostPort] = explode(':', $target, 2);
             $host = preg_replace('/[^A-Za-z0-9._-]/', '', $host) ?? '';
             $hostPort = preg_replace('/\D/', '', $hostPort) ?? '';
-            $label = preg_replace('/[^a-z_]/', '', strtolower($name)) ?? 'target';
+            $label = $prefix.(preg_replace('/[^a-z_]/', '', strtolower($name)) ?? 'target');
 
             if ($host === '' || $hostPort === '') {
                 continue;
@@ -186,6 +224,11 @@ final class IsolationSelfTest
                 .'else echo "%s %s OK unreachable"; fi',
                 $host, $hostPort, self::MARKER, $label, self::MARKER, $label,
             );
+        }
+
+        // No proxy: a placement with no route to it, which is tested only for what it must not reach (RM-578).
+        if ($proxy === null) {
+            return implode('; ', $lines);
         }
 
         // §8.5.12's other half: a proxied request must succeed.

@@ -43,6 +43,11 @@ final class PinnedCurlTransport implements Transport
         EgressOptions $options,
         ?string $body = null,
     ): EgressResponse {
+        // The client never sends either empty; said here so libcurl is never given one.
+        if ($url === '' || $method === '') {
+            throw new EgressRefused(EgressRejection::MalformedUrl, $host);
+        }
+
         $handle = curl_init();
 
         if ($handle === false) {
@@ -55,7 +60,7 @@ final class PinnedCurlTransport implements Transport
         $exceededBody = false;
         $exceededHeaders = false;
 
-        curl_setopt_array($handle, [
+        $set = curl_setopt_array($handle, [
             CURLOPT_URL => $url,
             CURLOPT_CUSTOMREQUEST => $method,
             CURLOPT_NOBODY => $method === 'HEAD',
@@ -89,10 +94,6 @@ final class PinnedCurlTransport implements Transport
              */
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_MAXREDIRS => 0,
-
-            // §8.3.9 scheme allowlist, enforced by libcurl as well as by us,
-            // so a scheme smuggled past the parser still cannot be spoken.
-            ...$this->protocolOptions($options),
 
             // §8.3.9's 5-second budget, as a wall-clock ceiling on the whole
             // transfer. A per-read timeout would let a slow-drip server hold
@@ -154,6 +155,22 @@ final class PinnedCurlTransport implements Transport
                 return strlen($line);
             },
         ]);
+
+        /*
+         * 🛑 §8.3.9 scheme allowlist, enforced by libcurl as well as by us, so
+         * a scheme smuggled past the parser still cannot be spoken. A separate
+         * call for the reason the body's is (below): spread into the array
+         * above, the two options were renumbered into CURLOPT_TLSAUTH_USERNAME
+         * and _PASSWORD, so libcurl restricted nothing and a TLS-SRP build
+         * offered SRP ciphers only (RM-580).
+         *
+         * 🛑 And both calls are checked. curl_setopt_array() stops at the first
+         * option it refuses and says so only in its answer; ignored, every
+         * option after it, the timeout and the byte cap included, was unset.
+         */
+        if (! $set || ! curl_setopt_array($handle, $this->protocolOptions($options))) {
+            throw new EgressRefused(EgressRejection::TransportFailure, $host, ['pinned' => $pinnedAddress, 'setopt' => false]);
+        }
 
         if ($body !== null) {
             /*
@@ -218,8 +235,8 @@ final class PinnedCurlTransport implements Transport
     }
 
     /**
-     * Restrict libcurl to the allowed schemes, and forbid every redirect
-     * protocol outright.
+     * Restrict libcurl to the allowed schemes, for a request and for a
+     * redirect, which is never followed anyway.
      *
      * `CURLOPT_PROTOCOLS_STR` supersedes the integer bitmask and is what
      * libcurl 7.85+ wants; the bitmask is kept for older builds so this file
@@ -230,9 +247,11 @@ final class PinnedCurlTransport implements Transport
     private function protocolOptions(EgressOptions $options): array
     {
         if (defined('CURLOPT_PROTOCOLS_STR')) {
+            // libcurl refuses an empty list, so redirects get the same list;
+            // they are off anyway (CURLOPT_FOLLOWLOCATION).
             return [
                 CURLOPT_PROTOCOLS_STR => implode(',', $options->allowedSchemes),
-                CURLOPT_REDIR_PROTOCOLS_STR => '',
+                CURLOPT_REDIR_PROTOCOLS_STR => implode(',', $options->allowedSchemes),
             ];
         }
 

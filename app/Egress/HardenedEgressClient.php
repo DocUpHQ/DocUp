@@ -216,7 +216,28 @@ final readonly class HardenedEgressClient
             throw new EgressRefused(EgressRejection::MalformedUrl);
         }
 
+        /*
+         * 🛑 A host is letters, digits, dots and hyphens, or a bracketed IPv6
+         * literal, and nothing else (RM-579). libcurl percent-decodes a host
+         * and turns a non-ASCII one into punycode before it looks in its DNS
+         * cache, so `a%2eb.attacker.example` was pinned under one name and
+         * looked up under another: the pin never matched, and curl resolved
+         * the decoded name itself, to any address. An internationalised name
+         * is written in its ASCII (`xn--`) form.
+         */
+        if (isset($parts['host']) && ! self::isPlainHost($parts['host'])) {
+            throw new EgressRefused(EgressRejection::MalformedUrl, null, ['host' => 'not_plain']);
+        }
+
         return $parts;
+    }
+
+    /** Whether a URL's host is one libcurl will use exactly as it is written. */
+    public static function isPlainHost(string $host): bool
+    {
+        // Underscores too: not a hostname's, but some internal names have them, and curl takes them as they are.
+        return preg_match('/^(?:[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*\.?$/', $host) === 1
+            || preg_match('/^\[[0-9A-Fa-f:.]+\]$/', $host) === 1;
     }
 
     private function defaultPort(string $scheme): int

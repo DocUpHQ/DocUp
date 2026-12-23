@@ -417,6 +417,16 @@ final readonly class ToolchainPlan
                 }
             }
 
+            /*
+             * 🛑 Always a path to pip (RM-577, §8.4.2). pip reads an argument
+             * as a path only when it starts with a dot or holds a slash, so
+             * `path: mylib` asked PyPI for a package called mylib, and whoever
+             * registered that name ran code with the component's secrets.
+             */
+            if (! str_starts_with($path, '.') && ! str_starts_with($path, '/')) {
+                $path = './'.$path;
+            }
+
             $target = $extras === [] ? $path : $path.'['.implode(',', $extras).']';
 
             $commands[] = match ($entry['method'] ?? 'pip') {

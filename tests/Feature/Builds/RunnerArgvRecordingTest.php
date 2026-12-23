@@ -159,7 +159,7 @@ final class RunnerArgvRecordingTest extends TestCase
         $docker = new Docker($this->stub);
         (new IsolationSelfTest($docker, new Warden($docker)))->run();
 
-        $argv = $this->invocation('run');
+        $argv = $this->selfTestRuns()[0];
 
         $this->assertAdjacent([ArgvTemplate::UTILITY_IMAGE, 'sh'], $argv, 'the self-test does not run the pinned utility image');
     }
@@ -179,7 +179,7 @@ final class RunnerArgvRecordingTest extends TestCase
         $docker = new Docker($this->stub);
         (new IsolationSelfTest($docker, new Warden($docker)))->run();
 
-        $argv = $this->invocation('run');
+        $argv = $this->selfTestRuns()[0];
 
         $this->assertAdjacent(['--runtime', 'runsc'], $argv, 'the self-test ran under a runtime builds do not get');
         $this->assertStringContainsString('docup-selftest runtime OK started under runsc', (string) end($argv));
@@ -193,7 +193,7 @@ final class RunnerArgvRecordingTest extends TestCase
         $docker = new Docker($this->stub);
         (new IsolationSelfTest($docker, new Warden($docker)))->run();
 
-        $argv = $this->invocation('run');
+        $argv = $this->selfTestRuns()[0];
 
         $this->assertNotContains('--runtime', $argv);
         $this->assertStringContainsString('docup-selftest runtime OK the daemon default (no isolation declared)', (string) end($argv));
@@ -212,6 +212,62 @@ final class RunnerArgvRecordingTest extends TestCase
     public function test_the_utility_image_names_a_digest(): void
     {
         $this->assertMatchesRegularExpression('/^busybox:[a-z0-9.]+@sha256:[0-9a-f]{64}$/', ArgvTemplate::UTILITY_IMAGE);
+    }
+
+    /**
+     * 🛑 RM-578 (§8.5.12): under `none` the self-test still tests the
+     * allowlist placement, which the fetch uses, and then the build's own
+     * placement without the proxy checks it cannot pass. Required to reach
+     * the proxy from a container with no network, the self-test failed and
+     * the runner refused to start in two of the three documented modes.
+     */
+    public function test_the_self_test_checks_each_placement_for_what_it_can_be_asked(): void
+    {
+        foreach (['none' => 'none', 'open' => 'bridge'] as $mode => $network) {
+            config(['builds.sandbox.egress' => $mode]);
+            @unlink($this->log);
+
+            $docker = new Docker($this->stub);
+            (new IsolationSelfTest($docker, new Warden($docker)))->run();
+
+            $runs = $this->selfTestRuns();
+            $this->assertCount(2, $runs, $mode);
+
+            $this->assertStringStartsWith('container:', $runs[0][array_search('--network', $runs[0], true) + 1]);
+            $this->assertStringContainsString('proxy_tunnel', (string) end($runs[0]));
+
+            $this->assertSame($network, $runs[1][array_search('--network', $runs[1], true) + 1]);
+            $this->assertStringNotContainsString('proxy_tunnel', (string) end($runs[1]), '🛑 a placement with no route to the proxy is asked to use it');
+            $this->assertStringContainsString('docup-selftest '.$mode.'_runtime OK', (string) end($runs[1]));
+        }
+    }
+
+    /**
+     * Every self-test container started, in order: the `run` calls of the
+     * pinned utility image, which the warden's own `run` is not.
+     *
+     * @return list<list<string>>
+     */
+    private function selfTestRuns(): array
+    {
+        $runs = [];
+        $current = [];
+
+        foreach (file($this->log, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+            if ($line !== '--end--') {
+                $current[] = $line;
+
+                continue;
+            }
+
+            if (($current[0] ?? null) === 'run' && in_array(ArgvTemplate::UTILITY_IMAGE, $current, true) && in_array('sh', $current, true)) {
+                $runs[] = $current;
+            }
+
+            $current = [];
+        }
+
+        return $runs;
     }
 
     /**

@@ -14,6 +14,7 @@ use App\Egress\EgressRejection;
 use App\Egress\HardenedEgressClient;
 use App\Egress\IpAddressClassifier;
 use App\Egress\PinnedCurlTransport;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\FakeDnsResolver;
 use Tests\Support\LoopbackHttpServer;
 use Tests\TestCase;
@@ -207,6 +208,52 @@ final class HardenedEgressClientTest extends TestCase
             } catch (EgressRefused $refused) {
                 $this->assertSame($expected, $refused->rejection, $url.' produced the wrong identifier');
             }
+        }
+    }
+
+    /**
+     * 🛑 RM-579 (§8.3.4): a host libcurl would decode before resolving is
+     * refused. curl percent-decodes a host and converts a non-ASCII one to
+     * punycode before it looks in its DNS cache, so the pin was made under
+     * one name and the connection resolved another, to any address.
+     */
+    public function test_a_host_curl_would_rewrite_is_refused(): void
+    {
+        foreach (['http://a%2eb.pinned.test/', 'http://b%C3%BCcher.test/', "http://b\u{00FC}cher.test/", 'http://pinned.test%00.evil/'] as $url) {
+            try {
+                $this->client()->get($url);
+                $this->fail('🛑 refused nothing for '.$url);
+            } catch (EgressRefused $refused) {
+                // §9.4's `egress-001`.
+                $this->assertSame(AbuseCorpus::expect('egress-001'), $refused->identifier(), $url);
+            }
+        }
+
+        $this->assertTrue(HardenedEgressClient::isPlainHost('xn--bcher-kva.example'));
+        $this->assertTrue(HardenedEgressClient::isPlainHost('[2001:db8::1]'));
+        $this->assertTrue(HardenedEgressClient::isPlainHost('10.0.0.1'));
+    }
+
+    /**
+     * 🛑 RM-580 (§8.3.9): libcurl itself refuses a scheme that is not allowed.
+     *
+     * The options were spread into the option array, which renumbered them
+     * into CURLOPT_TLSAUTH_USERNAME and _PASSWORD, so libcurl spoke plain
+     * http to this server and only the check in PHP stood in the way. Called
+     * on the transport directly, past that check, which is the case the
+     * second half of the control is for.
+     */
+    public function test_libcurl_refuses_a_scheme_the_transport_was_not_given(): void
+    {
+        $this->server = (new LoopbackHttpServer("<?php echo 'spoken';"))->start();
+        $port = $this->server->port();
+
+        try {
+            (new PinnedCurlTransport)->send('GET', 'http://pinned.test:'.$port.'/', 'pinned.test', $port, '127.0.0.1', [], new EgressOptions(allowedSchemes: ['https'], allowedPorts: [$port], enforceAddressPolicy: false));
+            $this->fail('🛑 libcurl spoke a scheme the transport was not allowed');
+        } catch (EgressRefused $refused) {
+            $this->assertSame(EgressRejection::TransportFailure, $refused->rejection);
+            $this->assertSame(CURLE_UNSUPPORTED_PROTOCOL, $refused->context['curl_errno'] ?? null);
         }
     }
 
