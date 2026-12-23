@@ -21,6 +21,7 @@ use App\Readers\ReaderRejection;
 use App\Readers\ReaderSessions;
 use App\Serving\RoutingSnapshotLoader;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -46,7 +47,7 @@ use Symfony\Component\HttpFoundation\Response;
  * 2. The interstitial is strictly better regardless. A 302 that silently loses
  *    its cookie produces a loop with no error anywhere; a document that sets
  *    the cookie and then navigates gives the next request somewhere to notice
- *    ({@see ReaderHandoff::MAX_ATTEMPTS}) and the reader a page that explains
+ *    (a callback with no state cookie) and the reader a page that explains
  *    itself ({@see ReaderRejection::cookiesBlocked()}).
  * 3. The cost is one paint per origin per session — once every eight to
  *    twenty-four hours — against a redirect that was going to happen anyway.
@@ -119,6 +120,13 @@ final readonly class AuthCallbackController
             if (is_string($code) && $code !== '') {
                 $this->handoff->spend($code);
             }
+
+            /*
+             * Logged, not audited: this route has no limiter, and a row in the
+             * chain per request is what RM-511 took away from unknown codes.
+             * Before, it left no trace at all (RM-789, B03-13).
+             */
+            Log::info('A reader handoff was refused: '.HandoffRejection::NoState->value, ['host' => $request->getHost()]);
 
             return ReaderRejection::cookiesBlocked();
         }

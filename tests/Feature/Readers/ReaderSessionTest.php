@@ -15,14 +15,18 @@ use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Auth\RoleAssignments;
 use App\Http\Controllers\Readers\HandoffController;
+use App\Models\Domain;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\RoleAssignment;
 use App\Models\User;
 use App\Readers\Grants\Grant;
+use App\Readers\HandoffRefused;
+use App\Readers\HandoffRejection;
 use App\Readers\PkceChallenge;
 use App\Readers\ReaderCookies;
+use App\Readers\ReaderHandoff;
 use App\Readers\ReaderHandoffState;
 use App\Readers\ReaderSessions;
 use App\Support\Epoch;
@@ -329,6 +333,32 @@ final class ReaderSessionTest extends TestCase
         }
 
         $this->assertEqualsCanonicalizing(CookieTable::DOCUMENTATION_ORIGIN, $expired);
+    }
+
+    /**
+     * 🛑 A refused mint is audited with its reason. All four callers drop the
+     * refusal and answer the default, and nothing was recorded, so a reader
+     * who could not sign in left an operator nothing to find (RM-789,
+     * B03-13).
+     */
+    public function test_a_refused_mint_is_audited_with_its_reason(): void
+    {
+        $host = 'unready-'.bin2hex(random_bytes(3)).'.example';
+        $this->customDomain($host, $this->alpha, verified: false);
+        $domain = $this->context->acrossAllOrganisations(fn () => Domain::query()->whereKey($this->domainIdFor($host))->firstOrFail());
+
+        try {
+            app(ReaderHandoff::class)->mint($this->member, $domain, $this->alpha, str_repeat('a', 43), '/');
+            $this->fail('an unverified domain was minted for');
+        } catch (HandoffRefused $refused) {
+            $this->assertSame(HandoffRejection::DomainNotServable, $refused->rejection);
+        }
+
+        $this->assertSame(1, DB::table('audit_events')
+            ->where('action', 'reader.handoff.refused')
+            ->where('reason_code', HandoffRejection::DomainNotServable->value)
+            ->where('subject_id', $domain->id)
+            ->count());
     }
 
     /**

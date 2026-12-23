@@ -41,9 +41,11 @@ use Illuminate\Support\Facades\DB;
  * {@see PolicyRule::matches()}, which reads the version, language, path and
  * time window and never the requirement. So rule B is unreachable exactly when
  * some earlier rule A of the same class selects every URL B selects, within
- * every instant B is live. No search over URLs is needed and none is done: the
- * answer is a containment test over four finite axes, so the linter cannot
- * report a false shadow and cannot miss a real one.
+ * every instant B is live — or several earlier rules do between them, each
+ * combination of B's versions, languages and paths selected by one of them
+ * (RM-789, B02-15). No search over URLs is needed and none is done: the
+ * answer is a containment test over four finite axes. Above a thousand
+ * combinations the linter does not look, and says nothing.
  *
  * "Of the same class" matters: {@see ReaderPolicy::firstMatch()} skips shadow
  * rules entirely, so an enforced rule never shadows a shadow rule and the
@@ -298,7 +300,78 @@ final readonly class PolicyLinter
             }
         }
 
-        return null;
+        return $this->shadowedTogether($rule, $rules, $index);
+    }
+
+    /**
+     * The position of the last of several earlier rules that between them
+     * select every request this one names, or null.
+     *
+     * One earlier rule at a time missed a rule covered by two: rule 1 for v1,
+     * rule 2 for v2, and rule 3 denying v1 and v2 can never decide (RM-789,
+     * B02-15). Each combination of the rule's own versions, languages and
+     * paths must be selected by some earlier rule of its class, within the
+     * rule's window. An axis the rule leaves open is one combination, which
+     * only an earlier rule open on that axis covers. Above a thousand
+     * combinations it says nothing, as the requirement ceiling does.
+     *
+     * @param  list<PolicyRule>  $rules
+     */
+    private function shadowedTogether(PolicyRule $rule, array $rules, int $index): ?int
+    {
+        $versions = $rule->versionSlugs === [] ? [null] : $rule->versionSlugs;
+        $languages = $rule->languages === [] ? [null] : $rule->languages;
+        $paths = self::rootless($rule->pathPrefixes);
+        $paths = $paths === [] ? [null] : $paths;
+
+        if (count($versions) * count($languages) * count($paths) > 1000) {
+            return null;
+        }
+
+        $last = null;
+
+        foreach ($versions as $version) {
+            foreach ($languages as $language) {
+                foreach ($paths as $path) {
+                    $by = null;
+
+                    foreach ($rules as $earlier => $candidate) {
+                        if ($earlier >= $index) {
+                            break;
+                        }
+
+                        if ($candidate->shadow === $rule->shadow
+                            && self::axisCovers($candidate->versionSlugs, $version === null ? [] : [$version])
+                            && self::axisCovers($candidate->languages, $language === null ? [] : [$language])
+                            && self::pathsCover($candidate->pathPrefixes, $path === null ? [] : [$path])
+                            && self::windowCovers($candidate, $rule)) {
+                            $by = $candidate->position;
+
+                            break;
+                        }
+                    }
+
+                    if ($by === null) {
+                        return null;
+                    }
+
+                    $last = $last === null ? $by : max($last, $by);
+                }
+            }
+        }
+
+        return $last;
+    }
+
+    /**
+     * A path list with `/` read as every path, which is what it selects.
+     *
+     * @param  list<string>  $paths
+     * @return list<string>
+     */
+    private static function rootless(array $paths): array
+    {
+        return in_array('/', $paths, true) ? [] : $paths;
     }
 
     /**
@@ -361,6 +434,10 @@ final readonly class PolicyLinter
      */
     private static function pathsCover(array $outer, array $inner): bool
     {
+        // `/` selects every path, as no paths does (RM-789, B02-15).
+        $outer = self::rootless($outer);
+        $inner = self::rootless($inner);
+
         if ($outer === []) {
             return true;
         }
@@ -424,7 +501,14 @@ final readonly class PolicyLinter
      */
     private function isSatisfiable(Requirement $requirement, array $broken): bool
     {
-        foreach ($this->probeContexts($requirement, $broken) as $context) {
+        $contexts = $this->probeContexts($requirement, $broken);
+
+        // Over the ceiling, satisfiable: see probeContexts() (RM-789, B02-14).
+        if ($contexts === null) {
+            return true;
+        }
+
+        foreach ($contexts as $context) {
             if ($requirement->satisfiedBy($context)) {
                 return true;
             }
@@ -443,9 +527,9 @@ final readonly class PolicyLinter
      * "unsatisfiable" mean "unsatisfiable *now*" rather than "badly written".
      *
      * @param  list<array{leaf: AccessLeaf, binding_id: string}>  $broken
-     * @return list<ReaderContext>
+     * @return list<ReaderContext>|null null over {@see self::MAX_PROBE_TOKENS}
      */
-    private function probeContexts(Requirement $requirement, array $broken): array
+    private function probeContexts(Requirement $requirement, array $broken): ?array
     {
         $deadBindings = array_map(static fn (array $pair): string => $pair['binding_id'], $broken);
 
@@ -470,12 +554,15 @@ final readonly class PolicyLinter
 
         if (count($tokens) > self::MAX_PROBE_TOKENS) {
             /*
-             * 🛑 Over the ceiling, answer "satisfiable" — the direction that
-             * raises no alert. A linter that reported a rule broken because its
-             * tree was large would be a linter that cried wolf about the most
-             * carefully-written policy on the installation.
+             * 🛑 Over the ceiling, no contexts, and the callers answer
+             * "satisfiable" — the direction that raises no alert. A linter
+             * that reported a rule broken because its tree was large would be
+             * a linter that cried wolf about the most carefully-written policy
+             * on the installation. An empty list here meant the opposite:
+             * a rule with eleven sign-in methods, one of them disabled, was
+             * reported unsatisfiable (RM-789, B02-14).
              */
-            return [];
+            return null;
         }
 
         $contexts = [];
@@ -888,9 +975,20 @@ final readonly class PolicyLinter
      */
     private function admittedShapes(Requirement $requirement): array
     {
+        $contexts = $this->probeContexts($requirement, []);
+
+        /*
+         * Over the ceiling, the tree itself, so a change to it is at least
+         * `changed`: with no shapes, replacing one of eleven methods left the
+         * breadth identical and nothing was reported (RM-789, B02-14).
+         */
+        if ($contexts === null) {
+            return ['tree:'.hash('sha256', (string) json_encode($requirement->toArray()))];
+        }
+
         $shapes = [];
 
-        foreach ($this->probeContexts($requirement, []) as $context) {
+        foreach ($contexts as $context) {
             if (! $requirement->satisfiedBy($context)) {
                 continue;
             }

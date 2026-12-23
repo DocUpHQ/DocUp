@@ -310,6 +310,11 @@ DocUp asks a reader to sign in, with a `401`, in exactly two cases:
 2. **The project is already public knowledge**, because it is in the public
    project index, and only its content needs a credential.
 
+A refusal that no sign-in could lift is never a `401`, even on a public
+project: a rule that denies, a policy with no rules yet, and a policy none of
+whose rules matched. Those use the project's refusal status, and the decision
+log keeps their own reason.
+
 Every other refusal uses the project's refusal status, with no
 `WWW-Authenticate` header. That header would itself tell a crawler there is
 something here to sign in for.

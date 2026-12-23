@@ -813,17 +813,17 @@ final class ReaderAuthorisationTest extends TestCase
          * which §8.12.19 makes a deny — and the very next request sees it,
          * with nothing purged in between.
          *
-         * 🛑 **401, not 404**, and that is §8.12.23's clause (b) rather than a
-         * leak. The project and the version are both still public, so this
-         * page is in the sitemap and a reader already knows it exists; what
-         * has changed is that its content now requires an authentication the
-         * operator has not configured. A 404 here would claim a page that is
-         * advertised does not exist — which is the lie, not the challenge.
+         * 🛑 **The deny status, not a 401.** §8.12.23's clause (b) is for
+         * content that only requires authentication, and an empty policy
+         * refuses every reader, signed in or not: a challenge sent them to
+         * sign in for a 404 afterwards, and logged `authentication_required`
+         * where the reason is `policy_empty` (RM-789, B01-11).
          */
         $response = $this->getExactly("http://{$this->host}/en/latest/");
 
-        $response->assertStatus(401);
-        $response->assertHeader(ReaderGate::DECISION_HEADER, 'challenge:authentication_required');
+        $response->assertStatus(404);
+        // An anonymous refusal reads as absence, so it carries no decision header; the decision log holds the reason.
+        $response->assertHeaderMissing(ReaderGate::DECISION_HEADER);
 
         // And the registry no longer claims these two are unimplemented.
         $this->assertTrue(Epoch::Authz->isImplemented());
@@ -842,9 +842,8 @@ final class ReaderAuthorisationTest extends TestCase
         $policies = app(ReaderPolicies::class);
         $policies->createFor($this->project);
 
-        // A zero-rule policy on still-public content challenges (§8.12.19,
-        // §8.12.23 clause (b)).
-        $this->getExactly("http://{$this->host}/en/latest/")->assertStatus(401);
+        // A zero-rule policy refuses everybody, with the deny status (§8.12.19; RM-789, B01-11).
+        $this->getExactly("http://{$this->host}/en/latest/")->assertStatus(404);
 
         $policies->addRule(
             $this->project,

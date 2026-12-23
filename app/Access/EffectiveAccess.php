@@ -573,6 +573,28 @@ final class EffectiveAccess
     }
 
     /**
+     * Whether a sign-in could lift this refusal, which is when case (b)'s
+     * challenge is worth offering.
+     *
+     * A deny rule, an empty policy and a policy no rule of which matched
+     * refuse every reader alike. Challenged, an anonymous reader was sent to
+     * sign in for a 404 afterwards, and the decision log said
+     * `authentication_required` for all three, so an operator could not tell
+     * them apart for most of a public project's traffic (RM-789, B01-11).
+     */
+    private static function signingInCouldChange(AccessReason $reason): bool
+    {
+        return in_array($reason, [
+            AccessReason::ProjectVisibility,
+            AccessReason::VersionVisibility,
+            AccessReason::MountExposure,
+            AccessReason::ComponentMinAccess,
+            AccessReason::RequirementUnsatisfied,
+            AccessReason::ScopeMismatch,
+        ], true);
+    }
+
+    /**
      * Build a denial, applying §8.12.23's and §8.12.24's status rules.
      *
      * One place, because the three rules interact and each of the three is a
@@ -616,7 +638,7 @@ final class EffectiveAccess
          * discloses nothing a reader could not already see in the index.
          */
         $challenge = $request->reader->credentialRejected
-            || ($request->existencePublic && ! $request->reader->isAuthenticated());
+            || ($request->existencePublic && ! $request->reader->isAuthenticated() && self::signingInCouldChange($reason));
 
         if ($challenge) {
             return new AccessDecision(
