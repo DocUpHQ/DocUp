@@ -57,6 +57,10 @@ final readonly class AddonsContext
      *                                 navigation tree (§8.12.9, C-02). Required:
      *                                 a payload assembled without it would have
      *                                 no reader to decide those pages for
+     * @param  bool  $defaultReadable  🛑 whether this reader may be told the
+     *                                 default version exists, by the gate and
+     *                                 the mount's own scope (RM-655, §8.12.9).
+     *                                 False unless the controller decided it.
      */
     public function __construct(
         public Project $project,
@@ -69,6 +73,7 @@ final readonly class AddonsContext
         public ?TranslationNotice $notice,
         public string $origin,
         public ReaderContext $reader,
+        public bool $defaultReadable = false,
     ) {}
 
     /** The row behind the served version, or null. */

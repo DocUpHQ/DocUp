@@ -483,10 +483,10 @@ final readonly class GeneratedArtifacts
      */
     private function servedSingleVersion(Project $project, DomainMount $mount): ?string
     {
-        $scope = is_string($mount->version_scope) ? json_decode($mount->version_scope, true) : null;
+        $scope = self::scopeOf($mount);
         $default = $project->default_version_id;
 
-        if (! is_array($scope)) {
+        if ($scope === null) {
             return is_string($default) ? $default : null;
         }
 
@@ -495,7 +495,7 @@ final readonly class GeneratedArtifacts
             ->where('active', true)
             ->where('published', true)
             ->whereNotNull('published_manifest_id')
-            ->whereIn('slug', array_filter($scope, is_string(...)))
+            ->whereIn('slug', $scope)
             ->get(['id', 'slug']);
 
         foreach ($published as $version) {
@@ -513,6 +513,22 @@ final readonly class GeneratedArtifacts
         }
 
         return null;
+    }
+
+    /**
+     * The slugs a mount's `version_scope` lists, or null when it has none and
+     * shows every version, as the routing snapshot reads it for
+     * {@see SnapshotMount::exposes()}.
+     *
+     * @return list<string>|null
+     */
+    private static function scopeOf(DomainMount $mount): ?array
+    {
+        $scope = is_string($mount->version_scope) ? json_decode($mount->version_scope, true) : null;
+        $slugs = is_array($scope) ? array_values(array_filter($scope, is_string(...))) : [];
+
+        // Empty is no scope, as RoutingSnapshotLoader::decodeScope() reads it.
+        return $slugs === [] ? null : $slugs;
     }
 
     /**
@@ -556,6 +572,13 @@ final readonly class GeneratedArtifacts
                 VersioningScheme::inForce($project, $mount) === VersioningScheme::SingleVersion,
                 fn ($versions) => $versions->where('id', $this->servedSingleVersion($project, $mount)),
             )
+            /*
+             * 🛑 Only the versions the mount's scope shows (RM-650, §10.5), the
+             * rule SnapshotMount::exposes() serves by. A domain scoped to v2
+             * answered 404 for v1 and listed v1's pages in its sitemap.xml
+             * and llms.txt.
+             */
+            ->when(self::scopeOf($mount) !== null, fn ($versions) => $versions->whereIn('slug', self::scopeOf($mount) ?? []))
             ->orderBy('slug')
             ->get()
             ->all();
