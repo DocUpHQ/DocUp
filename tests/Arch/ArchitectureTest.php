@@ -2750,6 +2750,68 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
+     * Whether a source reaches a table: by its quoted name, through the
+     * Eloquent model that is the table, or by a class's `TABLE` constant
+     * (RM-735). Only the quoted name was matched before, so
+     * `GrantSigningKey::query()` or `DocsSession::TABLE` passed the
+     * sole-reader tests. A class that only *holds* the constant is an API:
+     * calling its methods is not a read of its table.
+     */
+    private function namesTable(string $table, string $source): bool
+    {
+        if (str_contains($source, "'".$table."'") || str_contains($source, '"'.$table.'"')) {
+            return true;
+        }
+
+        /*
+         * The models and constant holders of the guarded tables. The policy,
+         * handoff and exchange tables have neither, so their quoted names are
+         * the only route to them.
+         */
+        $routes = [
+            'docs_sessions' => [['App\\Models\\DocsSession'], ['DocsSession']],
+            'grant_signing_keys' => [['App\\Models\\GrantSigningKey'], []],
+            'reader_credentials' => [[], ['ReaderCredentials']],
+        ];
+
+        [$models, $holders] = $routes[$table] ?? [[], []];
+
+        foreach ($models as $model) {
+            if ($this->referencesTo($model, $source) > 0) {
+                return true;
+            }
+        }
+
+        foreach ($holders as $holder) {
+            if (preg_match('/\b'.$holder.'::TABLE\b/', $source) === 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** The table matcher sees each route to a guarded table, and not an API call (RM-735). */
+    public function test_the_table_matcher_sees_models_and_constants(): void
+    {
+        $reads = [
+            'grant_signing_keys' => "<?php\nuse App\\Models\\GrantSigningKey;\n\$k = GrantSigningKey::query()->get();",
+            'docs_sessions' => "<?php\n\$n = DB::table(DocsSession::TABLE)->count();",
+            'reader_credentials' => "<?php\n\$n = DB::table(ReaderCredentials::TABLE)->count();",
+        ];
+
+        foreach ($reads as $table => $source) {
+            $this->assertTrue($this->namesTable($table, $source), 'the sole-reader rule cannot see: '.$source);
+        }
+
+        $this->assertTrue($this->namesTable('docs_sessions', "<?php\nDB::table('docs_sessions');"));
+        $this->assertFalse(
+            $this->namesTable('reader_credentials', "<?php\nuse App\\Auth\\Providers\\ReaderCredentials;\n\$this->credentials->verify(\$id);"),
+            'calling the owner\'s API is not a read of its table',
+        );
+    }
+
+    /**
      * 🛑 SPEC 17's Phase 21 exit criterion: "The architecture test fails when a
      * second class reads the policy tables."
      *
@@ -2949,14 +3011,24 @@ final class ArchitectureTest extends TestCase
                  * gives: it names the table and cannot read it. The assertion
                  * that it cannot is at the end of this test.
                  */
-                || $relative === 'app/Operations/SealedRecord.php') {
+                || $relative === 'app/Operations/SealedRecord.php'
+                /*
+                 * RM-735. The key rotation command lists each signing key's
+                 * kid, state and dates for the operator, and never the key;
+                 * rotating is GrantKeys' own call. The personal-data register
+                 * names docs_sessions by its constant so erasure reaches a
+                 * person's sessions (§8.22.7); it lists columns, and decides
+                 * nothing about whether a session is live.
+                 */
+                || $relative === 'app/Console/Commands/RotateGrantKeysCommand.php'
+                || $relative === 'app/DataProtection/PersonalDataRegister.php') {
                 continue;
             }
 
             $source = $this->code($file);
 
             foreach ($tables as $table) {
-                if (str_contains($source, "'".$table."'") || str_contains($source, '"'.$table.'"')) {
+                if ($this->namesTable($table, $source)) {
                     $offenders[] = $relative.' reads '.$table;
                 }
             }
@@ -3333,6 +3405,12 @@ final class ArchitectureTest extends TestCase
              * merely intended — the file is checked for any means of reading.
              */
             'app/Operations/SealedRecord.php',
+            /*
+             * RM-735. The personal-data register names reader_credentials by
+             * its constant so erasure clears the creator's trace (§8.22.7).
+             * It lists a column to clear, and reads no secret.
+             */
+            'app/DataProtection/PersonalDataRegister.php',
         ];
 
         $offenders = [];
@@ -3349,7 +3427,7 @@ final class ArchitectureTest extends TestCase
             $source = $this->code($file);
 
             foreach ($tables as $table) {
-                if (str_contains($source, "'".$table."'") || str_contains($source, '"'.$table.'"')) {
+                if ($this->namesTable($table, $source)) {
                     $offenders[] = $relative.' reads '.$table;
                 }
             }

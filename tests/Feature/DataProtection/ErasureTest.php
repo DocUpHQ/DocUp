@@ -13,6 +13,8 @@ use App\Auth\ApiTokens;
 use App\Auth\Capability;
 use App\Auth\InstallationOwners;
 use App\Auth\OrganisationContext;
+use App\Auth\Providers\Bindings;
+use App\Auth\Providers\ReaderCredentials;
 use App\Auth\Role;
 use App\Auth\RoleAssignments;
 use App\Auth\Scope;
@@ -21,11 +23,14 @@ use App\DataProtection\ErasureAction;
 use App\DataProtection\Jobs\EraseSubject;
 use App\DataProtection\PersonalDataRegister;
 use App\DataProtection\SubjectLookup;
+use App\Domains\Domains;
+use App\Models\DocsSession;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
 use App\Notifications\CatalogueNotification;
 use App\Retention\RetentionSweep;
+use App\Support\SecretToken;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Log\Events\MessageLogged;
@@ -58,6 +63,11 @@ use Tests\TestCase;
 final class ErasureTest extends TestCase
 {
     use DatabaseTransactions;
+
+    /** A recognisable trace, so a survivor is this fixture's and not a default. */
+    private const string SEEN = '2026-03-04 05:06:07.000';
+
+    private const string HOUR = '2026-03-04 05:00:00';
 
     private OrganisationContext $context;
 
@@ -98,6 +108,24 @@ final class ErasureTest extends TestCase
     {
         $subject = $this->subjectWithDataEverywhere();
 
+        /*
+         * 🛑 RM-743: the fixture holds a row in every table the register ties
+         * to a person, or the assertion below proves nothing about the ones
+         * it skips. Reader sessions and shared credentials were missing, so
+         * an erasure that left a person signed in passed.
+         */
+        $empty = [];
+
+        foreach (PersonalDataRegister::tablesFor(DataSubject::User) as $table) {
+            $entry = PersonalDataRegister::table($table, DataSubject::User);
+
+            if ($entry['via'] !== null && ! DB::table($table)->where($entry['via'], $entry['match'] === 'email' ? $subject['email'] : $subject['id'])->exists()) {
+                $empty[] = $table;
+            }
+        }
+
+        $this->assertSame([], $empty, 'the fixture holds nothing in these tables, so their erasure is untested');
+
         $output = new BufferedOutput;
         $this->assertSame(
             0,
@@ -108,7 +136,7 @@ final class ErasureTest extends TestCase
         $survivors = [];
 
         foreach (PersonalDataRegister::tablesFor(DataSubject::User) as $table) {
-            $entry = PersonalDataRegister::table($table);
+            $entry = PersonalDataRegister::table($table, DataSubject::User);
             $via = $entry['via'];
 
             if ($via === null) {
@@ -616,6 +644,105 @@ final class ErasureTest extends TestCase
     }
 
     /**
+     * 🛑 RM-743 (§8.22.7, §8.22.9): a reader identity is exported and erased
+     * by `--reader`, through every table the register ties to one. No test
+     * ran either, so display_label, last_seen_at and sealed_directory_dn
+     * were never shown to be erased.
+     */
+    public function test_a_reader_identity_is_exported_and_erased(): void
+    {
+        $organisation = new Organisation;
+        $organisation->forceFill(['id' => Uuid::v7(), 'name' => 'Readers', 'slug' => 'readers-'.bin2hex(random_bytes(5))])->save();
+        $this->context->for($organisation->id);
+        $project = new Project;
+        $project->forceFill(['id' => Uuid::v7(), 'organisation_id' => $organisation->id, 'slug' => 'r-'.bin2hex(random_bytes(4)), 'name' => 'Readers'])->save();
+        $binding = app(Bindings::class)->create(
+            scopeType: 'project',
+            scopeId: $project->id,
+            type: 'password',
+            name: 'readers',
+            secrets: ['password' => 'Reading-Room-42'],
+            organisationId: $organisation->id,
+        );
+
+        $reader = Uuid::v7();
+        $subjectHash = random_bytes(32);
+        DB::table('reader_identities')->insert([
+            'id' => $reader,
+            'organisation_id' => $organisation->id,
+            'binding_id' => $binding,
+            'subject_hash' => $subjectHash,
+            'display_label' => 'Reader '.bin2hex(random_bytes(3)),
+            'sealed_directory_dn' => 'sealed:cn=reader,ou=people',
+            'last_seen_at' => self::SEEN,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $this->agentRowsFor($organisation->id, 'reader_identity', $reader, ['binding_id' => $binding, 'subject_hash' => $subjectHash]);
+        $this->context->spanAllOrganisations();
+
+        foreach (PersonalDataRegister::tablesFor(DataSubject::ReaderIdentity) as $table) {
+            $entry = PersonalDataRegister::table($table, DataSubject::ReaderIdentity);
+            $this->assertTrue(DB::table($table)->where((string) $entry['via'], $reader)->exists(), 'the fixture holds nothing in '.$table);
+        }
+
+        $output = new BufferedOutput;
+        $this->assertSame(0, Artisan::call('docup:dsar:export', ['subject' => Uuid::toText($reader), '--reader' => true, '--json' => true], $output));
+        /** @var array{subject: array{type: string}, tables: array<string, array{rows: list<array<string, mixed>>}>} $bundle */
+        $bundle = json_decode($output->fetch(), true, 512, JSON_THROW_ON_ERROR);
+
+        foreach (PersonalDataRegister::tablesFor(DataSubject::ReaderIdentity) as $table) {
+            $this->assertNotSame([], $bundle['tables'][$table]['rows'] ?? [], 'the export leaves out '.$table);
+        }
+
+        $output = new BufferedOutput;
+        $this->assertSame(
+            0,
+            Artisan::call('docup:erase', ['subject' => Uuid::toText($reader), '--reader' => true, '--confirm' => true, '--now' => true], $output),
+            $output->fetch(),
+        );
+
+        $identity = DB::table('reader_identities')->where('id', $reader)->first();
+        $this->assertNotNull($identity, 'the identity stays: the reader may still be entitled to read');
+        $this->assertNull($identity->display_label);
+        $this->assertNull($identity->last_seen_at);
+        $this->assertNull($identity->sealed_directory_dn);
+        $this->assertFalse(DB::table('oauth_grants')->where('reader_identity_id', $reader)->exists(), 'an agent can still read as the erased reader');
+        $this->assertFalse(DB::table('agent_usage_hourly')->where('principal_id', $reader)->exists());
+    }
+
+    /**
+     * An AI agent's grant and an hour of its use, for a user or a reader. A
+     * reader's grant also names the binding and subject it was issued under.
+     *
+     * @param  array{binding_id: string, subject_hash: string}|array{}  $readerColumns
+     */
+    private function agentRowsFor(string $organisationId, string $kind, string $principal, array $readerColumns = []): void
+    {
+        DB::table('oauth_grants')->insert($readerColumns + [
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisationId,
+            $kind === 'user' ? 'user_id' : 'reader_identity_id' => $principal,
+            'client' => 'https://agent.example.test/client',
+            'resource' => 'https://docs.example.test/mcp',
+            'expires_at' => now()->addDay(),
+            'last_used_at' => self::SEEN,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        DB::table('agent_usage_hourly')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisationId,
+            'hour' => self::HOUR,
+            'principal_kind' => $kind,
+            'principal_id' => $principal,
+            'tool' => 'search',
+            'dimension_hash' => random_bytes(32),
+        ]);
+    }
+
+    /**
      * One account with a row in every user-tied table the register names.
      *
      * 🛑 Every table, deliberately. A fixture covering three of eleven would
@@ -736,6 +863,52 @@ final class ErasureTest extends TestCase
             'updated_at' => now(),
         ]);
 
+        $binding = app(Bindings::class)->create(
+            scopeType: 'project',
+            scopeId: $project->id,
+            type: 'password',
+            name: 'readers',
+            secrets: ['password' => 'Reading-Room-42'],
+            organisationId: $organisation->id,
+        );
+        $handle = SecretToken::generate('docup_rsess');
+
+        DB::table(DocsSession::TABLE)->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisation->id,
+            'project_id' => $project->id,
+            'domain_id' => app(Domains::class)->add($organisation->id, 'erase-'.bin2hex(random_bytes(4)).'.example.test')->id,
+            'user_id' => $id,
+            'handle_hash' => SecretToken::hash($handle),
+            'handle_hash_prefix' => SecretToken::prefix($handle),
+            'last_seen_at' => self::SEEN,
+            'idle_expires_at' => now()->addHour()->format('Y-m-d H:i:s.v'),
+            'absolute_expires_at' => now()->addDay()->format('Y-m-d H:i:s.v'),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $secret = SecretToken::generate('docup_rlink');
+        DB::table(ReaderCredentials::TABLE)->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisation->id,
+            'project_id' => $project->id,
+            'binding_id' => $binding,
+            'kind' => 'shared_link',
+            'label' => 'for the auditors',
+            'secret_hash' => SecretToken::hash($secret),
+            'secret_hash_prefix' => SecretToken::prefix($secret),
+            'version_selector' => '[]',
+            'path_patterns' => '[]',
+            'expires_at' => now()->addWeek(),
+            'created_by' => $id,
+            'last_used_at' => self::SEEN,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->agentRowsFor($organisation->id, 'user', $id);
+
         $this->context->spanAllOrganisations();
 
         return [
@@ -754,6 +927,10 @@ final class ErasureTest extends TestCase
                 'sessions.ip_address' => '203.0.113.7',
                 'sessions.user_agent' => 'Mozilla/5.0 (erasure fixture)',
                 'break_glass_grants.reason' => 'Opened for '.$name,
+                'docs_sessions.last_seen_at' => self::SEEN,
+                'reader_credentials.last_used_at' => self::SEEN,
+                'oauth_grants.last_used_at' => self::SEEN,
+                'agent_usage_hourly.hour' => self::HOUR,
             ],
         ];
     }
