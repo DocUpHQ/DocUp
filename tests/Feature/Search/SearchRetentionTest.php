@@ -82,15 +82,24 @@ final class SearchRetentionTest extends TestCase
 
         app(Indexer::class)->indexProject($second->project);
 
-        /* Project A reindexes. Its generation moves; the shared build does not. */
+        /*
+         * Project A publishes a new build and reindexes, so A no longer
+         * points at the shared build while B still mounts it. A reindex of
+         * the same build superseded nothing, and could not show a sweep that
+         * deletes what one project dropped without asking the other
+         * (RM-767, B64-6).
+         */
+        $first->publish($origin, ['html/index.html' => $this->page('replacedretword')]);
+        $this->assertNotSame($buildId, $first->buildIdOf($origin), 'the premise: project A moved to a new build');
+
         app(Indexer::class)->indexProject($first->project);
 
-        $swept = app(SearchRetention::class)->sweep();
+        app(SearchRetention::class)->sweep();
 
-        $this->assertSame(
+        $this->assertGreaterThan(
             0,
-            $swept['generations'],
-            'nothing is orphaned: both projects still point at the shared build',
+            DB::table('search_documents')->where('build_id', Uuid::toBytes($buildId))->count(),
+            'the shared build\'s documents were swept while project B still mounts it',
         );
 
         $this->assertNotSame(

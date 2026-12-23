@@ -118,6 +118,17 @@ final class SearchCorpusTest extends TestCase
         }
     }
 
+    /** The scope and index cases the tests below name by id. */
+    private const array DRIVEN_BY_HAND = [
+        'search-013', 'search-014', 'search-015', 'search-016',
+        'search-017', 'search-018', 'search-019', 'search-020', 'search-021', 'search-022', 'search-023',
+    ];
+
+    /** Cases another file drives, and the file. */
+    private const array DRIVEN_ELSEWHERE = [
+        'search-024' => 'tests/Feature/Search/EngineContractTest.php',
+    ];
+
     /**
      * 🛑 Every case is claimed by a driver below.
      *
@@ -127,17 +138,28 @@ final class SearchCorpusTest extends TestCase
      */
     public function test_every_case_has_a_driver(): void
     {
+        /*
+         * The query cases are driven by subject, in a loop over the corpus.
+         * The scope and index tests name their ids and words by hand, so they
+         * are listed by hand here: counting them by subject let a new case
+         * pass as driven when nothing ran it, as search-024 did, which is
+         * EngineContractTest's (RM-767, B63-3).
+         */
         $driven = [
             ...array_column($this->queryCases(), 'id'),
-            ...array_column($this->scopeCases(), 'id'),
-            ...array_column($this->indexCases(), 'id'),
+            ...self::DRIVEN_BY_HAND,
+            ...array_keys(self::DRIVEN_ELSEWHERE),
         ];
 
         sort($driven);
         $all = array_column(self::cases(), 'id');
         sort($all);
 
-        $this->assertSame($all, $driven, 'every search case must be driven by a test in this file');
+        $this->assertSame($all, $driven, 'every search case must be driven by a test in this file, or named in DRIVEN_ELSEWHERE');
+
+        foreach (self::DRIVEN_ELSEWHERE as $id => $file) {
+            $this->assertStringContainsString("'".$id."'", (string) file_get_contents(base_path($file)), $id.' is not in '.$file);
+        }
     }
 
     // --------------------------------------------------- subject: the query
@@ -310,16 +332,22 @@ final class SearchCorpusTest extends TestCase
             'search-016: not even for a member — it was never indexed (§8.16.9)',
         );
 
-        /* search-014: a scope row at a generation nothing points at. */
+        /*
+         * search-014: a scope row at a generation nothing points at. On the
+         * version an anonymous reader may read, with a build of its own:
+         * on the members version the gate refused it anyway, so removing
+         * the generation filter passed (RM-767, B63-1).
+         */
         $live = (int) DB::table('projects')->where('id', $fixture->project->id)->value('search_generation');
+        $staleBuild = Uuid::toText(Uuid::v7());
 
         DB::table('search_mount_scopes')->insert([
             'id' => Uuid::v7(),
             'organisation_id' => $fixture->organisation->id,
             'project_id' => $fixture->project->id,
-            'project_version_id' => $private->id,
+            'project_version_id' => $public->id,
             'component_mount_id' => null,
-            'build_id' => Uuid::toBytes($fixture->buildIdOf($private)),
+            'build_id' => Uuid::toBytes($staleBuild),
             'build_generation' => 1,
             'generation' => $live + 50,
             'scope' => 'public',
@@ -331,11 +359,12 @@ final class SearchCorpusTest extends TestCase
 
         $keys = array_column(app(SearchScopes::class)->forMount($mount)->documentKeys(), 0);
 
+        $this->assertContains($fixture->buildIdOf($public), $keys, 'the premise: the live public build is reachable');
         $this->assertNotContains(
-            $fixture->buildIdOf($private),
+            $staleBuild,
             $keys,
             'search-014: a row at a generation the project is not pointing at is unreachable, '
-            .'even one claiming `public` scope',
+            .'even one claiming `public` scope on a public version',
         );
 
         /* search-015: §8.12.21's gate — disabled, and distinguishable from absent. */
@@ -378,7 +407,7 @@ final class SearchCorpusTest extends TestCase
 
         $docs = [
             ['location' => '', 'title' => 'Home', 'text' => 'Landing page.'],
-            ['location' => 'real/', 'title' => 'Real', 'text' => 'A genuine page about realword.'],
+            ['location' => 'real/', 'title' => 'Real', 'text' => 'A genuine page about realword and jsonroutecontrolword.'],
             // search-017
             ['location' => '../../../admin/', 'title' => 'Admin', 'text' => 'Mentions traversalword.'],
             // search-018
@@ -403,6 +432,18 @@ final class SearchCorpusTest extends TestCase
         $query = app(SearchQuery::class);
 
         $this->assertNotSame([], $query->forMount('realword', $mount)->results, 'the genuine page is indexed');
+
+        /*
+         * 🛑 And through the structured route, not by falling back to HTML:
+         * the hostile words are only in the JSON, so a reader that declined
+         * it would pass every case below unexercised (RM-767, B63-2).
+         */
+        $this->assertSame(
+            'material',
+            DB::table('search_build_index')->where('build_id', Uuid::toBytes($fixture->buildIdOf($version)))->value('extracted_from'),
+            'the structured index was not the route these cases ran through',
+        );
+        $this->assertNotSame([], $query->forMount('jsonroutecontrolword', $mount)->results, 'a word only the JSON holds is found');
 
         foreach ([
             'search-017' => 'traversalword',
@@ -440,7 +481,7 @@ final class SearchCorpusTest extends TestCase
             'html/_json/page/index.fjson' => (string) json_encode([
                 'current_page_name' => 'page/index',
                 'title' => 'Real',
-                'body' => '<section id="s"><h2>Real</h2><p>About sphinxrealword.</p></section>',
+                'body' => '<section id="s"><h2>Real</h2><p>About sphinxrealword and fjsoncontrolword.</p></section>',
             ]),
             'html/_json/evil.fjson' => (string) json_encode([
                 'current_page_name' => '../../secrets',
@@ -457,6 +498,15 @@ final class SearchCorpusTest extends TestCase
         $query = app(SearchQuery::class);
 
         $this->assertNotSame([], $query->forMount('sphinxrealword', $mount)->results);
+
+        // Through the Sphinx route, with a word only its JSON holds (RM-767, B63-2).
+        $this->assertSame(
+            'sphinx',
+            DB::table('search_build_index')->where('build_id', Uuid::toBytes($fixture->buildIdOf($version)))->value('extracted_from'),
+            'the Sphinx JSON was not the route this case ran through',
+        );
+        $this->assertNotSame([], $query->forMount('fjsoncontrolword', $mount)->results, 'a word only the Sphinx JSON holds is found');
+
         $this->assertSame([], $query->forMount('sphinxtraversalword', $mount)->results, 'search-021');
     }
 
@@ -647,18 +697,6 @@ final class SearchCorpusTest extends TestCase
     private function queryCases(): array
     {
         return $this->casesFor('search_query');
-    }
-
-    /** @return list<array<string, mixed>> */
-    private function scopeCases(): array
-    {
-        return $this->casesFor('search_scope');
-    }
-
-    /** @return list<array<string, mixed>> */
-    private function indexCases(): array
-    {
-        return $this->casesFor('search_index');
     }
 
     /** @return list<array<string, mixed>> */
