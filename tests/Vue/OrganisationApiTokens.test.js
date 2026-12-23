@@ -125,6 +125,13 @@ describe('Organisations/ApiTokens', () => {
     expect(router.delete).toHaveBeenCalledWith(`${BASE}/t-1`, expect.any(Object))
   })
 
+  it('offers to revoke a replaced token, whose secret still works, and not to replace it again', async () => {
+    view = await render({ tokens: [{ ...active, id: 't-3', name: 'replaced', state: 'rotated' }] })
+
+    expect(row('replaced').querySelector('[data-token-revoke]')).not.toBeNull()
+    expect(row('replaced').querySelector('[data-token-rotate]')).toBeNull()
+  })
+
   it('replaces a token after asking', async () => {
     view = await render()
 

@@ -28,6 +28,9 @@ final class ApiTokenRotationController
 {
     use ManagesOwnTokens;
 
+    /** How long a replaced secret keeps working, as a webhook secret's does (RM-691). */
+    public const int OVERLAP_HOURS = 24;
+
     /** @param  ApiTokens  $tokens  rotates (§8.13.6) */
     public function __construct(private readonly ApiTokens $tokens) {}
 
@@ -41,7 +44,19 @@ final class ApiTokenRotationController
         [$user] = $this->holder($request);
 
         try {
-            [$successor, $plaintext] = $this->tokens->rotate($this->ownToken($user, $token), $user);
+            $old = $this->ownToken($user, $token);
+
+            /*
+             * 🛑 A real overlap: the old secret stops after a day, or sooner
+             * if it was due to (RM-691, §8.13.6). With none passed, it kept
+             * every capability until its own expiry, up to a year, while the
+             * page told someone replacing a leaked token that it worked "for
+             * a short time".
+             */
+            $overlap = now()->addHours(self::OVERLAP_HOURS);
+            $until = $old->expires_at->lessThan($overlap) ? $old->expires_at : $overlap;
+
+            [$successor, $plaintext] = $this->tokens->rotate($old, $user, overlapUntil: $until);
         } catch (TokenRejected $refused) {
             return back()->withErrors(['token' => RefusalWording::token($refused->identifier())]);
         }
