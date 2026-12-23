@@ -315,4 +315,21 @@ final class EdgeTlsPolicyTest extends TestCase
 
         return (string) file_get_contents($path);
     }
+
+    /**
+     * 🛑 RM-727 (§8.10.18): the nginx edge redirects plaintext on a real
+     * hostname, as the Caddyfile does, with the same exemptions. Only the
+     * Caddyfile had the redirect, so nginx served real hostnames in the clear.
+     */
+    public function test_the_nginx_edge_redirects_plaintext_with_the_caddyfiles_exemptions(): void
+    {
+        $config = (string) file_get_contents(base_path('deploy/nginx.conf'));
+
+        $this->assertMatchesRegularExpression('/if \(\$docup_redirect_https\) \{\s*return 308 https:\/\/\$host\$request_uri;/', $config);
+        $this->assertMatchesRegularExpression('/map "\$docup_forwarded\$docup_local_host\$docup_exempt_path" \$docup_redirect_https \{\s*default 0;\s*"000"\s+1;/', $config);
+
+        foreach (['~\\.localhost$', 'localhost', '127.0.0.1', '"[::1]"', '~^/\\.well-known/acme-challenge/', '~^/_/edge/', '/_/health'] as $exempt) {
+            $this->assertStringContainsString($exempt, $config, 'nginx lacks the Caddyfile\'s exemption '.$exempt);
+        }
+    }
 }

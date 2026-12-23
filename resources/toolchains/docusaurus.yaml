@@ -9,6 +9,9 @@ detect:
   - docusaurus.config.js
   - docusaurus.config.ts
   - docusaurus.config.mjs
+  - docusaurus.config.cjs
+  - docusaurus.config.mts
+  - docusaurus.config.cts
 
 configuration:
   key: docusaurus
@@ -17,6 +20,9 @@ configuration:
     - docusaurus.config.js
     - docusaurus.config.ts
     - docusaurus.config.mjs
+    - docusaurus.config.cjs
+    - docusaurus.config.mts
+    - docusaurus.config.cts
 
 # SPEC 8.7.11: this generator writes the address its pages are served from into
 # every link, so each build is told the address of the version it is for and is
@@ -185,6 +191,15 @@ formats:
         }
       };
       DOCUP_EDIT_EOF
+    # RM-720: a site served under an address needs its configuration to be
+    # told the address. Built without one, it published pages whose styles
+    # and scripts pointed at the root, so the site had no styles at all.
+    - |
+      if [ -n "${DOCUP_BASE_PATH:-}" ] && [ -z "$DOCUP_CONFIGURATION" ]; then
+        echo "DocUp: this site is served under ${DOCUP_BASE_PATH}, and no docusaurus.config file was found to tell it so." >&2
+        echo "DocUp: name it with build.configuration in .docup.yaml." >&2
+        exit 1
+      fi
     - |
       if [ -n "$DOCUP_EDIT_URL_TEMPLATE${DOCUP_BASE_PATH:-}" ] && [ -n "$DOCUP_CONFIGURATION" ]; then
         mkdir -p node_modules/.cache/docup
@@ -205,7 +220,9 @@ formats:
   # stored mtimes remain, and `determinism` below says so.
   htmlzip:
     - mkdir -p "$DOCUP_OUTPUT/htmlzip"
-    - cd "$DOCUP_OUTPUT" && zip -q -r -X htmlzip/document.zip html
+    # In a subshell (RM-718): a `cd` here outlives the step, and a post_build
+    # hook after it ran in the output directory instead of the source.
+    - ( cd "$DOCUP_OUTPUT" && zip -q -r -X htmlzip/document.zip html )
 
 determinism: >-
   Deterministic for a committed lockfile. Docusaurus emits no build timestamp

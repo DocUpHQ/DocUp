@@ -12,7 +12,7 @@ metadata:
 
 This skill covers the tool. Use the `writing-docs` skill with it for what the pages say, and for the two checking scripts named here.
 
-A project uses Starlight if its `astro.config.mjs`, `.ts` or `.js` has the `starlight()` integration. Read that file first. Pages are in `src/content/docs/`.
+A project uses Starlight if its `astro.config.mjs`, `.ts`, `.js`, `.cjs`, `.mts` or `.cts` has the `starlight()` integration. Read that file first. Pages are in `src/content/docs/`.
 
 ## Start a new site
 

@@ -322,6 +322,10 @@ certificates. It listens on port 80 only:
 - **So the nginx edge needs a TLS proxy in front of it.** That is the
   "proxy in front" case. Its certificates are yours to obtain and renew, and
   DocUp's rate budget and `docup:tls:*` commands play no part.
+- **A request that reaches nginx without `X-Forwarded-Proto` is redirected
+  to HTTPS**, as with Caddy: your TLS proxy must send that header. Names under
+  `.localhost`, the loopback addresses, the ACME challenge path,
+  `/_/edge/` and `/_/health` are never redirected.
 
 Choosing the edge is choosing who manages certificates: Caddy if you want
 DocUp to, nginx if you already run a TLS proxy you trust.

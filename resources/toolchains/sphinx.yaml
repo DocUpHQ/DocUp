@@ -224,9 +224,10 @@ formats:
       sphinx-build -b latex $DOCUP_STRICT
       -d "$DOCUP_WORK_DIR/doctrees-latex"
       "$DOCUP_CONFIGURATION_DIR" "$DOCUP_WORK_DIR/latex"
+    # In a subshell, for the reason the htmlzip step gives (RM-718).
     - >-
-      cd "$DOCUP_WORK_DIR/latex" &&
-      latexmk -pdf -dvi- -ps- -interaction=nonstopmode -halt-on-error
+      ( cd "$DOCUP_WORK_DIR/latex" &&
+      latexmk -pdf -dvi- -ps- -interaction=nonstopmode -halt-on-error )
     # 🛑 `document.pdf`, which is SPEC 8.4.5's identifier-free leaf. Sphinx
     # names the file after `project` in conf.py, which is author-supplied and
     # is exactly the kind of value SPEC 8.8.1 forbids in a storage key. The
@@ -256,7 +257,9 @@ formats:
   # for — see `determinism` below.
   htmlzip:
     - mkdir -p "$DOCUP_OUTPUT/htmlzip"
-    - cd "$DOCUP_OUTPUT" && zip -q -r -X htmlzip/document.zip html
+    # In a subshell (RM-718): a `cd` here outlives the step, and a post_build
+    # hook after it ran in the output directory instead of the source.
+    - ( cd "$DOCUP_OUTPUT" && zip -q -r -X htmlzip/document.zip html )
 
 determinism: >-
   Deterministic with SOURCE_DATE_EPOCH set, which this preset sets. Without it

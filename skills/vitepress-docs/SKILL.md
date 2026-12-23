@@ -12,7 +12,7 @@ metadata:
 
 This skill covers the tool. Use the `writing-docs` skill with it for what the pages say, and for the two checking scripts named here.
 
-A project uses VitePress if it has a `.vitepress` directory, often inside `docs/`. Read its `config.mjs`, `.js` or `.ts` first. The directory that holds `.vitepress` is the root of the site.
+A project uses VitePress if it has a `.vitepress` directory, often inside `docs/`. Read its `config.mjs`, `.mts`, `.js` or `.ts` first. The directory that holds `.vitepress` is the root of the site.
 
 ## Start a new site
 

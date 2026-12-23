@@ -15,6 +15,9 @@ detect:
   - astro.config.mjs
   - astro.config.ts
   - astro.config.js
+  - astro.config.cjs
+  - astro.config.mts
+  - astro.config.cts
 
 configuration:
   key: starlight
@@ -23,6 +26,9 @@ configuration:
     - astro.config.mjs
     - astro.config.ts
     - astro.config.js
+    - astro.config.cjs
+    - astro.config.mts
+    - astro.config.cts
 
 # SPEC 8.7.11: this generator writes the address its pages are served from into
 # every link, so each build is told the address of the version it is for and is
@@ -71,7 +77,9 @@ formats:
   # stored mtimes remain, and `determinism` below says so.
   htmlzip:
     - mkdir -p "$DOCUP_OUTPUT/htmlzip"
-    - cd "$DOCUP_OUTPUT" && zip -q -r -X htmlzip/document.zip html
+    # In a subshell (RM-718): a `cd` here outlives the step, and a post_build
+    # hook after it ran in the output directory instead of the source.
+    - ( cd "$DOCUP_OUTPUT" && zip -q -r -X htmlzip/document.zip html )
 
 determinism: >-
   Deterministic for a committed lockfile. Astro emits content-hashed assets
