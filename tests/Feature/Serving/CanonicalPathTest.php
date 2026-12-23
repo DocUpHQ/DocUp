@@ -30,6 +30,28 @@ use Tests\TestCase;
 final class CanonicalPathTest extends TestCase
 {
     /**
+     * RM-738: the cases {@see self::hostilePaths()} drives, named in code. A
+     * family filter claimed every `path` case, including any whose input this
+     * driver skips, so a new case could be appended with no test.
+     */
+    private const array DRIVEN = [
+        'path-001', 'path-002', 'path-003', 'path-004', 'path-005', 'path-006', 'path-007', 'path-008', 'path-009',
+        'cache_deception-001', 'cache_deception-002', 'cache_deception-003',
+    ];
+
+    /** The driver drives exactly the cases it names: one added or skipped fails here. */
+    public function test_the_path_driver_drives_exactly_the_cases_it_names(): void
+    {
+        $driven = [];
+
+        foreach (array_keys(iterator_to_array(self::hostilePaths())) as $key) {
+            $driven[] = strtok((string) $key, ' ');
+        }
+
+        $this->assertSame(self::DRIVEN, $driven);
+    }
+
+    /**
      * Every `path` and `cache_deception` case the corpus states as a path.
      *
      * `cache_deception-004` is excluded by its own shape: its input is a prose

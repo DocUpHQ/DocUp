@@ -789,6 +789,8 @@ final class EffectiveAccessTest extends TestCase
      */
     public function test_deny_status_403_is_for_authenticated_principals_only(): void
     {
+        $this->assertSame('404', AbuseCorpus::expect('authz-006'), 'RM-738: the corpus case this test proves');
+
         $anonymous = EffectiveAccess::decide($this->request(
             versionVisibility: AccessLevel::Restricted,
             reader: ReaderContext::anonymous(),

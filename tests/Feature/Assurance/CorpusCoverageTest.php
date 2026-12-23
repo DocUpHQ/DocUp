@@ -42,6 +42,15 @@ use Tests\TestCase;
 final class CorpusCoverageTest extends TestCase
 {
     /**
+     * 🛑 RM-738: families a family filter may not claim. Their drivers each
+     * skip some inputs or only check that an expectation is a known word,
+     * so "this file filters the family" said nothing about whether a given
+     * case was run. Each case in them is named, in code, by the test that
+     * proves it.
+     */
+    private const array NAMED_ONLY = ['runner', 'host', 'header', 'authz', 'reader', 'redirect', 'path'];
+
+    /**
      * 🛑 Every case is driven by something.
      *
      * @see self::claims() for what counts as driving one
@@ -56,7 +65,7 @@ final class CorpusCoverageTest extends TestCase
             $id = (string) $case['id'];
             $category = (string) $case['category'];
 
-            if (isset($literal[$id]) || isset($families[$category])) {
+            if (isset($literal[$id]) || (isset($families[$category]) && ! in_array($category, self::NAMED_ONLY, true))) {
                 continue;
             }
 
@@ -270,10 +279,29 @@ final class CorpusCoverageTest extends TestCase
                 continue;
             }
 
-            $sources[] = (string) file_get_contents($path);
+            $sources[] = self::withoutComments((string) file_get_contents($path));
         }
 
         return $sources;
+    }
+
+    /**
+     * 🛑 RM-738: the code alone. A case named only in a docblock, or in an
+     * unrelated file's comment, was counted as driven; prose drives nothing.
+     */
+    private static function withoutComments(string $source): string
+    {
+        $code = '';
+
+        foreach (token_get_all($source) as $token) {
+            if (is_array($token) && in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+                continue;
+            }
+
+            $code .= is_array($token) ? $token[1] : $token;
+        }
+
+        return $code;
     }
 
     /**

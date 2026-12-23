@@ -14,6 +14,7 @@ use App\Access\PolicyRefused;
 use App\Access\Requirement;
 use App\Access\RequirementRejection;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\AbuseCorpus;
 
 /**
  * 🛑 §8.12.7's satisfiability invariant, and §17's exit criterion: "A rule
@@ -45,6 +46,9 @@ final class SatisfiabilityTest extends TestCase
      */
     public function test_a_requirement_satisfiable_by_ip_allowlist_alone_is_refused(): void
     {
+        $this->assertSame('requirement.satisfiable_without_identity', AbuseCorpus::expect('authz-001'), 'RM-738: the corpus case this test proves');
+        $this->assertSame('requirement.satisfiable_without_identity', AbuseCorpus::expect('authz-002'), 'RM-738: the corpus case this test proves');
+
         $refused = [
             'the bare gate' => ['leaf' => 'gate', 'driver' => 'ip_allowlist'],
 
@@ -152,6 +156,8 @@ final class SatisfiabilityTest extends TestCase
      */
     public function test_an_empty_group_is_refused_and_evaluates_false(): void
     {
+        $this->assertSame('requirement.empty_group', AbuseCorpus::expect('authz-003'), 'RM-738: the corpus case this test proves');
+
         $this->assertRefused(['all' => []], RequirementRejection::EmptyGroup, 'empty all');
         $this->assertRefused(['any' => []], RequirementRejection::EmptyGroup, 'empty any');
 
@@ -193,6 +199,8 @@ final class SatisfiabilityTest extends TestCase
      */
     public function test_a_leaf_may_not_misclassify_its_driver(): void
     {
+        $this->assertSame('requirement.malformed', AbuseCorpus::expect('authz-004'), 'RM-738: the corpus case this test proves');
+
         $this->assertRefused(
             ['leaf' => 'binding', 'driver' => 'ip_allowlist'],
             RequirementRejection::Malformed,

@@ -90,6 +90,8 @@ final class RunSpecificationTest extends TestCase
      */
     public function test_a_flag_shaped_command_argument_lands_after_the_image(): void
     {
+        $this->assertSame('argument-position-after-image', AbuseCorpus::expect('runner-002'), 'RM-738: the corpus case this test proves');
+
         $spec = $this->spec(['command' => ['--privileged', '-v', '/:/host']]);
         $argv = (new ArgvTemplate)->render($spec, 'docup/build-mkdocs:1', '/tmp/env', SandboxPlacement::isolated());
 

@@ -467,6 +467,9 @@ final class HandoffHeaderParityTest extends TestCase
      */
     public function test_the_edge_strips_the_inbound_headers(): void
     {
+        $this->assertSame('ignored', AbuseCorpus::expect('header-001'), 'RM-738: the corpus case this test proves');
+        $this->assertSame('stripped', AbuseCorpus::expect('header-002'), 'RM-738: the corpus case this test proves');
+
         $config = (string) file_get_contents(base_path('deploy/nginx.conf'));
 
         foreach ([

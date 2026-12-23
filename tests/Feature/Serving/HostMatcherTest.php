@@ -11,6 +11,7 @@ use App\Serving\HostCandidate;
 use App\Serving\HostKind;
 use App\Serving\HostMatcher;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -85,6 +86,8 @@ final class HostMatcherTest extends TestCase
      */
     public function test_a_preview_host_splits_on_the_last_double_hyphen(): void
     {
+        $this->assertSame('split-on-last-double-hyphen', AbuseCorpus::expect('host-006'), 'RM-738: the corpus case this test proves');
+
         $candidates = HostMatcher::candidates(
             'alpha--beta--pr-7.preview.example.com',
             self::DOCS_APEX,
@@ -110,6 +113,8 @@ final class HostMatcherTest extends TestCase
      */
     public function test_a_suffix_lookalike_produces_no_apex_candidate(): void
     {
+        $this->assertSame('404', AbuseCorpus::expect('host-001'), 'RM-738: the corpus case this test proves');
+
         $candidates = HostMatcher::candidates(
             'docs.example.com.evil.net',
             self::DOCS_APEX,
@@ -130,6 +135,8 @@ final class HostMatcherTest extends TestCase
      */
     public function test_a_prefix_lookalike_is_a_question_about_a_project_that_does_not_exist(): void
     {
+        $this->assertSame('404', AbuseCorpus::expect('host-002'), 'RM-738: the corpus case this test proves');
+
         $candidates = HostMatcher::candidates('evildocs.docs.example.com', self::DOCS_APEX, self::PREVIEW_APEX);
 
         $this->assertSame(['custom', 'default_subdomain'], self::kinds($candidates));

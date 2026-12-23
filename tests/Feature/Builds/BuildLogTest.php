@@ -215,6 +215,8 @@ final class BuildLogTest extends TestCase
      */
     public function test_an_oversized_log_keeps_its_head_and_its_tail(): void
     {
+        $this->assertSame('capped-and-truncated', AbuseCorpus::expect('runner-006'), 'RM-738: the corpus case this test proves');
+
         // §9.4's `buildlog-006`: 🛑 the middle is the right half to lose.
         // The first lines say what the build was asked to do and the last say
         // what went wrong; a naive stop-at-10-MiB loses the error on exactly

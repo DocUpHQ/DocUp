@@ -27,6 +27,7 @@ use App\Support\Uuid;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -195,6 +196,8 @@ final class GrantTest extends TestCase
      */
     public function test_a_grant_is_refused_on_another_domain(): void
     {
+        $this->assertSame('404', AbuseCorpus::expect('reader-004'), 'RM-738: the corpus case this test proves');
+
         $token = $this->mint();
 
         $this->assertNull($this->verifier->grantFor($token, $this->domainB, currentEpoch: 7));
@@ -210,6 +213,8 @@ final class GrantTest extends TestCase
      */
     public function test_a_grant_below_the_current_epoch_is_refused(): void
     {
+        $this->assertSame('404', AbuseCorpus::expect('reader-006'), 'RM-738: the corpus case this test proves');
+
         $token = $this->mint(authzEpoch: 4, identityEpoch: 3);
 
         /* 7 is what it was minted under. */
@@ -273,6 +278,8 @@ final class GrantTest extends TestCase
      */
     public function test_a_grant_is_refused_on_another_surface(): void
     {
+        $this->assertSame('404', AbuseCorpus::expect('reader-008'), 'RM-738: the corpus case this test proves');
+
         $token = $this->mint(surface: AccessSurface::Proxy);
 
         $this->assertNull($this->verifier->grantFor(
@@ -393,6 +400,8 @@ final class GrantTest extends TestCase
      */
     public function test_an_unsigned_token_is_refused(): void
     {
+        $this->assertSame('404', AbuseCorpus::expect('reader-007'), 'RM-738: the corpus case this test proves');
+
         $key = $this->keys->signing();
 
         $header = GrantKeys::base64Url((string) json_encode(['alg' => 'none', 'typ' => 'JWT', 'kid' => $key->kid]));
