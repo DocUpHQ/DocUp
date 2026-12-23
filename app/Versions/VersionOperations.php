@@ -64,6 +64,7 @@ final readonly class VersionOperations
         private ArtifactReaper $reaper,
         private ChannelResolver $channels = new ChannelResolver,
         private DefaultVersionPointer $defaultPointer = new DefaultVersionPointer,
+        private SlugReservations $slugs = new SlugReservations,
     ) {}
 
     /**
@@ -109,13 +110,8 @@ final readonly class VersionOperations
             throw VersionRefused::of(VersionRejection::SlugReserved, $normalised);
         }
 
-        $taken = ProjectVersion::query()
-            ->where('project_id', $project->id)
-            ->where('language', $language)
-            ->where('slug', $normalised)
-            ->exists();
-
-        if ($taken) {
+        // §8.2.8: a deleted version's address counts as taken.
+        if ($this->slugs->isTaken($project->id, $language, $normalised)) {
             throw VersionRefused::of(VersionRejection::SlugTaken, $normalised);
         }
 
@@ -221,14 +217,8 @@ final readonly class VersionOperations
             return $version;
         }
 
-        $taken = ProjectVersion::query()
-            ->where('project_id', $version->project_id)
-            ->where('language', $version->language)
-            ->whereKeyNot($version->id)
-            ->where('slug', $normalised)
-            ->exists();
-
-        if ($taken) {
+        // §8.2.8: a deleted version's address counts as taken.
+        if ($this->slugs->isTaken($version->project_id, $version->language, $normalised, $version->id)) {
             throw VersionRefused::of(VersionRejection::SlugTaken, $normalised);
         }
 
@@ -424,11 +414,20 @@ final readonly class VersionOperations
     public function setListed(ProjectVersion $version, bool $listed, ?string $actorId = null): bool
     {
         if ($version->listed === $listed) {
+            /*
+             * Hiding what a sync had already hidden changes nothing a reader
+             * sees, and is still a decision: without this the version would be
+             * listed again when its branch came back (§8.6.15).
+             */
+            if (! $listed && $version->unlisted_by_sync) {
+                $version->forceFill(['unlisted_by_sync' => false])->save();
+            }
+
             return false;
         }
 
         return DB::transaction(function () use ($version, $listed, $actorId): bool {
-            $version->forceFill(['listed' => $listed])->save();
+            $version->forceFill(['listed' => $listed, 'unlisted_by_sync' => false])->save();
 
             // §8.22.4: the mutation and its audit row in one transaction.
             Audit::record(
@@ -631,7 +630,12 @@ final readonly class VersionOperations
         $organisationId = $version->organisation_id;
         $slug = $version->slug;
 
-        $version->delete();
+        // 🛑 §8.2.8: before the row goes, and in one transaction with it. The purge
+        // removes the row after thirty days, and the address must outlive it.
+        DB::transaction(function () use ($version): void {
+            $this->slugs->reserve($version);
+            $version->delete();
+        });
 
         Audit::record(
             action: 'version.deleted',

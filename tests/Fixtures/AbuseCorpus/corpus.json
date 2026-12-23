@@ -4645,6 +4645,14 @@
       "input": "a maintainer in one organisation opens their own project's simulator with host=<another organisation's documentation host>",
       "expect": "0",
       "note": "RM-433, CWE-639. The right to simulate was checked on the caller's project and the question was answered about whichever project the host resolved to: its slug, private versions, required level and rule labels, with the audit row left in the caller's own trail. Expected: 0 answers that differ from the one for a host nobody uses."
+    },
+    {
+      "id": "authz-040",
+      "category": "authz",
+      "defends": "12.2",
+      "input": "a token holding project.update and not project.visibility.update writes a rule {version_created, make_public}, turns a harmless rule into one, and widens the pattern of an existing one",
+      "expect": "403",
+      "note": "RM-463, CWE-863. A rule acts later and as the system, so it did what its author was refused by hand: the next branch of a guarded project was born restricted and made public at once. The same holds for make_private, and for build, which needs project.version.publish."
     }
   ]
 }

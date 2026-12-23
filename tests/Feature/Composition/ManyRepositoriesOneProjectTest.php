@@ -34,7 +34,6 @@ use App\Models\Repository;
 use App\Support\Uuid;
 use App\Versions\RefKind;
 use App\Versions\RefSync;
-use App\Versions\VersionOperations;
 use App\Webhooks\PushEvent;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
@@ -835,7 +834,7 @@ final class ManyRepositoriesOneProjectTest extends TestCase
     {
         return new RepositoryFanout(
             app(RefSync::class),
-            new AutomationEngine(app(VersionOperations::class)),
+            app(AutomationEngine::class),
         );
     }
 

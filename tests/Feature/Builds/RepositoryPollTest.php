@@ -24,7 +24,6 @@ use App\Support\Uuid;
 use App\Versions\DiscoveredRef;
 use App\Versions\RefKind;
 use App\Versions\RefSync;
-use App\Versions\VersionOperations;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Queue;
@@ -103,7 +102,7 @@ final class RepositoryPollTest extends TestCase
 
         $this->fanout = new RepositoryFanout(
             app(RefSync::class),
-            new AutomationEngine(app(VersionOperations::class)),
+            app(AutomationEngine::class),
         );
     }
 
@@ -199,6 +198,11 @@ final class RepositoryPollTest extends TestCase
     {
         $this->repository->forceFill(['webhook_state' => 'provisioned'])->save();
 
+        // 🛑 RM-461: once, because no push ever said what else the repository has.
+        $this->assertSame(0, Artisan::call('docup:repositories:poll --json'));
+        $this->assertStringContainsString('"polled":1', Artisan::output());
+
+        $this->fanout->poll($this->repository, [new DiscoveredRef('main', RefKind::Branch, str_repeat('1', 40))]);
         $this->assertSame(0, Artisan::call('docup:repositories:poll --json'));
 
         $this->assertStringContainsString(

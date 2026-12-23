@@ -23,6 +23,7 @@ use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -371,6 +372,50 @@ final class BuildConfigApiTest extends TestCase
     }
 
     /**
+     * 🛑 §12.2 (RM-463), abuse corpus `authz-040`: a rule does nothing its author
+     * could not do by hand.
+     *
+     * On creation, on turning an existing rule into one, and on any other change to
+     * one that is already there: widening its pattern publishes versions too.
+     */
+    public function test_a_rule_needs_what_its_action_needs(): void
+    {
+        [$organisation, $token, , $project] = $this->componentOf();
+        $rules = '/api/v3/projects/'.$project.'/automation-rules';
+        $refused = (int) AbuseCorpus::expect('authz-040');
+
+        $harmless = $this->withToken($token)
+            ->postJson($rules, ['label' => 'x', 'trigger' => 'version_created', 'action' => 'hide'])
+            ->assertCreated()
+            ->json('data.id');
+
+        foreach (['make_public' => Capability::ProjectVisibilityUpdate, 'make_private' => Capability::ProjectVisibilityUpdate, 'build' => Capability::ProjectVersionPublish] as $action => $needed) {
+            $rule = ['label' => $action, 'trigger' => 'version_created', 'action' => $action, 'position' => 5];
+            $able = $this->mintFor($organisation, [$needed]);
+
+            $this->withToken($token)->postJson($rules, $rule)->assertStatus($refused)->assertJsonPath('error', 'forbidden');
+            $this->withToken($token)->patchJson($rules.'/'.$harmless, ['action' => $action])->assertStatus($refused);
+
+            $made = $this->withToken($able)->postJson($rules, $rule)->assertCreated()->json('data.id');
+            $this->withToken($token)->patchJson($rules.'/'.$made, ['ref_pattern' => '.*'])->assertStatus($refused);
+            $this->withToken($able)->patchJson($rules.'/'.$made, ['ref_pattern' => '^v'])->assertOk();
+            $this->withToken($token)->deleteJson($rules.'/'.$made)->assertNoContent();
+        }
+
+        // The token still says so, and the person behind it may not any more.
+        $able = $this->mintFor($organisation, [Capability::ProjectVisibilityUpdate]);
+        DB::table('role_assignments')->where('subject_id', $this->operator->id)->update([
+            'organisation_id' => $organisation->id,
+            'scope_type' => 'project',
+            'scope_id' => DB::table('projects')->where('organisation_id', $organisation->id)->where('slug', $project)->value('id'),
+            'role' => Role::ProjectMaintainer->value,
+        ]);
+        $this->withToken($able)
+            ->postJson($rules, ['label' => 'x', 'trigger' => 'version_created', 'action' => 'make_public', 'position' => 6])
+            ->assertStatus($refused);
+    }
+
+    /**
      * 🛑 A filter that will not compile is an exception inside version sync,
      * which runs with no operator present.
      */
@@ -523,7 +568,8 @@ final class BuildConfigApiTest extends TestCase
         return [$organisation, $token, (string) $component, (string) $project];
     }
 
-    private function mintFor(Organisation $organisation): string
+    /** @param  list<Capability>  $also */
+    private function mintFor(Organisation $organisation, array $also = []): string
     {
         $this->context->for($organisation->id);
 
@@ -537,6 +583,7 @@ final class BuildConfigApiTest extends TestCase
                 Capability::ProjectView,
                 Capability::ProjectCreate,
                 Capability::ProjectUpdate,
+                ...$also,
             ],
         );
 

@@ -294,6 +294,38 @@ Two other changes can alter what a version shows the next time it publishes:
 - **A build whose files were wiped or collected is never chosen.** The version
   takes the newest build that still has its files.
 
+## Check your versions after an upgrade
+
+Releases up to 0.0.1 mistook a push to one branch for the repository's whole
+list of branches. Each push could hide the project's other versions, and a rule
+with the action `delete_version` could delete them. Two repositories in one
+project hid each other's versions in the same way.
+
+The first check after the upgrade corrects this. Within 15 minutes, DocUp reads
+the full list of branches and tags of every repository, those with a webhook
+included, and then:
+
+- it lists the versions it had hidden by mistake. A version somebody hid stays
+  hidden;
+- it brings back a version that a rule deleted, if its branch or tag still
+  exists. Its files are gone, so the version is empty until it is built. Select
+  **Build** on the project's **Versions** page;
+- it moves `stable` and `latest`, which used to stay where they were when a new
+  tag arrived.
+
+A version that a person deleted while its branch existed stays deleted. It used
+to stop every later check of that repository.
+
+**Look through your automation rules too.** A rule with the action `build` was
+recorded as run and built nothing. It now builds. A rule with the action
+`make_public` could be written by somebody who may not change who reads a
+project, so check that each one is meant to be there:
+
+```bash
+curl -s https://docup.example.com/api/v3/projects/handbook/automation-rules \
+  -H "Authorization: Bearer $DOCUP_TOKEN"
+```
+
 ## From an installation that ran its own checkout
 
 Before DocUp published images, its containers ran the code in the directory you

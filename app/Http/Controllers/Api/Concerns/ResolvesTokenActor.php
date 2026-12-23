@@ -12,6 +12,7 @@ use App\Auth\RoleResolver;
 use App\Http\Middleware\AuthenticateApiToken;
 use App\Http\Middleware\RequireTokenCapability;
 use App\Models\ApiToken;
+use App\Models\Project;
 use App\Models\User;
 use Illuminate\Http\Request;
 
@@ -50,17 +51,18 @@ trait ResolvesTokenActor
      * reading what their role no longer shows them.
      *
      * @param  Request  $request  the authenticated API request
-     * @param  Capability  $capability  an organisation-level capability
+     * @param  Capability  $capability  what the field needs
+     * @param  Project|null  $project  the project it belongs to, for a capability held on one
      * @return bool false without a token, never an exception: a field is
      *              withheld, not the response
      */
-    protected function tokenMay(Request $request, Capability $capability): bool
+    protected function tokenMay(Request $request, Capability $capability, ?Project $project = null): bool
     {
         $token = $request->attributes->get(AuthenticateApiToken::ATTRIBUTE);
 
         if (! $token instanceof ApiToken
             || ! $token->grants($capability)
-            || ! $token->reaches($capability->appliesAtScope(), null)) {
+            || ! $token->reaches($capability->appliesAtScope(), $project)) {
             return false;
         }
 
@@ -68,7 +70,7 @@ trait ResolvesTokenActor
 
         return $holder instanceof User && in_array(
             $capability,
-            app(RoleResolver::class)->capabilitiesFor($holder, null, $token->organisation_id),
+            app(RoleResolver::class)->capabilitiesFor($holder, $project, $token->organisation_id),
             true,
         );
     }

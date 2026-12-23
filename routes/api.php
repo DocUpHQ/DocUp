@@ -1029,11 +1029,10 @@ Route::prefix('api/v3')
          * 🛑 `project.update` for the writes, not a capability of their own.
          * §12.2's matrix has to stay readable, and the actions these rules
          * take — activate, hide, set default — are each reachable through
-         * `project.update` already. The two that are not (`make_public`,
-         * `make_private`) are the reason {@see AutomationEngine} re-runs
-         * §8.6.3's guarded-inheritance check when a rule fires rather than
-         * trusting the rule's author, so a rule cannot grant its creator a
-         * declassification they did not hold.
+         * `project.update` already. The three that are not (`make_public`,
+         * `make_private` and `build`) also need the capability that action
+         * needs by hand, of the token and of its holder. It depends on the body,
+         * so {@see AutomationRuleController} asks it.
          */
         Route::get('projects/{project}/automation-rules', [AutomationRuleController::class, 'index'])
             ->middleware('token.can:'.Capability::ProjectView->value)

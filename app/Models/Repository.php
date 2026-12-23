@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
 /**
  * A git repository connected once and attachable many times (§8.3.2, §10.2).
@@ -41,6 +42,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property bool $submodules_enabled
  * @property string $webhook_state
  * @property string $state
+ * @property Carbon|null $refs_compared_at
  */
 #[Tenancy(TenancyPosture::OrganisationScoped)]
 #[Fillable([
@@ -67,6 +69,7 @@ final class Repository extends Model
             'provider' => Provider::class,
             'submodules_enabled' => 'boolean',
             'webhook_checked_at' => 'datetime:Y-m-d H:i:s.v',
+            'refs_compared_at' => 'datetime:Y-m-d H:i:s.v',
             'created_at' => 'datetime:Y-m-d H:i:s.v',
             'updated_at' => 'datetime:Y-m-d H:i:s.v',
             'deleted_at' => 'datetime:Y-m-d H:i:s.v',

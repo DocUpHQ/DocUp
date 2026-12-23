@@ -13,6 +13,7 @@ use App\Automation\AutomationRules;
 use App\Automation\AutomationTrigger;
 use App\Http\Controllers\Api\Concerns\ResolvesApiSubjects;
 use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
+use App\Http\Middleware\RequireTokenCapability;
 use App\Models\AutomationRule;
 use App\Models\Project;
 use Illuminate\Http\JsonResponse;
@@ -72,12 +73,17 @@ final class AutomationRuleController
     public function store(Request $request, string $project): JsonResponse
     {
         $validated = $this->validated($request, creating: true);
+        $resolved = $this->locate(Project::class, $project);
+
+        if (($refusal = $this->refusalFor($request, $resolved, (string) $validated['action'])) !== null) {
+            return $refusal;
+        }
 
         /** @var list<string>|null $globs */
         $globs = $validated['path_globs'] ?? null;
 
         $rule = $this->rules->create(
-            project: $this->locate(Project::class, $project),
+            project: $resolved,
             label: (string) $validated['label'],
             trigger: (string) $validated['trigger'],
             action: (string) $validated['action'],
@@ -113,12 +119,21 @@ final class AutomationRuleController
     public function update(Request $request, string $project, string $rule): JsonResponse
     {
         $resolved = $this->locate(Project::class, $project);
+        $existing = $this->locateWithin(AutomationRule::class, $rule, 'project_id', $resolved->id);
+        $changes = $this->validated($request, creating: false);
 
-        $updated = $this->rules->update(
-            $this->locateWithin(AutomationRule::class, $rule, 'project_id', $resolved->id),
-            $this->validated($request, creating: false),
-            $this->actor($request),
-        );
+        /*
+         * 🛑 The action the rule will have, not only one being changed. Widening
+         * the pattern of a `make_public` rule, or switching it on, publishes
+         * versions too.
+         */
+        $action = (string) ($changes['action'] ?? $existing->action->value);
+
+        if (($refusal = $this->refusalFor($request, $resolved, $action)) !== null) {
+            return $refusal;
+        }
+
+        $updated = $this->rules->update($existing, $changes, $this->actor($request));
 
         return new JsonResponse(['data' => Presenter::automationRule($updated)]);
     }
@@ -134,6 +149,26 @@ final class AutomationRuleController
         );
 
         return new JsonResponse(null, 204);
+    }
+
+    /**
+     * The 403 for a rule whose action this token and its holder may not take.
+     *
+     * The body is the one {@see RequireTokenCapability} gives for a route.
+     */
+    private function refusalFor(Request $request, Project $project, string $action): ?JsonResponse
+    {
+        // An unknown action is the rule writer's 422 to give, not a refusal here.
+        $needed = AutomationAction::tryFrom($action)?->alsoNeeds();
+
+        if ($needed === null || $this->tokenMay($request, $needed, $project)) {
+            return null;
+        }
+
+        return new JsonResponse([
+            'error' => 'forbidden',
+            'message' => 'This token does not carry the capability required for that action.',
+        ], 403);
     }
 
     /**

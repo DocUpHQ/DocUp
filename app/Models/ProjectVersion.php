@@ -45,6 +45,7 @@ use Illuminate\Support\Str;
  * @property string $language
  * @property bool $active
  * @property bool $listed
+ * @property bool $unlisted_by_sync
  * @property bool $published
  * @property AccessLevel $visibility
  * @property string $publish_mode
@@ -92,6 +93,7 @@ final class ProjectVersion extends Model
         'language' => 'en',
         'active' => true,
         'listed' => true,
+        'unlisted_by_sync' => false,
         'published' => false,
         'visibility' => 'restricted',
         'publish_mode' => 'auto',
@@ -105,6 +107,7 @@ final class ProjectVersion extends Model
             'active' => 'boolean',
             'layout_json' => 'array',
             'listed' => 'boolean',
+            'unlisted_by_sync' => 'boolean',
             'published' => 'boolean',
             'pinned' => 'boolean',
             'visibility' => AccessLevel::class,

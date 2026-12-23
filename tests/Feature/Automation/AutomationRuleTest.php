@@ -18,7 +18,6 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Support\Uuid;
 use App\Versions\SyncOutcome;
-use App\Versions\VersionOperations;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -70,7 +69,7 @@ final class AutomationRuleTest extends TestCase
             'visibility' => 'public',
         ]);
 
-        $this->engine = new AutomationEngine(app(VersionOperations::class));
+        $this->engine = app(AutomationEngine::class);
     }
 
     protected function tearDown(): void

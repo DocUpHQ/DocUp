@@ -7,8 +7,9 @@ declare(strict_types=1);
 
 namespace App\Builds;
 
+use App\Automation\AutomationAction;
 use App\Automation\AutomationEngine;
-use App\Automation\BuildRequestSink;
+use App\Automation\FiredRule;
 use App\Composition\SourceDirtiness;
 use App\Models\BuildRequest;
 use App\Models\ComponentMount;
@@ -17,6 +18,7 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\Repository;
 use App\Versions\DiscoveredRef;
+use App\Versions\ProjectRefs;
 use App\Versions\RefKind;
 use App\Versions\RefSync;
 use App\Webhooks\DeliveryLedger;
@@ -49,7 +51,7 @@ use App\Webhooks\PushEvent;
  * exit criterion asserts: a skipped project leaves a `skipped`
  * `build_requests` row and **nothing in the queue**.
  */
-final readonly class RepositoryFanout implements BuildRequestSink
+final readonly class RepositoryFanout
 {
     /**
      * @param  RefSync  $sync  the repository's refs, and the versions they make
@@ -64,6 +66,8 @@ final readonly class RepositoryFanout implements BuildRequestSink
         private SkipRuleEvaluator $skipRules = new SkipRuleEvaluator,
         private BuildTrigger $trigger = new BuildTrigger,
         private SourceDirtiness $dirtiness = new SourceDirtiness,
+        private ProjectRefs $known = new ProjectRefs,
+        private VersionBuildRequests $requests = new VersionBuildRequests,
     ) {}
 
     /**
@@ -85,14 +89,15 @@ final readonly class RepositoryFanout implements BuildRequestSink
          * provider just sent — and §8.5.1 re-pins with `ls-remote` at `plan`
          * time anyway, which is where the pin has to be authoritative.
          *
-         * 🛑 But NOT for a deleted ref. `sync()` treats its list as the
-         * COMPLETE set of refs and deactivates everything absent from it,
-         * so handing it one ref would deactivate every other version of the
-         * project. A deletion therefore advertises properly, which is the
-         * one case where the round trip buys something.
+         * 🛑 One ref is not a list of refs (RM-461). `sync()` is told so, or
+         * it would take every other version of the project for gone, hide it,
+         * and run the `version_disappeared` rules on it.
+         *
+         * A deletion does ask for the whole list, once for every project. What
+         * the repository has now is the only proof that the ref is gone.
          */
         $refs = $event->refDeleted
-            ? null
+            ? $this->sync->discover($repository)
             : [new DiscoveredRef($event->refName, $event->refKind, $event->commitSha)];
 
         return $this->fanOut(
@@ -102,6 +107,7 @@ final readonly class RepositoryFanout implements BuildRequestSink
             $triggerKind,
             $integrationId,
             fn (Project $project, array $snapshot): array => $this->versionsForPush($project, $event),
+            complete: $event->refDeleted,
         );
     }
 
@@ -152,23 +158,15 @@ final readonly class RepositoryFanout implements BuildRequestSink
             null,
             fn (Project $project, array $snapshot): array => $this->movedVersions($project, $refs, $snapshot),
             // Snapshotted before the sync overwrites `ref_commit_sha`.
-            beforeSync: fn (Project $project): array => $this->shaSnapshot($project),
+            complete: true,
+            beforeSync: fn (Project $project): array => $this->shaSnapshot($project, $repository),
         );
     }
 
-    /**
-     * §8.6.8's `build` action, arriving through the {@see BuildRequestSink}
-     * seam so the engine does not depend on this class.
-     */
+    /** Record a request for one version and queue it, for a preview (§8.20.3). */
     public function requestBuild(ProjectVersion $version, string $trigger): BuildRequest
     {
-        $request = $this->trigger->record(version: $version, trigger: $trigger);
-
-        if (! $request->isTerminal()) {
-            Jobs\RunBuild::dispatch($request->id);
-        }
-
-        return $request;
+        return $this->requests->requestBuild($version, $trigger);
     }
 
     /**
@@ -247,91 +245,163 @@ final readonly class RepositoryFanout implements BuildRequestSink
     /**
      * The shared body of both entry points.
      *
-     * @param  list<DiscoveredRef>|null  $refs  null advertises inside the sync
+     * 🛑 Every project has its turn (RM-450). They share a repository and
+     * nothing else, so one whose sync fails must not stop the documentation of
+     * the rest. The failure is still thrown, after the last of them: the
+     * provider's delivery page and the poll's output are where an operator looks.
+     *
+     * @param  list<DiscoveredRef>  $refs
      * @param  \Closure(Project, array<string, string>): list<ProjectVersion>  $pick  which versions to build
+     * @param  bool  $complete  whether `$refs` is everything the repository has
      * @param  \Closure(Project): array<string, string>|null  $beforeSync  state to capture first
+     *
+     * @throws \Throwable the first project's failure, once every project has been tried
      */
     private function fanOut(
         Repository $repository,
         PushEvent $event,
-        ?array $refs,
+        array $refs,
         string $triggerKind,
         ?string $integrationId,
         \Closure $pick,
+        bool $complete,
         ?\Closure $beforeSync = null,
     ): FanoutOutcome {
         $enqueued = [];
         $skipped = [];
         $syncs = [];
+        $failure = null;
 
         foreach ($this->consumingProjects($repository, $event) as $project) {
-            // Captured before the sync, because the sync overwrites the
-            // very column the poll compares against.
-            $snapshot = $beforeSync === null ? [] : $beforeSync($project);
+            try {
+                // Captured before the sync, because the sync overwrites the
+                // very commit the poll compares against.
+                $snapshot = $beforeSync === null ? [] : $beforeSync($project);
 
-            $outcome = $this->sync->sync($project, $repository, $refs);
-            $syncs[] = $outcome;
+                $outcome = $this->sync->sync($project, $repository, $refs, $complete);
+                $syncs[] = $outcome;
 
-            $this->automation->apply($project, $outcome, $event);
+                $fired = $this->automation->apply($project, $outcome, $event);
 
-            $decision = $this->skipRules->decide($project, $event);
-            $cap = $this->capFor($project);
-            $count = 0;
+                $picked = $this->withoutThoseARuleBuilt($pick($project, $snapshot), $fired);
 
-            foreach ($pick($project, $snapshot) as $version) {
-                $request = $this->trigger->record(
-                    version: $version,
-                    trigger: $triggerKind,
-                    integrationId: $integrationId,
-                    deliveryId: $this->deliveryKeyFor($event, $version),
-                    payloadTruncated: $event->payloadTruncated,
-                );
+                [$queued, $settled] = $this->requestBuilds($project, $picked, $event, $triggerKind, $integrationId);
 
-                if ($request->isTerminal()) {
-                    /*
-                     * §8.5.17's governor refused, or this is a redelivery
-                     * whose first attempt already settled. Either way
-                     * there is nothing to enqueue.
-                     */
-                    $skipped[] = $request;
-
-                    continue;
-                }
-
-                if ($decision->skips()) {
-                    /*
-                     * 🛑 §8.5.4: "resolving to `skipped` and never
-                     * `failed`". The request is still RECORDED — the first
-                     * question anybody asks about a project that stopped
-                     * building is "did the webhook arrive?", and a skip
-                     * that left no row answers it wrong.
-                     */
-                    $request->settle('skipped', $decision->identifier());
-                    $skipped[] = $request;
-
-                    continue;
-                }
-
-                if ($count >= $cap) {
-                    /*
-                     * Over the cap. Not an error and not a rule's doing, so
-                     * it gets its own identifier: an operator looking at a
-                     * version that did not build needs to tell "my rule
-                     * said no" from "the cap was reached".
-                     */
-                    $request->settle('skipped', 'skipped.fanout_cap_reached');
-                    $skipped[] = $request;
-
-                    continue;
-                }
-
-                Jobs\RunBuild::dispatch($request->id);
-                $enqueued[] = $request;
-                $count++;
+                $enqueued = [...$enqueued, ...$queued];
+                $skipped = [...$skipped, ...$settled];
+            } catch (\Throwable $thrown) {
+                report($thrown);
+                $failure ??= $thrown;
             }
         }
 
+        if ($failure instanceof \Throwable) {
+            throw $failure;
+        }
+
+        if ($complete) {
+            // §8.6.15: from here on, a ref no list has recorded is not one of these.
+            $repository->forceFill(['refs_compared_at' => now()])->save();
+        }
+
         return new FanoutOutcome($enqueued, $skipped, $syncs);
+    }
+
+    /**
+     * A version a `build` rule has just built is not built again by the push that
+     * created it.
+     *
+     * @param  list<ProjectVersion>  $picked
+     * @param  list<FiredRule>  $fired
+     * @return list<ProjectVersion>
+     */
+    private function withoutThoseARuleBuilt(array $picked, array $fired): array
+    {
+        $built = [];
+
+        foreach ($fired as $entry) {
+            if ($entry->rule->action === AutomationAction::Build) {
+                $built[$entry->version->id] = true;
+            }
+        }
+
+        return array_values(array_filter(
+            $picked,
+            static fn (ProjectVersion $version): bool => ! isset($built[$version->id]),
+        ));
+    }
+
+    /**
+     * Record a request for each version, and queue those nothing refuses.
+     *
+     * @param  list<ProjectVersion>  $versions
+     * @return array{0: list<BuildRequest>, 1: list<BuildRequest>} queued, and settled without a build
+     */
+    private function requestBuilds(
+        Project $project,
+        array $versions,
+        PushEvent $event,
+        string $triggerKind,
+        ?string $integrationId,
+    ): array {
+        $enqueued = [];
+        $skipped = [];
+
+        $decision = $this->skipRules->decide($project, $event);
+        $cap = $this->capFor($project);
+
+        foreach ($versions as $version) {
+            $request = $this->trigger->record(
+                version: $version,
+                trigger: $triggerKind,
+                integrationId: $integrationId,
+                deliveryId: $this->deliveryKeyFor($event, $version),
+                payloadTruncated: $event->payloadTruncated,
+            );
+
+            if ($request->isTerminal()) {
+                /*
+                 * §8.5.17's governor refused, or this is a redelivery
+                 * whose first attempt already settled. Either way
+                 * there is nothing to enqueue.
+                 */
+                $skipped[] = $request;
+
+                continue;
+            }
+
+            if ($decision->skips()) {
+                /*
+                 * 🛑 §8.5.4: "resolving to `skipped` and never
+                 * `failed`". The request is still RECORDED — the first
+                 * question anybody asks about a project that stopped
+                 * building is "did the webhook arrive?", and a skip
+                 * that left no row answers it wrong.
+                 */
+                $request->settle('skipped', $decision->identifier());
+                $skipped[] = $request;
+
+                continue;
+            }
+
+            if (count($enqueued) >= $cap) {
+                /*
+                 * Over the cap. Not an error and not a rule's doing, so
+                 * it gets its own identifier: an operator looking at a
+                 * version that did not build needs to tell "my rule
+                 * said no" from "the cap was reached".
+                 */
+                $request->settle('skipped', 'skipped.fanout_cap_reached');
+                $skipped[] = $request;
+
+                continue;
+            }
+
+            Jobs\RunBuild::dispatch($request->id);
+            $enqueued[] = $request;
+        }
+
+        return [$enqueued, $skipped];
     }
 
     /**
@@ -364,8 +434,14 @@ final readonly class RepositoryFanout implements BuildRequestSink
             return [];
         }
 
+        /*
+         * 🛑 Not the previews. A fork's branch is often called `main` too, and a
+         * push to this repository's `main` is not a reason to build it. Its own
+         * pull request event does that (§8.20.3).
+         */
         $pushed = ProjectVersion::query()
             ->where('project_id', $project->id)
+            ->where('kind', '!=', 'preview')
             ->where('ref_name', $event->refName)
             ->where('ref_kind', $event->refKind->value)
             ->orderBy('id')
@@ -419,6 +495,7 @@ final readonly class RepositoryFanout implements BuildRequestSink
 
         $versions = ProjectVersion::query()
             ->where('project_id', $project->id)
+            ->where('kind', '!=', 'preview')
             ->whereNotNull('ref_name')
             ->orderBy('id')
             ->get();
@@ -452,14 +529,21 @@ final readonly class RepositoryFanout implements BuildRequestSink
     /**
      * `(kind:name) => commit sha`, read before the sync overwrites it.
      *
+     * 🛑 This repository's own commits (§8.7). Two repositories of one project
+     * usually both have a `main`, and a version holds one commit: comparing with
+     * that found `main` moved on every poll of either, and built it every time.
+     * The version's commit is used only for a ref this repository has not been
+     * recorded as showing.
+     *
      * @return array<string, string>
      */
-    private function shaSnapshot(Project $project): array
+    private function shaSnapshot(Project $project, Repository $repository): array
     {
         $snapshot = [];
 
         $versions = ProjectVersion::query()
             ->where('project_id', $project->id)
+            ->where('kind', '!=', 'preview')
             ->whereNotNull('ref_name')
             ->get();
 
@@ -467,7 +551,8 @@ final readonly class RepositoryFanout implements BuildRequestSink
             $snapshot[(string) $version->ref_kind.':'.(string) $version->ref_name] = (string) $version->ref_commit_sha;
         }
 
-        return $snapshot;
+        // Only for versions there are: one this sync creates has no "before".
+        return [...$snapshot, ...array_intersect_key($this->known->commits($project, $repository), $snapshot)];
     }
 
     /**
