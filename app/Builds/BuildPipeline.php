@@ -60,6 +60,7 @@ use App\Models\VersionPreview;
 use App\Search\SearchRanking;
 use App\Source\GitLogin;
 use App\Source\GitLogins;
+use App\Source\Submodules;
 use App\Support\Uuid;
 use App\Versions\RefSync;
 use Illuminate\Database\QueryException;
@@ -1228,7 +1229,8 @@ final class BuildPipeline
 
         $sparse = ConfigParser::sparseOf($probe->configBytes());
 
-        $outcome = $this->fetchPass($build, $repository, $source, $ref, 'checkout', $sparse, $waitSeconds, $target, $slot);
+        // §8.3.5's submodules, from the same file (RM-583).
+        $outcome = $this->fetchPass($build, $repository, $source, $ref, 'checkout', $sparse, $waitSeconds, $target, $slot, Submodules::environment($repository, $probe->configBytes()));
 
         if ($sparse !== []) {
             $this->narrate('sparse checkout: '.implode(' ', $sparse).' (§8.4.11)');
@@ -1352,6 +1354,7 @@ final class BuildPipeline
      * One pass of the fetcher.
      *
      * @param  list<string>  $sparse
+     * @param  array<string, string>  $environment  the fetcher's, as Submodules gives it (§8.3.5)
      */
     private function fetchPass(
         Build $build,
@@ -1363,6 +1366,7 @@ final class BuildPipeline
         ?int $waitSeconds,
         string $target = BuildEnvironment::REPOSITORY_PATH,
         string $slot = '',
+        array $environment = [],
     ): RunOutcome {
         $buildId = bin2hex($build->id);
 
@@ -1403,7 +1407,7 @@ final class BuildPipeline
                 $mode,
                 ...$sparse,
             ],
-            environment: [],
+            environment: $environment,
             volume: BuildConfig::string('volume_prefix', 'docup-build-').$buildId,
             workdir: '/workspace',
             timeoutSeconds: Stage::Fetch->timeoutSeconds(),

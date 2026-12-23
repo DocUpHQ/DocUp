@@ -197,8 +197,10 @@ final class GitSafetyTest extends TestCase
             );
         }
 
-        // §8.5.7's two branches, both present.
-        $this->assertStringContainsString('-c "credential.helper=!cat $CRED_FILE"', $script);
+        // §8.5.7's two branches, both present. 🛑 The helper is scoped to the
+        // repository's own host (RM-583), so a submodule elsewhere is not handed the credential.
+        $this->assertStringContainsString('-c credential.helper= -c "credential.${CRED_ORIGIN}.helper=!cat $CRED_FILE"', $script);
+        $this->assertStringNotContainsString('-c "credential.helper=!cat', $script, '🛑 a credential helper for every host');
         $this->assertStringContainsString('-c credential.helper=', $script);
 
         // And the environment half, which §8.3.4 cares about just as much:

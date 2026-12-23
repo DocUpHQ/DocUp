@@ -123,6 +123,32 @@ In every state but **Set up**, DocUp checks the repository for changes every
 set up is checked once, so that DocUp learns which branches and tags it already
 has.
 
+## Fetch git submodules
+
+DocUp checks out a repository's git submodules only if you turn them on for
+that repository, and only one level deep. Turn them on when you connect it
+through the API, with a token that may connect repositories:
+
+```bash
+curl -s -X POST https://docs-admin.example.com/api/v3/repositories \
+  -H "Authorization: Bearer $DOCUP_TOKEN" -H "Content-Type: application/json" \
+  -d '{"url": "https://github.com/acme/handbook", "submodules_enabled": true}'
+```
+
+Replace `docs-admin.example.com` with your dashboard's hostname. Every
+submodule is then checked out, unless the repository's configuration file
+names some with `submodules.include` or leaves some out with
+`submodules.exclude`.
+
+- 🛑 The repository's token is sent only to the repository's own host. A
+  private submodule on another host cannot be fetched.
+- A submodule's host must be on the build network's allowlist,
+  `DOCUP_EGRESS_ALLOWLIST`, as the repository's is.
+- A configuration that asks for submodules when they are not turned on stops
+  the build with `config.submodules_not_enabled`, and `recursive: true` stops
+  it with `config.submodules_recursive`. DocUp never builds a site without
+  submodules it was asked for and says nothing.
+
 ## Add the webhook by hand
 
 1. In the repository's row, select **Set up the webhook**.
