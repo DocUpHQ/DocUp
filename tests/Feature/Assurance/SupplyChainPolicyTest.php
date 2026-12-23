@@ -417,7 +417,7 @@ final class SupplyChainPolicyTest extends TestCase
     {
         $sources = ['composer.json' => (string) file_get_contents(self::ROOT.'/composer.json')];
 
-        foreach (glob(self::ROOT.'/.github/workflows/*.yml') ?: [] as $file) {
+        foreach ([...glob(self::ROOT.'/.github/workflows/*.yml') ?: [], ...glob(self::ROOT.'/.github/workflows/*.yaml') ?: []] as $file) {
             $sources[basename($file)] = (string) file_get_contents($file);
         }
 

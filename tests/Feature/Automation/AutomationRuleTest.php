@@ -17,10 +17,13 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Support\Uuid;
+use App\Versions\RefKind;
 use App\Versions\SyncOutcome;
+use App\Webhooks\PushEvent;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -153,8 +156,13 @@ final class AutomationRuleTest extends TestCase
         AutomationRule::query()->delete();
         $this->rule(1, AutomationTrigger::VersionCreated, AutomationAction::MakePublic, []);
 
-        $this->engine->apply($this->project, new SyncOutcome(created: [$this->version('docs', 'branch')]));
+        $docs = $this->version('docs', 'branch');
+        $docs->forceFill(['visibility' => AccessLevel::Restricted->value])->save();
 
+        $this->engine->apply($this->project, new SyncOutcome(created: [$docs]));
+
+        // The action really ran (RM-762, B53-4), and the latch survived it.
+        $this->assertSame(AccessLevel::Public, $docs->refresh()->visibility, 'make_public made the version public');
         $this->assertTrue(
             $this->project->refresh()->has_ever_been_guarded,
             '🛑 §8.6.3 says **ever**: making one version public must not unlatch the project',
@@ -281,6 +289,50 @@ final class AutomationRuleTest extends TestCase
             $version->refresh()->visibility,
             'an unevaluable filter is not a satisfied one',
         );
+    }
+
+    /**
+     * 🛑 Each of the three push filters fires on a push that matches it and
+     * not on one that does not (RM-762, B53-4). Deleting one of the blocks
+     * in AutomationEngine::matches(), or inverting it, fails here.
+     *
+     * @param  array<string, mixed>  $filter
+     * @param  array<string, mixed>  $matching
+     * @param  array<string, mixed>  $other
+     */
+    #[DataProvider('pushFilters')]
+    public function test_a_push_filter_fires_on_a_match_and_only_on_a_match(array $filter, array $matching, array $other): void
+    {
+        $this->rule(1, AutomationTrigger::VersionCreated, AutomationAction::MakePublic, $filter);
+
+        foreach ([[$other, AccessLevel::Restricted], [$matching, AccessLevel::Public]] as [$push, $expected]) {
+            $version = $this->version('main-'.bin2hex(random_bytes(3)), 'branch');
+            $version->forceFill(['visibility' => AccessLevel::Restricted->value])->save();
+
+            $this->engine->apply($this->project, new SyncOutcome(created: [$version]), new PushEvent(
+                deliveryId: 'delivery-'.bin2hex(random_bytes(4)),
+                event: 'push',
+                repositoryIdentifier: '7777',
+                refName: (string) $version->ref_name,
+                refKind: RefKind::Branch,
+                commitSha: str_repeat('b', 40),
+                changedPaths: $push['paths'] ?? ['README.md'],
+                commitMessages: $push['messages'] ?? ['Tidy up'],
+                labels: $push['labels'] ?? [],
+            ));
+
+            $this->assertSame($expected, $version->refresh()->visibility, json_encode($push) ?: '');
+        }
+    }
+
+    /** @return array<string, array{array<string, mixed>, array<string, mixed>, array<string, mixed>}> */
+    public static function pushFilters(): array
+    {
+        return [
+            'changed paths' => [['path_globs' => ['docs/**']], ['paths' => ['docs/guide/index.md']], ['paths' => ['src/app.php']]],
+            'commit message' => [['commit_message_pattern' => '^Release '], ['messages' => ['Release 2.0']], ['messages' => ['Fix a typo']]],
+            'pull-request label' => [['pr_label' => 'publish'], ['labels' => ['docs', 'publish']], ['labels' => ['docs']]],
+        ];
     }
 
     /** `set_default` writes §8.6.14's stored pointer. */

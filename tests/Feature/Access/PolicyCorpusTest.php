@@ -190,6 +190,33 @@ final class PolicyCorpusTest extends TestCase
     }
 
     /**
+     * 🛑 The proof of each simulator and linter case reads its expectation from the
+     * corpus (RM-763, B49-5). Only that the method existed was checked, so
+     * a case's `expect` could be changed to the opposite verdict, or the
+     * method emptied, with every test green.
+     */
+    public function test_each_simulator_and_linter_proof_asserts_the_corpus_expectation(): void
+    {
+        $silent = [];
+
+        foreach (self::PROVEN_BY as $id => [$class, $method]) {
+            if (! preg_match('/^policy-0(?:0\d|1[0-4]|21)$/', $id)) {
+                continue;
+            }
+
+            $reflected = new \ReflectionMethod($class, $method);
+            $file = (string) $reflected->getFileName();
+            $lines = array_slice((array) file($file), (int) $reflected->getStartLine() - 1, (int) $reflected->getEndLine() - (int) $reflected->getStartLine() + 1);
+
+            if (! str_contains(implode('', $lines), "AbuseCorpus::expect('{$id}')")) {
+                $silent[] = $id.' ('.$class.'::'.$method.')';
+            }
+        }
+
+        $this->assertSame([], $silent, 'these proofs never compare the code with the corpus case they prove: '.implode('; ', $silent));
+    }
+
+    /**
      * 🛑 Every `PolicyFinding` is either exercised by a corpus case or listed
      * as not an abuse.
      *

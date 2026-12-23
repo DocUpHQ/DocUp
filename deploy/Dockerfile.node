@@ -23,7 +23,7 @@
 # 🛑 Node 24, the LTS line §11.1 names (RM-179, A-18). This was node:22, while
 # the README's asset build and package.json's `engines` already said 24.
 # Resolved on 2026-12-13: node 24.22.0.
-FROM node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
+FROM node:24-alpine3.24@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
 
 # 🛑 npm itself, pinned exactly (CI-10; §9.3.6). This Node bundles npm
 # 11.19.1. npm runs in every Docusaurus, VitePress and Starlight build, and

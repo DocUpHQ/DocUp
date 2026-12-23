@@ -30,6 +30,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -204,6 +205,9 @@ final class PolicyLinterTest extends TestCase
             $observations[2]->shadowedBy,
             '`/internal` does cover `/internal/deep`',
         );
+
+        // The abuse corpus's own expectation (RM-763, B49-5).
+        $this->assertSame(AbuseCorpus::expect('policy-011'), self::reachability($observations[1]), 'corpus case policy-011');
     }
 
     /**
@@ -228,6 +232,9 @@ final class PolicyLinterTest extends TestCase
         );
         $this->assertTrue($observations[1]->reachable);
         $this->assertNull($observations[1]->shadowedBy);
+
+        // The abuse corpus's own expectation (RM-763, B49-5).
+        $this->assertSame(AbuseCorpus::expect('policy-012'), self::reachability($observations[1]), 'corpus case policy-012');
     }
 
     /** An expired rule can never match again, which is both unreachable and a fault. */
@@ -300,6 +307,9 @@ final class PolicyLinterTest extends TestCase
             '🛑 §17: a planted widening edit must be caught',
         );
         $this->assertTrue($observations[0]->widened());
+
+        // The abuse corpus's own expectation, so the case and its proof cannot disagree (RM-763, B49-5).
+        $this->assertContains(PolicyFinding::from(AbuseCorpus::expect('policy-007')), $observations[0]->changes, 'corpus case policy-007');
     }
 
     /**
@@ -331,6 +341,9 @@ final class PolicyLinterTest extends TestCase
             $observations[0]->changes,
             '🛑 §8.12.7: a tree satisfiable without identity is readable by anybody',
         );
+
+        // The abuse corpus's own expectation, so the case and its proof cannot disagree (RM-763, B49-5).
+        $this->assertContains(PolicyFinding::from(AbuseCorpus::expect('policy-006')), $observations[0]->changes, 'corpus case policy-006');
     }
 
     /**
@@ -359,6 +372,9 @@ final class PolicyLinterTest extends TestCase
             $observations[0]->changes,
             '§8.12.22 names this one exactly: reachability changed',
         );
+
+        // The abuse corpus's own expectation, so the case and its proof cannot disagree (RM-763, B49-5).
+        $this->assertContains(PolicyFinding::from(AbuseCorpus::expect('policy-008')), $observations[0]->changes, 'corpus case policy-008');
     }
 
     /**
@@ -399,6 +415,9 @@ final class PolicyLinterTest extends TestCase
         /* And the rule behind it is now unreachable, which is the real story. */
         $this->assertFalse($observations[1]->reachable);
         $this->assertContains(PolicyFinding::ReachabilityChanged, $observations[1]->changes);
+
+        // The abuse corpus's own expectation, so the case and its proof cannot disagree (RM-763, B49-5).
+        $this->assertContains(PolicyFinding::from(AbuseCorpus::expect('policy-009')), $observations[0]->changes, 'corpus case policy-009');
     }
 
     /** And narrowing an allow rule is a narrowing. */
@@ -448,6 +467,9 @@ final class PolicyLinterTest extends TestCase
         $this->assertContains(PolicyFinding::Changed, $observations[0]->changes);
         $this->assertNotContains(PolicyFinding::Widened, $observations[0]->changes);
         $this->assertNotContains(PolicyFinding::Narrowed, $observations[0]->changes);
+
+        // The abuse corpus's own expectation, so the case and its proof cannot disagree (RM-763, B49-5).
+        $this->assertContains(PolicyFinding::from(AbuseCorpus::expect('policy-010')), $observations[0]->changes, 'corpus case policy-010');
     }
 
     /**
@@ -641,6 +663,9 @@ final class PolicyLinterTest extends TestCase
         $this->assertContains(PolicyFinding::BindingMissing, $observations[0]->findings);
         $this->assertContains(PolicyFinding::RequirementUnsatisfiable, $observations[0]->findings);
         $this->assertTrue($observations[0]->isFaulty());
+
+        // The abuse corpus's own expectation, so the case and its proof cannot disagree (RM-763, B49-5).
+        $this->assertContains(PolicyFinding::from(AbuseCorpus::expect('policy-013')), $observations[0]->findings, 'corpus case policy-013');
     }
 
     /**
@@ -698,6 +723,9 @@ final class PolicyLinterTest extends TestCase
             $observations[0]->findings,
             '🛑 the other branch still admits the staff binding',
         );
+
+        // The abuse corpus's own expectation (RM-763, B49-5).
+        $this->assertSame(AbuseCorpus::expect('policy-014'), self::reachability($observations[0]), 'corpus case policy-014');
     }
 
     // ------------------------------------------------- not crying wolf
@@ -969,5 +997,11 @@ final class PolicyLinterTest extends TestCase
         $bindings->transition($binding, BindingState::Active, $this->owner->id);
 
         return $binding;
+    }
+
+    /** A rule's reachability in the corpus's words, `reachable` or `unreachable`. */
+    private static function reachability(PolicyObservation $observation): string
+    {
+        return $observation->reachable ? 'reachable' : 'unreachable';
     }
 }

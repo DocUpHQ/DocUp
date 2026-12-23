@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Builds;
 
+use App\Auth\ApiTokens;
+use App\Auth\Capability;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Models\Build;
@@ -17,6 +19,7 @@ use App\Models\ProjectVersion;
 use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
@@ -134,6 +137,62 @@ final class BuildQueueViewTest extends TestCase
                  * says so in words rather than inventing a figure.
                  */
                 ->where('builds.0.estimated_wait_seconds', null));
+    }
+
+    /**
+     * 🛑 The page and `GET /api/v3/builds/{id}` give the same position, with
+     * several builds queued so a different count in either would show
+     * (RM-762, B54-6). The class note promised this comparison; the test
+     * above checked only the page, with one build in the queue.
+     */
+    public function test_the_page_shows_the_position_the_api_reports(): void
+    {
+        $context = app(OrganisationContext::class);
+        $context->for($this->organisation->id);
+
+        // Two queued ahead of it, so a count that differed by one either way would show.
+        foreach ([3, 2] as $minutesAgo) {
+            // A component of its own: one build in flight per component and version.
+            $component = Component::query()->create(['key' => 'ahead-'.bin2hex(random_bytes(4)), 'name' => 'Ahead', 'min_access' => 'public']);
+            $ahead = $this->build->replicate();
+            $ahead->forceFill([
+                'id' => Uuid::v7(),
+                'component_id' => $component->id,
+                'content_key' => bin2hex(random_bytes(32)),
+                'queued_at' => now()->subMinutes($minutesAgo),
+            ])->save();
+        }
+
+        $this->build->forceFill(['queued_at' => now()->subMinute()])->save();
+
+        [, $token] = app(ApiTokens::class)->mint(
+            user: $this->user,
+            organisation: $this->organisation,
+            name: 'queue-'.bin2hex(random_bytes(3)),
+            capabilities: [Capability::ProjectView],
+        );
+        $context->forget();
+
+        $api = $this->withToken((string) $token)->getJson('/api/v3/builds/'.bin2hex($this->build->id));
+        $api->assertOk();
+        $position = $api->json('queue_position');
+        $this->assertSame(3, $position, 'the premise: two builds are queued ahead of it');
+
+        $this->app['auth']->forgetGuards();
+
+        $this->actingAs($this->user)
+            ->get('/o/'.$this->organisation->slug.'/projects/'.$this->project->slug)
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('builds', function (mixed $builds) use ($position): bool {
+                    foreach ($builds instanceof Collection ? $builds->all() : (array) $builds as $build) {
+                        if (is_array($build) && ($build['id'] ?? null) === bin2hex($this->build->id)) {
+                            return ($build['queue_position'] ?? null) === $position;
+                        }
+                    }
+
+                    return false;
+                }));
     }
 
     public function test_a_running_build_has_no_queue_position(): void

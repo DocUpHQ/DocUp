@@ -289,7 +289,7 @@ return [
             'phpstan_ignores' => 5,
             'psalm_suppressions' => 74,
             'psalm_taint_baseline' => 29,
-            'test_skips' => 22,
+            'test_skips' => 20,
         ],
     ],
 

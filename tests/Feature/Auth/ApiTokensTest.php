@@ -226,6 +226,12 @@ final class ApiTokensTest extends TestCase
             TokenRejection::ExceedsCredentialScope,
             fn () => $tokens->mintOnBehalfOf($project, 'sideways', [Capability::ProjectView], scope: Scope::Collection, scopeId: $projectId),
         );
+
+        // 🛑 The same level and another project's id: a CI token for project A minting one for B (RM-763, B53-6).
+        $this->assertRefused(
+            TokenRejection::ExceedsCredentialScope,
+            fn () => $tokens->mintOnBehalfOf($project, 'next door', [Capability::ProjectView], scope: Scope::Project, scopeId: Uuid::toBytes(Uuid::v7())),
+        );
     }
 
     /**

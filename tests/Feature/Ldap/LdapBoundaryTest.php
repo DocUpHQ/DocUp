@@ -413,7 +413,7 @@ final class LdapBoundaryTest extends TestCase
      */
     public function test_operator_faults_and_reader_faults_are_sorted(): void
     {
-        foreach ([
+        $operator = [
             LdapRejection::ExtensionMissing,
             LdapRejection::Unreachable,
             LdapRejection::TlsUnavailable,
@@ -421,15 +421,31 @@ final class LdapBoundaryTest extends TestCase
             LdapRejection::BindFailed,
             LdapRejection::SearchFailed,
             LdapRejection::SubjectAmbiguous,
-        ] as $rejection) {
+        ];
+        $reader = [LdapRejection::SubjectNotFound, LdapRejection::CredentialsRejected];
+
+        foreach ($operator as $rejection) {
             $this->assertTrue($rejection->isOperatorFault(), $rejection->value.' is the operator to fix');
         }
 
-        foreach ([LdapRejection::SubjectNotFound, LdapRejection::CredentialsRejected] as $rejection) {
+        foreach ($reader as $rejection) {
             $this->assertFalse($rejection->isOperatorFault(), $rejection->value.' is the reader');
         }
 
-        /* Every case is classified, so a new one cannot default into the wrong half. */
+        /*
+         * 🛑 Every case is in one list or the other, so a new one cannot
+         * default into the wrong half: isOperatorFault() says true for any
+         * case it does not name, and a reader's fault added without a line
+         * here would be a degraded-provider 503 (RM-763, B58-9).
+         */
+        $values = static fn (array $cases): array => array_map(static fn (LdapRejection $case): string => $case->value, $cases);
+        $sorted = [...$values($operator), ...$values($reader)];
+        sort($sorted);
+        $every = $values(LdapRejection::cases());
+        sort($every);
+
+        $this->assertSame($every, $sorted, 'a case is in neither list: decide which half it is');
+
         foreach (LdapRejection::cases() as $rejection) {
             $this->assertNotSame('', $rejection->explain(), $rejection->value.' has no explanation');
         }

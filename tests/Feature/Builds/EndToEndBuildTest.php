@@ -462,7 +462,7 @@ final class EndToEndBuildTest extends TestCase
         $spool = (string) config('builds.spool');
 
         if (! is_dir($spool) || ! is_writable($spool)) {
-            $this->markTestSkipped('no runner spool at '.$spool.'; start the `runner` service');
+            $this->skipOrFail('no runner spool at '.$spool.'; start the `runner` service');
         }
 
         /*
@@ -473,8 +473,23 @@ final class EndToEndBuildTest extends TestCase
          * mode is a timeout.
          */
         if (! is_string(config('app.key')) || config('app.key') === '') {
-            $this->markTestSkipped('no APP_KEY: run this in the `app` container, not the runner (§11.2)');
+            $this->skipOrFail('no APP_KEY: run this in the `app` container, not the runner (§11.2)');
         }
+    }
+
+    /**
+     * Skip where the runner is absent, but fail under `DOCUP_E2E=1`, where
+     * the job is meant to have the spool and the key: a changed spool path
+     * or a missing APP_KEY skipped the exit criteria with the job green
+     * (RM-762, B54-4).
+     */
+    private function skipOrFail(string $why): never
+    {
+        if (getenv('DOCUP_E2E') === '1') {
+            $this->fail('DOCUP_E2E=1, so this cannot be skipped: '.$why);
+        }
+
+        $this->markTestSkipped($why);
     }
 
     /**

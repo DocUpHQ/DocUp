@@ -53,6 +53,19 @@ final class DatabaseIsolationTest extends TestCase
         );
     }
 
+    /**
+     * RM-761 (B48-6): DB_URL outranks DB_DATABASE, and a cached configuration
+     * outranks both, so the bootstrap pins the first empty and points the
+     * second at a file nothing writes.
+     */
+    public function test_neither_a_database_url_nor_a_cached_config_can_override_the_pins(): void
+    {
+        $this->assertSame('', getenv('DB_URL'), 'DB_URL would choose the database ahead of DB_DATABASE');
+        $this->assertEmpty(config('database.connections.mysql.url'));
+        $this->assertFalse($this->app->configurationIsCached(), 'a cached configuration replaces every pin in tests/bootstrap.php');
+        $this->assertStringEndsWith('docup-tests-never-cache-config.php', $this->app->getCachedConfigPath());
+    }
+
     public function test_the_application_is_in_the_testing_environment(): void
     {
         // Same failure, different symptom. With APP_ENV left at "local" every
