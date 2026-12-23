@@ -425,6 +425,33 @@ final class RedirectRuleTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 The organisation's own domain, added and not yet proven, is refused
+     * (RM-767, B62-5). The other cases were a host with no row and verified
+     * hosts, so matching on `host` instead of the proven `claimed_host`
+     * passed them all and let an organisation redirect to a host it had only
+     * typed in.
+     */
+    public function test_its_own_unproven_domain_is_refused(): void
+    {
+        $domain = new Domain;
+        $domain->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'host' => 'pending.acme.example',
+            'kind' => 'custom',
+            'state' => 'pending',
+            'verified_at' => null,
+        ])->save();
+
+        try {
+            $this->redirects->create($this->project, RedirectKind::Exact, '/go.html', 'https://pending.acme.example/');
+            $this->fail('a pending, unproven domain was accepted as a redirect target');
+        } catch (RedirectRefused $refused) {
+            $this->assertSame(RedirectRejection::TargetNotProven, $refused->rejection);
+        }
+    }
+
     /** §8.11.2's four status codes, and nothing else. */
     public function test_only_the_four_documented_statuses_are_accepted(): void
     {

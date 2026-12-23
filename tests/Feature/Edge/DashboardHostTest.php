@@ -114,6 +114,55 @@ final class DashboardHostTest extends TestCase
         $this->assertSame(404, $this->through('localhost', 'login'));
     }
 
+    /**
+     * 🛑 §8.9.5: enforced by default wherever the installation runs for real
+     * (RM-767, B57-1). Every other case here constructs the middleware with
+     * `enforce: true`, so a default turned off outside tests passed them all.
+     * The middleware is resolved as the kernel resolves it, with the app in
+     * `production`, which is also what makes `runningUnitTests()` false.
+     */
+    public function test_the_check_is_enforced_by_default_outside_tests_and_local(): void
+    {
+        $environment = $this->app['env'];
+
+        try {
+            $this->app['env'] = 'production';
+            $this->assertFalse($this->app->runningUnitTests(), 'the premise');
+
+            $this->assertSame(404, $this->defaulted('docs.'.$this->foreignApex()));
+
+            // The control: a local installation is not held to it.
+            $this->app['env'] = 'local';
+            $this->assertSame(200, $this->defaulted('docs.'.$this->foreignApex()));
+        } finally {
+            $this->app['env'] = $environment;
+        }
+    }
+
+    /** A foreign host for the default check, never the configured dashboard. */
+    private function foreignApex(): string
+    {
+        return 'not-the-dashboard-'.bin2hex(random_bytes(3)).'.example';
+    }
+
+    /** The status through the middleware as the container makes it, with no override. */
+    private function defaulted(string $host): int
+    {
+        $matched = app(Router::class)->getRoutes()->getByName('login');
+        $this->assertNotNull($matched);
+
+        $request = Request::create('https://'.$host.'/'.$matched->uri());
+        $request->setRouteResolver(static fn (): Route => $matched);
+
+        try {
+            return $this->app->make(RequireDashboardHost::class)
+                ->handle($request, static fn (): Response => new Response('the dashboard'))
+                ->getStatusCode();
+        } catch (NotFoundHttpException) {
+            return 404;
+        }
+    }
+
     /** The status a request for the named route on this host receives. */
     private function through(string $host, string $route = 'login'): int
     {

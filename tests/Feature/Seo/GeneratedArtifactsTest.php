@@ -850,6 +850,19 @@ final class GeneratedArtifactsTest extends TestCase
 
         app(Projects::class)->setVisibility($this->project->refresh(), AccessLevel::Members);
 
+        /*
+         * The rebuild itself: the stored copies carry the epoch they were
+         * built under, and it is the project's new one. An anonymous reader
+         * is refused a members project's files before the copy is read, so
+         * the absence below held with no rebuild scheduled at all
+         * (RM-767, B64-1).
+         */
+        $this->assertSame(
+            (int) DB::table('projects')->where('id', $this->project->id)->value('authz_epoch'),
+            (int) DB::table('domain_mounts')->where('project_id', $this->project->id)->max('generated_authz_epoch'),
+            'making the project private did not rebuild the files',
+        );
+
         foreach (['sitemap.xml', 'llms.txt', 'llms-full.txt'] as $file) {
             $response = $this->getExactly('http://'.$custom.'/'.$file);
 
@@ -879,7 +892,10 @@ final class GeneratedArtifactsTest extends TestCase
 
         app(VersionOperations::class)->setVisibility($hidden, AccessLevel::Members);
 
-        $sitemap = $this->body($this->getExactly('http://'.$custom.'/sitemap.xml'));
+        $afterPrivate = $this->getExactly('http://'.$custom.'/sitemap.xml');
+        $afterPrivate->assertOk();
+        $this->assertSame('generated.store', $afterPrivate->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER), 'making a version private did not rebuild the files');
+        $sitemap = $this->body($afterPrivate);
 
         $this->assertStringNotContainsString('/en/v2/', $sitemap, 'a version made private is still advertised');
         $this->assertStringContainsString('/en/'.$kept->slug.'/', $sitemap, 'the rebuild dropped more than it should');
@@ -894,10 +910,15 @@ final class GeneratedArtifactsTest extends TestCase
             requirement: ['leaf' => 'binding', 'driver' => 'oidc'],
         );
 
+        // Rebuilt and served, not refused as stale (RM-767, B64-1).
+        $rebuilt = $this->getExactly('http://'.$custom.'/sitemap.xml');
+        $rebuilt->assertOk();
+        $this->assertSame('generated.store', $rebuilt->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER), 'a policy write did not rebuild the files');
+
         $this->assertStringNotContainsString(
             '/en/v1/',
-            $this->body($this->getExactly('http://'.$custom.'/sitemap.xml')),
-            'a policy write did not rebuild the files',
+            $this->body($rebuilt),
+            'the rebuilt files still advertise a version the policy withdrew',
         );
     }
 

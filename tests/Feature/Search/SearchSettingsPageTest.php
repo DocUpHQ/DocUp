@@ -8,6 +8,9 @@ declare(strict_types=1);
 namespace Tests\Feature\Search;
 
 use App\Auth\Role;
+use App\Egress\DnsResolver;
+use App\Egress\HardenedEgressClient;
+use App\Egress\Transport;
 use App\Models\User;
 use App\Search\EngineLimits;
 use App\Search\Indexer;
@@ -19,6 +22,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\CommitsSearchDocuments;
+use Tests\Support\FakeDnsResolver;
+use Tests\Support\FakeTransport;
 use Tests\Support\SearchFixture;
 use Tests\TestCase;
 
@@ -223,6 +228,24 @@ final class SearchSettingsPageTest extends TestCase
             'a-key-that-must-not-be-rendered',
             json_encode($this->props($response), JSON_THROW_ON_ERROR),
         );
+
+        /*
+         * And with Meilisearch selected, the only engine that reads the key
+         * (RM-767, B64-7). Its server answers nothing, so the page also shows
+         * the engine's error state, which is where a key would most likely
+         * leak.
+         */
+        config()->set('docup.search.driver', 'meilisearch');
+        config()->set('docup.search.meilisearch.url', 'https://search.example');
+        $this->app->instance(Transport::class, new FakeTransport);
+        $this->app->instance(DnsResolver::class, (new FakeDnsResolver)->stable('search.example', ['140.82.112.3']));
+        $this->app->forgetInstance(HardenedEgressClient::class);
+
+        $meili = $this->actingAs($this->administrator($fixture->organisation->id))->get($this->url($fixture));
+
+        $meili->assertOk();
+        $meili->assertDontSee('a-key-that-must-not-be-rendered');
+        $this->assertStringNotContainsString('a-key-that-must-not-be-rendered', json_encode($this->props($meili), JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -248,11 +271,19 @@ final class SearchSettingsPageTest extends TestCase
 
         $props = $this->props($response);
 
-        $this->assertSame(
-            $fixture->organisation->slug,
-            $props['organisation']['slug'],
-            'the page needs the slug to build the link',
-        );
+        /*
+         * The link itself, from the tabs the page is given: only the slug
+         * was checked, so removing the search tab passed (RM-767, B64-4).
+         */
+        $hrefs = [];
+
+        foreach ((array) ($props['nav']['items'] ?? []) as $item) {
+            if (is_array($item) && ($item['key'] ?? null) === 'search') {
+                $hrefs[] = $item['href'] ?? null;
+            }
+        }
+
+        $this->assertSame([$this->url($fixture)], $hrefs, 'the project page has no Search tab pointing at the search page');
     }
 
     /** The page is maintainer-facing, so a reader role cannot reach it. */

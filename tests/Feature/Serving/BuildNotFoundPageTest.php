@@ -10,12 +10,17 @@ namespace Tests\Feature\Serving;
 use App\Artifacts\ArtifactIngestor;
 use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
+use App\Auth\Role;
 use App\Branding\CascadeLevel;
 use App\Branding\ThemeRevisions;
 use App\Models\Build;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\User;
+use App\Readers\Grants\Grant;
+use App\Readers\ReaderCookies;
+use App\Readers\ReaderSessions;
 use App\Serving\ArtifactHandoff;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -64,6 +69,9 @@ final class BuildNotFoundPageTest extends TestCase
     private string $host;
 
     private string $fixtures;
+
+    /** The served host's domain row, for a reader session bound to it. */
+    private string $domainId = '';
 
     protected function setUp(): void
     {
@@ -225,9 +233,18 @@ final class BuildNotFoundPageTest extends TestCase
         $this->version->forceFill(['visibility' => 'members'])->save();
         $this->publish(self::RELATIVE_PAGE);
 
-        $response = $this->getExactly("http://{$this->host}/en/latest/gone.html");
+        /*
+         * As a member, who is admitted to the version (the control), so the
+         * miss reaches the 404 chain: an anonymous reader is refused before
+         * it, so neither the page nor the text could ever be reached
+         * (RM-767, B64-2).
+         */
+        $member = $this->asMember();
+        $this->getExactly("http://{$this->host}/en/latest/index.html", $member)->assertOk();
 
-        $this->assertNotSame(200, $response->getStatusCode());
+        $response = $this->getExactly("http://{$this->host}/en/latest/gone.html", $member);
+
+        $response->assertStatus(404);
         $this->assertNull($response->headers->get('X-Accel-Redirect'));
         $this->assertStringNotContainsString(self::MARKER, (string) $response->getContent());
     }
@@ -287,9 +304,14 @@ final class BuildNotFoundPageTest extends TestCase
         $this->themeNotFound('Lost & found', 'Try the index.');
         $this->publish(null);
 
-        $response = $this->getExactly("http://{$this->host}/en/latest/gone.html");
+        // As an admitted member, for the reason the test above gives (RM-767, B64-2).
+        $member = $this->asMember();
+        $this->getExactly("http://{$this->host}/en/latest/index.html", $member)->assertOk();
 
-        $this->assertNotSame(200, $response->getStatusCode());
+        $response = $this->getExactly("http://{$this->host}/en/latest/gone.html", $member);
+
+        $response->assertStatus(404);
+        $this->assertNull($response->headers->get('X-Accel-Redirect'));
         $this->assertStringNotContainsString('Lost &amp; found', (string) $response->getContent());
     }
 
@@ -353,6 +375,7 @@ final class BuildNotFoundPageTest extends TestCase
     private function mount(string $slug): void
     {
         $domainId = Uuid::v7();
+        $this->domainId = $domainId;
 
         DB::table('domains')->insert([
             'id' => $domainId,
@@ -385,11 +408,50 @@ final class BuildNotFoundPageTest extends TestCase
      * Through the kernel directly, as DocumentServingTest explains: the test
      * client's helpers rewrite raw paths, and the serving path is about them.
      *
+     * @param  array<string, string>  $cookies
      * @return TestResponse<Response>
      */
-    private function getExactly(string $url): TestResponse
+    private function getExactly(string $url, array $cookies = []): TestResponse
     {
-        return TestResponse::fromBaseResponse($this->app->handle(Request::create($url, 'GET')));
+        return TestResponse::fromBaseResponse($this->app->handle(Request::create($url, 'GET', cookies: $cookies)));
+    }
+
+    /**
+     * A member of the organisation with a reader session on the host, as
+     * cookies: the reader a private version's miss has to be tested with,
+     * because an anonymous one is refused before the 404 chain runs.
+     *
+     * @return array<string, string>
+     */
+    private function asMember(): array
+    {
+        $member = User::factory()->create();
+
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'subject_type' => 'user',
+            'subject_id' => $member->id,
+            'role' => Role::OrgMember->value,
+            'scope_type' => 'organisation',
+            'scope_id' => $this->organisation->id,
+            'source' => 'manual',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $project = Project::query()->withoutGlobalScopes()->findOrFail($this->project->id);
+
+        $session = app(ReaderSessions::class)->establish(
+            project: $project,
+            domainId: $this->domainId,
+            subject: $member,
+            combinedEpoch: Grant::combinedEpoch((int) $project->authz_epoch, (int) $project->identity_epoch, (int) $project->permission_epoch),
+        );
+
+        Cache::flush();
+
+        return [ReaderCookies::SESSION => (string) $session['handle']];
     }
 
     private function docsApex(): string

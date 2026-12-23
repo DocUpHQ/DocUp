@@ -207,15 +207,20 @@ final class DomainsPageTest extends TestCase
         $admin = $this->personWith(Role::OrgAdmin, null);
         $tenMinutesAgo = [...SessionStamps::fresh(), SessionStamps::CONFIRMED_AT => now()->subMinutes(10)->getTimestamp()];
 
+        /*
+         * To the confirmation page, each one: a refused verify of a domain
+         * with no record also redirects back and leaves it pending, so a
+         * plain redirect passed with no step-up at all (RM-767, B61-5).
+         */
         $this->actingAs($admin)->withSession($tenMinutesAgo)
             ->post($this->url(), ['host' => 'late.'.$this->organisation->slug.'.example'])
-            ->assertRedirect();
+            ->assertRedirect(route('password.confirm'));
         $this->actingAs($admin)->withSession($tenMinutesAgo)
             ->post($this->url('/'.$this->custom->uuid.'/verify'))
-            ->assertRedirect();
+            ->assertRedirect(route('password.confirm'));
         $this->actingAs($admin)->withSession($tenMinutesAgo)
             ->delete($this->url('/mounts/'.$this->mount->uuid))
-            ->assertRedirect();
+            ->assertRedirect(route('password.confirm'));
 
         $this->assertSame(1, $this->domains());
         $this->assertSame(1, $this->mounts());

@@ -277,7 +277,12 @@ final class DerivedSurfaceContainmentTest extends TestCase
             $page->headers->get(ReaderGate::DECISION_HEADER),
             $provenance->headers->get(ReaderGate::DECISION_HEADER),
         );
-        $this->assertStringNotContainsString('sha256', (string) $provenance->getContent());
+        /*
+         * Strings the fixture's document really holds, so a refusal that
+         * echoed it would fail; it never contained `sha256` (RM-767, B64-5).
+         */
+        $this->assertStringNotContainsString('private-docs', (string) $provenance->getContent());
+        $this->assertStringNotContainsString(str_repeat('c', 40), (string) $provenance->getContent());
     }
 
     /** 🛑 The member control for provenance. */
