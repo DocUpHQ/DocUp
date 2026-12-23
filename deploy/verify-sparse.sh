@@ -93,7 +93,12 @@ run_fetch() {
     find "$dir/source" -type f ! -path '*/.git/*' | wc -l | tr -d ' '
 }
 
-echo "$CASES" | while IFS='|' read -r name url ref dir; do
+# 🛑 A here-string, not a pipe, so the count of failed rows survives the
+# loop: a sparse row that matched its control is the silent fall back SPEC
+# 8.4.11 forbids, and the script printed it and exited 0 (RM-779, B44-11).
+failed=0
+
+while IFS='|' read -r name url ref dir; do
     [ -n "$name" ] || continue
 
     sparse_count=$(run_fetch "$name" "$url" "$ref" checkout "$dir")
@@ -108,4 +113,10 @@ echo "$CASES" | while IFS='|' read -r name url ref dir; do
     fi
 
     printf '| %s | %s | %s | %s |\n' "$name" "$sparse_count" "$control_count" "$narrowed"
-done
+    [ "$narrowed" = yes ] || failed=$((failed + 1))
+done <<< "$CASES"
+
+if [ "$failed" -gt 0 ]; then
+    echo "${failed} provider(s) did not narrow the checkout (SPEC 8.4.11)" >&2
+    exit 1
+fi

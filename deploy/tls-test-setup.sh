@@ -31,7 +31,7 @@
 # Usage: deploy/tls-test-setup.sh [compose args...]
 set -euo pipefail
 
-COMPOSE=(docker compose -f compose.yaml -f compose.tls.yaml)
+COMPOSE=(docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml)
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 

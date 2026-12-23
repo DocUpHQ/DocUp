@@ -25,7 +25,7 @@
 # needs it to exist at start-up:
 #
 #   bash deploy/oidc-test-setup.sh
-#   docker compose -f compose.yaml -f compose.oidc.yaml up -d
+#   docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml up -d
 #   bash deploy/oidc-test-setup.sh --trust    # after the app is running
 #
 # Idempotent: an existing, still-valid certificate is left alone, so repeated
@@ -39,7 +39,7 @@ TLS_DIR="deploy/keycloak-tls"
 CRT="$TLS_DIR/keycloak.crt"
 KEY="$TLS_DIR/keycloak.key"
 
-COMPOSE="${DOCUP_COMPOSE:-docker compose -f compose.yaml -f compose.oidc.yaml}"
+COMPOSE="${DOCUP_COMPOSE:-docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml}"
 
 log() { printf 'oidc-setup: %s\n' "$1"; }
 fail() { printf 'oidc-setup: FAIL %s\n' "$1" >&2; exit 1; }

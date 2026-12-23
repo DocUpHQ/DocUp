@@ -24,13 +24,17 @@
 -- absent, so an installation that skipped this step is told so rather than
 -- quietly keeping a forgeable log.
 --
--- On the development stack this runs automatically: it is mounted into
--- /docker-entrypoint-initdb.d, which the MySQL image executes as root on first
--- initialisation. On an existing installation, run it by hand:
+-- 🛑 A new stack is NOT hardened by itself. This file is mounted at
+-- /opt/docup/mysql, and deploy/mysql/entrypoint/10-apply-hardening.sh runs it
+-- at first initialisation, while the schema is still empty, so the triggers
+-- and the grants on audit tables cannot be created then: that wrapper says
+-- why at length. Run it once more after migrating, against the schema, as
+-- README step 5 and the install guide do:
 --
---     mysql -u root -p < deploy/mysql/init/10-audit-append-only.sql
+--     docker compose exec -T db sh -c 'mysql -u root -p"$MYSQL_ROOT_PASSWORD" docup' \
+--         < deploy/mysql/init/10-audit-append-only.sql
 --
--- Idempotent: safe to run again.
+-- `docup:doctor` fails until it has run. Idempotent: safe to run again.
 --
 -- 🛑 Deliberately UNQUALIFIED: it applies to whichever schema it is run
 -- against, so the same file serves production, the development stack and CI.
@@ -38,11 +42,9 @@
 -- in `docup_test` — a script that names its own schema cannot be the script
 -- that proves the configuration operators actually run.
 --
--- The MySQL image's entrypoint runs docker-entrypoint-initdb.d/*.sql with
--- --database="$MYSQL_DATABASE", so the compose mount gets the right default
--- without anything being passed. Run by hand, pass it:
---
---     mysql -u root docup < deploy/mysql/init/10-audit-append-only.sql
+-- So name the schema when you run it, as the command above does (`docup`,
+-- or `DB_DATABASE` if you changed it). Without one, MySQL stops at the first
+-- GRANT with "No database selected" (RM-778, B43-9).
 
 -- ---------------------------------------------------------------------------
 -- The maintenance principal (SPEC 8.22.1)

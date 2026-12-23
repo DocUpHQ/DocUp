@@ -5,7 +5,7 @@
 # The TLS integration overlay (SPEC 8.10.14, SPEC 18.17) — NOT a production file.
 # ------------------------------------------------------------------------------
 #
-# Used as `docker compose -f compose.yaml -f compose.tls.yaml`. It adds one
+# Used as `docker compose -f compose.yaml -f compose.source.yaml -f compose.tls.yaml`. It adds one
 # service: a certificate authority this installation can actually talk to.
 #
 # 🛑 WHY A REAL CA AND NOT A FAKE ONE

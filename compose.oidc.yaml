@@ -21,7 +21,7 @@
 # version. This overlay is the rest of it.
 #
 # Usage:
-#   docker compose -f compose.yaml -f compose.oidc.yaml up -d
+#   docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml up -d
 #   bash deploy/oidc-test-setup.sh      # trust Keycloak's certificate
 #   bash deploy/verify-oidc.sh          # drive both realms
 #

@@ -31,7 +31,7 @@
 # needs it to exist at start-up:
 #
 #   bash deploy/ldap-test-setup.sh
-#   docker compose -f compose.yaml -f compose.ldap.yaml up -d --build
+#   docker compose -f compose.yaml -f compose.source.yaml -f compose.ldap.yaml up -d --build
 #   bash deploy/ldap-test-setup.sh --trust    # after the app is running
 #
 # Idempotent: an existing, still-valid certificate is left alone, so repeated
@@ -45,7 +45,7 @@ TLS_DIR='deploy/openldap-tls'
 CRT="$TLS_DIR/openldap.crt"
 KEY="$TLS_DIR/openldap.key"
 
-COMPOSE="${DOCUP_COMPOSE:-docker compose -f compose.yaml -f compose.ldap.yaml}"
+COMPOSE="${DOCUP_COMPOSE:-docker compose -f compose.yaml -f compose.source.yaml -f compose.ldap.yaml}"
 
 log() { printf 'ldap-setup: %s\n' "$1"; }
 fail() { printf 'ldap-setup: FAIL %s\n' "$1" >&2; exit 1; }

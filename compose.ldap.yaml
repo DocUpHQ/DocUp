@@ -23,9 +23,9 @@
 #
 # Usage:
 #   bash deploy/ldap-test-setup.sh                 # certificate, BEFORE the stack
-#   docker compose -f compose.yaml -f compose.ldap.yaml up -d --build
+#   docker compose -f compose.yaml -f compose.source.yaml -f compose.ldap.yaml up -d --build
 #   bash deploy/ldap-test-setup.sh --trust         # after the app is running
-#   docker compose -f compose.yaml -f compose.ldap.yaml exec \
+#   docker compose -f compose.yaml -f compose.source.yaml -f compose.ldap.yaml exec \
 #     -e DOCUP_LDAP_E2E=1 -e DB_DATABASE=docup_test app \
 #     ./vendor/bin/pest tests/Feature/Ldap
 #

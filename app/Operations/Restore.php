@@ -394,6 +394,17 @@ final class Restore
 
             $target = $root.'/'.$relative;
 
+            /*
+             * 🛑 §8.9.8: a link is refused, never copied. Followed, a link to
+             * a file copied what it pointed at into the tree, and the default
+             * edge serves what a link points at; ingest has never let one in,
+             * so a backup that holds one did not come from DocUp unaltered
+             * (RM-778, B43-7).
+             */
+            if ($entry->isLink()) {
+                throw new \RuntimeException('the backup holds a symbolic link, which DocUp never writes: '.$relative);
+            }
+
             if ($entry->isDir()) {
                 if (! is_dir($target) && ! mkdir($target, 0o755, true) && ! is_dir($target)) {
                     throw new \RuntimeException('a directory could not be created under the disk root: '.$relative);

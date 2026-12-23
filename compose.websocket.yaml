@@ -46,7 +46,8 @@ services:
       REVERB_APP_KEY: ${REVERB_APP_KEY}
       REVERB_APP_SECRET: ${REVERB_APP_SECRET}
       REVERB_HOST: ${REVERB_HOST:-websocket}
-      REVERB_PORT: ${REVERB_PORT:-8080}
+      # Fixed: the port inside the network, where `websocket` listens.
+      REVERB_PORT: '8080'
       REVERB_SCHEME: ${REVERB_SCHEME:-http}
 
   worker:
@@ -56,7 +57,8 @@ services:
       REVERB_APP_KEY: ${REVERB_APP_KEY}
       REVERB_APP_SECRET: ${REVERB_APP_SECRET}
       REVERB_HOST: ${REVERB_HOST:-websocket}
-      REVERB_PORT: ${REVERB_PORT:-8080}
+      # Fixed: the port inside the network, where `websocket` listens.
+      REVERB_PORT: '8080'
       REVERB_SCHEME: ${REVERB_SCHEME:-http}
 
   # --- the WebSocket server (SPEC 8.5.22, optional) ------------------------
@@ -92,8 +94,22 @@ services:
     # dependency versions and sometimes content (§8.5.22's own words), so the
     # port is published for a reverse proxy to terminate TLS in front of —
     # never directly to the internet.
+    # 🛑 Published on its own setting, 8082 by default: compose.yaml already
+    # publishes 8080 for the dashboard (and compose.dev.yaml 8081 for phpMyAdmin,
+    # compose.nginx.yaml 8090), so the shared default kept this
+    # service from starting, and changing REVERB_PORT to avoid it also moved
+    # the port app and worker send to, while this listens on 8080 (RM-778,
+    # B43-6).
     ports:
-      - "127.0.0.1:${REVERB_PORT:-8080}:8080"
+      - "127.0.0.1:${REVERB_PUBLISHED_PORT:-8082}:8080"
+    # The base image's own check probes Caddy's admin API, which this process
+    # does not run, as compose.yaml explains for the worker. Any answer on
+    # the socket's port means it is listening.
+    healthcheck:
+      test: ["CMD", "curl", "-sS", "-o", "/dev/null", "http://localhost:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
     environment:
       APP_ENV: ${APP_ENV:-production}
@@ -110,7 +126,8 @@ services:
       DOCUP_ASSET_HOST: ${DOCUP_ASSET_HOST}
       DOCUP_BUILD_ISOLATION: ${DOCUP_BUILD_ISOLATION:-}
       DOCUP_SANDBOX_EGRESS: ${DOCUP_SANDBOX_EGRESS:-allowlist}
-      DOCUP_BUILDS_ENABLED: ${DOCUP_BUILDS_ENABLED:-true}
+      # Off unless the installation turned building on, as compose.yaml has it.
+      DOCUP_BUILDS_ENABLED: ${DOCUP_BUILDS_ENABLED:-false}
       BROADCAST_CONNECTION: reverb
       REVERB_APP_ID: ${REVERB_APP_ID}
       REVERB_APP_KEY: ${REVERB_APP_KEY}

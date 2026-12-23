@@ -157,6 +157,30 @@ final class InboundHeaderStripTest extends TestCase
         return $names[1];
     }
 
+    /**
+     * 🛑 Every location that hands a request to PHP blanks the same headers.
+     * The upload routes have a PHP handler of their own, for their body limit
+     * (RM-778, B44-8), and a name added to one handler and not the other
+     * would reach the application through the uploads.
+     */
+    public function test_every_php_handler_in_nginx_blanks_the_same_headers(): void
+    {
+        $conf = $this->file('deploy/nginx.conf');
+        preg_match_all('/^\s*location [^{]+\{(?:[^{}]|\{[^{}]*\})*?fastcgi_pass[^}]*\}/ms', $conf, $blocks);
+
+        $this->assertCount(2, $blocks[0], 'the PHP handler and the upload routes\' handler');
+
+        $sets = array_map(static function (string $block): array {
+            preg_match_all('/^\s*fastcgi_param HTTP_([A-Z0-9_]+)\s+"";$/m', $block, $params);
+            sort($params[1]);
+
+            return $params[1];
+        }, $blocks[0]);
+
+        $this->assertNotSame([], $sets[0]);
+        $this->assertSame($sets[0], $sets[1]);
+    }
+
     /** @return list<string> lower-case header names */
     private function nginxBlanked(): array
     {

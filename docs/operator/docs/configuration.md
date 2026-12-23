@@ -197,6 +197,7 @@ setting that does not exist.
 | `DOCUP_DOCS_APEX` | `docup-docs.localhost` | `config/docup.php` |
 | `DOCUP_DOMAIN_EVENT_RETENTION_DAYS` | `400` (commented out) | `config/retention.php` |
 | `DOCUP_DOMAIN_TOMBSTONE_DAYS` | `90` (commented out) | `config/retention.php` |
+| `DOCUP_EDGE_ACME_DIRECTORY` | `https://acme-v02.api.letsencrypt.org/directory` (commented out) | compose and `deploy/` |
 | `DOCUP_EDGE_DRIVER` | `caddy-intercept` | `config/docup.php` |
 | `DOCUP_EDGE_EPOCH_FEED_SECONDS` | *empty* (commented out) | `config/docup.php` |
 | `DOCUP_EDGE_MAX_THREADS` | `64` (commented out) | compose and `deploy/` |

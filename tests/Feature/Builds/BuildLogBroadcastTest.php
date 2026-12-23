@@ -87,6 +87,45 @@ final class BuildLogBroadcastTest extends TestCase
         $this->assertStringContainsString('127.0.0.1:', $raw);
     }
 
+    /**
+     * 🛑 The profile starts beside the core file with every default: no two
+     * services publish the same default host port, and app and worker send
+     * to the port the socket listens on. Both shared 8080, so the socket
+     * could not start, and moving it moved the port they sent to as well
+     * (RM-778, B43-6).
+     */
+    public function test_the_overlay_starts_beside_the_core_file_and_is_sent_to_where_it_listens(): void
+    {
+        $published = [];
+
+        // Every compose file, because they are combined in any order: the dev
+        // overlay's phpMyAdmin already held 8081.
+        foreach (array_map('basename', glob(base_path('compose*.yaml')) ?: []) as $file) {
+            /** @var array{services?: array<string, array<string, mixed>>} $compose */
+            $compose = Yaml::parseFile(base_path($file), Yaml::PARSE_CUSTOM_TAGS);
+
+            foreach ($compose['services'] ?? [] as $service => $definition) {
+                foreach ((array) ($definition['ports'] ?? []) as $port) {
+                    // The host side: a default inside ${NAME:-port}, or a literal.
+                    $host = preg_match('/\$\{[A-Z_]+:-(\d+)\}:\d+$/', (string) $port, $m) === 1 ? $m[1] : (string) preg_replace('/:\d+$/', '', (string) $port);
+                    $published[$host][] = "{$file} {$service}";
+                }
+            }
+        }
+
+        $shared = array_filter($published, static fn (array $services): bool => count($services) > 1);
+        $this->assertSame([], $shared, 'two services publish one default host port, and the second does not start');
+
+        /** @var array{services: array<string, array{environment?: array<string, string>, command?: list<string>}>} $overlay */
+        $overlay = Yaml::parseFile(base_path('compose.websocket.yaml'));
+        $this->assertContains('--port=8080', $overlay['services']['websocket']['command'] ?? []);
+        $this->assertArrayHasKey('healthcheck', $overlay['services']['websocket']);
+
+        foreach (['app', 'worker'] as $sender) {
+            $this->assertSame('8080', $overlay['services'][$sender]['environment']['REVERB_PORT'] ?? null, "{$sender} sends to the port the socket listens on");
+        }
+    }
+
     /** 🛑 Broadcasting is off unless an operator turns it on. */
     public function test_broadcasting_defaults_to_null(): void
     {

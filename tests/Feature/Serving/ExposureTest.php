@@ -118,7 +118,9 @@ final class ExposureTest extends TestCase
         }
 
         $this->assertSame(
-            ['root /app/public;', 'alias /var/lib/docup/artifacts/;'],
+            // The artifact tree twice: the handoff, and the sidecar's handoff
+            // with gzip off (RM-779, B44-5), both to the same tree.
+            ['root /app/public;', 'alias /var/lib/docup/artifacts/;', 'alias /var/lib/docup/artifacts/;'],
             $directives,
             'nginx serves from somewhere other than public/ and the artifact tree',
         );

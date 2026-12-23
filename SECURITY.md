@@ -69,3 +69,10 @@ start, start with the first.
   requirement, including the ones DocUp does not meet.
 
 These are our own assessments. No independent party has tested DocUp.
+
+One difference between the two edges is worth knowing before you report it.
+nginx refuses to follow a symbolic link in the artifact tree
+(`disable_symlinks on`). Caddy, the default edge, has no such setting and
+follows one. DocUp therefore keeps links out of the tree everywhere one could
+enter: ingest refuses them, a restore refuses a backup that holds one, and
+`docup:doctor` fails if the tree holds one.

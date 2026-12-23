@@ -53,7 +53,7 @@ set -euo pipefail
 # shellcheck source=deploy/verify-oidc.sh
 source "$(dirname "$0")/verify-oidc.sh"
 
-COMPOSE="${DOCUP_COMPOSE:-docker compose -f compose.yaml -f compose.oidc.yaml}"
+COMPOSE="${DOCUP_COMPOSE:-docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml}"
 APP_HOST="${DOCUP_WALK_APP_HOST:-docup.localhost}"
 ISSUER="https://keycloak:8443/realms/acme"
 CLIENT_ID="docup-acme"
