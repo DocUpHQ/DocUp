@@ -228,6 +228,7 @@ final class AnchorDigest
 
         $broken = [];
         $previous = null;
+        $seen = [];
 
         foreach ($lines as $index => $line) {
             /** @var array<string, mixed> $decoded */
@@ -238,6 +239,23 @@ final class AnchorDigest
 
                 continue;
             }
+
+            /*
+             * 🛑 One anchor per chain and day (RM-739). entries() keeps the
+             * last line for a key, so one correctly chained line appended for
+             * a day already anchored replaced that day's head and signature,
+             * and audit:verify then agreed with whatever the database held.
+             * The same day again with another head, sequence or signature is
+             * a broken line.
+             */
+            $key = (is_string($decoded['chain'] ?? null) ? $decoded['chain'] : '').':'.(is_string($decoded['on'] ?? null) ? $decoded['on'] : '');
+            $claim = [$decoded['head'] ?? null, $decoded['sequence'] ?? null, $decoded['signature'] ?? null];
+
+            if (array_key_exists($key, $seen) && $seen[$key][1] !== $claim) {
+                $broken[] = sprintf('line %d anchors %s again, differently from line %d', $index + 1, $key, $seen[$key][0]);
+            }
+
+            $seen[$key] ??= [$index + 1, $claim];
 
             $claimed = $decoded['prev'] ?? null;
             $claimed = is_string($claimed) ? $claimed : null;

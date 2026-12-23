@@ -36,6 +36,7 @@ use App\Support\Uuid;
 use App\Unsafe\UnsafeMode;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -521,6 +522,24 @@ final class ReaderSessionTest extends TestCase
          * handle was this project's, so the reader is asked to sign in again
          * rather than told the project vanished (RM-222).
          */
+        $this->assertChallenged($this->read($this->alphaOne, $cookies));
+    }
+
+    /**
+     * 🛑 RM-747 (§8.12.15): the same bound through the operator's command
+     * rather than a hand-made bump. The revocation tests counted session rows
+     * only, so the command could stop moving the epoch and the grant already
+     * in the reader's cookie would go on verifying.
+     */
+    public function test_the_revoke_command_stops_service_on_the_next_request(): void
+    {
+        $this->actingAs($this->member);
+
+        $cookies = $this->signIn($this->alphaOne);
+        $this->read($this->alphaOne, $cookies)->assertOk();
+
+        $this->assertSame(0, Artisan::call('docup:readers:revoke', ['--user' => $this->member->email]));
+
         $this->assertChallenged($this->read($this->alphaOne, $cookies));
     }
 
