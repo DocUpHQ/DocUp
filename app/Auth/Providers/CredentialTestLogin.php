@@ -7,32 +7,30 @@ declare(strict_types=1);
 
 namespace App\Auth\Providers;
 
-use App\Auth\Providers\Oidc\OidcTestLogin;
+use App\Auth\Providers\Ldap\LdapAuthenticator;
+use App\Auth\Providers\Ldap\LdapRefused;
+use App\Auth\Providers\TestLogins\PendingTestLogins;
 use App\Models\User;
+use App\Support\Uuid;
 
 /**
- * 🛑 §8.12.19's human test login for the drivers a person signs in to by
- * presenting something they hold: a share link, a reader token, a password
- * (RM-2 C-01).
+ * 🛑 §8.12.19's human test login, for a method that is checked here and now
+ * rather than at a provider.
  *
- * > "`verifying → active` requires a passed probe **and** a human test login."
+ * Each through the code that will decide readers: a credential issued on the
+ * binding, the shared password, a username and password at the directory
+ * (RM-437), an address against the ranges.
  *
- * {@see OidcTestLogin} supplies the second half for OIDC by a real sign-in, and
- * this class for the credential drivers: the person
- * presents a credential issued on the binding, and it is checked by the same
- * code a reader's is — the share-link and reader-token hash, expiry,
- * revocation and use limit in {@see ReaderCredentials}, the password through
- * the password driver's own `attempt()`, throttle included. A pass records
- * who presented it; a failure records nothing and says so.
- *
- * SAML, LDAP and mTLS sign a person in through their own reader pages and are
- * refused here by name (`binding.test_login_unavailable`) rather than given a
- * test that would not be theirs.
+ * Two have nothing to present. `portal_session` admits whoever is signed in to
+ * DocUp, and the operator is; `public` admits anybody. For those the test login
+ * is the operator putting their name to it, which is what §8.12.19 wants a
+ * person for. So is an address: a network has nobody behind it, and the operator
+ * says which address should be let in.
  */
 final readonly class CredentialTestLogin
 {
     /** The drivers this class can test, and nothing else. */
-    public const array TYPES = ['shared_link', 'reader_token', 'password'];
+    public const array TYPES = ['shared_link', 'reader_token', 'password', 'ldap', 'ip_allowlist', 'portal_session', 'public'];
 
     /**
      * @param  Bindings  $bindings  the binding under test, and its test record
@@ -42,6 +40,7 @@ final readonly class CredentialTestLogin
     public function __construct(
         private Bindings $bindings,
         private ReaderCredentials $credentials,
+        private LdapAuthenticator $directory,
     ) {}
 
     /**
@@ -60,28 +59,28 @@ final readonly class CredentialTestLogin
         ?string $credential,
         ?string $password,
         ?string $address,
+        ?string $username = null,
     ): void {
         $binding = $this->bindings->byId($bindingId);
 
         if ($binding === null || ! in_array($binding->type, self::TYPES, true)) {
             throw BindingRefused::of(
                 BindingRejection::TestLoginUnavailable,
-                'a credential test login is for share-link, reader-token and password bindings; '
-                .'an OIDC binding is tested by signing in, and SAML, LDAP and mTLS through their own pages',
+                'this method is tested by signing in through it, not with a credential',
             );
         }
 
-        if ($binding->state !== BindingState::Verifying) {
-            throw BindingRefused::of(
-                BindingRejection::TransitionNotPermitted,
-                'a test login proves a binding in verifying; probe it and move it there first',
-            );
-        }
+        PendingTestLogins::assertWaiting($binding);
 
         $passed = match ($binding->type) {
             'password' => DriverRegistry::require('password')->attempt(
                 $binding,
                 new ReaderPresentation(password: $password, remoteAddress: $address),
+            )->satisfied,
+            'ldap' => $this->directoryAccepts($binding, $username, $password),
+            'ip_allowlist', 'portal_session', 'public' => DriverRegistry::require($binding->type)->attempt(
+                $binding,
+                new ReaderPresentation(remoteAddress: $address, sessionSubject: 'user:'.Uuid::toText($operator->id)),
             )->satisfied,
             default => is_string($credential) && $credential !== ''
                 && $this->credentials->presentsForTestLogin($credential, $binding->id, $password, $address),
@@ -95,5 +94,26 @@ final readonly class CredentialTestLogin
         }
 
         $this->bindings->recordTestLogin($binding->id, $operator->id);
+    }
+
+    /**
+     * Whether the directory accepts this person, through everything a reader's
+     * sign-in does up to the point where a reader would be recorded.
+     *
+     * @throws BindingRefused naming the directory's reason, which an operator may read and a reader may not
+     */
+    private function directoryAccepts(BindingContext $binding, ?string $username, ?string $password): bool
+    {
+        if ($username === null || $username === '' || $password === null) {
+            throw BindingRefused::of(BindingRejection::TestLoginFailed, 'a directory test login needs a username and a password');
+        }
+
+        try {
+            $this->directory->check($binding, $username, $password);
+        } catch (LdapRefused $refused) {
+            throw BindingRefused::of(BindingRejection::TestLoginFailed, 'the directory did not accept it: '.$refused->getMessage());
+        }
+
+        return true;
     }
 }

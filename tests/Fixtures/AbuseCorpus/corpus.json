@@ -4613,6 +4613,30 @@
       "input": "a rule keeps strangers out of /café; the page is asked for as /caf%C3%A9/, and as e followed by a combining accent, with the rule saved in each of those spellings",
       "expect": "0",
       "note": "RM-435, CWE-178. Such pages were unreachable, so the mismatch hid nothing; serving them would have opened every one whose rule was spelled another way. Expected: 0 of the pages answer 200."
+    },
+    {
+      "id": "reader-024",
+      "category": "reader",
+      "defends": "10.8",
+      "input": "warm the project's cached sign-in methods; the operator replaces the shared password; somebody posts the old one to /_/auth/password",
+      "expect": "401",
+      "note": "RM-430, CWE-613. Bindings are cached under the project's authz_epoch, and no binding write moved it, so the old password opened new sessions for up to five minutes and each lasted hours."
+    },
+    {
+      "id": "oidc-017",
+      "category": "oidc",
+      "defends": "8.12.18",
+      "input": "two projects with a provider each; a reader who began at the first project's provider is sent on to the second's, which answers with its own code and the first project's state",
+      "expect": "oidc.answered_elsewhere",
+      "note": "RM-439, CWE-346, RFC 9700 section 4.4. DocUp posted the code to the token endpoint of the provider the state named, whose owner could spend it with a state of their own and read the other tenant's documentation as that reader. Refused before the code is sent anywhere."
+    },
+    {
+      "id": "policy-021",
+      "category": "policy",
+      "defends": "8.2.2",
+      "input": "a maintainer in one organisation opens their own project's simulator with host=<another organisation's documentation host>",
+      "expect": "0",
+      "note": "RM-433, CWE-639. The right to simulate was checked on the caller's project and the question was answered about whichever project the host resolved to: its slug, private versions, required level and rule labels, with the audit row left in the caller's own trail. Expected: 0 answers that differ from the one for a host nobody uses."
     }
   ]
 }

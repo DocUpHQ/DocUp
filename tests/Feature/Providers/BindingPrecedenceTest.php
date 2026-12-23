@@ -9,10 +9,12 @@ namespace Tests\Feature\Providers;
 
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Bindings;
+use App\Auth\Providers\BindingState;
 use App\Models\Organisation;
 use App\Models\Project;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -82,6 +84,7 @@ final class BindingPrecedenceTest extends TestCase
             type: 'password',
             name: 'the installation password',
         );
+        DB::table('auth_provider_bindings')->where('type', 'password')->update(['state' => 'active']);
 
         $rows = $this->rows($project);
         $types = array_map(static fn (array $row): string => (string) $row['type'], $rows);
@@ -93,10 +96,54 @@ final class BindingPrecedenceTest extends TestCase
 
     // ------------------------------------------------------------------ helpers
 
-    /** @param  'installation'|'organisation'|'project'  $scope */
-    private function allowlist(string $scope, ?string $scopeId, ?string $organisationId, string $name): void
+    /**
+     * 🛑 §8.12.3 (RM-438): only a method in service can hide another. A project
+     * that began to set up its own, or had disabled one, lost the working
+     * method it was using, and nobody could sign in.
+     */
+    public function test_a_method_that_serves_nobody_hides_nothing(): void
     {
-        $this->bindings->create(
+        $organisation = $this->organisation();
+
+        foreach ([BindingState::Draft, BindingState::Verifying, BindingState::Disabled] as $state) {
+            $project = $this->project($organisation);
+            $this->allowlist('project', $project->id, $organisation->id, 'not in service', $state);
+            DB::table('auth_provider_bindings')->where('scope_type', 'installation')->delete();
+            $this->allowlist('installation', null, null, 'the working one');
+
+            $this->assertSame(['the working one'], array_column($this->rows($project), 'name'), $state->value);
+        }
+    }
+
+    /** 🛑 §8.12.19: a provider that is down keeps its place. Falling back from it is what is forbidden. */
+    public function test_a_degraded_method_is_not_fallen_back_from(): void
+    {
+        $organisation = $this->organisation();
+        $project = $this->project($organisation);
+        $this->allowlist('installation', null, null, 'the installation');
+        $this->allowlist('project', $project->id, $organisation->id, 'down', BindingState::Degraded);
+
+        $this->assertSame(['down'], array_column($this->rows($project), 'name'));
+    }
+
+    /** A provider being replaced: the disabled one is not chosen, and two in service are both in force. */
+    public function test_two_of_a_type_at_one_scope(): void
+    {
+        $organisation = $this->organisation();
+        $project = $this->project($organisation);
+        $old = $this->allowlist('project', $project->id, $organisation->id, 'the old one');
+        $this->allowlist('project', $project->id, $organisation->id, 'the new one');
+
+        $this->assertSame(['the old one', 'the new one'], array_column($this->rows($project), 'name'), 'a rule may name either');
+
+        DB::table('auth_provider_bindings')->where('id', $old)->update(['state' => 'disabled']);
+        $this->assertSame(['the new one'], array_column($this->rows($project), 'name'));
+    }
+
+    /** @param  'installation'|'organisation'|'project'  $scope */
+    private function allowlist(string $scope, ?string $scopeId, ?string $organisationId, string $name, BindingState $state = BindingState::Active): string
+    {
+        $id = $this->bindings->create(
             scopeType: $scope,
             scopeId: $scopeId,
             type: 'ip_allowlist',
@@ -104,6 +151,9 @@ final class BindingPrecedenceTest extends TestCase
             config: ['ranges' => ['10.0.0.0/8']],
             organisationId: $organisationId,
         );
+        DB::table('auth_provider_bindings')->where('id', $id)->update(['state' => $state->value]);
+
+        return $id;
     }
 
     private function resolved(Project $project, string $type): ?string

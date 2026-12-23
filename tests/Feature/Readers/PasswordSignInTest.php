@@ -292,12 +292,50 @@ final class PasswordSignInTest extends TestCase
         $this->context->spanAllOrganisations();
         app(Bindings::class)->setSecrets($this->bindingId, ['password' => 'a new password entirely'], $this->operator->id);
         $this->context->forget();
-        Cache::flush();
 
         $after = $this->getExactly("https://{$this->host}/en/latest/", cookies: $cookies, server: self::BROWSER);
 
         $this->assertSame((int) AbuseCorpus::expect('reader-020'), $after->getStatusCode(), '🛑 a session opened with the old password must not survive the new one');
         $this->assertDatabaseHas('audit_events', ['action' => 'reader.password.sessions_ended']);
+    }
+
+    /**
+     * 🛑 §10.8 (RM-430), abuse corpus `reader-024`: the change reaches the next
+     * request. The project's methods are cached under its access epoch, and no
+     * binding write moved that, so the old password went on opening sessions for
+     * five minutes, each good for hours. No cache is cleared here, because
+     * nobody clears one for an operator.
+     */
+    public function test_an_old_password_opens_nothing_once_it_is_replaced(): void
+    {
+        $this->signIn(self::PASSWORD);
+        [, $dashboard] = $this->credentialPage();
+
+        $this->context->spanAllOrganisations();
+        app(Bindings::class)->setSecrets($this->bindingId, ['password' => 'a new password entirely'], $this->operator->id);
+        $this->context->forget();
+
+        $post = $this->postExactly($this->dashboardUrl('/_/auth/password'), ['password' => self::PASSWORD], $dashboard);
+        $this->assertStringNotContainsString('code=', (string) $post->headers->get('Location'), '🛑 the old password still opens a session');
+
+        $page = $this->getExactly("https://{$this->host}/en/latest/", server: self::BROWSER);
+        $this->assertSame((int) AbuseCorpus::expect('reader-024'), $page->getStatusCode());
+    }
+
+    /** 🛑 The same for a method that is switched off: a reader holding a live grant is refused on the next request. */
+    public function test_a_disabled_method_stops_serving_at_once(): void
+    {
+        $cookies = $this->signIn(self::PASSWORD);
+        $page = $this->getExactly("https://{$this->host}/en/latest/", cookies: $cookies);
+        $this->assertSame(200, $page->getStatusCode());
+        $cookies = array_merge($cookies, self::cookiesOf($page));
+
+        $this->context->spanAllOrganisations();
+        app(Bindings::class)->transition($this->bindingId, BindingState::Disabled, $this->operator->id);
+        $this->context->forget();
+
+        $this->assertNotSame(200, $this->getExactly("https://{$this->host}/en/latest/", cookies: $cookies, server: self::BROWSER)->getStatusCode());
+        $this->assertDatabaseHas('audit_events', ['action' => 'epoch.bumped', 'payload->cause' => 'binding']);
     }
 
     /** One sentence for every failure, and the challenge never in the retry URL. */

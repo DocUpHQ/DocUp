@@ -7,6 +7,10 @@ declare(strict_types=1);
 
 namespace App\Auth\Providers\Oidc;
 
+use App\Auth\Providers\BindingContext;
+use App\Support\LocalPath;
+use App\Support\Uuid;
+
 /**
  * 🛑 The authorisation URL, built so that §8.12.18's mandatory parts cannot be
  * omitted.
@@ -23,8 +27,9 @@ namespace App\Auth\Providers\Oidc;
  * That is the difference between a validated option and a structural
  * guarantee, and §8.12.18's "not driver-optional" is asking for the second.
  *
- * 🛑 **`redirect_uri` is one fixed URL on the dashboard origin**, not the
- * reader's documentation host. ADR 0008 measured exactly this on Keycloak
+ * 🛑 **`redirect_uri` is one fixed URL for each binding, on the dashboard
+ * origin**, not the reader's documentation host. For each binding, because the
+ * address is what says which provider answered (RFC 9700 §4.4, RM-439). ADR 0008 measured exactly this on Keycloak
  * 26.0.8: one registered callback served readers arriving from two different
  * custom domains, and an *unregistered* per-domain URI was correctly refused —
  * so a per-domain design would need every custom domain registered with every
@@ -34,6 +39,8 @@ namespace App\Auth\Providers\Oidc;
  */
 final readonly class AuthorisationRequest
 {
+    private const string CALLBACK_PATH = '/_/auth/oidc/callback';
+
     /**
      * 🛑 The scopes DocUp asks for, and nothing more.
      *
@@ -156,8 +163,98 @@ final readonly class AuthorisationRequest
         return $base.'?'.$query;
     }
 
+    /** The binding setting that says where its provider answers. Written by DocUp, never by a person. */
+    public const string CALLBACK = 'callback';
+
+    /** Its value for a binding whose provider answers at an address of the binding's own. */
+    public const string OWN_CALLBACK = 'own';
+
     /**
-     * The one callback URL, on the dashboard origin.
+     * The address a binding's provider sends its answer to (§8.12.18, ADR 0008).
+     *
+     * 🛑 **One for each binding** (RM-439). With one for the whole installation,
+     * an answer said nothing about which provider sent it. A project
+     * administrator could run a provider of their own, send a reader who had
+     * begun with it on to another tenant's provider, and be handed that tenant's
+     * code by DocUp, to exchange for a session as the reader. This is the mix-up
+     * attack of RFC 9700 section 4.4, and PKCE does not stop it.
+     *
+     * A binding made before that keeps the shared address only where its
+     * provider names itself in every answer (RFC 9207), which tells them apart
+     * as well. Where it does not, the binding answers at its own address, and
+     * nobody signs in until that is registered at the provider.
+     *
+     * @throws OidcRefused when the dashboard origin is not configured
+     */
+    public static function callbackFor(BindingContext $binding, ProviderMetadata $metadata): string
+    {
+        return self::usesOwnCallback($binding, $metadata)
+            ? self::ownCallback($binding->id)
+            : self::sharedCallback();
+    }
+
+    /**
+     * The address to register at the provider for one binding.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     *
+     * @throws OidcRefused when the dashboard origin is not configured
+     */
+    public static function ownCallback(string $bindingId): string
+    {
+        $path = LocalPath::of(self::CALLBACK_PATH.'/'.Uuid::toText($bindingId))
+            ?? throw OidcRefused::of(OidcRejection::ConfigInvalid, 'the binding has no address of its own');
+
+        return 'https://'.self::dashboard().$path;
+    }
+
+    /**
+     * 🛑 Refuse an answer that did not come from the provider the sign-in was
+     * begun with. Called before the code is sent anywhere, which is the whole
+     * of the defence: every later check passes on a stolen code, because the
+     * token it buys really is from the provider it names.
+     *
+     * The address names a binding only to be compared with the one the stored
+     * request names. It never chooses one.
+     *
+     * @param  string|null  $answeredAt  the binding in the callback's address, as UUID text; null for the shared address
+     * @param  string|null  $issuer  the `iss` parameter of the answer (RFC 9207)
+     *
+     * @throws OidcRefused with {@see OidcRejection::AnsweredElsewhere}
+     */
+    public static function assertAnsweredBy(BindingContext $binding, ProviderMetadata $metadata, ?string $answeredAt, ?string $issuer): void
+    {
+        $expected = self::usesOwnCallback($binding, $metadata) ? Uuid::toText($binding->id) : null;
+
+        $refusal = match (true) {
+            $answeredAt !== $expected => 'the answer came to another binding\'s address',
+            $issuer !== null && ! hash_equals($metadata->issuer, $issuer) => 'the answer names another provider',
+            $issuer === null && $metadata->namesItself => 'the answer does not name its provider, and this provider always does',
+            default => null,
+        };
+
+        if ($refusal !== null) {
+            throw OidcRefused::of(OidcRejection::AnsweredElsewhere, $refusal);
+        }
+    }
+
+    private static function usesOwnCallback(BindingContext $binding, ProviderMetadata $metadata): bool
+    {
+        return $binding->string(self::CALLBACK) === self::OWN_CALLBACK || ! $metadata->namesItself;
+    }
+
+    /**
+     * The address every binding shared until RM-439.
+     *
+     * @throws OidcRefused when the dashboard origin is not configured
+     */
+    private static function sharedCallback(): string
+    {
+        return 'https://'.self::dashboard().self::CALLBACK_PATH;
+    }
+
+    /**
+     * The dashboard's host, which every callback address is on.
      *
      * 🛑 Built from `docup.origins.app` rather than from the request, for the
      * reason §8.12.10 gives about return URLs: a `redirect_uri` taken from the
@@ -168,7 +265,7 @@ final readonly class AuthorisationRequest
      *
      * @throws OidcRefused
      */
-    public static function callbackUrl(): string
+    private static function dashboard(): string
     {
         $host = config('docup.origins.app');
 
@@ -181,8 +278,8 @@ final readonly class AuthorisationRequest
 
         /*
          * `docup.origins.app` is a **host**, not a URL: a schemeless `Location` header
-         * built from it is read by browsers as a path.
+         * built from it is read by browsers as a path. So both callers write the scheme.
          */
-        return 'https://'.$host.'/_/auth/oidc/callback';
+        return $host;
     }
 }

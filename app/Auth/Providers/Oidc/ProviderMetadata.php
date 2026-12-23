@@ -39,6 +39,8 @@ final readonly class ProviderMetadata
         public array $algorithms,
         public array $codeChallengeMethods,
         public ?string $endSessionEndpoint,
+        // RFC 9207: the provider names itself in every authorization response.
+        public bool $namesItself,
     ) {}
 
     /**
@@ -124,6 +126,7 @@ final readonly class ProviderMetadata
             algorithms: $algorithms,
             codeChallengeMethods: $methods === [] ? ['S256'] : $methods,
             endSessionEndpoint: is_string($endSession) && $endSession !== '' ? $endSession : null,
+            namesItself: ($document['authorization_response_iss_parameter_supported'] ?? null) === true,
         );
     }
 

@@ -10,6 +10,7 @@ namespace App\Api;
 use App\Access\SimulationAnswer;
 use App\Analytics\AnalyticsReports;
 use App\Auth\MfaEnforcement;
+use App\Auth\Providers\Oidc\AuthorisationRequest;
 use App\Branding\BrandingToken;
 use App\Branding\DeliveredTheme;
 use App\Domains\DnsInstructions;
@@ -1012,6 +1013,8 @@ final class Presenter
             'shareable' => (bool) $row->shareable,
             'config' => is_array($config) ? (object) $config : new \stdClass,
             'has_secrets' => ($row->ciphertext ?? null) !== null,
+            // What to register at an OpenID provider (§8.12.18, RM-439).
+            'callback_url' => $row->type === 'oidc' ? AuthorisationRequest::ownCallback((string) $row->id) : null,
             'probe' => is_array($probe) ? (object) $probe : null,
             'probe_failures' => (int) ($row->probe_failures ?? 0),
             'verified_at' => self::stamp($row->verified_at ?? null),

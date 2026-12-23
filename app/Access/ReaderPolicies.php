@@ -15,6 +15,8 @@ use App\Domains\DomainRefused;
 use App\Domains\SharedOrigin;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Readers\SignInMethods;
+use App\Serving\SnapshotProject;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use App\Versions\VersionOperations;
@@ -528,6 +530,21 @@ final readonly class ReaderPolicies
             ->where('language', '!=', $version->language)
             ->when($languages !== [], static fn ($query) => $query->whereIn('language', $languages))
             ->exists();
+    }
+
+    /**
+     * The bindings the rule for a page asks for by name, in the rule's order.
+     *
+     * Not a decision: {@see SignInMethods} uses it to choose where
+     * to send a reader who has to sign in, when a project has more than one way.
+     *
+     * @return list<string> UUID text
+     */
+    public function bindingsNamedAt(SnapshotProject $project, string $versionSlug, string $language, string $path): array
+    {
+        $rule = $this->forProject($project->id, $project->authzEpoch)->firstMatch($versionSlug, $language, $path, time());
+
+        return $rule?->requirement->bindingIds() ?? [];
     }
 
     /**

@@ -19,11 +19,13 @@ use App\Auth\Providers\Saml\SamlAudit;
 use App\Auth\Providers\Saml\SamlExchange;
 use App\Auth\Providers\Saml\SamlRefused;
 use App\Auth\Providers\Saml\SamlRejection;
+use App\Auth\Providers\Saml\SamlTestLogin;
 use App\Models\Domain;
 use App\Models\Project;
 use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Readers\ReaderSso;
+use App\Support\LocalPath;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -83,6 +85,7 @@ final readonly class SamlAcsController
         private ReaderProvisioning $provisioning,
         private ReaderSso $sso,
         private OrganisationContext $context,
+        private SamlTestLogin $testLogins,
     ) {}
 
     /** Judge a SAML response, and sign the reader in when every check passes (§8.12.18). */
@@ -121,6 +124,11 @@ final readonly class SamlAcsController
             );
 
             return ReaderRejection::notFound();
+        }
+
+        // 🛑 An operator's test login shares this address, and is told apart by which table holds the relay state.
+        if ($this->context->acrossAllOrganisations(fn (): bool => $this->testLogins->owns($relayState))) {
+            return $this->completeTestLogin($relayState, $xml);
         }
 
         try {
@@ -230,6 +238,26 @@ final readonly class SamlAcsController
         SamlAudit::succeeded($binding, $identity->id);
 
         return ReaderSso::redirect($url);
+    }
+
+    /**
+     * §8.12.19: record an operator's test login, and take them back to where
+     * they started. It ends in a verification, never in a reader's session.
+     */
+    private function completeTestLogin(string $relayState, string $xml): Response
+    {
+        $back = null;
+
+        try {
+            // Held to a same-origin path here too, at the redirect.
+            $back = LocalPath::of($this->context->acrossAllOrganisations(fn (): ?string => $this->testLogins->complete($relayState, $xml)));
+            $status = 'binding-test-login-passed';
+        } catch (SamlRefused $refused) {
+            SamlAudit::refused($refused, null, null);
+            $status = 'binding-test-login-failed';
+        }
+
+        return ReaderSso::redirect(LocalPath::withQuery($back ?? route('dashboard', absolute: false), ['status' => $status]));
     }
 
     /**

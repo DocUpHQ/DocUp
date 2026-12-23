@@ -9,8 +9,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Api\Presenter;
 use App\Auth\Providers\Bindings;
-use App\Auth\Providers\CredentialTestLogin;
-use App\Auth\Providers\Oidc\OidcTestLogin;
+use App\Auth\Providers\TestLogins\TestLogins;
 use App\Http\Controllers\Api\Concerns\ResolvesApiSubjects;
 use App\Http\Controllers\Api\Concerns\ResolvesBindingRow;
 use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
@@ -50,19 +49,16 @@ final class BindingTestLoginController
 
     /**
      * @param  Bindings  $bindings  the project's authentication bindings
-     * @param  OidcTestLogin  $testLogins  the human test login for an OIDC binding (§8.12.19)
-     * @param  CredentialTestLogin  $credentialTests  the human test login for a credential binding
-     *                                                (§8.12.19)
+     * @param  TestLogins  $testLogins  the human test login, whatever the method (§8.12.19)
      */
     public function __construct(
         private readonly Bindings $bindings,
-        private readonly OidcTestLogin $testLogins,
-        private readonly CredentialTestLogin $credentialTests,
+        private readonly TestLogins $testLogins,
     ) {}
 
     /**
-     * Test the binding: an OIDC binding answers the provider URL a person opens to finish the
-     * login, and any other kind checks the credential or password given (§8.12.19).
+     * Test the binding (§8.12.19): one that signs a person in somewhere else answers the address
+     * to open, and any other checks what was given.
      */
     public function __invoke(Request $request): JsonResponse
     {
@@ -74,32 +70,29 @@ final class BindingTestLoginController
             abort(401);
         }
 
-        if ($row->type !== 'oidc') {
-            /*
-             * A credential driver's test login completes here: the person
-             * presents a credential issued on the binding, and the driver's
-             * own checks decide (§8.12.19; CredentialTestLogin).
-             */
-            $validated = $request->validate([
-                'credential' => ['nullable', 'string', 'max:512'],
-                'password' => ['nullable', 'string', 'max:1024'],
-            ]);
+        $validated = $request->validate([
+            'credential' => ['nullable', 'string', 'max:512'],
+            'password' => ['nullable', 'string', 'max:1024'],
+            // An allowlist is tested with an address it should let in: this request's own, or the one named.
+            'address' => ['nullable', 'ip'],
+            'host' => ['nullable', 'string', 'max:253'],
+        ]);
 
-            $this->credentialTests->attempt(
-                bindingId: (string) $row->id,
-                operator: $operator,
-                credential: is_string($validated['credential'] ?? null) ? $validated['credential'] : null,
-                password: is_string($validated['password'] ?? null) ? $validated['password'] : null,
-                address: $request->ip(),
-            );
+        $text = static fn (string $key): ?string => is_string($validated[$key] ?? null) ? $validated[$key] : null;
 
+        $started = $this->testLogins->run(
+            bindingId: (string) $row->id,
+            operator: $operator,
+            presented: ['credential' => $text('credential'), 'password' => $text('password'), 'address' => $text('address') ?? $request->ip()],
+            host: $text('host'),
+        );
+
+        if ($started === null) {
             return new JsonResponse([
                 'data' => Presenter::binding($this->bindingRow($request)),
                 'test_login' => ['url' => null, 'expires_at' => null, 'completed' => true],
             ], 201);
         }
-
-        $started = $this->testLogins->begin((string) $row->id, $operator);
 
         return new JsonResponse([
             'data' => Presenter::binding($this->bindingRow($request)),

@@ -79,7 +79,12 @@ The binding starts as `draft`. Then:
     docker compose exec app php artisan docup:auth:probe "Engineering sign-in"
     ```
 
-3. Complete a test login yourself, with `docup:auth:test-login`.
+3. Start a test login, and open the address it prints. Sign in there yourself:
+
+    ```bash
+    docker compose exec app php artisan docup:auth:test-login <binding-id> --as=you@example.com
+    ```
+
 4. Move it to `active`, with `docup:auth:transition`.
 
 Neither the probe nor the test login is enough alone. A provider set up against

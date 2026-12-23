@@ -70,6 +70,7 @@ final class PolicyCorpusTest extends TestCase
         'policy-018' => [MfaEnforcementTest::class, 'test_the_enrolment_page_is_reachable_while_blocked'],
         'policy-019' => [MfaEnforcementTest::class, 'test_a_project_writer_is_not_blocked'],
         'policy-020' => [MfaEnforcementTest::class, 'test_the_user_model_is_two_factor_authenticatable'],
+        'policy-021' => [PolicySimulatorTest::class, 'test_another_projects_address_answers_as_one_nobody_uses'],
     ];
 
     /**

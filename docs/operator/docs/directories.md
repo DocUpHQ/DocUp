@@ -16,8 +16,11 @@ docker compose exec app php artisan docup:auth:create installation header_trust 
 ```
 
 Then move it on as any binding: `docup:auth:transition <binding-id> verifying`,
-`docup:auth:probe <binding-id>`, a test login, and `docup:auth:transition
-<binding-id> active`. The API cannot create one, because no API token may hold
+`docup:auth:probe <binding-id>`, a [test
+login](providers.md#complete-a-test-login), and `docup:auth:transition
+<binding-id> active`. For `mtls` and `header_trust` the test login is an address
+on one of your documentation hosts, because only a real request there shows what
+your proxy passes on. The API cannot create one, because no API token may hold
 an installation-wide permission. An installation-wide method applies to every
 project, beside each project's own.
 

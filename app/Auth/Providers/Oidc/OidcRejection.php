@@ -140,6 +140,13 @@ enum OidcRejection: string
      */
     case ImplicitFlowRefused = 'oidc.implicit_flow_refused';
 
+    /**
+     * 🛑 The answer to a sign-in came from another provider than the one it was
+     * begun with, or could not be told apart from one that did (§8.12.18,
+     * RM-439). Refused before the code is sent anywhere.
+     */
+    case AnsweredElsewhere = 'oidc.answered_elsewhere';
+
     /** The signature does not verify under the pinned key. */
     case SignatureInvalid = 'oidc.signature_invalid';
 

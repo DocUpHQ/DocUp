@@ -265,8 +265,8 @@ sign_in() {
     fi
 
     case "$callback" in
-        "https://docup.localhost/_/auth/oidc/callback?"*) : ;;
-        *) fail "${realm}: Keycloak redirected to ${callback}, not DocUp's one fixed callback"; return 1 ;;
+        "https://docup.localhost/_/auth/oidc/callback/"*"?"*) : ;;
+        *) fail "${realm}: Keycloak redirected to ${callback}, not the binding's own callback"; return 1 ;;
     esac
 
     # 🛑 ADR 0008's measurement, re-made: one registered `redirect_uri` served a

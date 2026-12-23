@@ -8,7 +8,6 @@ declare(strict_types=1);
 namespace App\Readers;
 
 use App\Auth\OrganisationContext;
-use App\Auth\Providers\Bindings;
 use App\Models\Domain;
 use App\Models\Project;
 use App\Models\ReaderIdentity;
@@ -40,7 +39,7 @@ final readonly class ReaderSso
      */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
-        private Bindings $bindings,
+        private SignInMethods $methods,
         private OrganisationContext $context,
         private ReaderHandoff $handoff,
         private AgentSignIn $agents,
@@ -117,20 +116,16 @@ final readonly class ReaderSso
          * login against it. Which provider guards this project is a fact about
          * the project, so it is read from the project.
          */
-        foreach ($this->bindings->contextsFor($project->id, $project->organisationId, $project->authzEpoch) as $candidate) {
-            if ($candidate->type === $bindingType && $candidate->isUsable()) {
-                return new SsoStart(
-                    domainId: $domainId,
-                    organisationId: $domain->organisation_id,
-                    projectId: $project->id,
-                    binding: $candidate,
-                    challenge: $challenge,
-                    returnPath: $returnPath,
-                );
-            }
-        }
+        $binding = $this->methods->forPath($snapshot, $returnPath, $bindingType);
 
-        return null;
+        return $binding === null ? null : new SsoStart(
+            domainId: $domainId,
+            organisationId: $domain->organisation_id,
+            projectId: $project->id,
+            binding: $binding,
+            challenge: $challenge,
+            returnPath: $returnPath,
+        );
     }
 
     /**

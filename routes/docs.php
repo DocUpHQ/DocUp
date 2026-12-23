@@ -9,6 +9,7 @@ use App\Addons\AddonsContract;
 use App\Analytics\AnalyticsContract;
 use App\Artifacts\ChromeInjector;
 use App\Artifacts\OpenApi\ReferencePages;
+use App\Auth\Providers\TestLogins\EdgeTestLogin;
 use App\Http\Controllers\Installation\DisallowCrawlingController;
 use App\Http\Controllers\Installation\IndexController;
 use App\Http\Controllers\Installation\IndexRobotsController;
@@ -16,6 +17,7 @@ use App\Http\Controllers\Installation\IndexSitemapController;
 use App\Http\Controllers\Installation\SecurityTxtController;
 use App\Http\Controllers\Readers\AuthCallbackController;
 use App\Http\Controllers\Readers\AuthStartController;
+use App\Http\Controllers\Readers\EdgeTestLoginController;
 use App\Http\Controllers\Readers\LogoutController;
 use App\Http\Controllers\Serving\AddonsController;
 use App\Http\Controllers\Serving\AnalyticsBeaconController;
@@ -152,6 +154,7 @@ $readerRoutes = static function (string $suffix, bool $labelled): void {
 
     $constrain(Route::get('/_/auth/start', AuthStartController::class)->name('docs.auth.start'.$suffix));
     $constrain(Route::get('/_/auth/callback', AuthCallbackController::class)->name('docs.auth.callback'.$suffix));
+    $constrain(Route::get(EdgeTestLogin::PATH, EdgeTestLoginController::class)->name('docs.auth.test-login'.$suffix));
 
     /*
      * 🛑 POST. A `GET` logout is triggerable by any `<img>` on any site, and

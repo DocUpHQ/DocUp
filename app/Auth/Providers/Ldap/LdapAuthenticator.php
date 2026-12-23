@@ -112,6 +112,54 @@ final readonly class LdapAuthenticator
      */
     public function authenticate(BindingContext $binding, string $username, string $password): ReaderIdentity
     {
+        $entry = $this->vouch($binding, $username, $password);
+        $groupsAttribute = $binding->string('groups_attribute') ?? 'memberOf';
+
+        $mode = ProvisioningMode::fromConfig($binding->string('provisioning'));
+
+        $identity = $this->provisioning->provision(
+            binding: $binding,
+            mode: $mode,
+            claims: $entry['claims'],
+            groupsClaim: $groupsAttribute,
+        );
+
+        /*
+         * 🛑 C-15: the entry this sign-in read, and that its groups are current
+         * as of now — so {@see DirectoryGroups} can ask again before the reader
+         * signs in again, and knows when it last did.
+         *
+         * Only for a binding that maps groups. One that does not has no group
+         * for the directory to take away, and the DN is personal data: kept
+         * where it buys nothing, it is only something to lose.
+         */
+        if ($mode->mapsGroups()) {
+            $this->recordConfirmation($identity, $entry['dn'], time());
+        }
+
+        return $identity;
+    }
+
+    /**
+     * Check a username and password as a reader's sign-in would, and keep
+     * nothing: §8.12.19's test login (RM-437).
+     *
+     * @throws LdapRefused as {@see self::authenticate()}
+     */
+    public function check(BindingContext $binding, string $username, string $password): void
+    {
+        $this->vouch($binding, $username, $password);
+    }
+
+    /**
+     * What the directory says about a person who has just proved who they are.
+     *
+     * @return array{dn: string, claims: array<string, string|list<string>>}
+     *
+     * @throws LdapRefused as {@see self::authenticate()}
+     */
+    private function vouch(BindingContext $binding, string $username, string $password): array
+    {
         $uri = $this->required($binding, 'uri');
         $subjectAttribute = $binding->string('subject_attribute') ?? 'uid';
         $groupsAttribute = $binding->string('groups_attribute') ?? 'memberOf';
@@ -206,29 +254,7 @@ final readonly class LdapAuthenticator
             $claims[$displayAttribute] = $display;
         }
 
-        $mode = ProvisioningMode::fromConfig($binding->string('provisioning'));
-
-        $identity = $this->provisioning->provision(
-            binding: $binding,
-            mode: $mode,
-            claims: $claims,
-            groupsClaim: $groupsAttribute,
-        );
-
-        /*
-         * 🛑 C-15: the entry this sign-in read, and that its groups are current
-         * as of now — so {@see DirectoryGroups} can ask again before the reader
-         * signs in again, and knows when it last did.
-         *
-         * Only for a binding that maps groups. One that does not has no group
-         * for the directory to take away, and the DN is personal data: kept
-         * where it buys nothing, it is only something to lose.
-         */
-        if ($mode->mapsGroups()) {
-            $this->recordConfirmation($identity, $entry['dn'], time());
-        }
-
-        return $identity;
+        return ['dn' => $entry['dn'], 'claims' => $claims];
     }
 
     /**

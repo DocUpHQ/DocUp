@@ -15,6 +15,7 @@ use App\Auth\OrganisationContext;
 use App\Mcp\AgentSimulation;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\Uuid;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -93,6 +94,10 @@ final class AgentSimulationTest extends TestCase
         $this->settings(organisation: 'opt_out', project: 'inherit');
 
         $member = User::factory()->create();
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(), 'organisation_id' => $this->fixture->organisation->id, 'subject_type' => 'user', 'subject_id' => $member->id,
+            'scope_type' => 'organisation', 'scope_id' => $this->fixture->organisation->id, 'role' => 'org_admin', 'source' => 'manual', 'created_at' => now(), 'updated_at' => now(),
+        ]);
         $this->assertSame('not_a_principal', $this->state('/en/v1/index.html', SimulatedIdentity::member($member->id)));
 
         config(['docup.mcp.anonymous' => false]);
@@ -105,21 +110,21 @@ final class AgentSimulationTest extends TestCase
     public function test_the_presented_answer_carries_the_agent_view(): void
     {
         $this->settings(organisation: 'opt_out', project: 'inherit');
-        $answer = app(PolicySimulator::class)->simulate(SimulatedIdentity::anonymous(), $this->fixture->host, '/en/v1/index.html');
+        $answer = app(PolicySimulator::class)->simulate($this->fixture->project, SimulatedIdentity::anonymous(), $this->fixture->host, '/en/v1/index.html');
 
         $presented = Presenter::policySimulation($answer, app(AgentSimulation::class)->view($answer));
 
         $this->assertSame(['state' => 'allowed', 'organisation_access' => 'opt_out', 'project_exposure' => 'inherit', 'exposed' => true, 'allowed' => true], $presented['agent']);
         $this->assertNull(Presenter::policySimulation($answer)['agent']);
 
-        $unresolved = app(PolicySimulator::class)->simulate(SimulatedIdentity::anonymous(), $this->fixture->host, '/no-such-language/x/');
+        $unresolved = app(PolicySimulator::class)->simulate($this->fixture->project, SimulatedIdentity::anonymous(), $this->fixture->host, '/no-such-language/x/');
         $this->assertNull(app(AgentSimulation::class)->view($unresolved), 'a URL that reached no version has nothing to expose');
     }
 
     private function state(string $path, ?SimulatedIdentity $identity = null): ?string
     {
         app(OrganisationContext::class)->forget();
-        $answer = app(PolicySimulator::class)->simulate($identity ?? SimulatedIdentity::anonymous(), $this->fixture->host, $path);
+        $answer = app(PolicySimulator::class)->simulate($this->fixture->project, $identity ?? SimulatedIdentity::anonymous(), $this->fixture->host, $path);
 
         return app(AgentSimulation::class)->view($answer)?->state;
     }
