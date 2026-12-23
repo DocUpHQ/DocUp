@@ -279,11 +279,21 @@ final class ReaderEndpointTest extends TestCase
         $containment = app(Containment::class);
         $containment->record(false, 200, 'a known-private asset served 200', $this->host);
 
-        $response = $this->getFrom('https://'.config('docup.origins.app').'/_/health/self-test', '127.0.0.1');
+        $url = 'https://'.config('docup.origins.app').'/_/health/self-test';
+        $response = $this->getFrom($url, '127.0.0.1');
 
         $this->assertSame('failed', $response->json('private_asset_containment'));
         $this->assertSame(503, $response->getStatusCode());
-        $this->assertStringContainsString('served 200', (string) $response->json('containment_detail'));
+
+        // 🛑 The reason is the operator's: only with the metrics token (RM-617).
+        $this->assertNull($response->json('containment_detail'));
+
+        config()->set('docup.metrics.token', str_repeat('m', 40));
+        $operator = TestResponse::fromBaseResponse($this->app->handle(Request::create($url, 'GET', server: [
+            'REMOTE_ADDR' => '127.0.0.1',
+            'HTTP_AUTHORIZATION' => 'Bearer '.str_repeat('m', 40),
+        ])));
+        $this->assertStringContainsString('served 200', (string) $operator->json('containment_detail'));
     }
 
     /**
