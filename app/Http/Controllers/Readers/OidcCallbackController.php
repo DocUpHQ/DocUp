@@ -268,7 +268,8 @@ final readonly class OidcCallbackController
      */
     private function completeTestLogin(string $state, string $code, ?string $answeredAt, ?string $issuer): Response
     {
-        $back = null;
+        // RM-705: read first, so a failure lands back where the operator was.
+        $back = LocalPath::of($this->context->acrossAllOrganisations(fn (): ?string => $this->testLogins->returnPathOf($state)));
 
         try {
             $completed = $this->context->acrossAllOrganisations(fn (): array => $this->testLogins->complete($state, $code, $answeredAt, $issuer));

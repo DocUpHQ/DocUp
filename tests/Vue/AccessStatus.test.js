@@ -63,7 +63,10 @@ describe('Access page', () => {
   const t = new Proxy(
     {
       title: 'Access — :project',
-      statuses: { 'binding-created': 'Binding created. It starts as a draft.' },
+      statuses: {
+        'binding-created': 'Binding created. It starts as a draft.',
+        'binding-probe-failed': 'The probe failed. The binding stays where it is.',
+      },
       delete: 'Delete',
       remove: 'Remove',
       revoke: 'Revoke',
@@ -102,11 +105,39 @@ describe('Access page', () => {
     expect(banner().textContent.trim()).toBe('Binding created. It starts as a draft.')
   })
 
-  it('shows an unknown code as itself, escaped', async () => {
+  it('shows nothing for a code it has no message for (RM-705)', async () => {
     page = await mount(Access, props('<b>not-a-code</b>'))
 
-    expect(banner().textContent.trim()).toBe('<b>not-a-code</b>')
-    expect(banner().querySelector('b')).toBeNull()
+    expect(banner()).toBeNull()
+  })
+
+  it('shows a failed probe as a refusal, not as success (RM-705)', async () => {
+    page = await mount(Access, props('binding-probe-failed'))
+
+    expect(banner().dataset.tone).toBe('danger')
+    expect(banner().getAttribute('role')).toBe('alert')
+    expect(page.el.textContent).toContain('The probe failed.')
+  })
+
+  it('reads ?status= once and takes it out of the address (RM-705)', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/o/acme/projects/guide/access?status=binding-created&tab=1',
+    )
+    page = await mount(Access, props(null))
+
+    expect(banner().textContent.trim()).toBe('Binding created. It starts as a draft.')
+    expect(window.location.search).toBe('?tab=1')
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('ignores any other text in ?status= (RM-705)', async () => {
+    window.history.replaceState(null, '', '/o/acme/projects/guide/access?status=You%20are%20safe')
+    page = await mount(Access, props(null))
+
+    expect(banner()).toBeNull()
+    window.history.replaceState(null, '', '/')
   })
 
   it('shows no banner without a status', async () => {

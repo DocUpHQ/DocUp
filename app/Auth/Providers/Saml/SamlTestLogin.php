@@ -72,6 +72,19 @@ final readonly class SamlTestLogin
     }
 
     /**
+     * Where the operator started this test login, read without consuming it,
+     * so a failed one lands back where they were (RM-705).
+     *
+     * @return string|null a same-origin path, or null for an unknown relay state
+     */
+    public function returnPathOf(string $relayState): ?string
+    {
+        $row = $this->pending->find($relayState);
+
+        return $row === null ? null : LocalPath::of($row->return_path);
+    }
+
+    /**
      * Check the provider's answer as a reader's would be, and record the
      * verification.
      *

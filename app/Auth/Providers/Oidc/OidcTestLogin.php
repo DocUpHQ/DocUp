@@ -131,6 +131,19 @@ final readonly class OidcTestLogin
     }
 
     /**
+     * Where the operator started this test login, read without consuming it,
+     * so a failed one lands back where they were (RM-705).
+     *
+     * @return string|null a same-origin path, or null for an unknown state
+     */
+    public function returnPathOf(string $state): ?string
+    {
+        $row = $this->pending->find($state);
+
+        return $row === null ? null : LocalPath::of($row->return_path);
+    }
+
+    /**
      * Finish a test login from the shared callback: exchange the code, verify
      * the ID token as a reader's would be verified, and record the
      * verification.

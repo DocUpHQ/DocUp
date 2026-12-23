@@ -138,14 +138,28 @@ function save() {
         <PagePanel :title="t.search">
           <div class="flex flex-col gap-4">
             <CheckField v-model="form.addons_search_takeover">{{ t.search_takeover }}</CheckField>
-            <LabelledField id="search-selector" v-slot="{ id }" :label="t.search_selector">
+            <LabelledField
+              id="search-selector"
+              v-slot="{ id }"
+              :label="t.search_selector"
+              :error="errors.addons_search_selector"
+            >
               <Input
                 :id="id"
                 v-model="form.addons_search_selector"
                 type="text"
                 class="font-mono"
                 spellcheck="false"
-                aria-describedby="search-selector-help"
+                maxlength="200"
+                :aria-invalid="errors.addons_search_selector ? 'true' : undefined"
+                :aria-describedby="
+                  [
+                    'search-selector-help',
+                    errors.addons_search_selector ? 'search-selector-error' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' ')
+                "
               />
               <p id="search-selector-help" class="text-muted-foreground text-sm [&_code]:font-mono">
                 <CodedText :text="t.search_selector_help" />

@@ -54,14 +54,43 @@ const props = defineProps({
 
 const base = computed(() => `/o/${props.organisation.slug}/projects/${props.project.slug}/access`)
 const errors = computed(() => usePage().props.errors ?? {})
-const statusFromQuery = new URLSearchParams(window.location.search).get('status')
+const statusFromQuery = readStatusOnce()
 
-// §9.5.2: a status arrives as a code; the reader sees its message. A code
-// with no message, such as one typed into the query string, shows as itself.
-const statusText = computed(() => {
+/*
+ * The status a redirect put in the address, read once and then taken out of
+ * it, so a reload or a shared link does not announce it again (RM-705).
+ */
+function readStatusOnce() {
+  const url = new URL(window.location.href)
+  const code = url.searchParams.get('status')
+
+  if (code !== null) {
+    url.searchParams.delete('status')
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
+  }
+
+  return code
+}
+
+/*
+ * §9.5.2: a status arrives as a code; the reader sees its message. 🛑 Only a
+ * code this page has a message for is shown (RM-705): any text typed into
+ * `?status=` was shown, styled as success, on a page about who may read.
+ * A failed probe or test login is a refusal, so it is danger and an alert.
+ */
+const notice = computed(() => {
   const code = props.status || statusFromQuery
   const messages = typeof props.t.statuses === 'object' ? props.t.statuses : {}
-  return code ? (messages[code] ?? code) : null
+
+  if (!code || typeof messages[code] !== 'string') return null
+
+  const failed = code.endsWith('-failed')
+
+  return {
+    text: messages[code],
+    tone: failed ? 'danger' : 'success',
+    role: failed ? 'alert' : 'status',
+  }
 })
 
 const bindingForm = useForm({
@@ -235,8 +264,8 @@ const nextStates = {
   <PageBody>
     <PageHeader :title="t.heading" :intro="t.intro" />
 
-    <PageNotice v-if="statusText" tone="success" data-testid="access-status">{{
-      statusText
+    <PageNotice v-if="notice" :tone="notice.tone" :role="notice.role" data-testid="access-status">{{
+      notice.text
     }}</PageNotice>
 
     <!-- Bindings -->

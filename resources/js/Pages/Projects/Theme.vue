@@ -337,11 +337,12 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
         <LabelledField
           v-if="publishing.override_contrast"
           id="theme-reason"
-          v-slot="{ id }"
+          v-slot="{ id, field }"
           :label="t.reason"
+          :error="errors.reason"
           class="max-w-xl"
         >
-          <Input :id="id" v-model="publishing.reason" type="text" />
+          <Input :id="id" v-model="publishing.reason" v-bind="field" type="text" required />
         </LabelledField>
         <p
           v-if="errors.publish"
@@ -365,21 +366,30 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
       <form class="flex flex-wrap items-end gap-4" @submit.prevent="sendUpload">
         <LabelledField
           id="asset-kind"
-          v-slot="{ id }"
+          v-slot="{ id, field }"
           :label="t.kind"
+          :error="errors.kind"
           class="min-w-0 flex-[1_1_9rem]"
         >
-          <NativeSelect :id="id" v-model="upload.kind">
+          <NativeSelect :id="id" v-model="upload.kind" v-bind="field">
             <option v-for="kind in asset_kinds" :key="kind" :value="kind">{{ kind }}</option>
           </NativeSelect>
         </LabelledField>
         <LabelledField
           id="asset-label"
-          v-slot="{ id }"
+          v-slot="{ id, field }"
           :label="t.label"
+          :error="errors.label"
           class="min-w-0 flex-[2_1_12rem]"
         >
-          <Input :id="id" v-model="upload.label" type="text" />
+          <Input
+            :id="id"
+            v-model="upload.label"
+            v-bind="field"
+            type="text"
+            required
+            maxlength="120"
+          />
         </LabelledField>
         <LabelledField
           id="asset-file"

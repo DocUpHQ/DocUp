@@ -44,6 +44,9 @@ const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
     <slot />
   </div>
 
+  <!-- 🛑 DocUp's change to the kit (RM-695): the drawer keeps the sheet's own
+       close button, which the kit hid, so a phone has a way out that does not
+       need Escape or a tap on the shade. -->
   <Sheet v-else-if="isMobile" :open="openMobile" v-bind="$attrs" @update:open="setOpenMobile">
     <SheetContent
       data-sidebar="sidebar"
@@ -51,7 +54,7 @@ const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
       data-mobile="true"
       :side="side"
       :close-label="closeLabel"
-      class="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 [&>button]:hidden"
+      class="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0"
       :style="{ '--sidebar-width': SIDEBAR_WIDTH_MOBILE }"
     >
       <SheetHeader class="sr-only">

@@ -315,6 +315,26 @@ final class BindingTestLoginTest extends TestCase
         $this->assertSame($this->operator->id, DB::table('auth_provider_bindings')->where('id', $this->bindingId)->value('verified_by'));
     }
 
+    /**
+     * RM-705: a failed test login lands back on the project's Access page,
+     * as a passed one does. The return path came out of the exchange that
+     * failed, so a failure always went to the dashboard instead.
+     */
+    public function test_a_failed_test_login_returns_to_the_access_page(): void
+    {
+        $access = '/o/'.$this->organisation->slug.'/projects/'.$this->project->slug.'/access';
+
+        $started = $this->actingAs($this->operator)
+            ->withSession(SessionStamps::fresh())
+            ->post($access.'/bindings/'.Uuid::toText($this->bindingId).'/test-login');
+        $sent = self::queryOf((string) $started->headers->get('Location'));
+        $this->stubTokenEndpoint($this->provider->idToken(self::ISSUER, 'client-acme', 'a-nonce-nobody-asked-for'));
+
+        $back = $this->visit('/_/auth/oidc/callback/'.Uuid::toText($this->bindingId), ['code' => 'the-code', 'state' => $sent['state'] ?? '']);
+
+        $this->assertSame($access.'?status=binding-test-login-failed', $back->headers->get('Location'));
+    }
+
     /** 🛑 A test login faces the same check a reader does: a code from elsewhere is sent to nobody (RM-439). */
     public function test_an_answer_at_another_address_is_not_a_test_login(): void
     {

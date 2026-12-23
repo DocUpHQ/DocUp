@@ -106,6 +106,49 @@ describe('AppShell', () => {
     expect(menu.querySelector('[data-shell-sign-out]')).not.toBeNull()
   })
 
+  // RM-695: on a phone the menu is a drawer; it can be closed with a button,
+  // and following a link in it closes it.
+  it('closes the phone drawer when a link is followed, and offers a close button', async () => {
+    const wide = window.matchMedia
+    window.matchMedia = (query) => ({
+      matches: query.includes('max-width'),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+    })
+
+    try {
+      view = await render({
+        component: 'Projects/Index',
+        url: '/o/acme/projects',
+        props: { shell: shell() },
+      })
+
+      view.el.querySelector('[data-shell-collapse]').click()
+      await settle()
+
+      const drawer = () => document.body.querySelector('[data-mobile="true"]')
+      expect(drawer(), 'the menu did not open as a drawer').not.toBeNull()
+
+      const close = [...drawer().querySelectorAll('button')].find((button) =>
+        button.textContent.includes(shell().t.close_menu ?? '[close_menu]'),
+      )
+      expect(close, 'the drawer has no close button').toBeDefined()
+      // jsdom applies no CSS, so the kit's hiding class is asserted absent.
+      expect(drawer().className).not.toContain('[&>button]:hidden')
+
+      drawer().querySelector('a[href="/o/acme/projects"]').click()
+      await settle()
+      await settle()
+
+      expect(drawer(), 'the drawer stayed open over the page the link opened').toBeNull()
+    } finally {
+      window.matchMedia = wide
+    }
+  })
+
   it('marks the current page, and only it', async () => {
     view = await render({
       component: 'Projects/Show',
