@@ -35,7 +35,7 @@ use Illuminate\Support\Facades\DB;
 final class AuthListCommand extends Command
 {
     protected $signature = 'docup:auth:list
-        {--project= : Only bindings in scope for this project slug}
+        {--project= : Only bindings in scope for this project: organisation/project, or a slug only one organisation uses}
         {--json : Machine-readable output}
         {--check : Exit non-zero if any binding is degraded or any policy has no rules}';
 
@@ -89,10 +89,31 @@ final class AuthListCommand extends Command
              * binding actually guarding it — which is the one the operator is
              * looking for.
              */
-            $project = DB::table('projects')->where('slug', $slug)->first(['id', 'organisation_id']);
+            /*
+             * 🛑 `organisation/project`, or a slug only one organisation uses
+             * (RM-636): slugs are unique per organisation only, and the first
+             * match showed another organisation's bindings as this project's.
+             */
+            $candidates = DB::table('projects')
+                ->join('organisations', 'organisations.id', '=', 'projects.organisation_id')
+                ->when(
+                    str_contains($slug, '/'),
+                    fn ($q) => $q->where('organisations.slug', explode('/', $slug, 2)[0])->where('projects.slug', explode('/', $slug, 2)[1]),
+                    fn ($q) => $q->where('projects.slug', $slug),
+                )
+                ->limit(2)
+                ->get(['projects.id', 'projects.organisation_id']);
+
+            if ($candidates->count() > 1) {
+                $this->warn('"'.$slug.'" names a project in more than one organisation; use organisation/project');
+
+                return [];
+            }
+
+            $project = $candidates->first();
 
             if ($project === null) {
-                $this->warn('no project with slug "'.$slug.'"');
+                $this->warn('no project "'.$slug.'"');
 
                 return [];
             }

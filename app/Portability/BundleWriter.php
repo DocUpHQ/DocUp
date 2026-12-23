@@ -63,7 +63,62 @@ final class BundleWriter
             );
         }
 
+        if ($entries !== []) {
+            self::clearPrevious($root);
+        }
+
         return $root;
+    }
+
+    /**
+     * Remove what the previous export wrote, by its own manifest (RM-637, §8.21.4).
+     *
+     * 🛑 A re-export wrote over the old tree and kept everything it did not
+     * write again: a version made private since, or a deleted project, stayed
+     * in a published mirror, and the new digests listed it. Only the files
+     * the previous MANIFEST.sha256 names are removed, so nothing outside the
+     * last export's own list is touched, and a path that would leave the
+     * directory is ignored.
+     */
+    private static function clearPrevious(string $root): void
+    {
+        $manifest = @file($root.'/'.BundleFormat::DIGESTS, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+
+        foreach ($manifest === false ? [] : $manifest as $line) {
+            $relative = substr($line, 66);
+
+            if ($relative === '' || str_starts_with($relative, '/') || in_array('..', explode('/', $relative), true)) {
+                continue;
+            }
+
+            $path = $root.'/'.$relative;
+
+            if (is_file($path) && ! is_link($path)) {
+                unlink($path);
+                self::removeEmptyParents(dirname($path), $root);
+            }
+        }
+
+        foreach ([BundleFormat::DIGESTS, BundleFormat::DESCRIPTOR] as $own) {
+            if (is_file($root.'/'.$own)) {
+                unlink($root.'/'.$own);
+            }
+        }
+    }
+
+    /** Remove directories left empty below the bundle's root, never the root. */
+    private static function removeEmptyParents(string $directory, string $root): void
+    {
+        while ($directory !== $root && str_starts_with($directory, $root.'/') && is_dir($directory)) {
+            $left = scandir($directory);
+
+            if ($left === false || array_diff($left, ['.', '..']) !== []) {
+                return;
+            }
+
+            rmdir($directory);
+            $directory = dirname($directory);
+        }
     }
 
     /** @param  list<array<string, mixed>>  $rows */

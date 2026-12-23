@@ -594,6 +594,30 @@ final class ExportBundleTest extends TestCase
      * 🛑 The worst thing this phase could ship: a static tree that flattened
      * a restricted version into a folder anybody with the archive can read.
      */
+    /**
+     * 🛑 RM-637 (§8.21.4): exporting again into the same directory removes
+     * what has since been withdrawn. A version made private stayed in a
+     * published mirror, and the new digests listed it. A file somebody else
+     * put there stays.
+     */
+    public function test_a_re_export_removes_a_version_withdrawn_since(): void
+    {
+        $this->publishedVersion('stable', ['html/index.html']);
+        $later = $this->publishedVersion('internal', ['html/index.html']);
+
+        app(StaticExporter::class)->export([$this->project], $this->scratch);
+        $this->assertFileExists($this->scratch.'/handbook/en/internal/index.html');
+        file_put_contents($this->scratch.'/handbook/NOTES.txt', 'an operator\'s own file');
+
+        DB::table('project_versions')->where('id', $later->id)->update(['visibility' => 'restricted']);
+        app(StaticExporter::class)->export([$this->project], $this->scratch);
+
+        $this->assertFileDoesNotExist($this->scratch.'/handbook/en/internal/index.html', '🛑 a withdrawn version stayed in the mirror');
+        $this->assertStringNotContainsString('en/internal/', (string) file_get_contents($this->scratch.'/MANIFEST.sha256'));
+        $this->assertFileExists($this->scratch.'/handbook/en/stable/index.html');
+        $this->assertFileExists($this->scratch.'/handbook/NOTES.txt');
+    }
+
     public function test_a_non_public_version_is_skipped_and_named(): void
     {
         $public = $this->publishedVersion('stable', ['html/index.html']);

@@ -113,6 +113,28 @@ final class ReaderSessionRevocationTest extends TestCase
     }
 
     /**
+     * 🛑 RM-639 (§8.12.15): a slug two organisations use names no project.
+     * The bare slug picked whichever the database returned first, and signed
+     * out the wrong organisation's readers while the leaked sessions stayed.
+     */
+    public function test_a_slug_two_organisations_use_is_refused_and_organisation_slash_project_is_not(): void
+    {
+        $this->context->spanAllOrganisations();
+        $elsewhere = Organisation::query()->create(['name' => 'Elsewhere', 'slug' => 'elsewhere-'.bin2hex(random_bytes(4))]);
+        $this->context->for($elsewhere->id);
+        Project::query()->create(['slug' => $this->project->slug, 'name' => 'Namesake', 'visibility' => 'members']);
+        $this->context->for($this->organisation->id);
+
+        $this->revoke(['--project' => $this->project->slug])->assertFailed();
+        $this->assertSame(3, $this->live($this->project), '🛑 an ambiguous slug ended sessions');
+
+        $this->revoke(['--project' => $this->organisation->slug.'/'.$this->project->slug])
+            ->expectsOutput('project='.$this->organisation->slug.'/'.$this->project->slug)
+            ->expectsOutput('sessions_revoked=3')
+            ->assertSuccessful();
+    }
+
+    /**
      * 🛑 By the reader as the binding knows them: every session they hold,
      * anywhere, and nobody else's. The subject is digested as sign-in does,
      * because the identity table never holds it.

@@ -388,6 +388,10 @@ the shell's history and shown in the process list. The password must meet the
 same rules as one typed at the prompt. Without `--admin-email`, the installer
 creates no administrator.
 
+If you name an administrator and the installer cannot create the account, for
+example because the password does not meet the rules or the file is empty, the
+command exits with status 1, so a provisioning script stops there.
+
 ## Understand the DNS and clock checks
 
 Two of `docup:doctor`'s checks need explaining, because what they can prove is
