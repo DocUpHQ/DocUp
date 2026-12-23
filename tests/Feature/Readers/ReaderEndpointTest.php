@@ -311,10 +311,18 @@ final class ReaderEndpointTest extends TestCase
         $this->assertNull($containment->plan(), 'there is nothing private to probe');
         $this->assertSame('not_applicable', $containment->state());
 
+        /*
+         * Building off, so the sandbox half of the self-test is
+         * not_applicable too and the status can only be containment's: in CI
+         * the sandbox's own check has never run, which is a 503 of its own.
+         */
+        config(['builds.enabled' => false]);
+
         $response = $this->getFrom('https://'.config('docup.origins.app').'/_/health/self-test', '127.0.0.1');
 
+        $this->assertSame('not_applicable', $response->json('sandbox_isolation'), 'the premise');
         $this->assertSame('not_applicable', $response->json('private_asset_containment'));
-        $this->assertNotSame(503, $response->getStatusCode(), 'an installation with nothing private is healthy');
+        $this->assertSame(200, $response->getStatusCode(), 'an installation with nothing private is healthy');
     }
 
     /**
