@@ -18,9 +18,11 @@ use App\Models\ApiToken;
 use App\Models\Organisation;
 use App\Models\User;
 use App\Support\Uuid;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 /**
@@ -182,6 +184,61 @@ final class ApiTokensTest extends TestCase
             $second->expires_at->format('Y-m-d H:i:s'),
             $this->payloadOf($this->auditFor($next->id, 'token.rotated'))['overlap_until'] ?? null,
         );
+    }
+
+    /**
+     * 🛑 Two rotations at once leave one successor. The checks are made again
+     * under a lock inside the transaction: here a successor appears after the
+     * first check, as a second request's would, and this rotation is refused
+     * (RM-787, B04-11).
+     */
+    public function test_a_rotation_racing_another_is_refused(): void
+    {
+        $token = $this->mintModel();
+        $rival = $this->mintModel();
+        $raced = false;
+        $before = ApiToken::query()->withoutGlobalScopes()->count();
+
+        Event::listen(TransactionBeginning::class, function () use ($token, $rival, &$raced): void {
+            if (! $raced) {
+                $raced = true;
+                DB::table('api_tokens')->where('id', $rival->id)->update(['rotated_from_id' => $token->id]);
+            }
+        });
+
+        $this->assertRefused(TokenRejection::AlreadyRotated, function () use ($token): void {
+            $this->context->for($this->organisation->id);
+            app(ApiTokens::class)->rotate($token, $this->admin);
+        });
+        $this->assertTrue($raced, 'the race was staged');
+        // The refusal rolled the transaction back, the staged rival with it; what matters is that nothing was minted.
+        $this->assertSame($before, ApiToken::query()->withoutGlobalScopes()->count(), 'a second successor was minted');
+    }
+
+    /**
+     * 🛑 A successor is not rotated while its predecessor still works, which
+     * would leave three live secrets in one family (RM-787, B58-4).
+     */
+    public function test_a_successor_waits_for_its_predecessor_to_stop(): void
+    {
+        $first = $this->mintModel();
+
+        $this->context->for($this->organisation->id);
+        [$second] = app(ApiTokens::class)->rotate($first, $this->admin);
+        $this->context->forget();
+
+        $this->assertRefused(TokenRejection::PredecessorLive, function () use ($second): void {
+            $this->context->for($this->organisation->id);
+            app(ApiTokens::class)->rotate($second, $this->admin);
+        });
+
+        DB::table('api_tokens')->where('id', $first->id)->update(['revoked_at' => now()]);
+
+        $this->context->for($this->organisation->id);
+        [$third] = app(ApiTokens::class)->rotate($second->fresh() ?? $second, $this->admin);
+        $this->context->forget();
+
+        $this->assertSame($second->id, $third->rotated_from_id);
     }
 
     /**

@@ -9,6 +9,7 @@ namespace App\Actions\Fortify;
 
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Auth\PasswordGuesses;
 use App\Models\User;
 use App\Readers\ReaderSessions;
 use Illuminate\Support\Facades\DB;
@@ -30,12 +31,13 @@ final class UpdateUserPassword implements UpdatesUserPasswords
      */
     public function update(User $user, array $input): void
     {
-        Validator::make($input, [
+        // 🛑 Within PasswordGuesses' limit: a wrong current password counts (RM-787, B04-14).
+        PasswordGuesses::within($user, fn (): array => Validator::make($input, [
             'current_password' => ['required', 'string', 'current_password:web'],
             'password' => $this->passwordRules($user),
         ], [
             'current_password.current_password' => __('The provided password does not match your current password.'),
-        ])->validateWithBag('updatePassword');
+        ])->validateWithBag('updatePassword'));
 
         // §8.22.4: the new password and its audit event commit together, or neither does.
         DB::transaction(static function () use ($user, $input): void {

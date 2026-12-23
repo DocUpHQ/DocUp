@@ -14,8 +14,10 @@ use App\Notifications\ConfirmNewEmailAddress;
 use App\Notifications\EmailAddressChanged;
 use App\Notifications\Notifications;
 use App\Support\SecretToken;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * A dashboard account's e-mail address changes only once the new address has
@@ -45,11 +47,32 @@ final readonly class EmailChanges
     /** How long the confirmation link lives. */
     public const MINUTES = 60;
 
+    /** Address changes an account may ask for in fifteen minutes. */
+    public const REQUESTS_PER_QUARTER_HOUR = 3;
+
     /**
      * Ask the new address to confirm, and return nothing the caller could leak.
+     *
+     * @throws ThrottleRequestsException past REQUESTS_PER_QUARTER_HOUR
      */
     public function request(User $user, string $newAddress): void
     {
+        /*
+         * 🛑 A few a quarter-hour per account. Past the password check, the
+         * form sent a confirmation message to any address, as many times as it
+         * was asked (RM-787, B04-14).
+         */
+        $limit = 'email-change:'.bin2hex($user->id);
+
+        if (RateLimiter::tooManyAttempts($limit, self::REQUESTS_PER_QUARTER_HOUR)) {
+            throw new ThrottleRequestsException(
+                'Too many address changes asked for. Try again later.',
+                headers: ['Retry-After' => (string) RateLimiter::availableIn($limit)],
+            );
+        }
+
+        RateLimiter::hit($limit, 15 * 60);
+
         $code = SecretToken::generate('docup_eml');
 
         Cache::put(self::key($code), [

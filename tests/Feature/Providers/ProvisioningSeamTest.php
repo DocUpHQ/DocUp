@@ -10,10 +10,12 @@ namespace Tests\Feature\Providers;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingContext;
 use App\Auth\Providers\BindingState;
+use App\Auth\Providers\Federation\GroupMappings;
 use App\Auth\Providers\Federation\ProvisioningAction;
 use App\Auth\Providers\Federation\ProvisioningDriver;
 use App\Auth\Providers\Federation\ProvisioningIntent;
 use App\Auth\Providers\Federation\ProvisioningLatency;
+use App\Auth\Providers\Federation\ProvisioningMode;
 use App\Auth\Providers\Federation\ProvisioningRefused;
 use App\Auth\Providers\Federation\ReaderProvisioning;
 use App\Auth\Providers\Federation\ReaderSubject;
@@ -228,6 +230,90 @@ final class ProvisioningSeamTest extends TestCase
     }
 
     /**
+     * 🛑 A routine update for a deactivated reader leaves them deactivated.
+     * Only Reactivate brings them back; an attribute change for a leaver
+     * signed them in again (RM-787, B05-12).
+     */
+    public function test_an_update_for_a_deactivated_reader_leaves_them_deactivated(): void
+    {
+        $provisioning = app(ReaderProvisioning::class);
+        $binding = $this->binding();
+
+        $provisioning->apply($binding, new ProvisioningIntent(ProvisioningAction::Create, 'leaver'));
+        $provisioning->apply($binding, new ProvisioningIntent(ProvisioningAction::Deactivate, 'leaver'));
+        $provisioning->apply($binding, new ProvisioningIntent(ProvisioningAction::Update, 'leaver', displayLabel: 'Leaver Renamed'));
+
+        $identity = $this->identityFor('leaver');
+
+        $this->assertNotNull($identity);
+        $this->assertNotNull($identity->deprovisioned_at, 'an update reactivated a leaver');
+        $this->assertSame('Leaver Renamed', $identity->display_label);
+    }
+
+    /**
+     * 🛑 The groups a directory pushes are reconciled, added and removed, as a
+     * sign-in reconciles them, and a dry run reports the change. They were
+     * not read at all (RM-787, B05-12).
+     */
+    public function test_pushed_groups_are_added_and_removed(): void
+    {
+        $provisioning = app(ReaderProvisioning::class);
+        $binding = $this->binding(config: ['provisioning' => 'create_reader_and_map_groups']);
+        app(GroupMappings::class)->add($this->bindingId, 'organisation', $this->organisation->id, 'eng', 'group', 'engineers');
+
+        $provisioning->apply($binding, new ProvisioningIntent(ProvisioningAction::Create, 'grouped', groups: ['eng']));
+        $grouped = $this->identityFor('grouped');
+        $this->assertNotNull($grouped);
+        $this->assertSame('["engineers"]', $grouped->reader_groups);
+
+        $this->assertTrue(
+            $provisioning->apply($binding, new ProvisioningIntent(ProvisioningAction::Update, 'grouped', groups: []), dryRun: true),
+            'a dry run reports a group removal',
+        );
+        $this->assertSame('["engineers"]', $grouped->refresh()->reader_groups, 'a dry run changes nothing');
+
+        $provisioning->apply($binding, new ProvisioningIntent(ProvisioningAction::Update, 'grouped', groups: []));
+        $this->assertSame('[]', $grouped->refresh()->reader_groups);
+    }
+
+    /**
+     * 🛑 Two first sign-ins at once make one identity, and the one that loses
+     * the race signs in as it: the second insert broke the unique index as an
+     * uncaught 500 (RM-787, B05-13). The rival row is written as the losing
+     * request is about to save.
+     */
+    public function test_a_lost_race_to_create_an_identity_returns_the_winner(): void
+    {
+        $binding = $this->binding(config: ['provisioning' => 'create_reader']);
+        $hash = ReaderSubject::hash($this->bindingId, 'racer');
+        $winner = Uuid::v7();
+        $raced = false;
+
+        ReaderIdentity::creating(function () use ($hash, $winner, &$raced): void {
+            if ($raced) {
+                return;
+            }
+
+            $raced = true;
+            DB::table('reader_identities')->insert([
+                'id' => $winner,
+                'organisation_id' => $this->organisation->id,
+                'binding_id' => $this->bindingId,
+                'subject_hash' => $hash,
+                'display_label' => 'reader-winner',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        });
+
+        $identity = app(ReaderProvisioning::class)->provision($binding, ProvisioningMode::CreateReader, ['sub' => 'racer'], 'groups');
+
+        $this->assertTrue($raced, 'the race was staged');
+        $this->assertSame($winner, $identity->id);
+        $this->assertSame(1, DB::table('reader_identities')->where('binding_id', $this->bindingId)->where('subject_hash', $hash)->count());
+    }
+
+    /**
      * 🛑 A deletion for somebody who never signed in here is **not** an error.
      *
      * A directory pushing an offboarding for a reader DocUp has never seen is a
@@ -398,12 +484,14 @@ final class ProvisioningSeamTest extends TestCase
 
     // ------------------------------------------------------------- fixtures
 
-    private function binding(bool $projectScoped = false): BindingContext
+    /** @param  array<string, mixed>  $config */
+    private function binding(bool $projectScoped = false, array $config = []): BindingContext
     {
         return new BindingContext(
             id: $this->bindingId,
             type: 'scim',
             name: 'Corporate directory',
+            config: $config,
             state: BindingState::Active,
             projectId: $projectScoped ? str_repeat("\x44", 16) : null,
             organisationId: $this->organisation->id,

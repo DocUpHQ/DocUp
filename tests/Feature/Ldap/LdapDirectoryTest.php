@@ -210,6 +210,9 @@ final class LdapDirectoryTest extends TestCase
         $again = $this->authenticate(self::DANA, self::DANA_PASSWORD);
 
         $this->assertSame($identity->id, $again->id, 'a second sign-in made a second identity');
+
+        // RM-787 (B05-16): `display_attribute` (`cn` here) is the label the dashboard shows.
+        $this->assertSame('Dana Okonkwo', $again->display_label);
     }
 
     /** `memberOf` arrives as a list, which §8.13.7 reconciles into the column. */

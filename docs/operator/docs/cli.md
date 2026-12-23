@@ -104,6 +104,7 @@ list of commands, so it cannot miss one.
 | `docup:notifications:bounces` | List the addresses that bounced, or send to one of them again | yes |
 | `docup:notifications:digest` | Send the notification digests that are due | yes |
 | `docup:organisations:create` | Create an organisation and its first administrator | yes |
+| `docup:organisations:delete` | Delete an organisation: hostnames quarantined, certificates revoked, search purged | no — writes |
 | `docup:organisations:inheritance-approval` | Require a second approver for role-inheritance changes | no — writes |
 | `docup:partitions:maintain` | Keep the partition horizon ahead of now, retire the audit log past retention, and alert when either cannot | yes |
 | `docup:perf:measure` | Measure the resolution, authorisation, search, manifest, permission and agent budgets at seeded scale | yes |

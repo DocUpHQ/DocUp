@@ -12,6 +12,7 @@ use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Credentials\EnvelopeCipher;
 use App\Domains\Domains;
+use App\Domains\SharedOrigin;
 use App\Models\Certificate;
 use App\Models\Domain;
 use App\Models\DomainTombstone;
@@ -170,6 +171,11 @@ final class ProjectDeletionTest extends TestCase
         $this->assertNull(DomainTombstone::query()->where('host', $host)->first());
         $this->assertSame(0, DB::table('domain_mounts')->where('project_id', $this->project->id)->count());
         $this->assertSame(1, DB::table('domain_mounts')->where('project_id', $neighbour->id)->count());
+
+        // RM-787 (B04-17): one project left, so the hostname is no longer a shared origin.
+        $kept = Domain::query()->whereKey($domain->id)->firstOrFail();
+        $this->assertTrue(SharedOrigin::isConsistent($kept));
+        $this->assertFalse((bool) DB::table('domains')->where('id', $domain->id)->value('shared_origin'));
     }
 
     public function test_the_command_deletes_for_a_person_who_may_and_refuses_one_who_may_not(): void
@@ -190,6 +196,33 @@ final class ProjectDeletionTest extends TestCase
 
         $this->assertNull(Project::query()->whereKey($this->project->id)->first());
         $this->assertNotNull(Project::query()->withTrashed()->whereKey($this->project->id)->first(), 'restorable for the recovery window');
+    }
+
+    /**
+     * 🛑 An organisation can be deleted, by a holder of `organisation.delete`,
+     * with §8.2.8's consequences: its hostnames quarantined, the deletion
+     * audited, and the organisation restorable. Nothing called the method,
+     * so an operator removing a tenant was left with SQL (RM-787, B04-13).
+     */
+    public function test_an_organisation_is_deleted_by_a_holder_of_the_capability(): void
+    {
+        $host = 'tenant.'.bin2hex(random_bytes(4)).'.example';
+        app(Domains::class)->mount($this->activeDomain($host), $this->project, 'guide');
+        $viewer = $this->member(Role::OrgMember);
+
+        $refused = $this->artisan('docup:organisations:delete', ['organisation' => $this->organisation->slug, '--as' => $viewer->email, '--force' => true]);
+        $this->assertInstanceOf(PendingCommand::class, $refused);
+        $refused->expectsOutputToContain('organisation.delete')->assertFailed()->run();
+        $this->assertNotNull(Organisation::query()->whereKey($this->organisation->id)->first());
+
+        $deleted = $this->artisan('docup:organisations:delete', ['organisation' => $this->organisation->slug, '--as' => $this->admin->email, '--force' => true]);
+        $this->assertInstanceOf(PendingCommand::class, $deleted);
+        $deleted->assertSuccessful()->run();
+
+        $this->assertNull(Organisation::query()->whereKey($this->organisation->id)->first());
+        $this->assertNotNull(Organisation::query()->withTrashed()->whereKey($this->organisation->id)->first(), 'restorable for the recovery window');
+        $this->assertNotNull(DomainTombstone::query()->where('host', $host)->first(), 'the hostname is quarantined, not freed');
+        $this->assertTrue(DB::table('audit_events')->where('action', 'organisation.deleted')->where('subject_id', $this->organisation->id)->exists());
     }
 
     /**

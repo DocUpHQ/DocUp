@@ -106,6 +106,9 @@ enum TokenRejection: string
     /** 🛑 An overlap window may only be shortened. */
     case OverlapExtended = 'token.overlap_extended';
 
+    /** 🛑 Rotating a successor while its predecessor still works would leave three (RM-787, B58-4). */
+    case PredecessorLive = 'token.predecessor_live';
+
     /** The stable identifier the API answers with: the case's value. */
     public function identifier(): string
     {

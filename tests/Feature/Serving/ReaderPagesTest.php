@@ -9,6 +9,7 @@ namespace Tests\Feature\Serving;
 
 use App\Serving\NotFoundChain;
 use App\Serving\ReaderPages;
+use Illuminate\Support\Facades\Route;
 use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
@@ -36,6 +37,14 @@ final class ReaderPagesTest extends TestCase
         $this->assertStringContainsString('Cette page n’existe pas ici', $french[0]);
         $this->assertStringContainsString('Se connecter', $french[1]);
         $this->assertStringContainsString('Annuaire', $french[3]);
+
+        // RM-787 (B04-12): the administrators' link, in French too, to a route that exists.
+        $this->assertStringContainsString('Pour les administrateurs', $french[3]);
+        preg_match('/href="([^"]+)"/', $french[3], $link);
+        $this->assertSame(ReaderPages::dashboardUrl(), $link[1] ?? null);
+        $this->assertSame('/dashboard', parse_url(ReaderPages::dashboardUrl(), PHP_URL_PATH));
+        $this->assertNotNull(Route::getRoutes()->getByName('dashboard'));
+        $this->assertSame('dashboard', Route::getRoutes()->getByName('dashboard')->uri());
 
         $this->assertStringContainsString('<html lang="en">', ReaderPages::notFound('en'));
         $this->assertStringContainsString('That page is not here', NotFoundChain::builtIn());

@@ -252,6 +252,11 @@ final readonly class LdapAuthenticator
 
         if ($displayAttribute !== $subjectAttribute && $display !== null) {
             $claims[$displayAttribute] = $display;
+
+            // As `name` too, the claim ReaderSubject::displayLabel() reads.
+            // Under `cn` alone the setting had no effect, and every LDAP
+            // reader was listed as a digest (RM-787, B05-16).
+            $claims['name'] = $display;
         }
 
         return ['dn' => $entry['dn'], 'claims' => $claims];

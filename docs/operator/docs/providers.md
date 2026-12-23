@@ -161,6 +161,12 @@ not been fixed.
 To bring a degraded binding back, probe it, complete a test login, then move
 it to `active`. The audit log records each state change.
 
+A binding you move back to `verifying` from `disabled`, `degraded` or `active`
+needs a new probe and a new test login before it can be `active` again. Its old
+ones are cleared. So are they when you change its secrets: an active binding
+stays active with the new secret, but if it is later disabled or degraded, it
+comes back only through a new probe and test login.
+
 ## What a reader can present
 
 ### A password

@@ -95,7 +95,7 @@ with what DocUp does.
 | Capability | What it allows | Held by |
 |---|---|---|
 | `installation.settings.update` | Change installation-wide settings. | `installation_owner` |
-| `installation.user.manage` | Create, suspend and delete user accounts. | `installation_owner` |
+| `installation.user.manage` | Give and take installation-wide roles. | `installation_owner` |
 | `installation.organisation.create` | Create organisations. | `installation_owner` |
 | `installation.idp.manage` | Configure identity providers. Held apart from the owner role. | `installation_security_admin` |
 | `installation.audit.export` | Export the audit log. Held apart from the owner role. | `installation_security_admin` |

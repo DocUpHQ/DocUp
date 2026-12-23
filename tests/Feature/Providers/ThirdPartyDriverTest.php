@@ -88,6 +88,21 @@ final class ThirdPartyDriverTest extends TestCase
         $this->assertStringContainsString('a package cannot replace one', implode(' ', DriverRegistry::thirdPartyProblems()));
     }
 
+    /**
+     * 🛑 Two packages reporting one type: neither is admitted, and the doctor
+     * says so, rather than the later silently replacing the earlier (RM-787,
+     * B62-8).
+     */
+    public function test_two_drivers_reporting_one_type_are_both_refused(): void
+    {
+        config()->set('docup.auth.drivers', [VendorSsoDriver::class, RivalVendorSsoDriver::class]);
+
+        $this->assertNull(DriverRegistry::for('vendor_sso'));
+        $this->assertSame([], DriverRegistry::thirdPartyTypes());
+        $this->assertCount(2, DriverRegistry::thirdPartyProblems());
+        $this->assertStringContainsString('neither is admitted', implode(' ', DriverRegistry::thirdPartyProblems()));
+    }
+
     public function test_a_driver_claiming_a_first_party_leaf_kind_is_refused(): void
     {
         config()->set('docup.auth.drivers', [PublicClaimingDriver::class, \stdClass::class]);
@@ -267,5 +282,44 @@ final class PublicClaimingDriver implements AuthComponent
     public function attempt(BindingContext $binding, ReaderPresentation $presented): AttemptResult
     {
         return AttemptResult::satisfiedBy(AccessLeaf::Public);
+    }
+}
+
+/** A second package's driver that reports the same type (RM-787, B62-8). */
+final class RivalVendorSsoDriver implements AuthComponent
+{
+    public static function type(): string
+    {
+        return 'vendor_sso';
+    }
+
+    public static function leaf(): AccessLeaf
+    {
+        return AccessLeaf::Binding;
+    }
+
+    public static function allowsProjectScope(): bool
+    {
+        return true;
+    }
+
+    public static function mayMapDashboardRoles(): bool
+    {
+        return false;
+    }
+
+    public function validate(array $config): array
+    {
+        return [];
+    }
+
+    public function probe(BindingContext $binding): ProbeResult
+    {
+        return ProbeResult::pass('test double');
+    }
+
+    public function attempt(BindingContext $binding, ReaderPresentation $presented): AttemptResult
+    {
+        return AttemptResult::unsatisfied();
     }
 }

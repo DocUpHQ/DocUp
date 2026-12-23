@@ -1664,6 +1664,7 @@ return [
             'token_cidr_too_many' => 'Name at most ten networks.',
             'token_not_rotatable' => 'This token has expired or been revoked, so it cannot be replaced. Create a new one.',
             'token_already_rotated' => 'This token has already been replaced.',
+            'token_predecessor_live' => 'The token this one replaced still works. Revoke it, or wait for it to stop, before replacing this one.',
             'other' => 'The token was refused (:code).',
         ],
     ],

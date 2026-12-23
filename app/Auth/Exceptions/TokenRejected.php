@@ -325,8 +325,25 @@ final class TokenRejected extends \RuntimeException implements Refusal
             TokenRejection::AlreadyRotated,
             'That token has already been rotated, and its successor is the live one.'."\n\n"
             .'A family holds at most two working secrets: rotating again would leave three, and '
-            .'the point of rotation is to know how many are out there. Rotate the successor, or '
-            .'revoke this one now if the overlap is no longer wanted.',
+            .'the point of rotation is to know how many are out there. Revoke this one if the '
+            .'overlap is no longer wanted; the successor can be rotated once this one has stopped working.',
+        );
+    }
+
+    /**
+     * 🛑 A successor whose predecessor still works is not rotated.
+     *
+     * The predecessor's overlap window keeps it live, so rotating the successor
+     * would leave three working secrets in one family, which the once-only
+     * rule exists to prevent (RM-787, B58-4).
+     */
+    public static function predecessorLive(): self
+    {
+        return new self(
+            TokenRejection::PredecessorLive,
+            'The token this one replaced still works, in its overlap window.'."\n\n"
+            .'Rotating now would leave three working secrets in one family. Revoke the old token, '
+            .'or wait for its overlap to end, then rotate.',
         );
     }
 

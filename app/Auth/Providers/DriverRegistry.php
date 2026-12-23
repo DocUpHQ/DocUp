@@ -285,6 +285,24 @@ final class DriverRegistry
             return $class.' reports type "'.$type.'", which is a first-party driver; a package cannot replace one';
         }
 
+        /*
+         * 🛑 Neither of two classes reporting one type is admitted. The later
+         * one replaced the earlier, without a word, and existing bindings of
+         * that type were then checked by a different package, possibly a gate
+         * where there had been a binding (RM-787, B62-8).
+         */
+        $rivals = array_values(array_filter(
+            array_unique(self::thirdPartyCandidates()),
+            static fn (string $other): bool => $other !== $class
+                && class_exists($other)
+                && is_subclass_of($other, AuthComponent::class)
+                && $other::type() === $type,
+        ));
+
+        if ($rivals !== []) {
+            return $class.' reports type "'.$type.'", which '.implode(', ', $rivals).' also reports; neither is admitted';
+        }
+
         if (! in_array($class::leaf(), [AccessLeaf::Binding, AccessLeaf::Gate], true)) {
             return $class.' ("'.$type.'") reports leaf "'.$class::leaf()->value.'"; a third-party driver is a binding or a gate (SPEC 8.12.17)';
         }

@@ -279,6 +279,24 @@ mkdocs build -f mkdocs.yml
 
 That builds all three guides as one site, in `site/`.
 
+## Delete an organisation
+
+To remove a tenant, run `docup:organisations:delete` as a person who holds
+`organisation.delete`, such as one of its administrators:
+
+```bash
+docker compose exec app php artisan docup:organisations:delete acme --as admin@example.com
+```
+
+DocUp says what deletion does and asks before it does it. Every hostname the
+organisation's projects mount goes into a 90-day tombstone, so no other
+organisation can claim it while its DNS may still point here, and its
+certificates are revoked. Its pages leave search. The organisation can be
+restored for 30 days, and is then purged. The audit log records the deletion.
+
+Do not delete an organisation's rows yourself. That skips the tombstones, the
+revocation and the audit event.
+
 ## Next steps
 
 - [Monitoring](monitoring.md): metrics, alerts and logs.

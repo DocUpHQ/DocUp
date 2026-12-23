@@ -10,6 +10,7 @@ namespace App\Auth;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Domains\Domains;
+use App\Domains\SharedOrigin;
 use App\Models\Certificate;
 use App\Models\Domain;
 use App\Models\Organisation;
@@ -182,7 +183,24 @@ final class Deletions
         $revoked = 0;
 
         foreach ($domainIds as $domainId) {
-            if (! is_string($domainId) || DB::table('domain_mounts')->where('domain_id', $domainId)->exists()) {
+            if (! is_string($domainId)) {
+                continue;
+            }
+
+            if (DB::table('domain_mounts')->where('domain_id', $domainId)->exists()) {
+                /*
+                 * A hostname another project still mounts is kept, and its
+                 * shared-origin flag follows the mounts left. It stayed true
+                 * with one project on it, refusing that project HSTS's
+                 * includeSubDomains as "a shared origin" (RM-787, B04-17).
+                 */
+                $kept = Domain::query()->whereKey($domainId)->first();
+
+                if ($kept instanceof Domain) {
+                    SharedOrigin::lock($kept);
+                    SharedOrigin::reconcile($kept);
+                }
+
                 continue;
             }
 

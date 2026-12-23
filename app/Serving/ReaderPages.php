@@ -181,7 +181,22 @@ final class ReaderPages
      */
     public static function unavailable(?string $language, string $provider): string
     {
-        return self::page(self::locale($language), 'unavailable', '', ['provider' => $provider]);
+        $locale = self::locale($language);
+        $link = '<p class="s"><a href="'.self::e(self::dashboardUrl()).'">'.self::e(self::string($locale, 'unavailable.administrators')).'</a></p>';
+
+        return self::page($locale, 'unavailable', $link, ['provider' => $provider]);
+    }
+
+    /**
+     * Where an administrator sees a binding's state: the dashboard, whose
+     * project Access page shows it. The outage pages linked to `/providers`,
+     * which does not exist, at the moment the link was needed (RM-787, B04-12).
+     */
+    public static function dashboardUrl(): string
+    {
+        $host = config('docup.origins.app');
+
+        return 'https://'.(is_string($host) ? $host : '').'/dashboard';
     }
 
     /**
