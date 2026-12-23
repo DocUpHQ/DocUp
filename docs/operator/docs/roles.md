@@ -48,6 +48,11 @@ The other seven apply to an organisation or a project:
 | Writer | Publishes new versions of one project. |
 | Reader | Sees one project in the dashboard, and reads it when it is private. |
 
+Somebody whose only roles are on projects sees those projects in the
+organisation's project list, and no others. The organisation's administrators,
+members and auditors see every project listed, except a project that has turned
+off organisation roles and that they cannot open.
+
 The dashboard's **Members** page shows the same descriptions: select **What can
 each role do?**
 

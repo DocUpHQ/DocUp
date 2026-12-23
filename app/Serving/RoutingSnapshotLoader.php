@@ -433,7 +433,12 @@ final class RoutingSnapshotLoader
                 'generated_authz_epoch',
             ])
             ->whereIn('domain_id', $domainIds)
+            // RM-621: a fixed order. Every mount is written at position 0, so
+            // the order the database returned decided which project a shared
+            // host's cross-reference answered for.
             ->orderBy('position')
+            ->orderBy('path_prefix')
+            ->orderBy('id')
             ->get()
             ->all();
 

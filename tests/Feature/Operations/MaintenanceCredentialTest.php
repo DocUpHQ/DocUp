@@ -40,7 +40,8 @@ final class MaintenanceCredentialTest extends TestCase
             }
         }
 
-        $this->assertSame(['compose.yaml: scheduler'], $holders);
+        // Each stack's scheduler: compose.yaml's, and compose.nginx.yaml's since RM-724.
+        $this->assertSame(['compose.nginx.yaml: scheduler', 'compose.yaml: scheduler'], $holders);
     }
 
     /** The application's own connection never names the maintenance account. */

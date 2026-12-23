@@ -330,6 +330,10 @@ certificates. It listens on port 80 only:
 Choosing the edge is choosing who manages certificates: Caddy if you want
 DocUp to, nginx if you already run a TLS proxy you trust.
 
+`compose.nginx.yaml` is a whole installation, as `compose.yaml` is: it runs the
+queue worker and the scheduler beside the application, and keeps the database
+in a named volume. Start it with `docker compose -f compose.nginx.yaml up -d`.
+
 🛑 **After every update of the checkout, recreate the nginx container.** It
 reads `deploy/nginx.conf` when it starts and keeps the old file until then, so
 a security fix in that file does nothing before this:

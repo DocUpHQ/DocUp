@@ -194,6 +194,28 @@ final class ComposeFilesTest extends TestCase
     }
 
     /**
+     * 🛑 RM-724 (§11.3): the nginx stack the TLS guide sends operators to is
+     * an installation. It had no worker and no scheduler, so no build,
+     * publish, email, purge or audit anchor ever ran, and its database was
+     * in an anonymous volume that `docker compose down` threw away.
+     */
+    public function test_the_nginx_stack_runs_everything_an_installation_needs(): void
+    {
+        $nginx = Yaml::parseFile(base_path('compose.nginx.yaml'));
+        $services = $nginx['services'] ?? [];
+
+        foreach (['app', 'db', 'cache', 'worker', 'scheduler'] as $name) {
+            $this->assertArrayHasKey($name, $services, "compose.nginx.yaml has no {$name}");
+        }
+
+        $this->assertSame(['php', 'artisan', 'queue:work', '--tries=1', '--max-time=3600'], $services['worker']['command'] ?? null);
+        $this->assertSame(['php', 'artisan', 'schedule:work'], $services['scheduler']['command'] ?? null);
+        $this->assertContains('db:/var/lib/mysql', $services['db']['volumes'] ?? [], 'the database is in an anonymous volume');
+        $this->assertArrayHasKey('db', $nginx['volumes'] ?? []);
+        $this->assertStringContainsString('compose.nginx.yaml', (string) file_get_contents(base_path('docs/operator/docs/tls.md')));
+    }
+
+    /**
      * 🛑 The runner must declare its own healthcheck.
      *
      * The FrankenPHP base image ships a HEALTHCHECK that curls Caddy's admin

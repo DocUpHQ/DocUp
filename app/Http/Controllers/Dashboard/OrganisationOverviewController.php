@@ -14,6 +14,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
+use App\Projects\ProjectListing;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -49,16 +50,29 @@ final class OrganisationOverviewController
         abort_unless($organisation instanceof Organisation && $user instanceof User, 404);
 
         $since = now()->subDays(self::WINDOW_DAYS);
-        $builds = Build::query()->where('created_at', '>=', $since);
 
-        $public = Project::query()->where('visibility', AccessLevel::Public->value)->count();
+        /*
+         * 🛑 RM-615 (§8.2.9): somebody without organisation.view sees counts
+         * of the projects they may see listed, not of the whole organisation.
+         */
+        $visible = ProjectListing::seesEveryProject($user, $organisation)
+            ? null
+            : ProjectListing::for($user, $organisation)->pluck('id')->all();
+
+        $projects = Project::query()->when($visible !== null, static fn ($query) => $query->whereIn('id', $visible));
+        $versions = ProjectVersion::query()->when($visible !== null, static fn ($query) => $query->whereIn('project_id', $visible));
+        $builds = Build::query()
+            ->where('created_at', '>=', $since)
+            ->when($visible !== null, static fn ($query) => $query->whereIn('project_version_id', (clone $versions)->select('id')));
+
+        $public = (clone $projects)->where('visibility', AccessLevel::Public->value)->count();
 
         return Inertia::render('Organisations/Overview', [
             'organisation' => ['slug' => (string) $organisation->slug, 'name' => (string) $organisation->name],
             'stats' => [
-                'projects' => Project::query()->count(),
+                'projects' => (clone $projects)->count(),
                 'public_projects' => $public,
-                'versions' => ProjectVersion::query()->where('active', true)->count(),
+                'versions' => (clone $versions)->where('active', true)->count(),
                 'builds' => (clone $builds)->count(),
                 'published' => (clone $builds)->where('state', 'published')->count(),
                 'failed' => (clone $builds)->where('state', 'failed')->count(),

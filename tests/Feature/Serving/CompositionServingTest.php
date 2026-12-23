@@ -157,6 +157,50 @@ final class CompositionServingTest extends TestCase
     }
 
     /**
+     * 🛑 RM-621 (§8.7.16): a host serving two projects resolves each one's
+     * component in that project. Every `/_/x/` link answered for the first
+     * mount the database returned, so the second project's links went to the
+     * first project or to a 404.
+     */
+    public function test_two_projects_on_one_host_each_resolve_their_own_component(): void
+    {
+        $this->composeTwoComponents();
+
+        // A second project, mounted at /b on the same host, with its own component.
+        [$projectA, $versionA] = [$this->project, $this->version];
+        $this->project = Project::query()->create(['slug' => 'second-'.bin2hex(random_bytes(3)), 'name' => 'Second', 'visibility' => 'public']);
+        $this->version = new ProjectVersion;
+        $this->version->forceFill([
+            'organisation_id' => $this->organisation->id, 'project_id' => $this->project->id,
+            'slug' => 'v1', 'kind' => 'channel', 'language' => 'en', 'visibility' => 'public',
+        ])->save();
+        $this->project->forceFill(['default_version_id' => $this->version->id])->save();
+        $this->parts['manual'] = $this->makeComponent('manual');
+        $this->parts['reference'] = $this->makeComponent('reference');
+        $this->mounts->attach($this->version, $this->parts['manual'], '', isPrimary: true);
+        $this->mounts->attach($this->version, $this->parts['reference'], 'reference', isPrimary: false);
+        $this->buildFor($this->parts['manual'], ['html/index.html']);
+        $this->buildFor($this->parts['reference'], ['html/index.html', 'html/terms.html']);
+        app(Publisher::class)->publishExistingBuild($this->version, $this->latestBuildOf($this->parts['manual']));
+        DB::table('domain_mounts')->insert([
+            'id' => Uuid::v7(), 'organisation_id' => $this->organisation->id, 'domain_id' => $this->domainId,
+            'project_id' => $this->project->id, 'path_prefix' => 'b', 'mode' => 'serve',
+            'mount_exposure' => 'inherit', 'position' => 0, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        [$this->project, $this->version] = [$projectA, $versionA];
+        Cache::flush();
+
+        $this->getExactly("http://{$this->host}/_/x/{$this->parts['glossary']->key}/terms.html")
+            ->assertStatus(302)
+            ->assertHeader('Location', '/en/v1/glossary/terms.html');
+
+        $second = $this->getExactly("http://{$this->host}/_/x/{$this->parts['reference']->key}/terms.html");
+        $second->assertStatus(302);
+        $this->assertStringStartsWith('/b/', (string) $second->headers->get('Location'), '🛑 the second project\'s component resolved somewhere else');
+        $this->assertStringEndsWith('reference/terms.html', (string) $second->headers->get('Location'));
+    }
+
+    /**
      * The redirect follows the MOUNT, not the component, which is what
      * makes a recomposition invisible to the author who wrote the link.
      */
