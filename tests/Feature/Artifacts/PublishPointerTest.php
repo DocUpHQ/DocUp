@@ -24,10 +24,12 @@ use App\Models\ProjectVersion;
 use App\Models\ProjectVersionManifest;
 use App\Models\User;
 use App\Models\VersionPointerEvent;
+use App\Serving\ManifestReader;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Response;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
@@ -497,6 +499,58 @@ final class PublishPointerTest extends TestCase
 
         $this->context->for($this->organisation->id);
         $this->assertSame(0, Build::query()->where('project_version_id', $this->version->id)->count());
+    }
+
+    /**
+     * 🛑 RM-540 (§8.8.10): a build whose files are gone leaves the quota.
+     * Its row stays, so a rebuilt site summed every copy it ever had, and an
+     * organisation at its limit could never get under it again. A
+     * quarantined build still counts: its files are on the disk.
+     */
+    public function test_a_build_whose_files_are_gone_leaves_the_quota(): void
+    {
+        $first = $this->publish($this->tree('one'))->assertCreated();
+        $quotas = app(Quotas::class);
+        $used = $quotas->artifactBytesUsed($this->organisation->id);
+        $this->assertGreaterThan(0, $used);
+
+        $buildId = Uuid::toBytes((string) $first->json('build.id'));
+        DB::table('gc_candidates')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'build_id' => $buildId,
+            'state' => 'quarantined',
+            'marked_at' => now(),
+            'swept_at' => now(),
+            'reason' => 'superseded',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        ArtifactReaper::recordRemoval($buildId);
+        $this->assertSame($used, $quotas->artifactBytesUsed($this->organisation->id), 'quarantined files are still on the disk');
+
+        DB::table('gc_candidates')->where('build_id', $buildId)->delete();
+        $this->assertSame(0, $quotas->artifactBytesUsed($this->organisation->id), '🛑 a build with no files still counted');
+    }
+
+    /**
+     * 🛑 RM-535, RM-536 (§8.7.18, §8.8.9): one request reads a build's file
+     * manifest from Valkey once, and a build whose files are gone takes its
+     * manifest out of Valkey. Each document request unserialised megabytes
+     * two or three times, and every manifest ever read stayed for good.
+     */
+    public function test_a_manifest_is_read_once_a_request_and_forgotten_with_its_files(): void
+    {
+        $text = (string) $this->publish($this->tree('one'))->assertCreated()->json('build.id');
+        $reader = app(ManifestReader::class);
+        $files = $reader->files($text);
+        $this->assertNotSame([], $files);
+
+        Cache::put('manifest:files:'.$text, ['html/other.html' => ['sha256' => 'x', 'bytes' => 1, 'content_type' => 'text/html']], 60);
+        $this->assertSame($files, $reader->files($text), '🛑 the manifest was read from Valkey again in the same request');
+
+        ArtifactReaper::recordRemoval(Uuid::toBytes($text));
+        $this->assertFalse(Cache::has('manifest:files:'.$text), '🛑 a removed build left its manifest in Valkey');
     }
 
     public function test_a_version_quota_refuses_a_new_version(): void

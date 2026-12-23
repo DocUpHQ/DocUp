@@ -58,6 +58,9 @@ final class CrossReferences
      */
     private const PATTERN = '#/_/x/([a-z0-9][a-z0-9._-]{0,99})/([^"\'\s<>\#?]{0,512})#i';
 
+    /** The pattern's cap on a target, in bytes. */
+    private const int MAX_PATH_BYTES = 512;
+
     /** @var array<string, array{component: string, path: string, source: string}> */
     private array $references = [];
 
@@ -72,7 +75,26 @@ final class CrossReferences
 
         foreach ($matches as $match) {
             $key = strtolower($match[1]);
+
+            /*
+             * 🛑 §8.7.16 (RM-542): a link never fails a publish. The pattern
+             * reads bytes, so a 512-byte cut can split a character, and a page
+             * that is not UTF-8 gives bytes that are not text; either made the
+             * build row impossible to save. A split character is trimmed; text
+             * that is not UTF-8 at all is dropped, and counted.
+             */
             $target = $match[2];
+
+            // Only a match the cap cut short can end inside a character.
+            for ($trim = 0; $trim < 3 && strlen($match[2]) === self::MAX_PATH_BYTES && ! mb_check_encoding($target, 'UTF-8'); $trim++) {
+                $target = substr($target, 0, -1);
+            }
+
+            if (! mb_check_encoding($target, 'UTF-8')) {
+                $this->dropped++;
+
+                continue;
+            }
             $id = $key.'/'.$target;
 
             if (isset($this->references[$id])) {

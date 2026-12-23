@@ -287,6 +287,15 @@ final class ArtifactIngestor
 
         $this->assertArchiveRatio($declaredTotal, $reader);
 
+        // RM-537: a name that is a file and also a folder of another.
+        foreach (array_keys($paths) as $path) {
+            for ($parent = dirname((string) $path); $parent !== '.' && $parent !== ''; $parent = dirname($parent)) {
+                if (isset($paths[$parent])) {
+                    throw IngestRejected::because(RejectionCode::NamesCollide, $parent, 'a file, and the folder of '.$path);
+                }
+            }
+        }
+
         return $paths;
     }
 
@@ -354,6 +363,10 @@ final class ArtifactIngestor
 
         if (preg_match('/[\x00-\x1F\x7F]/', $name) === 1) {
             throw IngestRejected::because(RejectionCode::ControlCharacterInName, $name);
+        }
+
+        if (! mb_check_encoding($name, 'UTF-8')) {
+            throw IngestRejected::because(RejectionCode::NameNotUtf8, bin2hex($name));
         }
 
         // A leading slash, or a Windows drive letter. A UNC path (`\\host\…`)
@@ -703,7 +716,9 @@ final class ArtifactIngestor
 
                 $this->store->put($this->keyFor($buildId, $path), $bytes);
             }
-        } catch (IngestRejected $rejected) {
+
+            $manifestKey = $this->writeManifest($buildId, $manifest);
+        } catch (\Throwable $rejected) {
             /*
              * 🛑 §8.8.2: nothing of a refused tree stays in the store. Most
              * refusals come from the first pass, before a byte is written. A
@@ -713,6 +728,11 @@ final class ArtifactIngestor
              * prefix goes with the refusal. The build id is this ingest's own
              * and never published (a re-ingest publishes as a new build), so
              * nothing else lives under it.
+             *
+             * 🛑 Any failure, not only a refusal (RM-537): a full disk, a store
+             * that refuses a name, or the manifest itself. A direct upload has
+             * no build row yet, and the collector starts from build rows, so
+             * files left here were never found again.
              */
             $this->store->deletePrefix($this->store->prefixFor($buildId));
 
@@ -738,7 +758,7 @@ final class ArtifactIngestor
         return new IngestResult(
             buildId: $buildId,
             archiveFormat: $reader->format(),
-            manifestKey: $this->writeManifest($buildId, $manifest),
+            manifestKey: $manifestKey,
             manifest: $manifest,
             outputs: $outputs,
             fileCount: $manifest->count(),

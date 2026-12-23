@@ -132,6 +132,11 @@ These are not limits, and no setting allows them:
   through `../`: `contract.path_escapes_root` and `contract.absolute_path`.
 - **A backslash or a control character in a name**:
   `contract.backslash_in_name` and `contract.control_character_in_name`.
+- **A name that is not UTF-8**, such as one written in Latin-1:
+  `contract.name_not_utf8`. Rename the file, or build on a machine whose file
+  names are UTF-8.
+- **A name that is both a file and a folder**, such as `html/a` beside
+  `html/a/b.html`: `contract.names_collide`. A disk cannot hold both.
 - **A reserved file name**, such as a Windows device name like `CON`:
   `contract.reserved_filename`. DocUp refuses these on every server, because
   readers download sites as well as read them.

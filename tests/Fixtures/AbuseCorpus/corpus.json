@@ -4210,6 +4210,22 @@
       "note": "P49, RM-350. Refused on sight of the first anchor by YamlGate's scan, before symfony/yaml (which resolves aliases unconditionally) is called."
     },
     {
+        "id": "archive-030",
+        "category": "archive",
+        "defends": "8.8.2",
+        "builder": "name_not_utf8",
+        "expect": "contract.name_not_utf8",
+        "note": "RM-537. Accepted by every name check, stored, and then the manifest could not be encoded: a server error with no identifier, and up to 5 GB under builds/<id>/ that nothing collected."
+    },
+    {
+        "id": "archive-031",
+        "category": "archive",
+        "defends": "8.8.2",
+        "builder": "file_and_folder_of_one_name",
+        "expect": "contract.names_collide",
+        "note": "RM-537. The local store cannot hold a file and a folder of one name, and the failure left the tree stored."
+    },
+    {
       "id": "runner-009",
       "category": "runner",
       "defends": "8.5.10",

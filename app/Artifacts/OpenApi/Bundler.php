@@ -88,6 +88,9 @@ final class Bundler
     /** @var array<string, true> schema names in use */
     private array $names = [];
 
+    /** @var array<string, int> the next suffix to try for each base name (RM-543) */
+    private array $nextSuffix = [];
+
     private int $nodes = 0;
 
     /**
@@ -399,8 +402,11 @@ final class Bundler
 
         $name = $base;
 
-        for ($suffix = 2; isset($this->names[$name]); $suffix++) {
-            $name = $base.'-'.$suffix;
+        // RM-543: from the base's last suffix, as OperationIndex does.
+        $this->nextSuffix[$base] ??= 2;
+
+        while (isset($this->names[$name])) {
+            $name = $base.'-'.$this->nextSuffix[$base]++;
         }
 
         $this->names[$name] = true;

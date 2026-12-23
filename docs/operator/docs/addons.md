@@ -144,7 +144,12 @@ builds](#re-apply-chrome-to-older-builds) describes.
 
 !!! warning "Every build from before this release reports as stale"
 
-    The code that adds the tags is at version 2. Version 1 added them before the
+    The code that adds the tags is at version 3. Version 2's tags were HTML
+    and not XML, so a page ending in `.xhtml`, which browsers read as XML,
+    showed an error instead of the page. If any of your sites has `.xhtml`
+    pages, re-apply the chrome to them.
+
+    Version 1 added them before the
     first `</head>` it found, even inside an HTML comment or a `<script>`
     string. On a page whose head contained `<script>var s = "</head>";</script>`,
     that broke the page, and a `</head>` inside a comment hid the chrome, while

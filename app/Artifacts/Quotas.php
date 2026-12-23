@@ -135,14 +135,26 @@ final class Quotas
      * before they go. A quota that ignored them would be a quota an author could
      * walk straight past by uploading and never publishing.
      *
+     * 🛑 And no build whose files are gone (RM-540): those rows are never
+     * deleted, so a rebuilt site summed every copy it had ever had, and an
+     * organisation at its limit could never get under it again. A build in
+     * quarantine still counts, because its files are still on the disk.
+     *
      * @param  string  $organisationId  raw 16 bytes
      */
     public function artifactBytesUsed(string $organisationId): int
     {
         return (int) BuildOutput::query()
             ->withoutGlobalScopes()
-            ->where('organisation_id', $organisationId)
-            ->sum('total_bytes');
+            ->where('build_outputs.organisation_id', $organisationId)
+            ->join('builds', 'builds.id', '=', 'build_outputs.build_id')
+            ->where(static fn ($held) => $held
+                ->whereNull('builds.artifacts_removed_at')
+                ->orWhereExists(static fn ($quarantined) => $quarantined
+                    ->from('gc_candidates')
+                    ->whereColumn('gc_candidates.build_id', 'builds.id')
+                    ->where('gc_candidates.state', 'quarantined')))
+            ->sum('build_outputs.total_bytes');
     }
 
     /** The configured byte ceiling, or null for unlimited. */
