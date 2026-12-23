@@ -125,7 +125,7 @@ final class RepositoriesController
      */
     private function browse(RepositoryCredential $account, Request $request): array
     {
-        $shown = ['account' => $account->uuid, 'owner' => null, 'next' => null, 'left_out' => 0, 'repositories' => null, 'refusal' => null];
+        $shown = ['account' => $account->uuid, 'owner' => null, 'next' => null, 'left_out' => 0, 'left_out_label' => null, 'repositories' => null, 'refusal' => null];
 
         try {
             // Null offers a field to type in: a token made for one workspace
@@ -173,6 +173,7 @@ final class RepositoriesController
         $shown['needs_owner'] = false;
         $shown['next'] = $page->next;
         $shown['left_out'] = $page->refused;
+        $shown['left_out_label'] = $page->refused > 0 ? trans_choice('dashboard.repositories.left_out', $page->refused, ['count' => $page->refused]) : null;
         $shown['repositories'] = array_map(
             static fn (ListedRepository $r): array => [
                 'id' => $r->id,

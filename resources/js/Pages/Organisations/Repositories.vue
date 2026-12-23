@@ -300,7 +300,7 @@ function setUpWebhook(repository, newSecret) {
           class="text-muted-foreground border-t px-5 py-3 text-sm"
           data-testid="left-out"
         >
-          {{ fill(t.left_out, { count: browse.left_out }) }}
+          {{ browse.left_out_label }}
         </p>
         <p v-if="browse.next" class="border-t px-5 py-3">
           <Button as-child variant="outline" size="sm">

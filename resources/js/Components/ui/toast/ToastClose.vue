@@ -18,7 +18,7 @@ defineProps({
 <template>
   <ToastClose
     data-slot="toast-close"
-    class="text-foreground/60 hover:text-foreground focus:ring-ring absolute top-2 right-2 rounded-md p-1 focus:ring-2 focus:outline-none"
+    class="text-foreground/60 hover:text-foreground absolute top-2 right-2 rounded-md p-1"
   >
     <X class="size-4" aria-hidden="true" />
     <span class="sr-only">{{ label }}</span>

@@ -306,6 +306,7 @@ const PAGES = {
       needs_owner: false,
       next: 'page-2',
       left_out: 1,
+      left_out_label: '1 left out.',
       refusal: null,
       repositories: [
         {
@@ -349,6 +350,7 @@ const PAGES = {
   'Organisations/Overview': {
     organisation,
     stats: { projects: 3, public_projects: 2, versions: 5, builds: 9, published: 7, failed: 1 },
+    public_projects_note: '2 public',
     window_days: 7,
     recent_builds: [
       {

@@ -11,6 +11,8 @@ use App\Audit\AuditPayloads;
 use App\Auth\Capability;
 use App\Models\Organisation;
 use App\Models\User;
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -118,7 +120,11 @@ final class AuditLogController
             // The cursor for older events: the last sequence on this page.
             'older' => $more && $page !== [] ? (int) $page[count($page) - 1]->sequence : null,
             'paged' => isset($filters['before']),
-            't' => __('dashboard.audit_log', ['organisation' => (string) $organisation->name]),
+            // RM-784 (B38-6): entries go after the configured period, so the page says how long.
+            't' => __('dashboard.audit_log', [
+                'organisation' => (string) $organisation->name,
+                'days' => (string) app(Retention::class)->days(RetentionClass::AuditEvents),
+            ]),
         ]);
     }
 

@@ -7,6 +7,9 @@ declare(strict_types=1);
 
 namespace App\Projects;
 
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
+
 /**
  * A refusal from the dashboard's pages, in the reader's words (§9.5.2,
  * §17 P48 D2 and D3; RM-319, RM-320).
@@ -99,7 +102,11 @@ final class RefusalWording
     private static function worded(string $group, string $identifier): string
     {
         $key = $group.'.'.str_replace('.', '_', $identifier);
-        $worded = __($key);
+
+        // The configured hold, not a figure in the sentence: with 365 days, "less
+        // than 90 days ago" told a person to expect a hostname back too soon
+        // (RM-784, B38-6).
+        $worded = __($key, ['days' => (string) app(Retention::class)->days(RetentionClass::DomainTombstones)]);
 
         return is_string($worded) && $worded !== $key
             ? $worded.' ('.$identifier.')'

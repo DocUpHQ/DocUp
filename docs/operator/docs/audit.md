@@ -21,7 +21,8 @@ DocUp keeps entries for 400 days by default, set with
 In the dashboard's sidebar, select **Audit log** to see everything that changed
 in the organisation, newest first. Under **Show only**, you can choose a date
 range, or an **Action**: an action's name, or the start of one, such as `token`
-for every token event. Nothing on this page can be edited or removed.
+for every token event. Nobody can change an entry. Entries are removed once
+they are older than the retention period above.
 
 Anyone with the `audit.read` capability can read it. [Roles and
 capabilities](roles.md) lists the roles that have it.

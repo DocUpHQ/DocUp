@@ -221,7 +221,9 @@ describe('Repositories page', () => {
   })
 
   it('carries the owner and the cursor to the next page, encoded', async () => {
-    page = await render({ browse: listing({ owner: 'a&b', next: 'p 2', left_out: 3 }) })
+    page = await render({
+      browse: listing({ owner: 'a&b', next: 'p 2', left_out: 3, left_out_label: '3 left out.' }),
+    })
 
     const href = page.el.querySelector('[data-testid="next-page"]').getAttribute('href')
     const query = new URL(href, 'https://docup.example').searchParams

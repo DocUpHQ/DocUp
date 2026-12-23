@@ -281,6 +281,21 @@ final class DomainsPageTest extends TestCase
         );
     }
 
+    /**
+     * The refusal states the configured hold. With 365 days it said "less than
+     * 90 days ago", and told a person to expect the hostname back too soon
+     * (RM-784, B38-6).
+     */
+    public function test_a_tombstoned_refusal_states_the_configured_hold(): void
+    {
+        config(['retention.classes.domain_tombstones.days' => 365]);
+
+        $sentence = RefusalWording::domain('domain.tombstoned');
+
+        $this->assertStringContainsString('less than 365 days ago', $sentence);
+        $this->assertStringNotContainsString('90', $sentence);
+    }
+
     /** 🛑 §8.13.5: a change needs a password typed in the last five minutes. */
     public function test_every_change_needs_a_recent_password(): void
     {
