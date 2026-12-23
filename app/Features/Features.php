@@ -371,6 +371,20 @@ final class Features
     }
 
     /**
+     * Whether a setting is unset or one of the spellings {@see self::affirmative()}
+     * reads; false for anything it would replace with its default (RM-686).
+     */
+    public static function readable(mixed $value): bool
+    {
+        if ($value === null || is_bool($value) || $value === 0 || $value === 1) {
+            return true;
+        }
+
+        return is_string($value)
+            && in_array(strtolower(trim($value)), ['1', 'true', 'yes', 'on', 'enabled', '0', 'false', 'no', 'off', 'disabled', ''], true);
+    }
+
+    /**
      * Parse an environment value strictly, falling back to the declared
      * default when it says neither yes nor no.
      */

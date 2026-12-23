@@ -10,6 +10,7 @@ namespace App\Console\Doctor\Checks;
 use App\Auth\MfaEnforcement;
 use App\Console\Doctor\DoctorCheck;
 use App\Console\Doctor\DoctorReport;
+use App\Features\Features;
 
 /**
  * §8.13.4: the recommendation to require two-step sign-in.
@@ -24,6 +25,23 @@ final class MfaPostureCheck implements DoctorCheck
 
     public function run(DoctorReport $report): void
     {
+        /*
+         * 🛑 A value DocUp cannot read is a failure, not "off" (RM-686): it
+         * was written by somebody who meant something, and a requirement
+         * read as off is the one outcome nobody meant.
+         */
+        $setting = config('docup.mfa.setting');
+
+        if (! Features::readable($setting)) {
+            $report->fail(
+                self::LABEL,
+                'DOCUP_MFA_REQUIRED is set to a value DocUp cannot read, so two-step sign-in is NOT required. Write true or false',
+                'SPEC 8.13.4',
+            );
+
+            return;
+        }
+
         if (MfaEnforcement::installationRequires()) {
             $report->pass(self::LABEL, 'required for every dashboard account (DOCUP_MFA_REQUIRED)', 'SPEC 8.13.4');
 
