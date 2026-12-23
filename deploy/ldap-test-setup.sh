@@ -97,11 +97,53 @@ generate() {
 
 # ----------------------------------------------------------------------- trust
 
+# One StartTLS connection through DocUp's own class, with every §8.12.18
+# option in force. Prints STARTTLS_OK or STARTTLS_FAIL with the reason.
+connect_probe() {
+  $COMPOSE exec -T app php -r '
+    require "/app/vendor/autoload.php";
+    $app = require "/app/bootstrap/app.php";
+    $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+    try {
+        App\Auth\Providers\Ldap\LdapConnection::open(
+            "ldap://openldap:389",
+            "cn=svc-docup,dc=docup,dc=test",
+            getenv("DOCUP_LDAP_BIND_PASSWORD") ?: "",
+        )->close();
+        echo "STARTTLS_OK";
+    } catch (Throwable $e) {
+        echo "STARTTLS_FAIL: ", $e->getMessage();
+    }
+  ' 2>&1 || true
+}
+
 trust() {
   $COMPOSE ps --status running --services 2>/dev/null | grep -qx app \
     || fail 'the app container is not running; bring the stack up first'
 
   [ -f "$CRT" ] || fail "no certificate at $CRT; run this script without --trust first"
+
+  # 🛑 RM-744: the negative half first. Before the anchor is trusted, the
+  # same connection must be refused: a directory whose certificate nothing
+  # vouches for is exactly what LDAP_OPT_X_TLS_HARD exists to turn away. If
+  # it connects, certificate verification is off, and every positive test
+  # after this proves nothing. Skipped, and said, when a previous run left
+  # the anchor in place, because then the question cannot be asked.
+  if $COMPOSE exec -T app test -e /usr/local/share/ca-certificates/docup-openldap-test.crt; then
+    log 'skip the untrusted-certificate probe: this container already trusts the anchor'
+  else
+    local untrusted
+    untrusted="$(connect_probe)"
+
+    if printf '%s' "$untrusted" | grep -q 'STARTTLS_OK'; then
+      fail 'LdapConnection accepted a directory whose certificate is not trusted: verification is off'
+    fi
+
+    printf '%s' "$untrusted" | grep -q 'STARTTLS_FAIL' \
+      || { printf '%s\n' "$untrusted" >&2; fail 'the untrusted-certificate probe did not run'; }
+
+    log 'ok   an untrusted certificate is refused through LdapConnection'
+  fi
 
   # The application container's CA bundle. Debian layout, which is what the
   # image is built on.
@@ -119,23 +161,7 @@ trust() {
   # refuses an unverifiable directory accept this one", and only this code path
   # answers it.
   local probe
-  probe="$(
-    $COMPOSE exec -T app php -r '
-      require "/app/vendor/autoload.php";
-      $app = require "/app/bootstrap/app.php";
-      $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-      try {
-          App\Auth\Providers\Ldap\LdapConnection::open(
-              "ldap://openldap:389",
-              "cn=svc-docup,dc=docup,dc=test",
-              getenv("DOCUP_LDAP_BIND_PASSWORD") ?: "",
-          )->close();
-          echo "STARTTLS_OK";
-      } catch (Throwable $e) {
-          echo "STARTTLS_FAIL: ", $e->getMessage();
-      }
-    ' 2>&1 || true
-  )"
+  probe="$(connect_probe)"
 
   if printf '%s' "$probe" | grep -q 'STARTTLS_OK'; then
     log 'ok   StartTLS verified through LdapConnection with LDAP_OPT_X_TLS_HARD set'
