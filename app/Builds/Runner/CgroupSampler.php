@@ -121,6 +121,26 @@ final class CgroupSampler
     }
 
     /**
+     * How much the container has written to the host's disks, or null when the
+     * kernel does not say.
+     *
+     * Beside `memory.events` on cgroup v2. On v1 it is in another hierarchy, and
+     * not known here.
+     */
+    public function bytesWritten(): ?int
+    {
+        foreach ($this->memoryFiles as $file) {
+            $contents = @file_get_contents(dirname($file).'/io.stat');
+
+            if ($contents !== false && preg_match_all('/\bwbytes=(\d+)/', $contents, $matches) > 0) {
+                return array_sum(array_map(intval(...), $matches[1]));
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Read `<key> <n>` out of a `key value` file.
      *
      * The same shape serves `memory.events` (v2), `memory.oom_control` (v1)

@@ -177,6 +177,17 @@ Schedule::command('docup:development-services')
     ->runInBackground();
 
 /*
+| 🛑 §10.3: a build whose worker was killed is settled within a few minutes.
+|
+| Until it is, its version cannot be built again, because the database allows
+| one running build of each component (RM-453).
+*/
+Schedule::command('docup:builds:settle-lost')
+    ->everyMinute()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+/*
 | §8.5.3's `ls-remote` poll, for repositories with no working webhook.
 |
 | 🛑 Every five minutes rather than at the configured interval, because the

@@ -13,6 +13,7 @@ use App\Logging\RequestId;
 use App\Models\BuildRequest;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\VersionPreview;
 use Illuminate\Database\UniqueConstraintViolationException;
 
 /**
@@ -103,6 +104,15 @@ final readonly class BuildTrigger
             'delivery_id' => $deliveryId,
             'requested_by' => $actorId,
             'state' => 'queued',
+
+            /*
+             * 🛑 §8.5.10, RM-452: read from the preview, for every trigger. The
+             * gate that keeps a stranger's code off this installation asks only
+             * this column, and while nobody set it, it let every fork through.
+             * Here and not in the webhook's own path, so that "Build now" on
+             * the same preview is asked the same question.
+             */
+            'from_fork' => $version->kind === 'preview' && VersionPreview::isFromAFork($version),
 
             /*
              * 🛑 §15.1: "a request identifier propagated into build logs".

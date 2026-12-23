@@ -85,7 +85,7 @@ final readonly class StepRecorder
      */
     public function claim(BuildStep $step): ?BuildStep
     {
-        $ttl = BuildConfig::positiveInt('lease_seconds', 60);
+        $ttl = self::leaseSeconds($step);
         $now = now();
 
         $claimed = DB::table('build_steps')
@@ -120,7 +120,7 @@ final readonly class StepRecorder
      */
     public function renew(BuildStep $step): bool
     {
-        $ttl = BuildConfig::positiveInt('lease_seconds', 60);
+        $ttl = self::leaseSeconds($step);
 
         $renewed = DB::table('build_steps')
             ->where('id', $step->id)
@@ -169,31 +169,17 @@ final readonly class StepRecorder
     }
 
     /**
-     * Reclaim steps whose runner stopped renewing.
+     * How long a claim holds without being renewed.
      *
-     * 🛑 Classified `infra`, which §8.5.17 then excludes from the governor:
-     * "Infrastructure failures MUST NEVER disable a tenant". A runner dying
-     * is ours, and counting it against the tenant whose build happened to be
-     * running would disable webhooks for somebody who did nothing.
-     *
-     * @return int how many were reclaimed
+     * A container stage is waited for in a loop, which renews it (RM-453). The
+     * others are the worker's own work, with nothing to renew them from inside,
+     * so they get longer than any of them may take.
      */
-    public function reapAbandoned(): int
+    private static function leaseSeconds(BuildStep $step): int
     {
-        $abandoned = BuildStep::query()
-            ->where('state', 'running')
-            ->whereNotNull('lease_expires_at')
-            ->where('lease_expires_at', '<', now())
-            ->get();
-
-        foreach ($abandoned as $step) {
-            $this->settle($step, 'failed', [
-                'failure_class' => FailureClass::Infra->value,
-                'failure_identifier' => 'infra.runner_lost',
-            ]);
-        }
-
-        return $abandoned->count();
+        return RunSpecification::runsInAContainer($step->stage)
+            ? BuildConfig::positiveInt('lease_seconds', 60)
+            : max(1800, $step->stage->timeoutSeconds() + Stage::ANSWER_GRACE_SECONDS);
     }
 
     /** @param  array<string, mixed>  $columns */

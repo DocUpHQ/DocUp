@@ -115,6 +115,7 @@ final class FailureCatalogue
         // ------------------------------------------------- ours, never theirs
         'infra.runtime_refused_the_container' => 'The container runtime refused to start this build. This is a fault on our side; it does not count against your project and the build can be triggered again.',
         'infra.runner_did_not_answer' => 'The build runner did not answer in time. This is a fault on our side; it does not count against your project.',
+        'conflict.composition_refused' => 'The components of this site cannot be published together. The line above this one in the build log says which of them, and why. Correct that, then build again.',
         'infra.runner_lost' => 'The build runner stopped while this build was running. This is a fault on our side; the build can be triggered again.',
         'infra.fetch_result_unreadable' => 'The repository was fetched, but the record of which commit was checked out could not be read, so the build stopped rather than build a commit it could not confirm (§8.5.1). This is a fault on our side; it does not count against your project, and the build can be triggered again.',
         'infra.sandbox_self_test_failed' => 'Builds are unavailable: the build sandbox failed its isolation self-test (§8.5.12) and this installation refuses to run repository code until it passes. Your administrator has the details.',

@@ -71,21 +71,17 @@ final readonly class RefResolver
          * the author would get locally rather than what a different ordering
          * would have chosen.
          */
-        foreach (['refs/heads/'.$ref, 'refs/tags/'.$ref, $ref] as $candidate) {
+        /*
+         * 🛑 `^{}` before the tag itself (RM-460). An annotated or signed tag is
+         * advertised twice: as the tag object, and as the commit it points at. A
+         * clone checks out the commit, so pinning the object made every build of
+         * such a release fail with `source.ref_moved_during_fetch`. A lightweight
+         * tag has only the second line, and falls through to it.
+         */
+        foreach (['refs/heads/'.$ref, 'refs/tags/'.$ref.'^{}', 'refs/tags/'.$ref, $ref] as $candidate) {
             if (isset($refs[$candidate])) {
                 return $refs[$candidate];
             }
-        }
-
-        /*
-         * An annotated tag advertises `refs/tags/x^{}` for the commit it
-         * points at. Without this a tag build pins the tag *object*, which is
-         * not a commit and which `git clone --branch` would resolve
-         * differently — a mismatch between the recorded SHA and the one
-         * actually built.
-         */
-        if (isset($refs['refs/tags/'.$ref.'^{}'])) {
-            return $refs['refs/tags/'.$ref.'^{}'];
         }
 
         throw BuildFailure::of(FailureClass::Source, 'ref_not_found', Stage::Plan);

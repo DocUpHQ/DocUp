@@ -46,11 +46,32 @@ Each build gets:
   or an environment variable.
 - **A fixed command template**, so a repository's configuration can supply
   values, but never commands.
-- **Fixed limits** on running time, memory, disk and log size.
+- **Fixed limits** on running time, memory, disk and log size. The disk limit is
+  `DOCUP_BUILD_DISK_MB`. It counts what a build writes and what it tries to hide:
+  deleted files it still has open, files full of holes, and empty files, each of
+  which counts as 4 KB. A build that passes the limit fails with
+  `resource.disk_quota_exceeded`, although its own commands succeeded.
 
 🛑 **Nothing that belongs to one project reaches a build**: no project setting,
 secret, theme value, address or mount path. That is what lets three projects
 share one build of one component, and a test enforces it.
+
+## When a build loses its worker
+
+The `worker` waits for the build it is on. If the host restarts, or the worker is
+stopped before the build ends, nothing finishes that build. The scheduler looks
+for such builds every minute and marks them failed, with `infra.runner_lost`. It
+waits a few minutes first, and up to half an hour for a build that was being
+stored. The version can then be built again: select **Build now**, or push.
+
+To look at once, which is safe while other builds run:
+
+```bash
+docker compose exec app php artisan docup:builds:settle-lost
+```
+
+When you upgrade or stop DocUp, `docker compose` gives the worker 10 minutes to
+finish the build it is on, so the command can take that long.
 
 ## Unsafe modes
 

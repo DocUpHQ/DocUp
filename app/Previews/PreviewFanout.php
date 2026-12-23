@@ -162,7 +162,8 @@ final readonly class PreviewFanout
              * how the build was asked for.
              */
             if ($outcome->wantsBuild() && $outcome->version instanceof ProjectVersion) {
-                $this->fanout->requestBuild($outcome->version, 'webhook');
+                // Only what the pull request changes: the rest is carried over from the base (§8.20.1).
+                $this->fanout->requestBuild($outcome->version, 'webhook', $componentIds);
             }
 
             /*

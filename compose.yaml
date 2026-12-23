@@ -484,6 +484,9 @@ services:
       # refused. The application goes first, and fills `storage`.
       app: { condition: service_started }
     command: ["php", "artisan", "queue:work", "--tries=1", "--max-time=3600"]
+    # RM-453: told to stop, the worker finishes the build it is on. Compose
+    # kills it after ten seconds unless it is given longer.
+    stop_grace_period: 10m
     # 🛑 This override is load-bearing. The FrankenPHP base image declares its
     # own HEALTHCHECK against Caddy's admin API on port 2019, and the worker
     # serves no HTTP at all - it is a queue worker. Inheriting it leaves the

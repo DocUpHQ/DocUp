@@ -26,7 +26,7 @@ final class FakeRunner
     private readonly string $directory;
 
     /**
-     * @var array{commit_sha: string, files: list<string>, pages: array<string, string>, export: string, build_exit: int, config?: array{string, string}}
+     * @var array{commit_sha: string|null, commits: array<string, string>, takes_ms: int, files: list<string>, pages: array<string, string>, export: string, build_exit: int, config?: array{string, string}}
      */
     private array $scenario;
 
@@ -40,6 +40,8 @@ final class FakeRunner
 
         $this->scenario = [
             'commit_sha' => $commitSha,
+            'commits' => [],
+            'takes_ms' => 0,
             'files' => ['mkdocs.yml', 'docs/index.md'],
             'pages' => ['html/index.html' => '<!doctype html><title>Built</title><p>FAKE-RUNNER-PAGE</p>'],
             'export' => 'tar',
@@ -57,6 +59,46 @@ final class FakeRunner
     public function has(array $files): self
     {
         $this->scenario['files'] = $files;
+        $this->write();
+
+        return $this;
+    }
+
+    /**
+     * What the build writes, by its path in the output.
+     *
+     * @param  array<string, string>  $pages
+     */
+    public function pages(array $pages): self
+    {
+        $this->scenario['pages'] = $pages;
+        $this->write();
+
+        return $this;
+    }
+
+    /** The fetch leaves a record with no commit in it. */
+    public function reportsNoCommit(): self
+    {
+        $this->scenario['commit_sha'] = null;
+        $this->write();
+
+        return $this;
+    }
+
+    /** This repository's checkout is at a commit of its own. */
+    public function hasCommit(string $cloneUrl, string $commitSha): self
+    {
+        $this->scenario['commits'][$cloneUrl] = $commitSha;
+        $this->write();
+
+        return $this;
+    }
+
+    /** The build stage takes this long. */
+    public function takes(int $milliseconds): self
+    {
+        $this->scenario['takes_ms'] = $milliseconds;
         $this->write();
 
         return $this;

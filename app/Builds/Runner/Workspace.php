@@ -29,6 +29,14 @@ use App\Builds\RunSpecification;
  */
 final class Workspace
 {
+    /** The kernel's PATH_MAX: a longer path can be made step by step, and not named whole. */
+    private const int LONGEST_PATH = 4096;
+
+    /** What one file, directory or link counts as at least: a block, and an inode. */
+    private const int ENTRY_BYTES = 4096;
+
+    private const float REMOVE_SECONDS = 300.0;
+
     /**
      * The host path for a workspace name.
      *
@@ -74,6 +82,17 @@ final class Workspace
      * Symlinks are not followed. A build that symlinks `/usr` into its
      * workspace has not used any disk, and following it would both
      * mis-measure and walk out of the tree being measured.
+     *
+     * 🛑 RM-459: what a build can hide from the walk counts against it.
+     *
+     *  - A file counts its length or its blocks, whichever is more. A sparse file
+     *    uses no disk until something copies it, and collecting the output does.
+     *  - Every entry counts one block, or a build could use every inode of the
+     *    host with empty files and still measure nothing.
+     *  - A directory that is there and cannot be read, or whose path is longer
+     *    than the kernel takes, is over any limit. What is in it is not known.
+     *
+     * @return int the bytes, or PHP_INT_MAX when part of the tree cannot be measured
      */
     public static function bytesUsed(string $path, int $ceiling = PHP_INT_MAX): int
     {
@@ -89,7 +108,14 @@ final class Workspace
             $handle = @opendir($directory);
 
             if ($handle === false) {
-                continue;
+                clearstatcache();
+
+                // Gone since it was listed, which a running build does all the time.
+                if (@lstat($directory) === false) {
+                    continue;
+                }
+
+                return PHP_INT_MAX;
             }
 
             while (($entry = readdir($handle)) !== false) {
@@ -99,22 +125,33 @@ final class Workspace
 
                 $full = $directory.'/'.$entry;
 
-                if (is_link($full)) {
+                if (strlen($full) >= self::LONGEST_PATH) {
+                    closedir($handle);
+
+                    return PHP_INT_MAX;
+                }
+
+                $stat = @lstat($full);
+
+                if ($stat === false) {
                     continue;
                 }
 
-                if (is_dir($full)) {
-                    $stack[] = $full;
-
-                    continue;
-                }
-
-                $total += (int) @filesize($full);
+                $kind = $stat['mode'] & 0o170000;
+                $total += max(
+                    self::ENTRY_BYTES,
+                    $kind === 0o100000 ? $stat['size'] : 0,
+                    max(0, $stat['blocks']) * 512,
+                );
 
                 if ($total > $ceiling) {
                     closedir($handle);
 
                     return $total;
+                }
+
+                if ($kind === 0o040000) {
+                    $stack[] = $full;
                 }
             }
 
@@ -140,22 +177,22 @@ final class Workspace
             return;
         }
 
-        $entries = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::CHILD_FIRST,
-        );
+        /*
+         * 🛑 `rm`, which opens each directory from the one above it (RM-459). A
+         * path is limited to 4,096 bytes and a tree is not: a build that nests
+         * past that made directories nothing here could name, so their space was
+         * never given back. It removes links and follows none.
+         */
+        $removed = Subprocess::run(['rm', '-rf', '--', $path], self::REMOVE_SECONDS);
 
-        foreach ($entries as $entry) {
-            /** @var \SplFileInfo $entry */
-            if ($entry->isDir() && ! $entry->isLink()) {
-                @rmdir($entry->getPathname());
+        clearstatcache();
 
-                continue;
-            }
-
-            @unlink($entry->getPathname());
+        if (is_dir($path)) {
+            logger()->warning('a build workspace could not be removed', [
+                'path' => $path,
+                'stopped' => $removed->stopped,
+                'error' => substr($removed->error, 0, 500),
+            ]);
         }
-
-        @rmdir($path);
     }
 }

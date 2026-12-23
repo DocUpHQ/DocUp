@@ -157,6 +157,12 @@ final readonly class RunSpecification
     /** The longest a runner stage may be asked to run: two hours. */
     public const int MAX_TIMEOUT_SECONDS = 7200;
 
+    /** Whether the runner runs this stage, rather than the worker itself (§8.5.6). */
+    public static function runsInAContainer(Stage $stage): bool
+    {
+        return in_array($stage, self::CONTAINER_STAGES, true);
+    }
+
     /**
      * @throws \InvalidArgumentException when any field could reach argv as a flag
      */
@@ -166,7 +172,7 @@ final readonly class RunSpecification
             throw new \InvalidArgumentException('buildId must be 32 lowercase hex characters');
         }
 
-        if (! in_array($this->stage, self::CONTAINER_STAGES, true)) {
+        if (! self::runsInAContainer($this->stage)) {
             throw new \InvalidArgumentException(
                 $this->stage->value.' does not run in a container; the worker runs it (§8.5.6)',
             );

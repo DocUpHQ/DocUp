@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Previews;
 
 use Tests\Feature\Access\PolicyCorpusTest;
+use Tests\Feature\Builds\PipelineThroughAFakeRunnerTest;
 use Tests\Feature\Builds\UntrustedSourceTest;
 use Tests\Feature\Composition\SelectableBuildsTest;
 use Tests\Feature\Webhooks\PullRequestNormalisationTest;
@@ -78,6 +79,7 @@ final class PreviewCorpusTest extends TestCase
         'preview-023' => [UntrustedSourceTest::class, 'test_a_reuse_lookup_never_crosses_the_trust_boundary'],
         'preview-024' => [PreviewAnnouncementTest::class, 'test_a_finished_preview_build_moves_the_status_to_success'],
         'preview-025' => [SelectableBuildsTest::class, 'test_a_pull_requests_build_is_composed_into_its_own_preview_only'],
+        'preview-026' => [PipelineThroughAFakeRunnerTest::class, 'test_a_pull_request_from_a_fork_is_refused_by_default'],
     ];
 
     /**
@@ -187,6 +189,8 @@ final class PreviewCorpusTest extends TestCase
             'preview-024',
             // RM-443: a live mount took the pull request's build.
             'preview-025',
+            // RM-452: the gate asked a column nothing wrote.
+            'preview-026',
         ];
 
         foreach ($defects as $id) {

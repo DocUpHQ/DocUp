@@ -34,7 +34,8 @@ outside your repository, select **Build now** in the version's row on the
 project's **Versions** page. The build appears under **Builds**.
 
 **Build now** appears only to somebody who may publish the project's versions,
-and only when building is on and the version's component has a repository.
+and only when building is on and a component of the version has a repository. If
+the version is made from several repositories, each of them is built.
 
 From the API, with a token that may publish:
 
@@ -43,7 +44,9 @@ curl -s -X POST https://docs-admin.example.com/api/v3/projects/$PROJECT/versions
 ```
 
 Replace `docs-admin.example.com` with your dashboard's hostname. DocUp answers
-`202` with the build request, before the build runs. It answers `422` with
+`202` with the build request, before the build runs. If the version is made from
+several repositories, that is the request of the one at the root of the site, and
+the others have requests of their own. DocUp answers `422` with
 `build.disabled` when building is off, and with `build.no_source` when the
 version has nothing to build from.
 

@@ -157,14 +157,14 @@ final class SkipRuleAndFanoutTest extends TestCase
      * delivery AND the version, so one delivery fanning out is one row per
      * version and a redelivery collides with its first attempt.
      */
-    public function test_each_request_is_keyed_on_the_delivery_and_its_version(): void
+    public function test_each_request_is_keyed_on_the_delivery_its_version_and_component(): void
     {
         $outcome = $this->fanout->dispatch($this->repository, $this->push(['docs/alpha/index.md'], deliveryId: 'delivery-keyed'));
 
         $this->assertCount(2, $outcome->enqueued);
 
         foreach ($outcome->enqueued as $request) {
-            $this->assertSame('delivery-keyed:'.bin2hex($request->project_version_id), $request->delivery_id);
+            $this->assertSame('delivery-keyed:'.bin2hex($request->project_version_id).':'.bin2hex((string) $request->component_id), $request->delivery_id);
         }
     }
 
@@ -190,7 +190,7 @@ final class SkipRuleAndFanoutTest extends TestCase
 
         $this->assertCount(2, $outcome->enqueued);
         $this->assertSame(
-            'sha256:'.hash('sha256', $id.':'.bin2hex($outcome->enqueued[0]->project_version_id)),
+            'sha256:'.hash('sha256', $id.':'.bin2hex($outcome->enqueued[0]->project_version_id).':'.bin2hex((string) $outcome->enqueued[0]->component_id)),
             $outcome->enqueued[0]->delivery_id,
         );
     }

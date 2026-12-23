@@ -20,6 +20,8 @@ DocUp can combine components in two ways:
 
 - **`mount`**, the default, combines them when they are served. Each component
   builds on its own, and DocUp sends each address to the build that made it.
+  A push builds the component it changed. **Build now** and a schedule build
+  every component that has a repository, each as a build of its own.
 - **`single_pass`** combines them when they are built. DocUp checks out every
   repository side by side in one sandbox, and one generator run builds the
   whole site.
@@ -56,6 +58,23 @@ version's next build; what is published now does not change.
 | **Fragment cacheability** | Cacheable per source, and shareable between projects when base_url_mode is relative. | Not cacheable per source: the output of one source depends on the others, which is what the shared pass is for. |
 
 <!-- END GENERATED: mode-matrix -->
+
+## The first build of a site with several components
+
+A site is published whole. While a component that the site requires has no build,
+the others are built, kept and not published, and their build logs say:
+
+```
+publish: ok
+succeeded, but not published yet: another component of this site has no build; it is published with that one
+```
+
+The last build publishes the whole site. If it fails, correct it and build
+again. The builds that succeeded are used as they are.
+
+If the components cannot be published together, because two of them write the
+same path for example, the build fails with `conflict.composition_refused`. The
+line above it in the build log names the components and the path.
 
 ## When a component is built once, and when it is not
 

@@ -41,6 +41,9 @@ final class DockerRunnerDriver implements RunnerDriver
     /** §8.5.15: "a stall is ten minutes without output". */
     private const STALL_SECONDS = 600;
 
+    /** How long the output may take to collect. A build at the disk limit takes well under a minute. */
+    private const float EXPORT_SECONDS = 300.0;
+
     /**
      * @param  ArgvTemplate  $template  the container's argv, fixed but for its values
      * @param  Docker  $cli  the one place the runtime's CLI runs
@@ -250,7 +253,7 @@ final class DockerRunnerDriver implements RunnerDriver
             @unlink($envFile);
         }
 
-        [$log, $timedOut, $stalled, $sample, $cancelled] = $result;
+        [$log, $timedOut, $stalled, $sample, $cancelled, $overQuota] = $result;
 
         // 🛑 Inspected before removal. See the `--rm` note in `ArgvTemplate`:
         // the exit code and the OOM flag are only authoritative while the
@@ -258,14 +261,21 @@ final class DockerRunnerDriver implements RunnerDriver
         $state = $this->inspectState($name);
 
         /*
-         * The three forensic reads, and they are gated on the stage having
+         * 🛑 §8.5.18, RM-459: measured after every stage, one that succeeded
+         * included. The loop looks every two seconds, so a build whose last act
+         * was to write past the limit had exited 0 before anybody looked, and
+         * its output was then copied whole into the spool.
+         */
+        $diskExhausted = $overQuota || $this->workspaceIsOverQuota($spec);
+
+        /*
+         * The two forensic reads, and they are gated on the stage having
          * gone wrong. Each costs a container start or a `docker exec`, and
          * a successful build has nothing to explain - adding a second of
          * post-mortem to every green stage would be paying for an answer
          * nobody asked for.
          */
-        $wentWrong = ($state['exit_code'] ?? -1) !== 0 || ! $sample->isClean() || $timedOut || $stalled;
-        $diskExhausted = $wentWrong && $this->workspaceIsOverQuota($spec);
+        $wentWrong = ($state['exit_code'] ?? -1) !== 0 || ! $sample->isClean() || $timedOut || $stalled || $diskExhausted;
         $denial = $wentWrong ? $this->proxyDenial($wardenName, $started) : null;
         $blocked = $wentWrong && $wardenName !== null ? $this->warden->blockedPackets($wardenName) : 0;
 
@@ -421,9 +431,37 @@ final class DockerRunnerDriver implements RunnerDriver
      */
     private function workspaceIsOverQuota(RunSpecification $spec): bool
     {
-        $ceiling = BuildConfig::positiveInt('limits.disk_mb', 2048) * 1024 * 1024;
+        $ceiling = self::diskCeiling();
 
         return Workspace::bytesUsed(Workspace::pathFor($spec->volume), $ceiling) > $ceiling;
+    }
+
+    /**
+     * Whether this stage is filling the disk with a file that has no name.
+     *
+     * 🛑 RM-459: a build can open a file, delete it and go on writing. No walk of
+     * the workspace finds it, and its space comes back only when the container
+     * ends. What it cannot hide is the disk getting smaller.
+     *
+     * Other things use that disk, a backup among them, so a build is blamed only
+     * when the kernel agrees that its container wrote that much, or cannot say.
+     */
+    private function diskIsVanishing(float|false $freeAtStart, ?CgroupSampler $sampler): bool
+    {
+        $free = @disk_free_space(Workspace::root());
+
+        if ($freeAtStart === false || $free === false || $freeAtStart - $free <= self::diskCeiling()) {
+            return false;
+        }
+
+        $written = $sampler?->bytesWritten();
+
+        return $written === null || $written > self::diskCeiling();
+    }
+
+    private static function diskCeiling(): int
+    {
+        return BuildConfig::positiveInt('limits.disk_mb', 2048) * 1024 * 1024;
     }
 
     public function exportDirectory(string $volume, string $containerPath, string $destinationTar): bool
@@ -439,8 +477,14 @@ final class DockerRunnerDriver implements RunnerDriver
          * that just ran repository-influenced code, and the export should not
          * depend on it still being in a state anyone trusts.
          */
+        $name = 'docup-export-'.bin2hex(random_bytes(16));
+
         $argv = [
             $this->cli->binary(), 'run', '--rm', '--network', 'none', '--cap-drop', 'ALL',
+            '--name', $name,
+
+            // The whole archive is this container's output, so a log of it would be a second copy.
+            '--log-driver', 'none',
 
             /*
              * 🛑 As the workspace's own user, not as root.
@@ -469,33 +513,29 @@ final class DockerRunnerDriver implements RunnerDriver
             return false;
         }
 
-        $descriptors = [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-        $process = proc_open($argv, $descriptors, $pipes);
-
-        if (! is_resource($process)) {
-            fclose($handle);
-
-            return false;
-        }
-
-        stream_copy_to_stream($pipes[1], $handle);
-        $error = (string) stream_get_contents($pipes[2]);
-
-        foreach ($pipes as $pipe) {
-            if (is_resource($pipe)) {
-                fclose($pipe);
-            }
-        }
-
-        $status = proc_close($process);
+        /*
+         * 🛑 RM-457, RM-459: with a deadline and a limit. The names and sizes in
+         * the output are the build's to choose, so it must not decide how long
+         * this takes or how much of the spool it fills. The limit allows for the
+         * archive's own headers and padding.
+         */
+        $copied = Subprocess::run($argv, self::EXPORT_SECONDS, $handle, (int) (self::diskCeiling() * 1.25));
         fclose($handle);
 
-        if ($status !== 0) {
+        if ($copied->status !== 0) {
             @unlink($destinationTar);
+
+            if ($copied->stopped !== null) {
+                $this->cli->capture(['rm', '--force', $name]);
+            }
 
             // Recorded, not thrown: a missing output directory is §8.4.5's
             // contract failure and the caller says so in those words.
-            logger()->debug('build output export failed', ['volume' => $volume, 'stderr' => substr($error, 0, 500)]);
+            logger()->warning('build output export failed', [
+                'volume' => $volume,
+                'stopped' => $copied->stopped,
+                'stderr' => substr($copied->error, 0, 500),
+            ]);
 
             return false;
         }
@@ -510,7 +550,7 @@ final class DockerRunnerDriver implements RunnerDriver
      * @param  string  $containerName  so the cgroup sampler can find the
      *                                 container WHILE it runs, which is the
      *                                 only time its counters exist
-     * @return array{0: list<string>, 1: bool, 2: bool, 3: CgroupSample, 4: bool}
+     * @return array{0: list<string>, 1: bool, 2: bool, 3: CgroupSample, 4: bool, 5: bool}
      */
     private function execute(array $argv, RunSpecification $spec, ?string $credential, string $containerName): array
     {
@@ -523,7 +563,7 @@ final class DockerRunnerDriver implements RunnerDriver
         $process = proc_open($argv, $descriptors, $pipes);
 
         if (! is_resource($process)) {
-            return [['the container runtime could not be started'], false, false, new CgroupSample, false];
+            return [['the container runtime could not be started'], false, false, new CgroupSample, false, false];
         }
 
         /*
@@ -556,6 +596,7 @@ final class DockerRunnerDriver implements RunnerDriver
         $cancelled = false;
         $lastDiskCheck = microtime(true);
         $lastCancelCheck = microtime(true);
+        $freeAtStart = @disk_free_space(Workspace::root());
 
         /*
          * 🛑 §8.5.21's "stream build logs line by line", as a file the
@@ -621,6 +662,13 @@ final class DockerRunnerDriver implements RunnerDriver
                 }
             }
 
+            /*
+             * A line that never ends is held only as far as it will be kept.
+             * Held whole, half an hour of output without a newline is the
+             * runner's memory, and with it every other build (RM-456).
+             */
+            $buffer = array_map(static fn (string $pending): string => substr($pending, 0, 2 * self::MAX_LINE_BYTES), $buffer);
+
             if ($sawOutput) {
                 $lastOutput = microtime(true);
             }
@@ -665,7 +713,7 @@ final class DockerRunnerDriver implements RunnerDriver
             if (microtime(true) - $lastDiskCheck > 2.0) {
                 $lastDiskCheck = microtime(true);
 
-                if ($this->workspaceIsOverQuota($spec)) {
+                if ($this->workspaceIsOverQuota($spec) || $this->diskIsVanishing($freeAtStart, $sampler)) {
                     $overQuota = true;
 
                     break;
@@ -741,7 +789,7 @@ final class DockerRunnerDriver implements RunnerDriver
         $sampler ??= $this->resolveSampler($containerName);
         $sample = $sampler === null ? $sample : $sample->merge($sampler->sample());
 
-        return [$log, $timedOut, $stalled, $sample, $cancelled];
+        return [$log, $timedOut, $stalled, $sample, $cancelled, $overQuota];
     }
 
     /**
@@ -757,13 +805,19 @@ final class DockerRunnerDriver implements RunnerDriver
         return $status === 0 ? CgroupSampler::forContainer(trim($id)) : null;
     }
 
-    /** §8.5.21: strip NUL bytes, truncate lines over 8 KiB. */
+    /**
+     * §8.5.21: strip NUL bytes, truncate lines over 8 KiB.
+     *
+     * 🛑 And make it text (RM-456). A build prints whatever bytes it likes, and a
+     * line becomes JSON twice from here on. A single byte that is not UTF-8, or a
+     * character cut in half by the limit, made that fail.
+     */
     private function sanitiseLine(string $line): string
     {
-        $line = str_replace("\0", '', rtrim($line, "\r"));
+        $line = mb_scrub(str_replace("\0", '', rtrim($line, "\r")), 'UTF-8');
 
         if (strlen($line) > self::MAX_LINE_BYTES) {
-            return substr($line, 0, self::MAX_LINE_BYTES).'… [line truncated at 8 KiB (§8.5.21)]';
+            return mb_strcut($line, 0, self::MAX_LINE_BYTES, 'UTF-8').'… [line truncated at 8 KiB (§8.5.21)]';
         }
 
         return $line;

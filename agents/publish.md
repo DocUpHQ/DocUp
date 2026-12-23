@@ -124,6 +124,6 @@ Once it builds, a push starts a build. To build a version again without one, for
 curl --fail-with-body -sS -X POST "$DOCUP_URL/api/v3/projects/handbook/versions/latest/builds" -H "Authorization: Bearer $DOCUP_TOKEN"
 ```
 
-It answers `202` before the build runs, and `422` with `build.disabled` when building is off or `build.no_source` when the version's component has no repository. The token needs `project.version.publish`. In the dashboard it is **Build now** on the project's **Versions** page.
+It answers `202` before the build runs, and `422` with `build.disabled` when building is off or `build.no_source` when no component of the version has a repository. A site made from several repositories builds all of them, and is published when each has a build. The token needs `project.version.publish`. In the dashboard it is **Build now** on the project's **Versions** page.
 
 The API describes itself: `GET /api/v3/openapi.json` on the dashboard's hostname lists every request and response.

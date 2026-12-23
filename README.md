@@ -196,11 +196,11 @@ With it, the first project takes six calls: `POST /api/v3/repositories`,
 [Your first project](docs/operator/docs/first-project.md) walks the shortest
 path to a published page. A test runs every command on that page.
 
-Connecting a repository builds nothing until building is on (step 7). There is
-no "build now" button or endpoint. A build starts when the
-repository's push webhook arrives at `/_/webhook/{integration}`, or on a
-schedule (`POST /api/v3/projects/{project}/schedules`, which needs the same
-`project.update`).
+Connecting a repository builds nothing until building is on (step 7). A build
+starts when the repository's push webhook arrives at `/_/webhook/{integration}`,
+on a schedule (`POST /api/v3/projects/{project}/schedules`, which needs the same
+`project.update`), or when you select **Build now** on the project's **Versions**
+page.
 
 Contributing rather than operating? `compose.source.yaml` runs your checkout in
 place of the images' code, and `compose.dev.yaml` adds MailPit and

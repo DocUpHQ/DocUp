@@ -67,10 +67,17 @@ DocUp fetches it through the ref the provider keeps the pull request under:
 | GitLab | `refs/merge-requests/<number>/head` |
 | Bitbucket Data Center | `refs/pull-requests/<number>/from` |
 
-That ref holds the commit even when the pull request comes from a fork, whose
-branch is not in your repository. Bitbucket Cloud keeps no such ref, so there
-DocUp uses the pull request's branch, and a pull request from a fork gets no
-preview.
+Bitbucket Cloud keeps no such ref, so there DocUp uses the pull request's
+branch.
+
+### Pull requests from forks
+
+🛑 **A pull request from a fork is not built, and gets no preview.** Anybody can
+open one on a public repository, and building it would run a stranger's commands
+on your build host. DocUp refuses the build with `rejected.fork_builds_disabled`,
+and the pull request's status check shows that the preview failed. This release
+has no setting that allows it. To preview such a change, push it to a branch of
+your own repository and open a pull request from there.
 
 ## Connect an account
 
@@ -142,6 +149,13 @@ follows the default branch. In a project made from several repositories,
 
 - **When you push to a branch**, DocUp updates that branch's version and leaves
   the others as they are.
+- **In a project made from several repositories**, a push builds only the
+  component that comes from that repository. The rest of the site stays as it
+  is. A second repository may call its branch something else, `master` where the
+  first has `main`: the default version of your project then follows that
+  repository's own default branch, and a mount that names a branch follows that
+  one. A version that has never been published builds all of its components,
+  because a site is published whole.
 - **When you delete a branch or tag at your provider**, DocUp hides its version:
   it leaves the version menu, the sitemap and search, and its pages stay at their
   addresses. If the branch comes back, the version is listed again, unless you

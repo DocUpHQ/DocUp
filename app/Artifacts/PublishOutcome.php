@@ -39,6 +39,8 @@ final class PublishOutcome
      *                                  §8.8.4 race, which also reports `published: false`
      *                                  — the remedies differ and a caller must be able to
      *                                  tell "somebody else won" from "you need an approval".
+     * @param  bool  $awaitingComponent  a required component of the site has no build yet, so
+     *                                   nothing was published; its own build publishes both (RM-455)
      */
     public function __construct(
         public readonly bool $published,
@@ -46,6 +48,7 @@ final class PublishOutcome
         public readonly ?ProjectVersionManifest $manifest,
         public readonly ?string $previousManifestId,
         public readonly bool $awaitingApproval = false,
+        public readonly bool $awaitingComponent = false,
     ) {}
 
     /**
@@ -57,6 +60,8 @@ final class PublishOutcome
      *
      * - `awaiting_approval`: §8.8.7's gate. A human has to approve the
      *   changed composition.
+     * - `awaiting_component`: another component the site needs is not built
+     *   yet. Its build publishes this one with it.
      * - `pinned`: §8.8.5's pin refused an automatic publish. Someone has to
      *   unpin the version, or publish deliberately.
      * - `lost_race`: §8.8.4's compare-and-swap. Another build won, and
@@ -65,7 +70,7 @@ final class PublishOutcome
      * Told apart by what was minted: the gate and the pin mint no manifest,
      * and a lost race minted one that the swap then did not install.
      *
-     * @return 'awaiting_approval'|'pinned'|'lost_race'|null
+     * @return 'awaiting_approval'|'awaiting_component'|'pinned'|'lost_race'|null
      */
     public function refusal(): ?string
     {
@@ -79,11 +84,30 @@ final class PublishOutcome
             return 'awaiting_approval';
         }
 
+        if ($this->awaitingComponent) {
+            return 'awaiting_component';
+        }
+
         if (! $this->manifest instanceof ProjectVersionManifest) {
             return 'pinned';
         }
 
         return 'lost_race';
+    }
+
+    /**
+     * What the publish did, in the words an operator reading the build log
+     * needs: each refusal by its own reason and remedy (RM-228).
+     */
+    public function narration(): string
+    {
+        return match ($this->refusal()) {
+            null => 'published — the version now serves this build',
+            'awaiting_approval' => 'succeeded, but not published: the composition changed and needs approval (§8.8.7)',
+            'awaiting_component' => 'succeeded, but not published yet: another component of this site has no build; it is published with that one',
+            'pinned' => 'succeeded, but not published: the version is pinned (§8.8.5)',
+            'lost_race' => 'succeeded, but another build won the pointer (§8.8.4)',
+        };
     }
 
     /** §10.3's state for this outcome, which the build row already carries. */

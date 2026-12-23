@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Builds;
 
+use App\Builds\BuildEnvironment;
 use App\Builds\BuildFailure;
 use App\Builds\BuildPipeline;
 use App\Builds\FailureCatalogue;
@@ -23,6 +24,7 @@ use App\Models\ComponentSource;
 use App\Models\Repository;
 use Illuminate\Support\Facades\File;
 use Tests\Support\AbuseCorpus;
+use Tests\Support\FakeRunner;
 use Tests\TestCase;
 
 /**
@@ -44,6 +46,8 @@ use Tests\TestCase;
 final class FetchFactsTest extends TestCase
 {
     private string $root;
+
+    private ?FakeRunner $runner = null;
 
     protected function setUp(): void
     {
@@ -67,6 +71,7 @@ final class FetchFactsTest extends TestCase
 
     protected function tearDown(): void
     {
+        $this->runner?->stop();
         File::deleteDirectory($this->root);
 
         parent::tearDown();
@@ -113,7 +118,7 @@ final class FetchFactsTest extends TestCase
         // §9.4's `runner-008`: the pin check still runs, or the build stops.
         $this->assertSame('pin-check-still-runs', AbuseCorpus::expect('runner-008'));
 
-        $this->answerFetch(['resources' => ['cpu_seconds' => 1]]);
+        $this->runner()->reportsNoCommit()->start();
 
         try {
             $this->fetchPass();
@@ -131,21 +136,29 @@ final class FetchFactsTest extends TestCase
 
     public function test_a_fetch_that_reports_its_commit_goes_on(): void
     {
-        $this->answerFetch(['commit_sha' => str_repeat('c', 40)]);
+        $this->runner()->start();
 
         $this->assertSame(str_repeat('c', 40), $this->fetchPass()->facts['commit_sha']);
     }
 
     /**
-     * Put the runner's answer for this build's checkout pass in the outbox.
-     *
-     * @param  array<string, mixed>  $facts
+     * 🛑 RM-454: a site built from two repositories fetches twice, and the second
+     * fetch read the first one's answer as its own. Its commit was then checked
+     * against the other repository's, so the build failed, or passed unchecked.
      */
-    private function answerFetch(array $facts): void
+    public function test_each_repository_of_one_build_has_an_answer_of_its_own(): void
     {
-        $outcome = new RunOutcome(exitCode: 0, log: [], facts: $facts);
+        [$first, $second] = ['https://docup.invalid/fixture.git', 'https://docup.invalid/other.git'];
+        $this->runner()->hasCommit($second, str_repeat('d', 40))->start();
 
-        app(Spool::class)->writeResult($this->buildIdHex().'-fetch-checkout', $outcome->toArray());
+        $this->assertSame(str_repeat('c', 40), $this->fetchPass($first, '_0')->facts['commit_sha']);
+        $this->assertSame(str_repeat('d', 40), $this->fetchPass($second, '_1')->facts['commit_sha']);
+    }
+
+    /** The stand-in runner, whose checkouts are at one commit. */
+    private function runner(): FakeRunner
+    {
+        return $this->runner = new FakeRunner(app(Spool::class), str_repeat('c', 40));
     }
 
     /**
@@ -153,16 +166,16 @@ final class FetchFactsTest extends TestCase
      * build should start one. Unsaved models are enough: the pass reads
      * their attributes, and a repository with no credential sends none.
      */
-    private function fetchPass(): RunOutcome
+    private function fetchPass(string $url = 'https://docup.invalid/fixture.git', string $slot = ''): RunOutcome
     {
         $build = (new Build)->forceFill(['id' => hex2bin($this->buildIdHex())]);
-        $repository = (new Repository)->forceFill(['clone_url' => 'https://docup.invalid/fixture.git']);
+        $repository = (new Repository)->forceFill(['clone_url' => $url]);
         $source = (new ComponentSource)->forceFill(['source_path' => '']);
 
         $pass = new \ReflectionMethod(BuildPipeline::class, 'fetchPass');
 
         /** @var RunOutcome */
-        return $pass->invoke(app(BuildPipeline::class), $build, $repository, $source, 'main', 'checkout', [], 5);
+        return $pass->invoke(app(BuildPipeline::class), $build, $repository, $source, 'main', 'checkout', [], 20, BuildEnvironment::REPOSITORY_PATH, $slot);
     }
 
     private function buildIdHex(): string

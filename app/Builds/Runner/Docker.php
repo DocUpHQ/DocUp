@@ -25,6 +25,9 @@ namespace App\Builds\Runner;
  */
 final class Docker
 {
+    /** Longer than any single call takes, and short enough that a daemon which has stopped answering is noticed. */
+    private const float SECONDS = 300.0;
+
     /** @param  string  $binary  the runtime's CLI, run directly and never through a shell */
     public function __construct(private readonly string $binary = 'docker') {}
 
@@ -36,23 +39,9 @@ final class Docker
      */
     public function capture(array $argv): array
     {
-        $descriptors = [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-        $process = proc_open([$this->binary, ...$argv], $descriptors, $pipes);
+        $done = Subprocess::run([$this->binary, ...$argv], self::SECONDS);
 
-        if (! is_resource($process)) {
-            return [-1, ''];
-        }
-
-        $output = (string) stream_get_contents($pipes[1]);
-        $output .= (string) stream_get_contents($pipes[2]);
-
-        foreach ($pipes as $pipe) {
-            if (is_resource($pipe)) {
-                fclose($pipe);
-            }
-        }
-
-        return [proc_close($process), $output];
+        return [$done->status, $done->output.$done->error];
     }
 
     /** The binary itself, for the one caller that streams rather than captures. */

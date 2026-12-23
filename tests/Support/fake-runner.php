@@ -74,7 +74,7 @@ while (microtime(true) < $deadline && ! is_file($stop)) {
 
     [$jobId, $spec] = $claim;
 
-    /** @var array{commit_sha: string, files: list<string>, pages: array<string, string>, export: string, build_exit: int, config?: array{string, string}} $scenario */
+    /** @var array{commit_sha: string|null, commits: array<string, string>, takes_ms: int, files: list<string>, pages: array<string, string>, export: string, build_exit: int, config?: array{string, string}} $scenario */
     $scenario = json_decode((string) file_get_contents($scenarioPath), true, 16, JSON_THROW_ON_ERROR);
 
     // Off the channel as the real runner takes it. Only the username is kept:
@@ -106,7 +106,7 @@ while (microtime(true) < $deadline && ! is_file($stop)) {
         // What the real fetch reports (§8.4.11, §18.14): the commit checked
         // out and the shape of the checkout.
         $result['facts'] = [
-            'commit_sha' => $scenario['commit_sha'],
+            'commit_sha' => $scenario['commits'][$spec->command[0] ?? ''] ?? $scenario['commit_sha'],
             'files' => $scenario['files'],
             'filter_honoured' => true,
             'partial_clone_filter' => 'blob:none',
@@ -124,6 +124,7 @@ while (microtime(true) < $deadline && ! is_file($stop)) {
 
     if ($spec->stage === Stage::Build) {
         $result['exit_code'] = $scenario['build_exit'];
+        usleep($scenario['takes_ms'] * 1000);
     }
 
     if ($result['exit_code'] === 0 && $spec->exportPath !== null) {
