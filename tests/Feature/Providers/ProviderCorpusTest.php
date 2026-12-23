@@ -382,22 +382,40 @@ final class ProviderCorpusTest extends TestCase
      */
     public function test_the_database_refuses_a_share_link_with_no_expiry(): void
     {
-        $this->expectException(QueryException::class);
+        $binding = $this->activeBinding('shared_link', 'direct insert', shareable: true);
 
-        DB::table('reader_credentials')->insert([
+        /*
+         * Every column a row needs, so the only thing wrong with the second
+         * insert is its missing expiry. The first version left out the two
+         * JSON columns, and failed on them whatever the CHECK said (RM-764,
+         * B62-2).
+         */
+        $row = fn (?string $expiresAt): array => [
             'id' => Uuid::toBytes(Uuid::v7()),
             'organisation_id' => $this->organisation->id,
             'project_id' => $this->project->id,
-            'binding_id' => $this->activeBinding('shared_link', 'direct insert', shareable: true),
+            'binding_id' => $binding,
             'kind' => 'shared_link',
-            'label' => 'no expiry',
-            'secret_hash' => str_repeat('a', 64),
-            'secret_hash_prefix' => 'aaaaaaaa',
-            'expires_at' => null,
+            'label' => 'direct insert',
+            'secret_hash' => bin2hex(random_bytes(32)),
+            'secret_hash_prefix' => bin2hex(random_bytes(4)),
+            'version_selector' => '{"kind":"all"}',
+            'path_patterns' => '[]',
+            'expires_at' => $expiresAt,
             'uses' => 0,
             'created_at' => now()->format('Y-m-d H:i:s.v'),
             'updated_at' => now()->format('Y-m-d H:i:s.v'),
-        ]);
+        ];
+
+        // The control: the same row with an expiry is accepted.
+        $this->assertTrue(DB::table('reader_credentials')->insert($row(now()->addDay()->format('Y-m-d H:i:s.v'))));
+
+        try {
+            DB::table('reader_credentials')->insert($row(null));
+            $this->fail('the database accepted a share link with no expiry');
+        } catch (QueryException $refused) {
+            $this->assertStringContainsString('reader_credentials_link_expires', $refused->getMessage());
+        }
     }
 
     /**
@@ -509,10 +527,47 @@ final class ProviderCorpusTest extends TestCase
             );
         }
 
-        $this->assertFalse(
-            $credentials->passwordMatches($resolved['id'], 'correct horse', '203.0.113.7'),
-            '🛑 §8.12.16: past the limit, the right password is refused without a comparison',
-        );
+        /*
+         * 🛑 Without a comparison, counted (RM-764, B62-6). The refusal alone
+         * could not tell a limiter checked before the hash from one checked
+         * after it, which costs an Argon2 verification per flooded request.
+         */
+        $real = Hash::getFacadeRoot();
+        $counting = new class($real)
+        {
+            public int $checks = 0;
+
+            public function __construct(private readonly mixed $real) {}
+
+            /** @param  array<string, mixed>  $options */
+            public function check(string $value, ?string $hashedValue, array $options = []): bool
+            {
+                $this->checks++;
+
+                return (bool) $this->real->check($value, $hashedValue, $options);
+            }
+
+            /** @param  array<int, mixed>  $arguments */
+            public function __call(string $method, array $arguments): mixed
+            {
+                return $this->real->{$method}(...$arguments);
+            }
+        };
+        Hash::swap($counting);
+
+        try {
+            $this->assertFalse(
+                $credentials->passwordMatches($resolved['id'], 'correct horse', '203.0.113.7'),
+                '🛑 §8.12.16: past the limit, the right password is refused without a comparison',
+            );
+            $this->assertSame(0, $counting->checks, '🛑 the limiter ran after the Argon2 comparison');
+
+            // The control: from another address the comparison does run.
+            $credentials->passwordMatches($resolved['id'], 'correct horse', '198.51.100.9');
+            $this->assertSame(1, $counting->checks, 'the control: an address under its limit is compared');
+        } finally {
+            Hash::swap($real);
+        }
 
         /*
          * 🛑 And the limiter is per **address** as well as per credential, so

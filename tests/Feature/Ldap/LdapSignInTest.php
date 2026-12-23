@@ -390,10 +390,19 @@ final class LdapSignInTest extends TestCase
         $this->bindAnLdapProvider();
         $this->get($this->startUrl())->assertOk();
 
+        // Counted, as below: a redirect follows a directory refusal too (RM-764, B58-2).
+        $refusals = static fn (): int => DB::table('audit_events')->where('action', 'like', '%.refused')->count();
+        $before = $refusals();
+
         $this->post('/_/auth/ldap', [
             'username' => str_repeat('a', 257),
             'password' => 'anything',
         ])->assertRedirect();
+
+        $this->assertSame($before, $refusals(), '🛑 a 257-character username reached the directory');
+
+        $this->post('/_/auth/ldap', ['username' => str_repeat('a', 256), 'password' => 'anything'])->assertRedirect();
+        $this->assertSame($before + 1, $refusals(), 'the control: 256 characters do reach it');
     }
 
     /**

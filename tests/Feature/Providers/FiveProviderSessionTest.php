@@ -328,13 +328,18 @@ final class FiveProviderSessionTest extends TestCase
         $this->read('oidc')->assertOk();
         $this->assertNotFound($this->read('saml'), 'the OIDC session opened the SAML project');
 
-        /*
-         * 🛑 And it is not merely "no session for that host": the password
-         * project is on a third origin and the OIDC reader does not reach it
-         * either, which is the rule naming a binding rather than the cookie
-         * being per origin.
-         */
         $this->assertNotFound($this->read('password'), 'the OIDC session opened the password project');
+
+        /*
+         * 🛑 Those two reads carried no OIDC cookie at all, because the jar
+         * sends a host only its own, as a browser does. A hostile reader is
+         * not a browser and can copy the cookie to another host, so the OIDC
+         * host's cookies are replayed at the other two: it is the rule
+         * naming a binding, and the session being bound to its domain, that
+         * must refuse them (RM-764, B61-4).
+         */
+        $this->assertNotFound($this->readCarrying('saml', 'oidc'), "the OIDC host's cookie opened the SAML project");
+        $this->assertNotFound($this->readCarrying('password', 'oidc'), "the OIDC host's cookie opened the password project");
 
         /* Now the SAML reader signs in, in the same jar, and both are open. */
         $this->signInWithSaml();
@@ -1058,6 +1063,25 @@ final class FiveProviderSessionTest extends TestCase
         }
 
         return $response;
+    }
+
+    /**
+     * A read of one site carrying another site's cookies, as a hostile client could send them.
+     *
+     * @return TestResponse<Response>
+     */
+    private function readCarrying(string $site, string $cookiesOf): TestResponse
+    {
+        $this->assertNotSame([], $this->cookies[$this->sites[$cookiesOf]['host']] ?? [], 'the premise: there are cookies to replay');
+
+        return TestResponse::fromBaseResponse($this->app->handle(Request::create(
+            'https://'.$this->sites[$site]['host'].'/en/v1/',
+            'GET',
+            [],
+            $this->cookies[$this->sites[$cookiesOf]['host']] ?? [],
+            [],
+            ['REMOTE_ADDR' => '127.0.0.1'],
+        )));
     }
 
     /**

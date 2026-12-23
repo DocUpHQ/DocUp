@@ -555,12 +555,18 @@ final class LdapDirectoryTest extends TestCase
     {
         $connection = LdapConnection::open($this->uri(), $this->bindDn(), $this->bindPassword());
 
-        $entry = $connection->findOne('dc=docup,dc=test', '(uid=dana)', ['userPassword']);
+        $entry = $connection->findOne('dc=docup,dc=test', '(uid=dana)', ['userPassword', 'cn']);
         $connection->close();
 
+        /*
+         * Keys come back lower-cased (attributesOf()), so the old lookup of
+         * `userPassword` found nothing whatever the ACL said (RM-764, B58-0).
+         * The control: an attribute the account may read is in the same result.
+         */
+        $this->assertNotSame([], $entry['attributes']['cn'] ?? [], 'the control: the account reads an attribute it may');
         $this->assertSame(
             [],
-            $entry['attributes']['userPassword'] ?? [],
+            $entry['attributes']['userpassword'] ?? [],
             'the service account can read a password hash; the fixture ACL is wrong',
         );
     }
