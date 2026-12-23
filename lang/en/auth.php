@@ -123,6 +123,16 @@ return [
         'not_you' => 'If you did not make this change, contact your administrator now: whoever holds that address can reset your password.',
     ],
 
+    // §8.18.4 (RM-630): the page an unsubscribe link opens. A GET only shows it.
+    'unsubscribe' => [
+        'title' => 'Unsubscribe',
+        'intro_all' => 'Stop all notification email from this installation to this address.',
+        'intro_one' => 'Stop email about :event from this installation to this address.',
+        'submit' => 'Unsubscribe',
+        'done_all' => 'You will not receive notification email from this installation.',
+        'done_one' => 'You will not receive email about :event from this installation.',
+    ],
+
     'reset' => [
         'title' => 'Choose a new password',
         'password' => 'New password',

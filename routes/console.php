@@ -5,6 +5,7 @@
 
 declare(strict_types=1);
 
+use App\Console\ScheduleLocks;
 use App\Operations\MaintenanceWindow;
 use Illuminate\Support\Facades\Schedule;
 
@@ -24,13 +25,13 @@ use Illuminate\Support\Facades\Schedule;
 Schedule::command('docup:telemetry --send')
     ->weeklyOn(2, '04:40')
     ->timezone('UTC')
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_DAILY)
     ->onOneServer();
 
 Schedule::command('docup:telemetry --advisories')
     ->dailyAt('04:50')
     ->timezone('UTC')
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_DAILY)
     ->onOneServer();
 
 /*
@@ -54,7 +55,7 @@ Schedule::command('docup:telemetry --advisories')
 Schedule::command('docup:unsafe:report')
     ->hourly()
     ->timezone('UTC')
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_HOURLY)
     ->onOneServer();
 
 /*
@@ -89,7 +90,7 @@ Schedule::command('docup:unsafe:report')
 Schedule::command('docup:audit:anchor')
     ->dailyAt('01:30')
     ->timezone('UTC')
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_DAILY)
     ->onOneServer();
 
 /*
@@ -132,13 +133,13 @@ Schedule::command('docup:audit:anchor')
 Schedule::command('docup:partitions:maintain')
     ->dailyAt('02:40')
     ->timezone('UTC')
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_DAILY)
     ->onOneServer();
 
 Schedule::command('docup:purge')
     ->dailyAt('03:00')
     ->timezone('UTC')
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_DAILY)
     ->onOneServer();
 
 /*
@@ -160,7 +161,7 @@ Schedule::command('docup:purge')
 */
 Schedule::command('docup:schedules:run')
     ->everyMinute()
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_MINUTE_TICK)
     ->onOneServer();
 
 /*
@@ -172,7 +173,7 @@ Schedule::command('docup:schedules:run')
 */
 Schedule::command('docup:development-services')
     ->everyMinute()
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_MINUTE_TICK)
     ->onOneServer()
     ->runInBackground();
 
@@ -184,7 +185,7 @@ Schedule::command('docup:development-services')
 */
 Schedule::command('docup:builds:settle-lost')
     ->everyMinute()
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_MINUTE_TICK)
     ->onOneServer();
 
 /*
@@ -199,7 +200,7 @@ Schedule::command('docup:builds:settle-lost')
 */
 Schedule::command('docup:repositories:poll')
     ->everyFiveMinutes()
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_FIVE_MINUTE_TICK)
     ->onOneServer();
 
 /*
@@ -216,7 +217,7 @@ Schedule::command('docup:repositories:poll')
 Schedule::command('docup:webhooks:prune')
     ->dailyAt('03:30')
     ->timezone('UTC')
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_DAILY)
     ->onOneServer();
 
 /*
@@ -239,7 +240,7 @@ Schedule::command('docup:webhooks:prune')
 */
 Schedule::command('docup:webhooks:deliver')
     ->everyMinute()
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_MINUTE_TICK)
     ->onOneServer();
 
 /*
@@ -266,7 +267,7 @@ Schedule::command('docup:webhooks:deliver')
 Schedule::command('docup:domains:verify --purge')
     ->hourlyAt(5)
     ->timezone('UTC')
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_HOURLY)
     ->onOneServer();
 
 /*
@@ -297,7 +298,7 @@ Schedule::command('docup:domains:verify --purge')
 Schedule::command('docup:tls:probe')
     ->cron('30 */6 * * *')
     ->timezone('UTC')
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_DAILY)
     ->onOneServer();
 
 /*
@@ -310,7 +311,7 @@ Schedule::command('docup:tls:probe')
 */
 Schedule::command('docup:auth:probe')
     ->everyFiveMinutes()
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_FIVE_MINUTE_TICK)
     ->onOneServer();
 
 /*
@@ -346,7 +347,7 @@ Schedule::command('docup:auth:probe')
 Schedule::command('docup:readers:maintain')
     ->hourly()
     ->timezone('UTC')
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_HOURLY)
     ->onOneServer();
 
 /*
@@ -381,7 +382,7 @@ Schedule::command('docup:readers:maintain')
 Schedule::command('docup:policy:lint')
     ->dailyAt('03:20')
     ->timezone('UTC')
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_DAILY)
     ->onOneServer();
 
 /*
@@ -406,7 +407,7 @@ Schedule::command('docup:policy:lint')
 */
 Schedule::command('docup:search-index')
     ->hourly()
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_HOURLY)
     ->onOneServer();
 
 /*
@@ -428,7 +429,7 @@ Schedule::command('docup:search-index')
 Schedule::command('docup:search-retention')
     ->dailyAt('03:40')
     ->timezone('UTC')
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_DAILY)
     ->onOneServer();
 
 /*
@@ -456,7 +457,7 @@ Schedule::command('docup:search-retention --optimize')
     )
     ->timezone('UTC')
     ->when(static fn (): bool => app(MaintenanceWindow::class)->open())
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_DAILY)
     ->onOneServer();
 
 /*
@@ -482,7 +483,7 @@ Schedule::command('docup:search-retention --optimize')
 Schedule::command('docup:analytics-retention')
     ->dailyAt('03:50')
     ->timezone('UTC')
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_DAILY)
     ->onOneServer();
 
 /*
@@ -503,7 +504,7 @@ Schedule::command('docup:analytics-retention')
 Schedule::command('docup:previews:purge')
     ->dailyAt('04:00')
     ->timezone('UTC')
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_DAILY)
     ->onOneServer();
 
 /*
@@ -525,10 +526,10 @@ Schedule::command('docup:previews:purge')
 */
 Schedule::command('docup:notifications:digest --cadence=daily')
     ->hourly()
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_HOURLY)
     ->onOneServer();
 
 Schedule::command('docup:notifications:digest --cadence=weekly')
     ->hourly()
-    ->withoutOverlapping()
+    ->withoutOverlapping(ScheduleLocks::LOCK_HOURLY)
     ->onOneServer();

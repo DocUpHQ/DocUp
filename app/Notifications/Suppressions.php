@@ -171,6 +171,46 @@ final class Suppressions
     }
 
     /**
+     * Withdraw the unsubscribes a new mail subscription contradicts (RM-631, §8.18.4).
+     *
+     * A person who subscribes again has said they want the mail, and the
+     * unsubscribe that went on dropping it was visible nowhere: the API showed
+     * the subscription while every message was suppressed. Subscribing to
+     * every event withdraws every unsubscribe; subscribing to one withdraws
+     * that event's, and narrows an all-events unsubscribe to the other events,
+     * so nothing else the person stopped starts again. Bounces and complaints
+     * are not the person's choice in this sense, and stay.
+     *
+     * @return int how many unsubscribes were withdrawn
+     */
+    public function withdrawForSubscription(string $address, ?NotificationEvent $event, ?string $actorId = null): int
+    {
+        if ($event === null) {
+            $removed = $this->resume($address, null, $actorId);
+
+            foreach (NotificationEvent::subscribable() as $one) {
+                $removed += $this->resume($address, $one, $actorId);
+            }
+
+            return $removed;
+        }
+
+        $removed = $this->resume($address, $event, $actorId);
+
+        if ($this->resume($address, null, $actorId) > 0) {
+            $removed++;
+
+            foreach (NotificationEvent::subscribable() as $other) {
+                if ($other !== $event) {
+                    $this->record($address, SuppressionReason::Unsubscribed, $other, detail: 'narrowed by a new subscription', actorId: $actorId);
+                }
+            }
+        }
+
+        return $removed;
+    }
+
+    /**
      * Send again to an address a mail server refused, because an operator says so.
      *
      * Bounces only. A spam complaint is the recipient's own statement, and an

@@ -182,6 +182,12 @@ const PAGES = {
   'Auth/ResetPassword': { installationName: 'DocUp', t },
   'Auth/TwoFactorChallenge': { installationName: 'DocUp', t },
   'Auth/TwoFactorEnrol': { required: true, t },
+  'Auth/Unsubscribe': {
+    installationName: 'DocUp',
+    action: 'https://app.example.com/_/notifications/unsubscribe/x?signature=y',
+    intro: 'Stop all notification email from this installation to this address.',
+    t,
+  },
   'Dashboard/Home': { organisations: [organisation], can_export_audit: true, t },
   'Installation/Mcp': {
     settings: { enabled: true, anonymous: false, origins: ['https://app.example.com'] },

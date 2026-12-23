@@ -131,8 +131,22 @@ the mailbox is what asked to be left alone, and two accounts can share one. It
 applies to the whole installation, because someone who stops one organisation's
 email has said something about their mailbox.
 
+Opening the link only shows a page that names the notification, with an
+**Unsubscribe** button. Pressing it, or the mail program's one-click button,
+records the stop. Many mail gateways open every link in a message before
+delivering it, and a link that acted on being opened would unsubscribe people
+who never asked.
+
 An unsubscribe does not stop a password reset or an invitation. Those are not
 sent as notifications, so they do not carry the header.
+
+### Withdraw an unsubscribe
+
+A person withdraws an unsubscribe by subscribing again, for example through
+`POST /api/v3/notification-subscriptions` with the `mail` channel. Subscribing
+to one event withdraws the unsubscribe for that event. If the person had
+unsubscribed from everything, the other events stay stopped. Subscribing to
+every event withdraws every unsubscribe. A bounce or a spam complaint stays.
 
 ## Bounced email
 
@@ -169,7 +183,8 @@ docker compose exec app php artisan docup:notifications:bounces --clear=sam@exam
 
 The command does not list or clear spam complaints and unsubscribes. A complaint
 is the recipient's own statement, and a sender that ignores one damages its
-domain's reputation. An unsubscribe is for the person to withdraw.
+domain's reputation. An unsubscribe is for the person to withdraw, by
+subscribing again.
 
 ## If DocUp cannot send email
 

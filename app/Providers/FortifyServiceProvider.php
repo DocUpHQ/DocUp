@@ -22,6 +22,7 @@ use App\Http\Responses\SignedOut;
 use App\Http\Responses\SignedOutResponse;
 use App\Http\Responses\StepUpConfirmedResponse;
 use App\Http\Responses\UniformPasswordResetLinkResponse;
+use App\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -236,7 +237,7 @@ final class FortifyServiceProvider extends ServiceProvider
 
             $limits[] = Limit::perHour(self::ACCOUNT_FAILURES_PER_HOUR)
                 ->by('account|'.$username)
-                ->after(static function () use ($known): bool {
+                ->after(static function () use ($known, $username): bool {
                     /*
                      * 🛑 The request's session, never the `session()` helper:
                      * Larastan types the helper by building the default
@@ -246,7 +247,18 @@ final class FortifyServiceProvider extends ServiceProvider
                      */
                     $request = request();
 
-                    if (Auth::check() || ($request->hasSession() && $request->session()->has('login.id'))) {
+                    /*
+                     * 🛑 A good attempt is one that signed in, or reached the
+                     * code page, as THIS account (RM-628, §8.13.3). Any signed-in
+                     * or half-signed-in session counted: an attacker stopped at
+                     * their own code page could guess at a victim's password
+                     * uncounted, and have every guess mark them as a known
+                     * client of the victim's account for thirty days.
+                     */
+                    $pending = $request->hasSession() ? $request->session()->get('login.id') : null;
+                    $account = Auth::user() ?? (is_scalar($pending) ? User::query()->whereKey($pending)->first() : null);
+
+                    if ($account instanceof User && Str::transliterate(Str::lower($account->email)) === $username) {
                         Cache::put($known, true, now()->addDays(self::KNOWN_CLIENT_DAYS));
 
                         return false;

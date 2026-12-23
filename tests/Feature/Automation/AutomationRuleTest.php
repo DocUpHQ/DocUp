@@ -349,6 +349,25 @@ final class AutomationRuleTest extends TestCase
         $this->assertSame($tag->id, $this->project->refresh()->default_version_id);
     }
 
+    /**
+     * 🛑 RM-627 (§8.6.8): a refused action is recorded and the sync goes on.
+     * It escaped, so one project's rule answered a whole webhook 500 and the
+     * other projects on the repository were never built.
+     */
+    public function test_a_refused_action_is_recorded_and_the_rest_carries_on(): void
+    {
+        $this->rule(1, AutomationTrigger::VersionCreated, AutomationAction::SetDefault, []);
+
+        // An inactive version cannot be the default, so the first is refused.
+        $inactive = $this->version('draft', 'branch', active: false);
+        $active = $this->version('v4.0.0', 'tag');
+
+        $this->engine->apply($this->project, new SyncOutcome(created: [$inactive, $active]));
+
+        $this->assertSame(1, $this->auditCount('automation.rule.refused'));
+        $this->assertSame($active->id, $this->project->refresh()->default_version_id, 'the next version was not handled');
+    }
+
     /** Every rule that fires leaves an audit event naming itself. */
     public function test_a_fired_rule_is_audited_with_its_identity(): void
     {
