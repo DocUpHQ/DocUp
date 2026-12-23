@@ -116,6 +116,7 @@ final class Schema
             'visibility' => 'string',
             'publish_mode' => 'string',
             'pinned' => 'boolean',
+            'layout' => 'array?',
             'published_manifest_id' => 'string',
             'created_at' => 'string',
             // §8.6.15's upstream ref and §8.6.x's wipe, on the dashboard's

@@ -18,6 +18,7 @@ use App\Versions\VersionOperations;
 use App\Versions\VersionOrder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Project versions, as the **token** API writes them (§8.6, §8.19.1).
@@ -109,7 +110,7 @@ final class VersionController
     }
 
     /**
-     * Rename, activate or hide a version (§8.6.6, §8.6.7).
+     * Rename, activate or hide a version (§8.6.6, §8.6.7), or set its layout (§8.7.6).
      *
      * 🛑 A rename goes through {@see VersionOperations::rename()}, which writes
      * the 301 in the same transaction. §8.6.6: "a renamed slug MUST leave a
@@ -120,6 +121,8 @@ final class VersionController
      * The rename happens **last**, after `active` and `listed`, so a request
      * carrying both does not leave a renamed version with the old flags when
      * the slug is refused.
+     *
+     * @throws ValidationException when the layout is refused (RM-563)
      */
     public function update(Request $request, string $project, string $version): JsonResponse
     {
@@ -129,7 +132,21 @@ final class VersionController
             'slug' => ['sometimes', 'string', 'max:80'],
             'active' => ['sometimes', 'boolean'],
             'listed' => ['sometimes', 'boolean'],
+            'layout' => ['sometimes', 'nullable', 'list'],
         ]);
+
+        // §8.7.6's layout, checked against the mounts before anything else changes (RM-563).
+        if (array_key_exists('layout', $validated)) {
+            /** @var list<mixed>|null $layout */
+            $layout = $validated['layout'];
+            $problems = $this->versions->setLayout($resolved, $layout, $this->actor($request));
+
+            if ($problems !== []) {
+                throw ValidationException::withMessages(['layout' => $problems]);
+            }
+
+            $resolved = $resolved->fresh() ?? $resolved;
+        }
 
         if (array_key_exists('active', $validated)) {
             $this->versions->setActive([$resolved], (bool) $validated['active'], $this->actor($request));

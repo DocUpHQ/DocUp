@@ -59,7 +59,7 @@ final readonly class LayoutTree
      * @param  array<string, string>  $roots  component key => its mount path, '' at the version root
      * @return list<NavNode>
      *
-     * @throws CompositionRefused when a required include names no mounted component
+     * @throws CompositionRefused when an include names no mounted component, or the layout leaves a required mount out
      */
     public static function splice(mixed $layout, array $fragments, array $required, array $roots): array
     {
@@ -67,9 +67,153 @@ final readonly class LayoutTree
             return self::degenerate($fragments, $roots);
         }
 
+        /*
+         * 🛑 A required mount the layout leaves out fails the publish
+         * (RM-563, §8.7.6 as clarified): its pages would be served with no
+         * way to them in the menu, which is the missing section the rule
+         * exists to prevent.
+         */
+        $included = self::includes($layout, 1);
+
+        foreach ($required as $key => $isRequired) {
+            if ($isRequired && ! in_array((string) $key, $included, true)) {
+                throw CompositionRefused::of(
+                    CompositionRejection::NavIncludeUnresolvable,
+                    '"'.$key.'" is a required mount and the layout does not include it',
+                );
+            }
+        }
+
         $budget = self::MAX_NODES;
 
         return self::spliceList($layout, $fragments, $required, $roots, 1, $budget);
+    }
+
+    /**
+     * What is wrong with a layout an operator is setting, in words (RM-563).
+     *
+     * 🛑 Every item the splice would skip is reported here instead, because
+     * skipped is silent: a layout in the wrong shape published an empty menu,
+     * and an include with a typo published without its section.
+     *
+     * @param  mixed  $layout  the layout as submitted
+     * @param  array<string, bool>  $mounts  component key => whether the mount is required, for this version
+     * @return list<string> empty when the layout is sound
+     */
+    public static function problems(mixed $layout, array $mounts): array
+    {
+        if ($layout === null || $layout === []) {
+            return [];
+        }
+
+        if (! is_array($layout) || ! array_is_list($layout)) {
+            return ['the layout must be a list of items'];
+        }
+
+        $problems = [];
+        $count = 0;
+        self::check($layout, $mounts, 'layout', 1, $count, $problems);
+
+        if ($count > self::MAX_NODES) {
+            $problems[] = 'the layout has '.$count.' items; at most '.self::MAX_NODES.' are allowed';
+        }
+
+        $included = self::includes($layout, 1);
+
+        foreach ($mounts as $key => $isRequired) {
+            if ($isRequired && ! in_array((string) $key, $included, true)) {
+                $problems[] = '"'.$key.'" is a required mount and the layout does not include it';
+            }
+        }
+
+        return $problems;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $items
+     * @param  array<string, bool>  $mounts
+     * @param  list<string>  $problems
+     */
+    private static function check(array $items, array $mounts, string $at, int $depth, int &$count, array &$problems): void
+    {
+        if ($depth > self::MAX_DEPTH) {
+            $problems[] = $at.' is nested deeper than '.self::MAX_DEPTH.' levels';
+
+            return;
+        }
+
+        foreach ($items as $index => $item) {
+            $here = $at.'['.$index.']';
+            $count++;
+
+            if (! is_array($item) || array_is_list($item)) {
+                $problems[] = $here.' must be an object with "label" or "include"';
+
+                continue;
+            }
+
+            foreach (array_diff(array_keys($item), ['label', 'link', 'children', 'include']) as $unknown) {
+                $problems[] = $here.' has "'.$unknown.'", which is not label, link, children or include';
+            }
+
+            $include = $item['include'] ?? null;
+            $label = $item['label'] ?? null;
+
+            if ($include !== null) {
+                if (! is_string($include) || ! array_key_exists($include, $mounts)) {
+                    $problems[] = $here.' includes "'.(is_string($include) ? $include : '?').'", which is not a component mounted on this version';
+                }
+
+                continue;
+            }
+
+            if (! is_string($label) || trim($label) === '') {
+                $problems[] = $here.' has neither "label" nor "include"';
+            }
+
+            if (array_key_exists('link', $item) && self::link($item['link']) === null) {
+                $problems[] = $here.'.link must be a relative link or an http(s) address';
+            }
+
+            $children = $item['children'] ?? null;
+
+            if ($children !== null) {
+                if (! is_array($children) || ! array_is_list($children)) {
+                    $problems[] = $here.'.children must be a list';
+                } else {
+                    self::check($children, $mounts, $here.'.children', $depth + 1, $count, $problems);
+                }
+            }
+        }
+    }
+
+    /**
+     * Every component key a layout includes, at any depth it is read to.
+     *
+     * @param  array<array-key, mixed>  $items
+     * @return list<string>
+     */
+    private static function includes(array $items, int $depth): array
+    {
+        if ($depth > self::MAX_DEPTH) {
+            return [];
+        }
+
+        $keys = [];
+
+        foreach ($items as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            if (is_string($item['include'] ?? null)) {
+                $keys[] = $item['include'];
+            } elseif (is_array($item['children'] ?? null)) {
+                $keys = [...$keys, ...self::includes($item['children'], $depth + 1)];
+            }
+        }
+
+        return $keys;
     }
 
     /**
@@ -189,20 +333,16 @@ final readonly class LayoutTree
 
         if (! $fragment instanceof NavFragment) {
             /*
-             * 🛑 §8.7.6: "an unresolvable include on a required mount fails
-             * the publish." Required is the condition, and `$required` holds
-             * only the mounts this version actually has — so a key that is
-             * absent from both maps is an include naming a component that is
-             * not mounted at all. That is the case the rule is for.
+             * 🛑 An include naming no mounted component fails the publish
+             * (RM-563, §8.7.6). Every mounted component has a fragment, empty
+             * or not, so a key with none is not mounted at all: a typo, or a
+             * mount since removed. It was dropped, and the section went missing
+             * from the menu without a word.
              */
-            if (($required[$key] ?? false) === true) {
-                throw CompositionRefused::of(
-                    CompositionRejection::NavIncludeUnresolvable,
-                    '"'.$key.'" is included by the layout and is a required mount with no navigation',
-                );
-            }
-
-            return [];
+            throw CompositionRefused::of(
+                CompositionRejection::NavIncludeUnresolvable,
+                '"'.$key.'" is included by the layout and is not a component mounted on this version',
+            );
         }
 
         $label = $item['label'] ?? null;

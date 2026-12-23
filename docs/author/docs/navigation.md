@@ -36,22 +36,47 @@ place that link inside the project.
 
 ## The project's layout tree
 
-The project holds a **layout tree**: its own menu, with an `include`
-placeholder where each repository's fragment goes.
+The project holds a **layout tree** for each version: its own menu, with an
+`include` placeholder where each repository's fragment goes. Without one, the
+menu has one section per repository, named by its short name.
 
-```yaml
-- Introduction: index.html
-- Using it:
-    - {include: author}
-- Reference:
-    - {include: reference}
+A layout is a list of items. Each item is one of:
+
+- **A heading**: `label`, with `children`, a list of items under it.
+- **A link**: `label` and `link`. A link is relative to the version, or a full
+  `https://` address.
+- **A repository's fragment**: `include`, the repository's short name. Add
+  `label` to put the fragment under a heading of that name.
+
+```json
+[
+  {"label": "Introduction", "link": "index.html"},
+  {"label": "Using it", "children": [{"include": "author"}]},
+  {"label": "Reference", "children": [{"include": "reference"}]}
+]
 ```
 
 So a project made from three repositories can arrange its menu by topic. A
 reader sees "Using it" and "Reference", not "repository one" and "repository
 two".
 
-If a required `include` cannot be filled, the project does not publish. That
+Set it with the API, with a token that may change the project:
+
+```bash
+curl -s -X PATCH https://docs-admin.example.com/api/v3/projects/$PROJECT/versions/$VERSION \
+  -H "Authorization: Bearer $DOCUP_TOKEN" -H "Content-Type: application/json" \
+  -d '{"layout": [{"label": "Using it", "children": [{"include": "author"}]}]}'
+```
+
+Replace `docs-admin.example.com` with your dashboard's hostname. Send
+`"layout": null` to go back to one section per repository. The menu changes at
+the version's next publish.
+
+DocUp answers `422` and stores nothing if the layout is wrong, with one line
+for each problem: an item with no `label` or `include`, a key it does not know,
+an `include` that names a repository not placed in this version, or a required
+repository the layout leaves out. A layout that goes wrong later, because a
+repository was removed, stops the version publishing until you fix it. That
 way, readers never see a site with a section missing.
 
 ## Single-pass projects have one layer
