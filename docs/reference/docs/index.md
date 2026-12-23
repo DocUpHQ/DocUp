@@ -447,11 +447,11 @@ Limits: at most 255 characters.
 
 ## `submodules`
 
-Which git submodules DocUp checks out with your repository.
+Which git submodules DocUp checks out with your repository. DocUp checks out submodules only for a repository connected with submodules turned on (`submodules_enabled`), and only one level deep. The repository's credential is sent only to its own host, so a private submodule elsewhere cannot be fetched. Asking for submodules when they are not turned on stops the build with `config.submodules_not_enabled`.
 
 ### `submodules.include`
 
-The submodules to check out, as paths from the repository's root, or `all`.
+The submodules to check out, as paths from the repository's root, or `all`. Leave it out to check out every submodule.
 
 | Accepts | Default | Required |
 |---|---|---|
@@ -467,7 +467,7 @@ The submodules to leave out, as paths from the repository's root, or `all`.
 
 ### `submodules.recursive`
 
-Set to `true` to check out the submodules of the submodules you include as well.
+DocUp does not check out the submodules of submodules. `true` stops the build with `config.submodules_recursive`, so that a site is never built without them unnoticed.
 
 | Accepts | Default | Required |
 |---|---|---|

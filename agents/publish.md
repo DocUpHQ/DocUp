@@ -118,6 +118,8 @@ curl --fail-with-body -sS -X POST "$DOCUP_URL/api/v3/projects/handbook/versions/
 
 DocUp can build the site itself on every push. It is off on a new installation, and turning it on gives DocUp control of the host. Read [Build from repositories](operate.md#build-from-repositories) with the person first.
 
+If the repository uses git submodules, connect it with `"submodules_enabled": true` (`POST /api/v3/repositories`); DocUp then checks them out one level deep, and sends the repository's token only to its own host. Without it, a configuration asking for submodules stops the build with `config.submodules_not_enabled`.
+
 Once it builds, a push starts a build. To build a version again without one, for example after a build failed for a reason outside the repository:
 
 ```sh

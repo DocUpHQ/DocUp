@@ -505,6 +505,24 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
     }
 
     /**
+     * 🛑 RM-583 (§8.3.5): a repository that opted in to submodules has its
+     * checkout told to fetch them, and the probe, which checks out nothing,
+     * is not. The opt-in was stored and never reached the fetcher.
+     */
+    public function test_an_opted_in_repository_has_its_submodules_fetched(): void
+    {
+        $this->repository->forceFill(['submodules_enabled' => true])->save();
+
+        [, $build] = $this->build();
+
+        $this->assertSame('published', $build->state, $this->explain($build));
+        $fetches = array_values(array_filter($this->runner->jobs(), static fn (array $job): bool => $job['stage'] === 'fetch'));
+        $this->assertCount(2, $fetches);
+        $this->assertNotContains('DOCUP_SUBMODULES', $fetches[0]['environment'], 'the probe was told to fetch submodules');
+        $this->assertContains('DOCUP_SUBMODULES', $fetches[1]['environment'], '🛑 the checkout was not told to fetch submodules');
+    }
+
+    /**
      * 🛑 RM-388, §8.7.11: a generator that writes its address into every page is
      * told the address, on the first build, with nothing declared anywhere. A
      * site built for `/` and served at `/en/latest/` has no styles.

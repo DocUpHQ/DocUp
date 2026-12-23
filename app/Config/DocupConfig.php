@@ -207,6 +207,27 @@ final readonly class DocupConfig
         return $this->stringList($this->raw['sparse'] ?? null);
     }
 
+    /**
+     * §8.3.5's `submodules`, as the fetcher reads it (RM-583).
+     *
+     * `include` is null when the file does not say.
+     *
+     * @return array{declared: bool, include: 'all'|list<string>|null, exclude: 'all'|list<string>, recursive: bool}
+     */
+    public function submodules(): array
+    {
+        $raw = is_array($this->raw['submodules'] ?? null) ? $this->raw['submodules'] : [];
+        $include = $raw['include'] ?? null;
+        $exclude = $raw['exclude'] ?? [];
+
+        return [
+            'declared' => $raw !== [],
+            'include' => $include === 'all' ? 'all' : ($include === null ? null : $this->stringList($include)),
+            'exclude' => $exclude === 'all' ? 'all' : $this->stringList($exclude),
+            'recursive' => ($raw['recursive'] ?? false) === true,
+        ];
+    }
+
     /** The generator's own configuration file, where the schema names one. */
     public function generatorConfiguration(string $toolchain): ?string
     {
