@@ -20,6 +20,8 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
 use App\Projects\ProjectNavigation;
+use App\Serving\CachePolicy;
+use App\Support\Uuid;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -183,6 +185,8 @@ final class ProjectController
              */
             'mayChangeVisibility' => $request->user()->can(Capability::ProjectVisibilityUpdate->value, $project) === true,
             'visibilityChanged' => $request->session()->get('visibility_changed'),
+            // RM-526: a CDN may hold public pages longer than a browser, so say what to purge.
+            'cdnPurgeTag' => CachePolicy::cdnMaxAge() > 60 ? 'p-'.Uuid::toText($project->id) : null,
 
             // §8.12.20's break-glass control (RM-239), for installation owners only.
             'breakGlass' => $this->breakGlassFor($request->user(), $project),

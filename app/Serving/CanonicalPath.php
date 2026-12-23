@@ -203,6 +203,30 @@ final class CanonicalPath
         return null;
     }
 
+    /**
+     * The one spelling of a path whose only fault is an encoded
+     * sub-delimiter, `:` or `@`, or null when it has any other fault.
+     *
+     * 🛑 §8.9.6 as amended (RM-525). `%2B`, `%28` and `%2C` are canonical by
+     * RFC 3986, which decodes only unreserved bytes when it normalises, and
+     * they are how Python's `quote()`, which MkDocs and Sphinx use, writes
+     * `+`, `(` and `,` in page links. So a page `c++/` was linked as
+     * `c%2B%2B/` and answered with a bare 400. The served spelling is still
+     * one, the raw one; such a request is now told where it is, and nothing
+     * else changes: no other escape is decoded, and the answer is decided
+     * here, before any cache lookup or resolution.
+     */
+    public static function respell(string $path): ?string
+    {
+        $respelled = (string) preg_replace_callback(
+            '/%(2[146789ABCabc]|3[ADad]|40)/',
+            static fn (array $escape): string => (string) hex2bin($escape[1]),
+            $path,
+        );
+
+        return $respelled !== $path && self::reject($respelled) === null ? $respelled : null;
+    }
+
     /** Whether a path is already canonical. */
     public static function isCanonical(string $path): bool
     {

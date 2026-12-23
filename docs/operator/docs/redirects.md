@@ -189,13 +189,15 @@ A 404 page can be served at any depth of address, so generators write it with
 addresses that start at the root, such as `/css/main.css`. MkDocs Material's
 404 page has eight of them.
 
-Those addresses are right when your project is at the root of its host, and
-wrong when it is served under a path, such as `/docs/`: `/css/main.css` then
-belongs to whatever is at the root. DocUp notes whether your `404.html` uses
-root addresses when it receives the build. Under a path or a mount, it skips
-such a page and shows its own, rather than show yours without its styles.
+Those addresses are right only when your pages are served from the root of
+the host. Under `/en/latest/` or `/docs/`, `/css/main.css` is not your
+stylesheet. DocUp notes whether your `404.html` uses root addresses when it
+receives the build, and uses such a page only for a `single_version` project at
+the root of its host, with no prefix and no mount path. Anywhere else it shows
+its own page, rather than show yours without its styles.
 
-To use your own 404 page under a path, build it with no root addresses.
+To use your own 404 page under a language and version, or under a path, build
+it with no root addresses.
 
 ### 404 pages are cached, and bursts are limited
 

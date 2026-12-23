@@ -43,8 +43,33 @@ final class CachePolicy
      */
     private const BROWSER_MAX_AGE = 60;
 
-    /** How long the edge may keep it. Longer, because the edge can be purged. */
+    /**
+     * How long a published contract may be kept anywhere: it carries no
+     * tenant's content and its URL carries its version.
+     */
     private const CDN_MAX_AGE = 86_400;
+
+    /**
+     * 🛑 How long a CDN may keep a public document: the browser's 60 seconds
+     * unless the operator raises it (RM-526, §9.3.2).
+     *
+     * It was a day, on the reasoning that the edge can be purged. DocUp sends
+     * `Cache-Tag` and calls no purge (§11.5 leaves the integration to the
+     * scale profile), so a project made private, or a page found to hold a
+     * secret, stayed public at a CDN that honours `CDN-Cache-Control` for up
+     * to 24 hours after DocUp refused it. An operator who purges by tag may
+     * raise it, up to a day.
+     */
+    public static function cdnMaxAge(): int
+    {
+        $configured = config('docup.cache.cdn_max_age');
+
+        if (! is_numeric($configured)) {
+            return self::BROWSER_MAX_AGE;
+        }
+
+        return max(self::BROWSER_MAX_AGE, min(self::CDN_MAX_AGE, (int) $configured));
+    }
 
     /**
      * 🛑 How long a reader's **own** browser may keep §8.15.1's chrome loader.
@@ -98,7 +123,7 @@ final class CachePolicy
 
         return CacheDirectives::publiclyCacheable(
             maxAge: self::BROWSER_MAX_AGE,
-            cdnMaxAge: self::CDN_MAX_AGE,
+            cdnMaxAge: self::cdnMaxAge(),
             cacheTags: $cacheTags,
         );
     }

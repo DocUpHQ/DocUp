@@ -406,7 +406,7 @@ final class DocumentController
                 $decision,
                 RejectionReason::MountNotFound,
                 'component.no_match',
-                fn (): ?string => $this->buildNotFoundPage($mount, $mounts, $match),
+                fn (): ?string => $this->buildNotFoundPage($mount, $version, $mounts, $match),
             );
         }
 
@@ -485,7 +485,7 @@ final class DocumentController
                 $decision,
                 $file->reason ?? RejectionReason::FileNotFound,
                 'file.no_match',
-                fn (): ?string => $this->buildNotFoundPage($mount, $mounts, $match),
+                fn (): ?string => $this->buildNotFoundPage($mount, $version, $mounts, $match),
             );
         }
 
@@ -1302,8 +1302,16 @@ final class DocumentController
      *
      * @param  list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string, notfound_root_absolute?: bool|null}>  $mounts
      */
-    private function buildNotFoundPage(SnapshotMount $mount, array $mounts, ?MountMatch $match): ?string
+    private function buildNotFoundPage(SnapshotMount $mount, SnapshotVersion $version, array $mounts, ?MountMatch $match): ?string
     {
+        /*
+         * 🛑 The version's whole root, not the mount's prefix alone (RM-534).
+         * Under `lang_and_version` the page is served at `/en/latest/`, where
+         * `/assets/main.css` is not its stylesheet but a 404, so only a
+         * `single_version` site at its host's root may serve a root-absolute
+         * page.
+         */
+        $root = VersionUrl::root($mount, $mount->versioningScheme(), $version);
         $candidates = [];
 
         foreach ($mounts as $entry) {
@@ -1318,7 +1326,7 @@ final class DocumentController
             $buildId = $entry['build_id'];
 
             if ($buildId === null
-                || ! NotFoundChain::mayServeBuildPage($mount->pathPrefix, $entry['mount_path'], $entry['notfound_root_absolute'] ?? null)
+                || ! NotFoundChain::mayServeBuildPage($root, $entry['mount_path'], $entry['notfound_root_absolute'] ?? null)
                 || ! isset($this->manifests->files($buildId)[ArtifactIngestor::NOTFOUND_PAGE])) {
                 continue;
             }

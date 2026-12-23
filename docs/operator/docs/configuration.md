@@ -182,6 +182,7 @@ setting that does not exist.
 | `DOCUP_BUILD_PIDS` | `512` | `config/builds.php` |
 | `DOCUP_BUILD_TMPFS_MB` | `512` (commented out) | `config/builds.php` |
 | `DOCUP_BUILD_WALL_CLOCK` | `1800` | `config/builds.php` |
+| `DOCUP_CDN_MAX_AGE` | `60` (commented out) | `config/docup.php` |
 | `DOCUP_CGROUP_ROOT` | `/hostcg` (commented out) | `config/builds.php` |
 | `DOCUP_CHROME_MAX_HTML_BYTES` | `4194304` (commented out) | `config/artifacts.php` |
 | `DOCUP_CLIENT_CERTIFICATE_FORMAT` | `escaped_pem` | `config/docup.php` |
