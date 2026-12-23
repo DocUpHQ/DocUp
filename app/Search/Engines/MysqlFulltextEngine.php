@@ -529,10 +529,9 @@ final readonly class MysqlFulltextEngine implements SearchEngine
     {
         $parts = [];
 
-        foreach ($query->terms as $term) {
-            foreach (LiteralTerm::wordsOf($term) as $word) {
-                $parts[] = '+'.$word;
-            }
+        // RM-649: words, once each, within the cap; not every word of every token.
+        foreach (LiteralTerm::wordsOfAll($query->terms, count($query->phrases)) as $word) {
+            $parts[] = '+'.$word;
         }
 
         foreach ($query->phrases as $phrase) {

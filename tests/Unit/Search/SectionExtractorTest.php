@@ -59,6 +59,32 @@ final class SectionExtractorTest extends TestCase
     }
 
     /**
+     * 🛑 RM-646 (§8.16.3): headings without ids keep every section's words.
+     * All got a null anchor, one key in the engines, and each section
+     * replaced the one before, so only the last could be found.
+     */
+    public function test_headings_without_ids_lose_no_section(): void
+    {
+        $sections = $this->extract(
+            '<main>'
+            .'<h1>Install</h1><p>Choose a platform.</p>'
+            .'<h2>Linux</h2><p>Use the package manager.</p>'
+            .'<h2 id="mac">Mac</h2><p>Drag it in.</p>'
+            .'<h2>Windows</h2><p>Run the setup program.</p>'
+            .'</main>'
+        );
+
+        $anchors = array_map(static fn (Section $s): ?string => $s->anchor, $sections);
+        $this->assertSame(array_values(array_unique($anchors, SORT_REGULAR)), $anchors, '🛑 two sections share a key');
+
+        $all = implode(' ', array_map(static fn (Section $s): string => $s->title.' '.$s->content, $sections));
+
+        foreach (['platform', 'Linux', 'package', 'Mac', 'Windows', 'setup'] as $word) {
+            $this->assertStringContainsString($word, $all, $word.' was lost');
+        }
+    }
+
+    /**
      * 🛑 §8.16.3's detection order: `role="main"` wins over `<main>`.
      *
      * Sphinx's and Read the Docs' themes set `role="main"` deliberately on the
