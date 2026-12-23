@@ -199,7 +199,7 @@ final class Publisher
          * 06 added the parameter rather than a second method, so that the two
          * callers differ by one argument instead of by a code path (§8.19.6).
          */
-        $wasPublished = $version->published;
+        $wasPublished = $version->published === true;
         $ownsBuild = $buildId === null;
         $buildId ??= Uuid::v7();
         $result = $this->ingestor->ingest($buildId, $archivePath);
