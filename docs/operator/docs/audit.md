@@ -134,6 +134,22 @@ not seem to prove more than it does.
 DocUp never uses the file to decide whether the log is valid, only whether the
 two copies agree. Losing the file loses that comparison, and nothing else.
 
+### Events written at the same moment
+
+Releases up to 0.0.1 could write two events at the same place in a chain when two
+people made changes at once, and `docup:audit:verify` reported them as a broken
+link. Nothing had been altered. It now checks that both events are signed with
+your key and link to the event before them, and prints a note:
+
+```text
+  note  2 events an older version wrote at the same moment as another. Each is signed and unaltered.
+```
+
+Changes in one organisation are now written one after another. If a change is
+refused because it could not acquire the audit chain lock, another change has
+been left unfinished for more than five seconds: try again, and if it keeps
+happening, look for the open transaction with `SHOW PROCESSLIST` in MySQL.
+
 ### The audit key cannot be replaced
 
 DocUp does **not** support replacing `DOCUP_AUDIT_KEY`, because entries signed

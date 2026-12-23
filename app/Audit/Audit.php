@@ -10,6 +10,7 @@ namespace App\Audit;
 use App\Audit\Exceptions\AuditKeyMissing;
 use App\Audit\Exceptions\ChainLockUnavailable;
 use App\Support\Uuid;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -38,18 +39,26 @@ use Illuminate\Support\Facades\DB;
  * An audit row that commits while its mutation rolls back is a lie, and a
  * mutation that commits while its audit row rolls back is an untracked change.
  * One transaction is the only arrangement where neither can happen.
+ *
+ * Record as late in it as you can. From the first event until the commit, every
+ * other audited change in the organisation waits.
  */
 final class Audit
 {
     /**
-     * How long to wait for the per-chain lock, in seconds.
+     * How long to wait for another change to the same chain, in seconds.
      *
-     * Short on purpose. The lock is held for one insert, so contention means
-     * something is wrong — a long-running transaction holding it, most likely —
-     * and failing fast surfaces that instead of stalling every audited action
-     * behind it.
+     * Another change holds the chain until it commits, which takes
+     * milliseconds. Far shorter than MySQL's own 50 seconds, so one stuck
+     * transaction does not hold up every audited action behind it.
      */
     private const LOCK_TIMEOUT_SECONDS = 5;
+
+    /** MySQL's `ER_LOCK_WAIT_TIMEOUT`. */
+    private const int LOCK_WAIT_TIMEOUT = 1205;
+
+    /** A deadlock is retried only where this class opened the transaction. */
+    private const int ATTEMPTS = 3;
 
     /**
      * Record one event and return its id.
@@ -79,56 +88,21 @@ final class Audit
     ): string {
         $key = self::key();
         $chainKey = $organisationId ?? str_repeat("\x00", 16);
+        $payloadJson = CanonicalJson::encode($payload);
 
         /*
-         * 🛑 One writer per chain at a time.
-         *
-         * Without this, two concurrent events read the same chain head, both
-         * compute the same `prev_hash` and the chain FORKS. The damage is
-         * subtle and bad: verification then reports a broken chain, so a
-         * harmless race presents exactly like tampering — and an operator who
-         * has learned that `audit:verify` cries wolf is an operator who will
-         * ignore it when it is right.
-         *
-         * A MySQL advisory lock rather than `SELECT … FOR UPDATE`, because the
-         * row to lock does not exist for the first event in a chain and a gap
-         * lock is not a guarantee. Named per chain, so chains never block each
-         * other.
+         * Nested in the caller's transaction where there is one, so the chain
+         * stays locked until the caller commits.
          */
-        $lockName = 'docup:audit:chain:'.bin2hex($chainKey);
+        return DB::transaction(static function () use (
+            $key, $chainKey, $payloadJson, $action, $actorType, $organisationId, $actorId,
+            $subjectType, $subjectId, $reasonCode, $ruleId,
+        ): string {
+            [$last, $previousHash] = self::lockedHead($chainKey);
 
-        /** @var object{acquired: int|string|null}|null $lock */
-        $lock = DB::selectOne(
-            'SELECT GET_LOCK(?, ?) AS acquired',
-            [$lockName, self::LOCK_TIMEOUT_SECONDS],
-        );
-
-        // GET_LOCK answers 1 (held), 0 (timed out) or NULL (error). Anything
-        // other than 1 means this process does not hold the chain lock, so
-        // the comparison below is deliberately against 1 and not falsy.
-        $acquired = $lock === null ? null : (int) $lock->acquired;
-
-        if ($acquired !== 1) {
-            throw ChainLockUnavailable::for($chainKey, self::LOCK_TIMEOUT_SECONDS);
-        }
-
-        try {
-            /** @var object{sequence: int|string, hash: string}|null $head */
-            $head = DB::selectOne(
-                'SELECT `sequence`, `hash`
-                   FROM `audit_events`
-                   WHERE `chain_key` = ?
-                   ORDER BY `sequence` DESC
-                   LIMIT 1',
-                [$chainKey],
-            );
-
-            $sequence = $head === null ? 1 : ((int) $head->sequence) + 1;
-            $previousHash = $head?->hash;
-
+            $sequence = $last + 1;
             $id = Uuid::v7();
             $occurredAt = now()->format('Y-m-d H:i:s.v');
-            $payloadJson = CanonicalJson::encode($payload);
 
             $canonical = self::canonicalEvent([
                 'action' => $action,
@@ -161,13 +135,84 @@ final class Audit
                 ],
             );
 
+            DB::update(
+                'UPDATE `audit_chain_heads` SET `sequence` = ?, `hash` = ? WHERE `chain_key` = ?',
+                [$sequence, $hash, $chainKey],
+            );
+
             return $id;
+        }, self::ATTEMPTS);
+    }
+
+    /**
+     * 🛑 The chain's last event, with the chain locked until the caller's
+     * transaction ends (§8.22.1, §8.22.4).
+     *
+     * Two concurrent events that read the same head write the same place in
+     * the chain, and it FORKS. Verification then reports tampering where there
+     * was a harmless race, and an operator who has learned that `audit:verify`
+     * cries wolf will ignore it when it is right.
+     *
+     * So the lock must outlive this method, and what is read under it must be
+     * what was last committed. A plain read in a transaction that began earlier
+     * sees neither, which is why the head is a row read `FOR UPDATE`.
+     *
+     * @return array{int, string|null} the last sequence, 0 for an empty chain, and its raw hash
+     *
+     * @throws ChainLockUnavailable when another transaction holds the chain for too long
+     */
+    private static function lockedHead(string $chainKey): array
+    {
+        self::lock($chainKey);
+
+        /** @var object{sequence: int|string, hash: string|null} $head */
+        $head = DB::selectOne(
+            'SELECT `sequence`, `hash` FROM `audit_chain_heads` WHERE `chain_key` = ? FOR UPDATE',
+            [$chainKey],
+        );
+
+        /*
+         * An event can be ahead of the head only where something wrote it
+         * without the head: a process still on the version before this table,
+         * while an upgrade is under way.
+         */
+        /** @var object{sequence: int|string, hash: string}|null $event */
+        $event = DB::selectOne(
+            'SELECT `sequence`, `hash` FROM `audit_events` WHERE `chain_key` = ? ORDER BY `sequence` DESC LIMIT 1',
+            [$chainKey],
+        );
+
+        return $event !== null && (int) $event->sequence > (int) $head->sequence
+            ? [(int) $event->sequence, $event->hash]
+            : [(int) $head->sequence, $head->hash];
+    }
+
+    /**
+     * Lock the chain's row, creating it for the first event.
+     *
+     * 🛑 One statement that takes the exclusive lock at once. `INSERT IGNORE`
+     * takes a shared one on a row that exists, and two writers each holding it
+     * and wanting more deadlock.
+     *
+     * @throws ChainLockUnavailable
+     */
+    private static function lock(string $chainKey): void
+    {
+        DB::statement(
+            'SET @docup_lock_wait = @@SESSION.innodb_lock_wait_timeout, SESSION innodb_lock_wait_timeout = '.self::LOCK_TIMEOUT_SECONDS,
+        );
+
+        try {
+            DB::statement(
+                'INSERT INTO `audit_chain_heads` (`chain_key`) VALUES (?) ON DUPLICATE KEY UPDATE `sequence` = `sequence`',
+                [$chainKey],
+            );
+        } catch (QueryException $failure) {
+            throw ($failure->errorInfo[1] ?? null) === self::LOCK_WAIT_TIMEOUT
+                ? ChainLockUnavailable::for($chainKey, self::LOCK_TIMEOUT_SECONDS)
+                : $failure;
         } finally {
-            // Released even on failure. An advisory lock survives a rolled-back
-            // transaction and is scoped to the connection, so leaking one would
-            // block that chain for the life of the connection — which, with a
-            // pooled or long-lived worker, means indefinitely.
-            DB::selectOne('SELECT RELEASE_LOCK(?) AS released', [$lockName]);
+            DB::statement('SET SESSION innodb_lock_wait_timeout = @docup_lock_wait');
         }
     }
 

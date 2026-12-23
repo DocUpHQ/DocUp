@@ -436,5 +436,6 @@ final class AuditRetentionTest extends TestCase
     {
         DB::statement('TRUNCATE TABLE `audit_events`');
         DB::statement('TRUNCATE TABLE `audit_anchors`');
+        DB::statement('TRUNCATE TABLE `audit_chain_heads`');
     }
 }
