@@ -232,6 +232,8 @@ final readonly class BundleExporter
         return array_values(
             ProjectVersion::query()
                 ->where('project_id', $project->id)
+                // 🛑 Never a pull-request preview (RM-672, §8.20.1): an outside contributor's build is not the project's documentation.
+                ->where('kind', '!=', 'preview')
                 ->orderBy('language')
                 ->orderBy('slug')
                 ->get()

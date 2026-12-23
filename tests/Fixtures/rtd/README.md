@@ -34,6 +34,8 @@ worth anything if the fixture contains what a real migration contains:
   `clean_url_to_html` (DocUp's `html_extension`), is in
   `acme-cli.redirects.json`, because the two inverse rules in one project
   would send a reader round in a loop.
+  Redirect 7305 (`/faq.html`) is switched off, as a team turns one off on
+  Read the Docs, and must arrive switched off (RM-674).
 - `acme-sdk.subprojects.json` holds a subproject aliased **`page`**, which Read
   the Docs allows and §8.2.6 reserves. That is §8.21.2's "not expressible as a
   domain-mount prefix" case, and the importer has to keep the URL by generating

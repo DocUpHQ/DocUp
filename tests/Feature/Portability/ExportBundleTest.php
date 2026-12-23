@@ -618,6 +618,28 @@ final class ExportBundleTest extends TestCase
         $this->assertFileExists($this->scratch.'/handbook/NOTES.txt');
     }
 
+    /**
+     * 🛑 RM-672 (§8.20.1): neither export holds a pull-request preview. A
+     * preview of a public project is public and active, and the static tree
+     * published an outside contributor's build beside the real documentation.
+     */
+    public function test_neither_export_holds_a_pull_request_preview(): void
+    {
+        $this->publishedVersion('stable');
+        // Created under another slug, then made the preview `pr-41` it stands for: the operations refuse that reserved slug.
+        $preview = $this->publishedVersion('contributor');
+        DB::table('project_versions')->where('id', $preview->id)->update(['kind' => 'preview', 'slug' => 'pr-41']);
+
+        app(StaticExporter::class)->export([$this->project], $this->scratch);
+        $this->assertFileExists($this->scratch.'/handbook/en/stable/index.html');
+        $this->assertDirectoryDoesNotExist($this->scratch.'/handbook/en/pr-41', '🛑 a preview was published in the static tree');
+
+        $bundle = $this->scratch.'/bundle';
+        mkdir($bundle);
+        $this->exporter()->export($this->project->fresh() ?? $this->project, $bundle);
+        $this->assertStringNotContainsString('pr-41', (string) file_get_contents($bundle.'/versions.json'), '🛑 a preview went into the bundle');
+    }
+
     public function test_a_non_public_version_is_skipped_and_named(): void
     {
         $public = $this->publishedVersion('stable', ['html/index.html']);

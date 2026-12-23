@@ -11,6 +11,7 @@ use App\Auth\OrganisationContext;
 use App\Models\NotificationDigestItem;
 use App\Models\User;
 use App\Notifications\DigestCadence;
+use App\Notifications\DigestOutcome;
 use App\Notifications\Notifications;
 use App\Notifications\Suppressions;
 use App\Webhooks\Outgoing\OutgoingWebhooks;
@@ -91,6 +92,7 @@ final class NotificationDigestCommand extends Command
         }
 
         $sent = 0;
+        $failed = 0;
         $suppressed = 0;
         $drained = 0;
 
@@ -118,7 +120,9 @@ final class NotificationDigestCommand extends Command
              */
             $kept = array_values(array_filter(
                 $claimed,
-                static fn (NotificationDigestItem $item): bool => ! $notifications->isSuppressed($item->event, $user, $item->organisation_id),
+                // And only what the person may still be told (RM-671): access can go while an item waits.
+                static fn (NotificationDigestItem $item): bool => ! $notifications->isSuppressed($item->event, $user, $item->organisation_id)
+                    && $notifications->mayStillHear($user, $item->event, $item->organisation_id, $item->project_id),
             ));
 
             if ($kept === []) {
@@ -127,7 +131,21 @@ final class NotificationDigestCommand extends Command
                 continue;
             }
 
-            $notifications->sendDigest($user, $cadence, $kept);
+            $outcome = $notifications->sendDigest($user, $cadence, $kept);
+
+            if ($outcome === DigestOutcome::NotSent) {
+                // RM-677: the mail server never took it, so these are owed again, and the run goes on.
+                $this->release($claimed);
+                $failed++;
+
+                continue;
+            }
+
+            if ($outcome === DigestOutcome::RecipientRefused) {
+                $suppressed++;
+
+                continue;
+            }
 
             $sent++;
         }
@@ -136,18 +154,32 @@ final class NotificationDigestCommand extends Command
             ? (string) json_encode([
                 'cadence' => $cadence->value,
                 'sent' => $sent,
+                'failed' => $failed,
                 'suppressed' => $suppressed,
                 'items' => $drained,
             ], JSON_THROW_ON_ERROR)
             : sprintf(
-                '%s digest: %d sent, %d suppressed, %d items drained',
+                '%s digest: %d sent, %d not sent and kept, %d suppressed, %d items drained',
                 $cadence->value,
                 $sent,
+                $failed,
                 $suppressed,
                 $drained,
             ));
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Give claimed items back, so the next run sends them (RM-677).
+     *
+     * @param  list<NotificationDigestItem>  $items
+     */
+    private function release(array $items): void
+    {
+        DB::table('notification_digest_items')
+            ->whereIn('id', array_map(static fn (NotificationDigestItem $item): string => $item->id, $items))
+            ->update(['sent_at' => null, 'updated_at' => now()]);
     }
 
     /**
