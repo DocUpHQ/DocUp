@@ -92,6 +92,35 @@ function scrubValue(value, depth = 0) {
  * @param {string|null} page the Inertia component on screen
  * @returns {object}
  */
+/*
+ * A built asset, the only file a frame may name: Vite's output under
+ * /build/assets/, kept as its path alone.
+ */
+const ASSET_PATTERN = /^(?:[a-z][a-z0-9+.-]*:\/\/[^/]+)?(\/build\/assets\/[^?#\s]+)/i
+
+/**
+ * 🛑 RM-702: a stack frame may name only a built asset. An error with no
+ * stack of its own, such as Chrome's ResizeObserver loop error, gets a frame
+ * whose filename is the page's full address, so an invitation or password
+ * reset code in the path or query went to Sentry. Any other filename becomes
+ * the page's component, and what a frame carries beside it is dropped.
+ */
+function scrubFrame(frame, page) {
+  for (const key of ['filename', 'abs_path']) {
+    if (typeof frame[key] !== 'string') continue
+    const asset = ASSET_PATTERN.exec(frame[key])
+    frame[key] = asset ? asset[1] : `page:${page ?? 'unknown'}`
+  }
+
+  delete frame.vars
+  delete frame.pre_context
+  delete frame.context_line
+  delete frame.post_context
+  if (typeof frame.module === 'string' && !ASSET_PATTERN.test(frame.module)) delete frame.module
+
+  return frame
+}
+
 export function scrubEvent(event, page) {
   delete event.request
   delete event.user
@@ -101,6 +130,11 @@ export function scrubEvent(event, page) {
 
   for (const exception of event.exception?.values ?? []) {
     exception.value = scrubText(exception.value)
+    for (const frame of exception.stacktrace?.frames ?? []) scrubFrame(frame, page)
+  }
+
+  for (const thread of event.threads?.values ?? []) {
+    for (const frame of thread.stacktrace?.frames ?? []) scrubFrame(frame, page)
   }
 
   if (event.extra) event.extra = scrubValue(event.extra)
@@ -168,6 +202,8 @@ export async function startErrorReporting(
     defaultIntegrations: false,
     integrations: [
       Sentry.vueIntegration({ app, attachProps: false }),
+      // The SDK's own filter of known browser noise, which the defaults carried.
+      Sentry.eventFiltersIntegration(),
       Sentry.globalHandlersIntegration(),
       Sentry.linkedErrorsIntegration(),
       Sentry.dedupeIntegration(),
