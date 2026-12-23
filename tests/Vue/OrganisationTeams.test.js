@@ -24,6 +24,16 @@ const organisation = { slug: 'acme', name: 'Acme' }
  * RM-320 (§17 P48 D3, §8.2.3). The teams list and one team: what a reader
  * sees, what a manager may change, and removing or deleting asking first.
  */
+/*
+ * Typed into the control a person uses, so a field bound to the wrong form
+ * key, or to none, fails: setting the form object passed either way
+ * (RM-773, B70-6).
+ */
+const type = (control, value, event = 'input') => {
+  control.value = value
+  control.dispatchEvent(new Event(event))
+}
+
 describe('Organisations/Teams', () => {
   let view
 
@@ -104,6 +114,7 @@ describe('Organisations/Team', () => {
     expect(alertDialog().textContent).toContain('Remove Ada from “Writers”?')
     expect(router.delete).not.toHaveBeenCalled()
 
+    expect(router.delete).not.toHaveBeenCalled()
     alertDialog().querySelector('[data-testid="confirm"]').click()
     await settle()
     expect(router.delete).toHaveBeenCalledWith(
@@ -117,12 +128,17 @@ describe('Organisations/Team', () => {
     const [adding, renaming] = forms
 
     expect(view.el.querySelector('#team-person').textContent).toContain('Grace (grace@example.com)')
-    adding.user = 'u-3'
+    type(view.el.querySelector('[data-testid="member-form"] select[name="user"]'), 'u-3', 'change')
+    await settle()
+    expect(adding.user).toBe('u-3')
     await settle()
     view.el.querySelector('[data-testid="member-form"]').dispatchEvent(new Event('submit'))
     expect(adding.post).toHaveBeenCalledWith('/o/acme/teams/writers/members', expect.any(Object))
 
     expect(renaming.name).toBe('Writers')
+    type(view.el.querySelector('[data-testid="rename-form"] [name="name"]'), 'Editors')
+    await settle()
+    expect(renaming.name).toBe('Editors')
     view.el.querySelector('[data-testid="rename-form"]').dispatchEvent(new Event('submit'))
     expect(renaming.patch).toHaveBeenCalledWith('/o/acme/teams/writers', expect.any(Object))
   })
@@ -134,6 +150,7 @@ describe('Organisations/Team', () => {
     await settle()
     expect(alertDialog().textContent).toContain('Delete “Writers”?')
 
+    expect(router.delete).not.toHaveBeenCalled()
     alertDialog().querySelector('[data-testid="confirm"]').click()
     await settle()
     expect(router.delete).toHaveBeenCalledWith('/o/acme/teams/writers')

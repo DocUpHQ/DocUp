@@ -466,6 +466,10 @@ final class HostileSamlResponses
 
         $response->appendChild($second);
 
+        // Signed in place, as the comment says: it was appended unsigned, so
+        // two validly signed assertions were never driven (RM-773, B72-5).
+        $this->signElement($document, $second, 'assertion-2');
+
         return $this->signResponse((string) $document->saveXML());
     }
 

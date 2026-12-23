@@ -91,6 +91,7 @@ describe('Organisations/ApiTokens', () => {
     expect(alertDialog().textContent).toContain('Revoke “release”?')
     expect(router.delete).not.toHaveBeenCalled()
 
+    expect(router.delete).not.toHaveBeenCalled()
     alertDialog().querySelector('[data-testid="confirm"]').click()
     await settle()
 
@@ -102,6 +103,7 @@ describe('Organisations/ApiTokens', () => {
 
     row('release').querySelector('[data-token-rotate]').click()
     await settle()
+    expect(router.post).not.toHaveBeenCalled()
     alertDialog().querySelector('[data-testid="confirm"]').click()
     await settle()
 

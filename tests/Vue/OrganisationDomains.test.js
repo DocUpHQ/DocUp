@@ -169,6 +169,7 @@ describe('Organisations/Domains', () => {
     expect(alertDialog().textContent).toContain('Give up docs.example.com?')
     expect(router.delete).not.toHaveBeenCalled()
 
+    expect(router.delete).not.toHaveBeenCalled()
     alertDialog().querySelector('[data-testid="confirm"]').click()
     await settle()
     expect(router.delete).toHaveBeenCalledWith('/o/acme/domains/d-1', expect.any(Object))

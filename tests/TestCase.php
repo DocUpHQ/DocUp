@@ -22,6 +22,12 @@ use Tests\Support\RefusingTransport;
 
 abstract class TestCase extends BaseTestCase
 {
+    /** The transport bound in {@see self::setUp()}, kept so tearDown() can read what it refused. */
+    private ?RefusingTransport $refusing = null;
+
+    /** Whether this test means to have a request refused, and checks it itself. */
+    private bool $refusedEgressExpected = false;
+
     /**
      * 🛑 No test makes a real outbound request unless it says so.
      *
@@ -43,7 +49,8 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
 
-        $this->app->instance(Transport::class, new RefusingTransport);
+        $this->refusing = new RefusingTransport;
+        $this->app->instance(Transport::class, $this->refusing);
 
         /*
          * §8.16.5: a publish asks for an indexing pass. On the `sync` queue it
@@ -51,6 +58,32 @@ abstract class TestCase extends BaseTestCase
          * up what it is about to index. `IndexAfterPublishTest` runs it.
          */
         Bus::fake([IndexPublishedProject::class]);
+    }
+
+    /**
+     * 🛑 A request refused by {@see RefusingTransport} fails the test, even
+     * when the code under test caught the exception: §8.20.5's announcer
+     * swallows every error, so the exception alone never reached a test
+     * (RM-773, B72-2).
+     */
+    protected function tearDown(): void
+    {
+        $attempted = $this->refusing->attempted ?? [];
+        $this->refusing = null;
+
+        if (! $this->refusedEgressExpected && $attempted !== []) {
+            parent::tearDown();
+
+            $this->fail('the test made an outbound request nothing had faked, and something swallowed the refusal: '.implode(', ', $attempted));
+        }
+
+        parent::tearDown();
+    }
+
+    /** For a test whose subject is the refusal itself. */
+    protected function expectRefusedEgress(): void
+    {
+        $this->refusedEgressExpected = true;
     }
 
     /**

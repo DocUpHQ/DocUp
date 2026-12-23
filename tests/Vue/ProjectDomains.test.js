@@ -59,6 +59,16 @@ const waiting = {
  * waiting for DNS shows the exact record to add, and removing an address
  * asks first.
  */
+/*
+ * Typed into the control a person uses, so a field bound to the wrong form
+ * key, or to none, fails: setting the form object passed either way
+ * (RM-773, B70-6).
+ */
+const type = (control, value, event = 'input') => {
+  control.value = value
+  control.dispatchEvent(new Event(event))
+}
+
 describe('Projects/Domains', () => {
   let view
 
@@ -213,6 +223,7 @@ describe('Projects/Domains', () => {
     expect(alertDialog().textContent).toContain('Stop serving this project at docs.acme.example?')
     expect(router.delete).not.toHaveBeenCalled()
 
+    expect(router.delete).not.toHaveBeenCalled()
     alertDialog().querySelector('[data-testid="confirm"]').click()
     await settle()
 
@@ -223,7 +234,9 @@ describe('Projects/Domains', () => {
     view = await render()
     const [form] = forms
 
-    form.host = 'help.acme.example'
+    type(view.el.querySelector('[data-testid="add-domain"] [name="host"]'), 'help.acme.example')
+    await settle()
+    expect(form.host).toBe('help.acme.example')
     view.el
       .querySelector('[data-testid="add-domain"]')
       .dispatchEvent(new Event('submit', { cancelable: true }))

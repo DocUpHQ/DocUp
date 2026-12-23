@@ -98,6 +98,18 @@ describe('PolicySimulator', () => {
       'Challenged — 401',
     ],
     [{ resolved: true, decision: decision({ allowed: false, challenge: false }) }, 'Denied — 403'],
+    // Where the flags and the status code disagree, the flags win: a page
+    // reading the verdict from the status would pass every case above
+    // (RM-773, B70-2).
+    [
+      { resolved: true, decision: decision({ allowed: false, challenge: false, status: 200 }) },
+      'Denied',
+    ],
+    [{ resolved: true, decision: decision({ allowed: true, status: 404 }) }, 'Allowed'],
+    [
+      { resolved: true, decision: decision({ allowed: false, challenge: true, status: 403 }) },
+      'Challenged',
+    ],
   ])('renders the server verdict without deriving its own (%#)', async (answer, words) => {
     page = await mount(PolicySimulator, {
       ...base,

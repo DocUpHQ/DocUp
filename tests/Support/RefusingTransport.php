@@ -28,14 +28,22 @@ use Tests\TestCase;
  * The failure that guards against is loud on purpose. §8.20.5 requires the
  * announcer to swallow every error, so a real network call that failed would
  * be *silently* swallowed and the test would pass — the suite would be
- * making unannounced outbound calls and nothing would say so. An exception
- * naming the URL is the only thing that surfaces it.
+ * making unannounced outbound calls and nothing would say so.
+ *
+ * 🛑 The exception alone did not surface it: the announcer's own
+ * `catch (\Throwable)` swallowed it, so the caller this class names was the
+ * one it could not report (RM-773, B72-2). Every attempt is therefore also
+ * recorded, and {@see TestCase::tearDown()} fails the test when the list is
+ * not empty, whoever caught the exception.
  *
  * A test that means to exercise egress replaces this with
  * {@see FakeTransport}, which is a one-line `$this->app->instance()`.
  */
 final class RefusingTransport implements Transport
 {
+    /** @var list<string> every request refused, as `METHOD url` */
+    public array $attempted = [];
+
     /** @param  array<string, string>  $headers */
     public function send(
         string $method,
@@ -47,6 +55,8 @@ final class RefusingTransport implements Transport
         EgressOptions $options,
         ?string $body = null,
     ): EgressResponse {
+        $this->attempted[] = $method.' '.$url;
+
         throw new \RuntimeException(
             "The test suite attempted a real outbound request: {$method} {$url}. "
             .'Bind Tests\Support\FakeTransport for Transport::class in this test.',

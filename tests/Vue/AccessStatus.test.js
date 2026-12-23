@@ -148,6 +148,7 @@ describe('Access page', () => {
 
     opener.click()
     await settle()
+    expect(remove).not.toHaveBeenCalled()
     alertDialog().querySelector('[data-testid="confirm"]').click()
     await settle()
     expect(alertDialog()).toBeNull()
@@ -286,6 +287,7 @@ describe('Access page', () => {
     expect(alertDialog().textContent).toContain('[sign_readers_out_question]')
     expect(post).not.toHaveBeenCalled()
 
+    expect(post).not.toHaveBeenCalled()
     alertDialog().querySelector('[data-testid="confirm"]').click()
     await settle()
     expect(post).toHaveBeenCalledTimes(1)
