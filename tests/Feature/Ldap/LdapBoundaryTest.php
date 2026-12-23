@@ -231,8 +231,8 @@ final class LdapBoundaryTest extends TestCase
      * A behavioural test is not enough: an unused `$verifyCertificate`
      * sitting in a signature passes every test and is the first thing the
      * next caller reaches for when a self-signed certificate meets a
-     * deadline. So the names are asserted absent, and the architecture test
-     * asserts the same thing over the whole namespace.
+     * deadline. So the names are asserted absent here, and the next test
+     * asserts the value of each protection over the whole namespace.
      */
     public function test_the_ldap_boundary_offers_nothing_to_opt_out_of(): void
     {
@@ -271,6 +271,58 @@ final class LdapBoundaryTest extends TestCase
         $this->assertStringContainsString('LDAP_OPT_X_TLS_HARD', $code);
         $this->assertStringContainsString('LDAP_OPT_REFERRALS', $code);
         $this->assertStringContainsString('ldap_start_tls', $code);
+    }
+
+    /**
+     * 🛑 RM-744 (§8.12.18): each protection is set to the value that protects.
+     * The test above checks only that the names appear, so LDAP_OPT_REFERRALS
+     * set to 1, or LDAP_OPT_X_TLS_NEVER beside an unused LDAP_OPT_X_TLS_HARD,
+     * passed it, and the real-directory tests trust their certificate.
+     * Read as code across the whole namespace: every ldap_set_option() of a
+     * protected option must set the protecting value, and nothing may name a
+     * weaker certificate mode.
+     */
+    public function test_every_ldap_option_is_set_to_its_protecting_value(): void
+    {
+        $required = [
+            'LDAP_OPT_REFERRALS' => '0',
+            'LDAP_OPT_X_TLS_REQUIRE_CERT' => 'LDAP_OPT_X_TLS_HARD',
+            'LDAP_OPT_PROTOCOL_VERSION' => '3',
+        ];
+        $seen = array_fill_keys(array_keys($required), 0);
+
+        foreach ((array) glob(base_path('app/Auth/Providers/Ldap/*.php')) as $file) {
+            $code = '';
+
+            foreach (token_get_all((string) file_get_contents((string) $file)) as $token) {
+                if (is_array($token) && in_array($token[0], [T_COMMENT, T_DOC_COMMENT, T_WHITESPACE], true)) {
+                    continue;
+                }
+
+                $code .= is_array($token) ? $token[1] : $token;
+            }
+
+            $this->assertDoesNotMatchRegularExpression(
+                '/LDAP_OPT_X_TLS_(?:NEVER|ALLOW|TRY)\b/',
+                $code,
+                '🛑 '.basename((string) $file).' names a certificate mode that accepts an unverified directory',
+            );
+
+            preg_match_all('/ldap_set_option\(\$\w+,(LDAP_OPT_\w+),([^)]+)\)/', $code, $calls, PREG_SET_ORDER);
+
+            foreach ($calls as [, $option, $value]) {
+                if (! array_key_exists($option, $required)) {
+                    continue;
+                }
+
+                $seen[$option]++;
+                $this->assertSame($required[$option], $value, '🛑 '.basename((string) $file).' sets '.$option.' to '.$value);
+            }
+        }
+
+        foreach ($seen as $option => $count) {
+            $this->assertGreaterThan(0, $count, $option.' is never set, so the directory\'s default applies');
+        }
     }
 
     // ------------------------------------- §8.12.18: bind credentials required

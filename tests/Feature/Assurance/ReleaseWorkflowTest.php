@@ -58,19 +58,51 @@ final class ReleaseWorkflowTest extends TestCase
         ));
         $this->assertCount(1, $blocking, 'no image scan fails the release on a CRITICAL finding');
 
+        /*
+         * 🛑 RM-740: and nothing switches the scan off. A step `if: false` or
+         * `continue-on-error` kept the step in the file and the release green
+         * on a CRITICAL finding.
+         */
+        $this->assertArrayNotHasKey('if', $blocking[0], 'the blocking image scan can be skipped');
+        $this->assertArrayNotHasKey('continue-on-error', $blocking[0], 'the blocking image scan cannot fail the release');
+
         $needs = (array) ($jobs['publish']['needs'] ?? []);
 
         foreach (['gate', 'images', 'build'] as $required) {
             $this->assertContains($required, $needs, "publishing does not wait for {$required}");
+        }
+
+        /*
+         * 🛑 RM-740: `needs` binds only while publish runs on its needs'
+         * success. `if: !cancelled()` or `always()` publishes after a failed
+         * gate or scan, so the condition is pinned, and no job publishing
+         * waits on may be allowed to fail.
+         */
+        $this->assertSame("github.event_name == 'push'", $jobs['publish']['if'] ?? null, 'publishing runs on something other than its needs succeeding');
+
+        foreach (['gate', 'images', 'build', 'publish'] as $name) {
+            $this->assertArrayNotHasKey('continue-on-error', $jobs[$name], "job `{$name}` may fail without stopping the release");
+            $this->assertContains($jobs[$name]['if'] ?? null, [null, "github.event_name == 'push'"], "job `{$name}` runs on a condition that can skip or outlive a failure");
         }
     }
 
     /** 🛑 CI-07, CI-09: only the publishing job can write or sign. */
     public function test_only_the_publishing_job_holds_write_or_signing_permission(): void
     {
+        /*
+         * 🛑 RM-740: the workflow's own block is what a job that declares none
+         * inherits, and `write-all` is a string, which the map below read as
+         * no write at all.
+         */
+        /** @var array<string, mixed> $workflow */
+        $workflow = Yaml::parseFile(self::RELEASE);
+        $this->assertSame(['contents' => 'read'], $workflow['permissions'] ?? null, 'the release workflow grants more than read by default');
+
         foreach (self::jobs() as $name => $job) {
+            $this->assertIsArray($job['permissions'] ?? null, "job `{$name}` declares no permissions of its own, or a shorthand such as write-all");
+
             /** @var array<string, string> $permissions */
-            $permissions = (array) ($job['permissions'] ?? []);
+            $permissions = $job['permissions'];
 
             $writes = array_keys(array_filter($permissions, static fn (string $level): bool => $level === 'write'));
 

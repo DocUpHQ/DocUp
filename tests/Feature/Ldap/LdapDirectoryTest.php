@@ -568,8 +568,8 @@ final class LdapDirectoryTest extends TestCase
      * 🛑 StartTLS is verified, and the certificate is what makes it work.
      *
      * The positive half only; the negative half — that an untrusted
-     * certificate is refused — is asserted by `deploy/ldap-test-setup.sh`,
-     * which removes the anchor and re-probes. It lives there rather than here
+     * certificate is refused — is asserted by `deploy/ldap-test-setup.sh
+     * --trust`, which probes before it installs the anchor (RM-744). It lives there rather than here
      * because it mutates the container's trust store, and a test that did that
      * would leave every later test in this file depending on the order they
      * ran in.
