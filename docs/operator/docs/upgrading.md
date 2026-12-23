@@ -263,6 +263,17 @@ reader who was let in before:
   upgrade finds those projects from the audit log, their versions and their
   rules. Versions that are public already stay public.
 
+**Check your OpenID Connect bindings too.** Each new binding now has a redirect
+URI of its own, so that one provider's answer cannot be passed to another. A
+binding you made earlier keeps the shared address if its provider names itself
+in its answers, as Keycloak does. If it does not, sign-in through it stops until
+you register the new address at the provider. To see whether yours does, look
+for `"authorization_response_iss_parameter_supported": true` in
+`<issuer>/.well-known/openid-configuration`. The address to register is under
+the binding's name on the project's **Access** page. Register it beside the old
+one before you upgrade: it is
+`https://<your dashboard host>/_/auth/oidc/callback/<binding-id>`.
+
 To see what a rule does now, open the project's **Policy simulator** page and
 try the page's address as an anonymous reader.
 

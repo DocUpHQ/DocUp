@@ -43,6 +43,7 @@ use App\Console\Commands\SearchIndexCommand;
 use App\Console\Commands\SearchRetentionCommand;
 use App\Console\Commands\ShareLinkListCommand;
 use App\Listeners\RecordAccountEvent;
+use App\Seo\Jobs\RegenerateGeneratedFiles;
 use App\Webhooks\Outgoing\Jobs\DeliverWebhook;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
@@ -173,6 +174,9 @@ final class AuditCoverageTest extends TestCase
      * @var array<string, string> a route action or a class => the reason
      */
     private const array NO_AUDITED_CHANGE = [
+        // Queued work.
+        RegenerateGeneratedFiles::class => 'rewrites robots.txt, llms.txt and the sitemaps from what is already true (§8.17); the binding change that queued it is audited itself',
+
         // Routes.
         'Illuminate\Broadcasting\BroadcastController@authenticate' => 'signs a private-channel subscription for the signed-in user and writes nothing',
         // §8.24.4: the MCP server is read-only; POST carries a JSON-RPC read.

@@ -441,6 +441,7 @@ return [
         'delete_binding_question' => 'Supprimer la liaison « :name » ? Les lecteurs ne pourront plus se connecter avec elle. Cette action est définitive.',
         'cancel' => 'Annuler',
         'no_bindings' => 'Aucune liaison pour le moment.',
+        'callback_url' => 'Enregistrez cette URI de redirection chez le fournisseur :',
         'test_intro' => 'Tester :binding : présentez un identifiant émis sur cette liaison, comme le ferait un lecteur.',
         'credential' => 'Identifiant',
         'password' => 'Mot de passe',

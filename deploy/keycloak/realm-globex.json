@@ -14,7 +14,8 @@
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
       "redirectUris": [
-        "https://docup.localhost/_/auth/oidc/callback"
+        "https://docup.localhost/_/auth/oidc/callback",
+        "https://docup.localhost/_/auth/oidc/callback/*"
       ],
       "webOrigins": [],
       "attributes": {

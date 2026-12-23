@@ -113,4 +113,19 @@ enum BindingState: string
      * disable the feature to escape.
      */
     public const int DEGRADE_AFTER_FAILURES = 5;
+
+    /**
+     * 🛑 Whether a binding in this state bears on readers at all (§8.12.3,
+     * RM-438): it signs them in, or it answers for a provider that is down.
+     */
+    public function isInService(): bool
+    {
+        return in_array($this, self::inService(), true);
+    }
+
+    /** @return list<self> */
+    public static function inService(): array
+    {
+        return [self::Active, self::Degraded];
+    }
 }

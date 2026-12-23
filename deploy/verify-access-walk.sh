@@ -165,7 +165,7 @@ test_login_at_keycloak() {
     local callback
     callback="$(location)"
     case "$callback" in
-        "https://${APP_HOST}/_/auth/oidc/callback?"*) : ;;
+        "https://${APP_HOST}/_/auth/oidc/callback/"*"?"*) : ;;
         *) fail "${label}: Keycloak answered $(status) → ${callback}, not DocUp's callback"; return 1 ;;
     esac
 

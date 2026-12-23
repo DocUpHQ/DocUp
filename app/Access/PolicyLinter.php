@@ -943,6 +943,11 @@ final readonly class PolicyLinter
             ];
         }
 
+        // A draft or disabled one is there and cannot be used, which is a different finding from missing.
+        foreach ($this->bindings->outOfService($projectId, $organisationId) as $id => $type) {
+            $facts[$id] ??= ['type' => $type, 'usable' => false];
+        }
+
         return $facts;
     }
 

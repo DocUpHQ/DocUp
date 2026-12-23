@@ -31,7 +31,7 @@ use Symfony\Component\HttpFoundation\Response;
  * taken from anything the reader can choose.
  *
  * 🛑 **On the dashboard origin**, because ADR 0008 measured that one fixed
- * callback serves readers arriving from any number of custom domains: "the
+ * callback for a binding serves readers arriving from any number of custom domains: "the
  * identity provider never learns which host began the flow". A per-domain
  * callback would mean every custom domain registered with every provider, and
  * the spike's control confirmed providers enforce the registered list strictly.
@@ -127,7 +127,7 @@ final readonly class OidcStartController
             $url = AuthorisationRequest::url(
                 metadata: $metadata,
                 clientId: $clientId,
-                redirectUri: AuthorisationRequest::callbackUrl(),
+                redirectUri: AuthorisationRequest::callbackFor($binding, $metadata),
                 state: $opened['state'],
                 nonce: $opened['nonce'],
                 verifier: $opened['verifier'],

@@ -79,6 +79,7 @@ final class PolicySimulatorController
         Project $project,
         PolicySimulator $simulator,
         AgentSimulation $agents,
+        RoleResolver $roles,
     ): Response {
         /** @var Organisation $organisation */
         $organisation = $request->attributes->get('organisation');
@@ -113,6 +114,7 @@ final class PolicySimulatorController
         if ($host !== null && $host !== '') {
             try {
                 $answer = $simulator->simulate(
+                    about: $project,
                     identity: $this->identity($validated),
                     host: $host,
                     path: $this->path($validated),
@@ -158,7 +160,7 @@ final class PolicySimulatorController
             ],
             'hosts' => $this->hosts($project),
             'identities' => $this->identities($project),
-            'members' => $this->members(),
+            'members' => $this->members($roles, $organisation),
             'asked' => [
                 'host' => $host,
                 'path' => $this->path($validated),
@@ -214,7 +216,7 @@ final class PolicySimulatorController
      *
      * 🛑 §8.9.3 resolves a project from the host and the path, so a typo in the
      * host does not produce a wrong answer — it produces an answer about
-     * another project, or about nothing. Offering the real list is what stops
+     * nothing. Offering the real list is what stops
      * the most likely operator error from looking like a policy bug.
      *
      * @return list<array{host: string, state: string}>
@@ -295,24 +297,17 @@ final class PolicySimulatorController
     /**
      * The organisation's dashboard members, for §12.3's `members` rung.
      *
-     * 🛑 Drawn from `role_assignments` on this organisation rather than from
-     * `users`, which is installation-wide: offering every account on the
-     * installation would list other organisations' people in this tenant's
-     * dashboard. {@see RoleResolver} still decides what each one
-     * reaches, including an installation-scope role this query cannot see — so
-     * the list is who to *offer*, never who is authorised.
+     * 🛑 §8.2.1: those with a role of their own in **this** organisation. `users`
+     * is installation-wide, and so was the query this replaced (RM-465): the
+     * page listed every tenant's people by name. {@see RoleResolver} still
+     * decides what each one reaches, so the list is who to *offer*, never who is
+     * authorised.
      *
      * @return list<array{uuid: string, label: string}>
      */
-    private function members(): array
+    private function members(RoleResolver $roles, Organisation $organisation): array
     {
-        /** @var list<string> $ids */
-        $ids = DB::table('role_assignments')
-            ->where('subject_type', 'user')
-            ->whereNotNull('organisation_id')
-            ->distinct()
-            ->pluck('subject_id')
-            ->all();
+        $ids = $roles->peopleIn($organisation->id);
 
         if ($ids === []) {
             return [];

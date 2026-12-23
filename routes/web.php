@@ -330,16 +330,18 @@ Route::middleware(['auth'])
 | single-use `state` row — §8.12.18's own requirements, which is why they are
 | requirements.
 |
-| 🛑 One fixed callback path for every binding and every custom domain, which
-| is ADR 0008's measurement rather than a convenience: "the identity provider
-| never learns which host began the flow", and the spike's control confirmed
-| that a per-domain `redirect_uri` is refused unless registered. A
-| `{binding}` segment is deliberately absent — which provider guards a project
-| is a fact about the project, and a reader who could name one could have DocUp
-| conduct a login against another tenant's.
+| 🛑 One callback for each binding, whatever custom domain the reader came from:
+| ADR 0008 measured that "the identity provider never learns which host began the
+| flow", so a domain never appears here. The binding does, and only to be
+| compared with the one the stored request names (RM-439): an answer that comes
+| to another binding's address is from another provider. It never chooses a
+| binding. The start leg takes none at all, because a reader who could name one
+| could have DocUp conduct a login against another tenant's.
 */
 Route::get('_/auth/oidc/start', OidcStartController::class)->name('reader.oidc.start');
-Route::get('_/auth/oidc/callback', OidcCallbackController::class)->name('reader.oidc.callback');
+Route::get('_/auth/oidc/callback/{answeredAt?}', OidcCallbackController::class)
+    ->whereUuid('answeredAt')
+    ->name('reader.oidc.callback');
 
 /*
 | 🛑 §8.12.18's SAML legs, beside OIDC's and for the same reasons: on the

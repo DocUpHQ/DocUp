@@ -7,17 +7,14 @@ declare(strict_types=1);
 
 namespace App\Auth\Providers\Oidc;
 
-use App\Audit\ActorType;
-use App\Audit\Audit;
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\BindingRejection;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
+use App\Auth\Providers\TestLogins\PendingTestLogins;
 use App\Models\User;
 use App\Support\LocalPath;
 use App\Support\SecretToken;
-use App\Support\Uuid;
-use Illuminate\Support\Facades\DB;
 
 /**
  * 🛑 §8.12.19's human test login, for an OIDC binding (RM-2 C-01).
@@ -39,15 +36,12 @@ use Illuminate\Support\Facades\DB;
  * not give the operator a reader identity they did not ask for.
  *
  * 🛑 **It answers on the reader callback URL**, because ADR 0008 registers
- * exactly one redirect URI at the provider. The callback asks {@see self::owns()}
+ * exactly one redirect URI for a binding. The callback asks {@see self::owns()}
  * first, and a state this table does not hold continues down the reader path
  * unchanged.
  */
 final readonly class OidcTestLogin
 {
-    /** Ten minutes: long enough to sign in at a provider, short enough not to matter. */
-    public const int TTL_SECONDS = 600;
-
     /**
      * The same collaborators a reader's sign-in uses, so a test login proves the
      * path readers take: the binding, the issuer's metadata, the token exchange,
@@ -59,6 +53,7 @@ final readonly class OidcTestLogin
         private TokenEndpoint $tokens,
         private IdTokenVerifier $verifier,
         private OidcExchange $exchange,
+        private PendingTestLogins $pending,
     ) {}
 
     /**
@@ -90,17 +85,12 @@ final readonly class OidcTestLogin
          * `verified_at` on a binding readers are using, recording a
          * verification nobody needed and that proves nothing new.
          */
-        if ($binding->state !== BindingState::Verifying) {
-            throw BindingRefused::of(
-                BindingRejection::TransitionNotPermitted,
-                'a test login proves a binding in verifying; probe it and move it there first',
-            );
-        }
+        PendingTestLogins::assertWaiting($binding);
 
         $issuer = $binding->string('issuer');
         $clientId = $binding->string('client_id');
 
-        if ($issuer === null || $clientId === null || $binding->organisationId === null) {
+        if ($issuer === null || $clientId === null) {
             throw BindingRefused::of(BindingRejection::ConfigInvalid, 'the binding has no issuer or client id');
         }
 
@@ -109,38 +99,17 @@ final readonly class OidcTestLogin
         $state = SecretToken::generate('docup_oidc_state');
         $nonce = SecretToken::generate('docup_oidc_nonce');
         $verifier = rtrim(strtr(base64_encode(random_bytes(96)), '+/', '-_'), '=');
-        $expiresAt = $now + self::TTL_SECONDS;
-
-        DB::table('binding_test_logins')->insert([
-            'id' => Uuid::toBytes(Uuid::v7()),
-            'organisation_id' => $binding->organisationId,
-            'binding_id' => $binding->id,
-            'operator_id' => $operator->id,
-            'state_hash' => SecretToken::hash($state),
-            'state_hash_prefix' => SecretToken::prefix($state),
+        $expiresAt = $this->pending->open($binding, $operator, $state, [
             'nonce_hash' => SecretToken::hash($nonce),
             'nonce_hash_prefix' => SecretToken::prefix($nonce),
             'code_verifier' => $verifier,
-            'return_path' => self::localPath($returnPath),
-            'expires_at' => date('Y-m-d H:i:s.v', $expiresAt),
-            'created_at' => date('Y-m-d H:i:s.v', $now),
-            'updated_at' => date('Y-m-d H:i:s.v', $now),
-        ]);
-
-        Audit::record(
-            action: 'authz.binding.test_login_started',
-            actorType: ActorType::User,
-            organisationId: $binding->organisationId,
-            actorId: $operator->id,
-            subjectType: 'auth_provider_binding',
-            subjectId: $binding->id,
-        );
+        ], $returnPath, $now);
 
         return [
             'url' => AuthorisationRequest::url(
                 metadata: $metadata,
                 clientId: $clientId,
-                redirectUri: AuthorisationRequest::callbackUrl(),
+                redirectUri: AuthorisationRequest::callbackFor($binding, $metadata),
                 state: $state,
                 nonce: $nonce,
                 verifier: $verifier,
@@ -158,7 +127,7 @@ final readonly class OidcTestLogin
      */
     public function owns(string $state): bool
     {
-        return $this->find($state) !== null;
+        return $this->pending->find($state) !== null;
     }
 
     /**
@@ -172,26 +141,17 @@ final readonly class OidcTestLogin
      * @throws OidcRefused for an unknown, spent or expired state, a binding no
      *                     longer in `verifying`, or a token that fails verification
      */
-    public function complete(string $state, string $code, ?int $now = null): array
+    public function complete(string $state, string $code, ?string $answeredAt = null, ?string $responseIssuer = null, ?int $now = null): array
     {
         $now ??= time();
-        $row = $this->find($state);
+        $row = $this->pending->find($state);
 
         if ($row === null) {
             throw OidcRefused::of(OidcRejection::StateUnknown, 'no test login matches this state');
         }
 
         // 🛑 Single use, claimed before anything is sent to the provider.
-        $claimed = DB::table('binding_test_logins')
-            ->where('id', $row->id)
-            ->whereNull('consumed_at')
-            ->where('expires_at', '>', date('Y-m-d H:i:s.v', $now))
-            ->update([
-                'consumed_at' => date('Y-m-d H:i:s.v', $now),
-                'updated_at' => date('Y-m-d H:i:s.v', $now),
-            ]);
-
-        if ($claimed !== 1) {
+        if (! $this->pending->claim((string) $row->id, $now)) {
             throw OidcRefused::of(OidcRejection::StateExpired, 'the test login expired or was already completed');
         }
 
@@ -199,17 +159,20 @@ final readonly class OidcTestLogin
         $issuer = $binding?->string('issuer');
         $clientId = $binding?->string('client_id');
 
-        if ($binding === null || $binding->state !== BindingState::Verifying || $issuer === null || $clientId === null) {
+        if ($binding === null || $binding->type !== 'oidc' || $binding->state !== BindingState::Verifying || $issuer === null || $clientId === null) {
             throw OidcRefused::of(OidcRejection::ConfigInvalid, 'the binding is no longer waiting for a test login');
         }
 
         $metadata = $this->discovery->metadataFor($binding->id, $issuer);
 
+        // 🛑 Before the code is sent anywhere, as for a reader (RM-439).
+        AuthorisationRequest::assertAnsweredBy($binding, $metadata, $answeredAt, $responseIssuer);
+
         $tokens = $this->tokens->exchange(
             metadata: $metadata,
             clientId: $clientId,
             clientSecret: $binding->secret('client_secret'),
-            redirectUri: AuthorisationRequest::callbackUrl(),
+            redirectUri: AuthorisationRequest::callbackFor($binding, $metadata),
             code: $code,
             verifier: (string) $row->code_verifier,
         );
@@ -232,36 +195,6 @@ final readonly class OidcTestLogin
 
         $this->bindings->recordTestLogin($binding->id, (string) $row->operator_id);
 
-        return ['binding' => $binding->id, 'return_path' => self::localPath($row->return_path)];
-    }
-
-    private function find(string $state): ?\stdClass
-    {
-        if ($state === '') {
-            return null;
-        }
-
-        $digest = SecretToken::hash($state);
-
-        foreach (
-            DB::table('binding_test_logins')
-                ->where('state_hash_prefix', SecretToken::prefix($state))
-                ->get(['id', 'binding_id', 'operator_id', 'state_hash', 'nonce_hash', 'code_verifier', 'return_path']) as $candidate
-        ) {
-            if (is_string($candidate->state_hash) && hash_equals($candidate->state_hash, $digest)) {
-                return $candidate;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * 🛑 A same-origin path or nothing ({@see LocalPath}), on the way in and
-     * again on the way out, so a row written before this rule is held to it.
-     */
-    private static function localPath(mixed $path): ?string
-    {
-        return LocalPath::of($path);
+        return ['binding' => $binding->id, 'return_path' => LocalPath::of($row->return_path)];
     }
 }

@@ -88,6 +88,7 @@ final class PolicySimulationController
 
         try {
             $answer = $this->simulator->simulate(
+                about: $resolved,
                 identity: $this->identity($validated),
                 host: (string) $validated['host'],
                 path: $path,

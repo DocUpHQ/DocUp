@@ -12,8 +12,10 @@ use App\Audit\Audit;
 use App\Auth\Scope;
 use App\Readers\Grants\Grant;
 use App\Readers\ReaderSessions;
+use App\Seo\Jobs\RegenerateGeneratedFiles;
 use App\Seo\RegenerateAfterAuthorisation;
 use Illuminate\Contracts\Database\Query\Expression;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -162,6 +164,47 @@ final class Invalidation
             subjectId: $projectId,
             // §8.22.5: identifiers and fixed vocabulary only.
             payload: ['epoch' => implode(',', $epochs), 'cause' => $cause],
+        );
+    }
+
+    /**
+     * The same, for every project something reaches: one, an organisation's, or
+     * all of them (§10.8, RM-430). A sign-in binding is set at any of the three.
+     *
+     * One statement for the epochs and one audit event for the change. The
+     * crawler files are rebuilt by a queued job where there may be many projects,
+     * because the request that changed the binding should not wait for them.
+     *
+     * @param  string|null  $scopeId  raw 16 bytes; null for the installation
+     * @param  string  $cause  what changed, for the audit row; never free text from a user
+     * @param  string|null  $organisationId  raw 16 bytes; null for the installation
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     */
+    public static function bumpAuthzWithin(Scope $reach, ?string $scopeId, string $cause, ?string $organisationId = null, ?string $actorId = null): void
+    {
+        if ($reach === Scope::Project) {
+            self::bumpAuthz((string) $scopeId, $cause, organisationId: $organisationId, actorId: $actorId);
+
+            return;
+        }
+
+        $affected = DB::table('projects')
+            ->when($reach !== Scope::Installation, static fn (Builder $query): Builder => $query->where('organisation_id', $organisationId ?? $scopeId))
+            ->update(['authz_epoch' => DB::raw('`authz_epoch` + 1')]);
+
+        if ($affected === 0) {
+            return;
+        }
+
+        DB::afterCommit(static fn (): mixed => dispatch(new RegenerateGeneratedFiles($reach === Scope::Installation ? null : ($organisationId ?? $scopeId))));
+
+        Audit::record(
+            action: 'epoch.bumped',
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
+            organisationId: $reach === Scope::Installation ? null : ($organisationId ?? $scopeId),
+            actorId: $actorId,
+            // An event names no subject where there is no one project (§8.22.2), as bumpPermission() does.
+            payload: ['epoch' => Epoch::Authz->value, 'cause' => $cause, 'reach' => $reach->value],
         );
     }
 

@@ -12,6 +12,7 @@ use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\DriverRegistry;
+use App\Auth\Providers\Oidc\AuthorisationRequest;
 use App\Console\Concerns\ResolvesCliSubjects;
 use App\Models\Project;
 use App\Support\Uuid;
@@ -126,6 +127,10 @@ final class AuthCreateCommand extends Command
         }
 
         $this->components->info('binding '.Uuid::toText($id).' created in draft');
+        if ($this->argument('type') === 'oidc') {
+            $this->line('  register this redirect URI at the provider: '.AuthorisationRequest::ownCallback($id));
+        }
+
         $this->line('  next: docup:auth:transition '.Uuid::toText($id).' verifying, then docup:auth:probe '.Uuid::toText($id));
 
         return self::SUCCESS;

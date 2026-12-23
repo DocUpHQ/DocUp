@@ -109,6 +109,8 @@ final class TwoRealmLoginTest extends TestCase
      */
     private array $cookies = [];
 
+    private string $answersAt = '/_/auth/oidc/callback';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -239,7 +241,7 @@ final class TwoRealmLoginTest extends TestCase
             ),
         );
 
-        $response = $this->visit($this->dashboard(), '/_/auth/oidc/callback', [
+        $response = $this->visit($this->dashboard(), $this->answersAt(), [
             'code' => 'the-code',
             'state' => $started['state'],
         ]);
@@ -260,6 +262,72 @@ final class TwoRealmLoginTest extends TestCase
     }
 
     /**
+     * 🛑 RFC 9700 section 4.4 (RM-439), abuse corpus `oidc-017`: the mix-up.
+     *
+     * The administrator of the globex project runs globex's provider. A reader
+     * who begins there is sent on to acme's provider, which signs them in and
+     * answers with acme's code and globex's state. DocUp posted that code to
+     * globex's token endpoint, whose owner could then spend it as the reader.
+     *
+     * The answer comes to acme's own address, because that is the only one acme's
+     * provider will send a code to.
+     */
+    public function test_a_code_from_another_provider_is_sent_to_nobody(): void
+    {
+        $this->start('acme');
+        $acmesAddress = $this->answersAt();
+        $this->start('globex');
+        $this->assertNotSame($acmesAddress, $this->answersAt(), 'each binding has an address of its own');
+
+        foreach ([$acmesAddress, '/_/auth/oidc/callback'] as $address) {
+            $this->cookies = [];
+            $globex = $this->start('globex');
+            $this->assertNotFound($this->visit($this->dashboard(), $address, ['code' => 'acmes-code', 'state' => $globex['state']]));
+            $this->assertSame(0, $this->transport->callsFor($this->realms['globex']['issuer'].'/protocol/openid-connect/token'), '🛑 the code was sent to the provider that wanted to steal it');
+        }
+
+        $this->assertAudited([OidcRejection::from(AbuseCorpus::expect('oidc-017')), OidcRejection::AnsweredElsewhere]);
+    }
+
+    /**
+     * A binding made before RM-439 keeps the shared address where its provider
+     * names itself in every answer (RFC 9207), and then the name is required.
+     */
+    public function test_an_older_binding_is_told_apart_by_the_providers_name(): void
+    {
+        DB::table('auth_provider_bindings')->where('id', $this->realms['acme']['binding'])->update(['config' => DB::raw("JSON_REMOVE(config, '$.callback')")]);
+        $issuer = $this->realms['acme']['issuer'];
+
+        // Without that promise there is nothing to tell them apart, so it uses its own address.
+        Cache::flush();
+        $this->start('acme');
+        $this->assertSame('/_/auth/oidc/callback/'.Uuid::toText($this->realms['acme']['binding']), $this->answersAt());
+
+        $this->transport->json($issuer.'/.well-known/openid-configuration', [
+            'issuer' => $issuer,
+            'authorization_endpoint' => $issuer.'/protocol/openid-connect/auth',
+            'token_endpoint' => $issuer.'/protocol/openid-connect/token',
+            'jwks_uri' => $issuer.'/protocol/openid-connect/certs',
+            'id_token_signing_alg_values_supported' => ['RS256'],
+            'authorization_response_iss_parameter_supported' => true,
+        ]);
+        Cache::flush();
+
+        foreach (['another provider' => ['iss' => $this->realms['globex']['issuer']], 'no name' => []] as $what => $named) {
+            $this->cookies = [];
+            $started = $this->start('acme');
+            $this->assertSame('/_/auth/oidc/callback', $this->answersAt());
+            $this->assertNotFound($this->visit($this->dashboard(), $this->answersAt(), ['code' => 'a-code', 'state' => $started['state']] + $named));
+            $this->assertSame(0, $this->transport->callsFor($issuer.'/protocol/openid-connect/token'), $what);
+        }
+
+        $this->cookies = [];
+        $started = $this->start('acme');
+        $this->stubTokenEndpoint($this->realms['acme'], $this->realms['acme']['provider']->idToken($issuer, 'client-acme', $started['nonce']));
+        $this->assertSame(302, $this->visit($this->dashboard(), $this->answersAt(), ['code' => 'a-code', 'state' => $started['state'], 'iss' => $issuer])->getStatusCode());
+    }
+
+    /**
      * 🛑 A `state` from realm A's flow cannot complete realm B's.
      *
      * The stored row carries the binding, the domain and the project, so a
@@ -269,8 +337,8 @@ final class TwoRealmLoginTest extends TestCase
      */
     public function test_a_state_from_one_realm_cannot_complete_the_other(): void
     {
-        $acme = $this->start('acme');
         $this->start('globex');
+        $acme = $this->start('acme');
 
         /*
          * Answer with a token that is perfectly valid for acme. The exchange
@@ -286,7 +354,7 @@ final class TwoRealmLoginTest extends TestCase
             ),
         );
 
-        $response = $this->visit($this->dashboard(), '/_/auth/oidc/callback', [
+        $response = $this->visit($this->dashboard(), $this->answersAt(), [
             'code' => 'the-code',
             'state' => $acme['state'],
         ]);
@@ -311,7 +379,7 @@ final class TwoRealmLoginTest extends TestCase
     {
         $started = $this->start('acme');
 
-        $response = $this->visit($this->dashboard(), '/_/auth/oidc/callback', [
+        $response = $this->visit($this->dashboard(), $this->answersAt(), [
             'state' => $started['state'],
             'id_token' => 'a.token.in-the-query',
         ]);
@@ -359,11 +427,11 @@ final class TwoRealmLoginTest extends TestCase
 
         $this->assertSame(
             302,
-            $this->visit($this->dashboard(), '/_/auth/oidc/callback', $callback)->getStatusCode(),
+            $this->visit($this->dashboard(), $this->answersAt(), $callback)->getStatusCode(),
             'the first presentation is a real login, or this case proves nothing',
         );
 
-        $replay = $this->visit($this->dashboard(), '/_/auth/oidc/callback', $callback);
+        $replay = $this->visit($this->dashboard(), $this->answersAt(), $callback);
 
         $this->assertSame(404, $replay->getStatusCode(), '§8.12.23: a refused login says nothing');
 
@@ -482,7 +550,7 @@ final class TwoRealmLoginTest extends TestCase
             $realm['provider']->idToken($realm['issuer'], 'client-globex', $started['nonce']),
         );
 
-        $response = $this->visit($this->dashboard(), '/_/auth/oidc/callback', [
+        $response = $this->visit($this->dashboard(), $this->answersAt(), [
             'code' => 'the-code',
             'state' => $started['state'],
         ]);
@@ -525,7 +593,7 @@ final class TwoRealmLoginTest extends TestCase
         foreach ($callbacks as $case => $query) {
             $this->assertSame(
                 404,
-                $this->visit($this->dashboard(), '/_/auth/oidc/callback', $query)->getStatusCode(),
+                $this->visit($this->dashboard(), $this->answersAt(), $query)->getStatusCode(),
                 '🛑 '.$case,
             );
         }
@@ -540,7 +608,7 @@ final class TwoRealmLoginTest extends TestCase
 
         $this->assertSame(
             302,
-            $this->visit($this->dashboard(), '/_/auth/oidc/callback', ['code' => 'the-code', 'state' => $started['state']])->getStatusCode(),
+            $this->visit($this->dashboard(), $this->answersAt(), ['code' => 'the-code', 'state' => $started['state']])->getStatusCode(),
         );
         $this->assertSame(1, $this->succeededLogins(), 'a completed login is audited');
     }
@@ -581,7 +649,7 @@ final class TwoRealmLoginTest extends TestCase
 
             $this->assertSame(
                 404,
-                $this->visit($this->dashboard(), '/_/auth/oidc/callback', ['code' => 'the-code', 'state' => $started['state']])->getStatusCode(),
+                $this->visit($this->dashboard(), $this->answersAt(), ['code' => 'the-code', 'state' => $started['state']])->getStatusCode(),
                 $case,
             );
             $this->assertAudited([OidcRejection::ConfigInvalid]);
@@ -606,7 +674,7 @@ final class TwoRealmLoginTest extends TestCase
 
         $this->assertSame(
             404,
-            $this->visit($this->dashboard(), '/_/auth/oidc/callback', ['code' => 'the-code', 'state' => $started['state']])->getStatusCode(),
+            $this->visit($this->dashboard(), $this->answersAt(), ['code' => 'the-code', 'state' => $started['state']])->getStatusCode(),
             '🛑 §8.12.23: a refused hand-off says nothing',
         );
         $this->assertSame(0, $this->succeededLogins(), '🛑 a refused hand-off is not a successful login');
@@ -653,7 +721,7 @@ final class TwoRealmLoginTest extends TestCase
             ),
         );
 
-        $callback = $this->visit($this->dashboard(), '/_/auth/oidc/callback', [
+        $callback = $this->visit($this->dashboard(), $this->answersAt(), [
             'code' => 'the-code-for-'.$realm,
             'state' => $started['state'],
         ]);
@@ -715,11 +783,18 @@ final class TwoRealmLoginTest extends TestCase
         $this->assertStringContainsString($this->realms[$realm]['issuer'], $authorise);
 
         $sent = self::queryOf($authorise);
+        $this->answersAt = (string) parse_url($sent['redirect_uri'] ?? '', PHP_URL_PATH);
 
         return [
             'state' => $sent['state'] ?? '',
             'nonce' => $sent['nonce'] ?? '',
         ];
+    }
+
+    /** The address the last started sign-in asked its provider to answer at. */
+    private function answersAt(): string
+    {
+        return $this->answersAt;
     }
 
     /** @param  array{issuer: string, ...}  $realm */

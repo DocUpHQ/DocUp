@@ -9,7 +9,6 @@ namespace App\Http\Controllers\Readers;
 
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingContext;
-use App\Auth\Providers\Bindings;
 use App\Auth\Providers\Drivers\PasswordDriver;
 use App\Branding\CredentialPageBranding;
 use App\Models\Domain;
@@ -20,6 +19,7 @@ use App\Readers\PasswordReaders;
 use App\Readers\ReaderHandoff;
 use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
+use App\Readers\SignInMethods;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Uuid;
 use Illuminate\Http\RedirectResponse;
@@ -68,7 +68,7 @@ final readonly class PasswordSignInController
     /**
      * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
      *                                            one database read (§8.9.1)
-     * @param  Bindings  $bindings  the project's authentication bindings
+     * @param  SignInMethods  $methods  which of the project's sign-in methods serves a page
      * @param  OrganisationContext  $context  reads across organisations
      * @param  PasswordReaders  $readers  exchanges a password for a reader session (§8.12.16)
      * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
@@ -77,7 +77,7 @@ final readonly class PasswordSignInController
      */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
-        private Bindings $bindings,
+        private SignInMethods $methods,
         private OrganisationContext $context,
         private PasswordReaders $readers,
         private ReaderHandoff $handoff,
@@ -287,19 +287,15 @@ final readonly class PasswordSignInController
             return null;
         }
 
-        foreach ($this->bindings->contextsFor($snapshotProject->id, $snapshotProject->organisationId, $snapshotProject->authzEpoch) as $candidate) {
-            if ($candidate->type === PasswordDriver::type() && $candidate->isUsable()) {
-                return [
-                    'domain' => $domain,
-                    'project' => $project,
-                    'binding' => $candidate,
-                    'challenge' => $challenge,
-                    'returnPath' => $returnPath,
-                ];
-            }
-        }
+        $binding = $this->methods->forPath($snapshot, $returnPath, PasswordDriver::type());
 
-        return null;
+        return $binding === null ? null : [
+            'domain' => $domain,
+            'project' => $project,
+            'binding' => $binding,
+            'challenge' => $challenge,
+            'returnPath' => $returnPath,
+        ];
     }
 
     /** @param  array<array-key, mixed>  $pending */

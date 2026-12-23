@@ -18,16 +18,19 @@ use App\Auth\Providers\Ldap\LdapAuthenticator;
 use App\Auth\Providers\Ldap\LdapConnection;
 use App\Auth\Providers\Ldap\LdapRefused;
 use App\Auth\Providers\Ldap\LdapRejection;
+use App\Auth\Role;
 use App\Credentials\EnvelopeCipher;
 use App\Credentials\EnvelopeEncrypter;
 use App\Credentials\SecretString;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ReaderIdentity;
+use App\Models\User;
 use App\Readers\ReaderSessions;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\PendingCommand;
 use LDAP\Connection;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\RequiresBuildImages;
@@ -775,6 +778,49 @@ final class LdapDirectoryTest extends TestCase
         @ldap_unbind($handle);
 
         return $bound;
+    }
+
+    /**
+     * 🛑 §8.12.19 (RM-437): an operator can make a directory active, with the
+     * commands they have. The test login goes to the directory as a reader's
+     * sign-in does, and makes no reader.
+     */
+    public function test_an_operator_takes_a_directory_from_draft_to_active(): void
+    {
+        DB::table('auth_provider_bindings')->where('id', $this->bindingId)->delete();
+        $operator = User::factory()->create();
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(), 'organisation_id' => null, 'subject_type' => 'user', 'subject_id' => $operator->id,
+            'scope_type' => 'installation', 'scope_id' => null, 'role' => Role::InstallationOwner->value, 'source' => 'manual',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $config = array_map(static fn (string $key, mixed $value): string => $key.'='.(is_string($value) ? $value : ''), array_keys($this->config()), $this->config());
+        $this->operator('create', ['project' => 'installation', 'type' => 'ldap', 'name' => 'the directory', '--scope' => 'installation', '--secret' => ['bind_password'], '--config' => $config])
+            ->expectsQuestion('bind_password', $this->bindPassword())->assertSuccessful()->run();
+
+        $id = (string) DB::table('auth_provider_bindings')->where('name', 'the directory')->value('id');
+        $binding = Uuid::toText($id);
+        $this->operator('transition', ['binding' => $binding, 'state' => 'verifying'])->assertSuccessful()->run();
+        $this->operator('probe', ['binding' => $binding, '--check' => true])->assertSuccessful()->run();
+
+        foreach (['not-the-password' => 1, self::DANA_PASSWORD => 0] as $password => $exit) {
+            $this->operator('test-login', ['binding' => $binding, '--as' => $operator->email, '--username' => self::DANA, '--password' => true])
+                ->expectsQuestion('password', $password)->assertExitCode($exit)->run();
+        }
+
+        $this->assertSame(0, DB::table('reader_identities')->where('binding_id', $id)->count(), 'a test makes no reader');
+        $this->operator('transition', ['binding' => $binding, 'state' => 'active'])->assertSuccessful()->run();
+        $this->assertSame('active', DB::table('auth_provider_bindings')->where('id', $id)->value('state'));
+    }
+
+    /** @param  array<string, mixed>  $arguments */
+    private function operator(string $command, array $arguments): PendingCommand
+    {
+        $pending = $this->artisan('docup:auth:'.$command, $arguments);
+        $this->assertInstanceOf(PendingCommand::class, $pending);
+
+        return $pending;
     }
 
     // ------------------------------------------------------------ the binding
