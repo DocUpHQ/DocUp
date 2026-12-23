@@ -2195,13 +2195,14 @@ Both defences, not one: every authorisation URL carries S256 PKCE, and the state
 
 **Tested** · Level 2
 
-🛑 DocUp interacts with MANY authorization servers by design - one binding per project is the product's whole premise - so mix-up is a first-class threat here rather than an edge case. The defence is that a state belongs to exactly one binding and the issuer is pinned twice: the discovery document must declare the issuer the binding is configured for, byte-identically, and the ID token's `iss` must match it again.
+🛑 DocUp interacts with MANY authorization servers by design - one binding per project is the product's whole premise - so mix-up is a first-class threat here rather than an edge case. The defence is that a state belongs to exactly one binding, and the answer must arrive at that binding's own callback address, or name its issuer (RFC 9207), before the code is sent anywhere. The issuer is then pinned twice: the discovery document must declare the issuer the binding is configured for, byte-identically, and the ID token's `iss` must match it again.
 
-<details><summary>Evidence (5)</summary>
+<details><summary>Evidence (6)</summary>
 
 - `tests/Feature/Oidc/ProviderMetadataTest.php::test_a_document_declaring_another_issuer_is_refused`
 - `tests/Feature/Oidc/ProviderMetadataTest.php::test_a_near_miss_issuer_is_refused`
 - `tests/Feature/Oidc/TwoRealmLoginTest.php::test_a_state_from_one_realm_cannot_complete_the_other`
+- `tests/Feature/Oidc/TwoRealmLoginTest.php::test_a_code_from_another_provider_is_sent_to_nobody`
 - `tests/Feature/Oidc/TwoRealmLoginTest.php::test_a_token_from_the_other_realm_is_refused`
 - `tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_wrong_issuer_is_refused`
 

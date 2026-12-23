@@ -7,9 +7,12 @@ declare(strict_types=1);
 
 namespace App\Auth\Providers;
 
+use App\Access\PolicyLinter;
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Auth\Providers\Oidc\AuthorisationRequest;
 use App\Auth\RoleResolver;
+use App\Auth\Scope;
 use App\Credentials\EnvelopeCipher;
 use App\Credentials\SealedSecret;
 use App\Metrics\SwallowedErrors;
@@ -18,8 +21,10 @@ use App\Models\Project;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
 use App\Readers\PasswordReaders;
+use App\Support\Invalidation;
 use App\Support\Uuid;
 use App\Tls\CertificateStore;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -81,7 +86,8 @@ final readonly class Bindings
      *
      * @param  string  $projectId  raw 16 bytes
      * @param  string|null  $organisationId  raw 16 bytes
-     * @return list<array<string, mixed>> the resolved rows, one per type
+     * @return list<array<string, mixed>> the resolved rows: for each type, every
+     *                                    one in service at its most specific scope
      */
     public function forProject(string $projectId, ?string $organisationId, int $authzEpoch): array
     {
@@ -89,20 +95,18 @@ final readonly class Bindings
 
         /** @var list<array<string, mixed>> $rows */
         $rows = Cache::remember($key, 300, function () use ($projectId, $organisationId): array {
-            $candidates = DB::table('auth_provider_bindings')
-                ->where(function ($query) use ($projectId, $organisationId): void {
-                    $query->where(function ($q): void {
-                        $q->where('scope_type', 'installation');
-                    })->orWhere(function ($q) use ($projectId): void {
-                        $q->where('scope_type', 'project')->where('scope_id', $projectId);
-                    });
-
-                    if ($organisationId !== null) {
-                        $query->orWhere(function ($q) use ($organisationId): void {
-                            $q->where('scope_type', 'organisation')->where('scope_id', $organisationId);
-                        });
-                    }
-                })
+            /*
+             * 🛑 Only bindings in service (RM-438): `active`, and `degraded`,
+             * which keeps its place because §8.12.19 forbids falling back from
+             * it. A draft, an unverified or a disabled binding serves nobody,
+             * and ranking it hid the working one it was going to replace.
+             *
+             * Oldest first, by id, so which of two answers is never left to the
+             * database.
+             */
+            $candidates = self::reaching($projectId, $organisationId)
+                ->whereIn('state', array_map(static fn (BindingState $state): string => $state->value, BindingState::inService()))
+                ->orderBy('id')
                 ->get([
                     'id', 'scope_type', 'scope_id', 'organisation_id', 'realm', 'type', 'name',
                     'config', 'config_version', 'shareable', 'state', 'epoch',
@@ -149,17 +153,81 @@ final readonly class Bindings
                 $existing = $best[$type] ?? null;
 
                 if ($existing === null || $weight > $existing['weight']) {
-                    $best[$type] = ['weight' => $weight, 'row' => (array) $row];
+                    $best[$type] = ['weight' => $weight, 'rows' => [(array) $row]];
+                } elseif ($weight === $existing['weight']) {
+                    // Two of a type at one scope are both in force: a rule may name either (§12.3).
+                    $best[$type]['rows'][] = (array) $row;
                 }
             }
 
-            return array_values(array_map(
-                static fn (array $entry): array => $entry['row'],
+            return array_merge(...array_values(array_map(
+                static fn (array $entry): array => $entry['rows'],
                 $best,
-            ));
+            )));
         });
 
         return $rows;
+    }
+
+    /**
+     * The bindings that reach a project and serve nobody at the moment: drafts,
+     * and the unverified and disabled ones. For {@see PolicyLinter}, which tells
+     * an operator that a rule names one of these and not that it is missing.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     * @param  string|null  $organisationId  raw 16 bytes
+     * @return array<string, string> type, by id as UUID text
+     */
+    public function outOfService(string $projectId, ?string $organisationId): array
+    {
+        $types = [];
+
+        foreach (self::reaching($projectId, $organisationId)
+            ->whereNotIn('state', array_map(static fn (BindingState $state): string => $state->value, BindingState::inService()))
+            ->get(['id', 'type']) as $row) {
+            $types[Uuid::toText((string) $row->id)] = (string) $row->type;
+        }
+
+        return $types;
+    }
+
+    /** Every binding whose scope covers a project (§8.12.3), in any state. */
+    private static function reaching(string $projectId, ?string $organisationId): Builder
+    {
+        return DB::table('auth_provider_bindings')->where(static function (Builder $query) use ($projectId, $organisationId): void {
+            $query->where('scope_type', 'installation')
+                ->orWhere(static fn (Builder $q): Builder => $q->where('scope_type', 'project')->where('scope_id', $projectId));
+
+            if ($organisationId !== null) {
+                $query->orWhere(static fn (Builder $q): Builder => $q->where('scope_type', 'organisation')->where('scope_id', $organisationId));
+            }
+        });
+    }
+
+    /**
+     * 🛑 §10.8: a binding change is one of the causes of an `authz_epoch` bump,
+     * for every project the binding reaches (RM-430). Called in the transaction
+     * of the write it is about.
+     *
+     * {@see self::forProject()} is cached under that epoch and a grant carries
+     * it, so without this a disabled provider went on signing readers in for
+     * five minutes, a leaked password that had just been replaced went on
+     * opening sessions, and grants already out lasted up to ten.
+     */
+    private static function settle(string $bindingId, ?string $actorId = null): void
+    {
+        $row = DB::table('auth_provider_bindings')->where('id', $bindingId)->first(['scope_type', 'scope_id', 'organisation_id']);
+        $reach = $row === null ? null : Scope::tryFrom((string) $row->scope_type);
+
+        if ($row !== null && $reach !== null) {
+            Invalidation::bumpAuthzWithin(
+                reach: $reach,
+                scopeId: is_string($row->scope_id) ? $row->scope_id : null,
+                cause: 'binding',
+                organisationId: is_string($row->organisation_id) ? $row->organisation_id : null,
+                actorId: $actorId,
+            );
+        }
     }
 
     /**
@@ -273,6 +341,11 @@ final readonly class Bindings
         $driver = DriverRegistry::permittedAt($type, $scopeType);
 
         $normalised = $driver->validate($config);
+
+        if ($type === 'oidc') {
+            // §8.12.18 (RM-439): this provider answers at the binding's own address. See AuthorisationRequest.
+            $normalised[AuthorisationRequest::CALLBACK] = AuthorisationRequest::OWN_CALLBACK;
+        }
 
         $id = Uuid::toBytes(Uuid::v7());
 
@@ -396,17 +469,23 @@ final readonly class Bindings
             }
         }
 
-        DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
-            'state' => $next->value,
-            /*
-             * 🛑 Entering `active` clears the failure counter, so the five
-             * failures that degraded a binding last month do not degrade it
-             * again on its first blip this month.
-             */
-            'probe_failures' => $next === BindingState::Active ? 0 : DB::raw('`probe_failures`'),
-            'epoch' => DB::raw('`epoch` + 1'),
-            'updated_at' => now()->format('Y-m-d H:i:s.v'),
-        ]);
+        DB::transaction(static function () use ($bindingId, $next, $current, $actorId): void {
+            DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
+                'state' => $next->value,
+                /*
+                 * 🛑 Entering `active` clears the failure counter, so the five
+                 * failures that degraded a binding last month do not degrade it
+                 * again on its first blip this month.
+                 */
+                'probe_failures' => $next === BindingState::Active ? 0 : DB::raw('`probe_failures`'),
+                'epoch' => DB::raw('`epoch` + 1'),
+                'updated_at' => now()->format('Y-m-d H:i:s.v'),
+            ]);
+
+            if ($current->isInService() || $next->isInService()) {
+                self::settle($bindingId, $actorId);
+            }
+        });
 
         Audit::record(
             action: 'authz.binding.state_changed',
@@ -675,7 +754,11 @@ final readonly class Bindings
             ->where('id', $bindingId)
             ->value('organisation_id');
 
-        DB::table('auth_provider_bindings')->where('id', $bindingId)->delete();
+        DB::transaction(static function () use ($bindingId, $actorId): void {
+            // Before the row goes, because it says which projects it reached.
+            self::settle($bindingId, $actorId);
+            DB::table('auth_provider_bindings')->where('id', $bindingId)->delete();
+        });
 
         Audit::record(
             action: 'authz.binding.deleted',
@@ -728,25 +811,30 @@ final readonly class Bindings
 
         $sealed = $this->cipher->seal($secrets, self::aad($bindingId));
 
-        DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
-            'envelope_version' => $sealed->version,
-            'kek_fingerprint' => $sealed->kekFingerprint,
-            'wrapped_key' => $sealed->wrappedKey,
-            'ciphertext' => $sealed->ciphertext,
-            'config_version' => DB::raw('`config_version` + 1'),
-            'epoch' => DB::raw('`epoch` + 1'),
-            'updated_at' => now()->format('Y-m-d H:i:s.v'),
-        ]);
+        DB::transaction(function () use ($bindingId, $sealed, $type, $secrets, $actorId): void {
+            DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
+                'envelope_version' => $sealed->version,
+                'kek_fingerprint' => $sealed->kekFingerprint,
+                'wrapped_key' => $sealed->wrappedKey,
+                'ciphertext' => $sealed->ciphertext,
+                'config_version' => DB::raw('`config_version` + 1'),
+                'epoch' => DB::raw('`epoch` + 1'),
+                'updated_at' => now()->format('Y-m-d H:i:s.v'),
+            ]);
 
-        /*
-         * 🛑 A new password ends every session the old one opened (RM-51 C-05). A
-         * reader keeps a session after the credential page, so without this a rotation
-         * meant to remove the people who knew the old password would leave them reading
-         * until their sessions expired.
-         */
-        if ($type === 'password' && isset($secrets['password_hash'])) {
-            $this->passwordReaders->endSessions($bindingId);
-        }
+            // Before the sessions end: until the epoch moves, the old password still opens new ones.
+            self::settle($bindingId, $actorId);
+
+            /*
+             * 🛑 A new password ends every session the old one opened (RM-51 C-05). A
+             * reader keeps a session after the credential page, so without this a rotation
+             * meant to remove the people who knew the old password would leave them reading
+             * until their sessions expired.
+             */
+            if ($type === 'password' && isset($secrets['password_hash'])) {
+                $this->passwordReaders->endSessions($bindingId);
+            }
+        });
 
         Audit::record(
             action: 'authz.binding.secrets_set',
@@ -766,11 +854,15 @@ final readonly class Bindings
     /** A state change the state machine did not authorise, for the two automatic ones. */
     private function forceState(string $bindingId, BindingState $next, string $cause): void
     {
-        DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
-            'state' => $next->value,
-            'epoch' => DB::raw('`epoch` + 1'),
-            'updated_at' => now()->format('Y-m-d H:i:s.v'),
-        ]);
+        DB::transaction(static function () use ($bindingId, $next): void {
+            DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
+                'state' => $next->value,
+                'epoch' => DB::raw('`epoch` + 1'),
+                'updated_at' => now()->format('Y-m-d H:i:s.v'),
+            ]);
+
+            self::settle($bindingId);
+        });
 
         Audit::record(
             action: 'authz.binding.state_changed',

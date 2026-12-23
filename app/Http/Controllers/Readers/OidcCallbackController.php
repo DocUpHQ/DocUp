@@ -35,7 +35,7 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * §8.12.18's callback: where everything is checked.
  *
- * 🛑 **The one fixed `redirect_uri`** (ADR 0008), on the dashboard origin,
+ * 🛑 **The binding's one fixed `redirect_uri`** (ADR 0008), on the dashboard origin,
  * unauthenticated for the reason {@see OidcStartController} is.
  *
  * ## The order of operations is the security property
@@ -48,11 +48,14 @@ use Symfony\Component\HttpFoundation\Response;
  *    callback's query. §8.12.10's rule about return URLs applies with full
  *    force here: the only things the reader brings are `code` and `state`, and
  *    `state` is an index.
- * 3. **The code is exchanged** on DocUp's back channel, with the stored PKCE
+ * 3. **The answer came from that binding's provider**, by the address it arrived
+ *    at or the issuer it names. Otherwise the next step would hand one
+ *    provider's code to another (RFC 9700 §4.4, RM-439).
+ * 4. **The code is exchanged** on DocUp's back channel, with the stored PKCE
  *    verifier.
- * 4. **The id_token is verified** by {@see IdTokenVerifier}, which has no
+ * 5. **The id_token is verified** by {@see IdTokenVerifier}, which has no
  *    options.
- * 5. **Only then** is a reader identity provisioned and a handoff code minted.
+ * 6. **Only then** is a reader identity provisioned and a handoff code minted.
  *
  * 🛑 **An implicit-flow response is refused before step 1.** §8.12.18 says "no
  * implicit flow", and a callback carrying `id_token` or `access_token` in the
@@ -91,7 +94,7 @@ final readonly class OidcCallbackController
      * Check the provider's answer to an OIDC sign-in, and sign the reader in when every check
      * passes (§8.12.18).
      */
-    public function __invoke(Request $request): Response
+    public function __invoke(Request $request, ?string $answeredAt = null): Response
     {
         /*
          * 🛑 §8.12.18's "no implicit flow", checked before the state is spent.
@@ -109,6 +112,9 @@ final readonly class OidcCallbackController
         /* 🛑 §8.12.23: each read as a string or as nothing; see ReaderInput. */
         $state = ReaderInput::string($request->query('state'));
         $code = ReaderInput::string($request->query('code'));
+        $issuer = ReaderInput::string($request->query('iss'));
+        // Compared, never looked up. Lower case, as DocUp writes it.
+        $answeredAt = $answeredAt === null ? null : strtolower($answeredAt);
 
         if ($state === null || $code === null) {
             /*
@@ -122,14 +128,14 @@ final readonly class OidcCallbackController
         }
 
         /*
-         * 🛑 §8.12.19's operator test login shares this URL (ADR 0008 registers
-         * one) and is told apart by which table holds the state. Asked before
+         * 🛑 §8.12.19's operator test login shares these addresses (ADR 0008)
+         * and is told apart by which table holds the state. Asked before
          * the reader exchange is consumed, so a reader's state never reaches
          * the branch below and a test login's never reaches the reader path:
          * it ends in a recorded verification, never in a reader session.
          */
         if ($this->context->acrossAllOrganisations(fn (): bool => $this->testLogins->owns($state))) {
-            return $this->completeTestLogin($state, $code);
+            return $this->completeTestLogin($state, $code, $answeredAt, $issuer);
         }
 
         try {
@@ -162,10 +168,10 @@ final readonly class OidcCallbackController
             return ReaderRejection::notFound();
         }
 
-        $issuer = $binding->string('issuer');
+        $configured = $binding->string('issuer');
         $clientId = $binding->string('client_id');
 
-        if ($issuer === null || $clientId === null) {
+        if ($configured === null || $clientId === null) {
             OidcAudit::refused(
                 OidcRefused::of(OidcRejection::ConfigInvalid, 'the binding has no issuer or client id'),
                 $binding,
@@ -176,14 +182,17 @@ final readonly class OidcCallbackController
         }
 
         try {
-            $metadata = $this->discovery->metadataFor($binding->id, $issuer);
+            $metadata = $this->discovery->metadataFor($binding->id, $configured);
+
+            // 🛑 Before the code is sent anywhere (RM-439). See the method.
+            AuthorisationRequest::assertAnsweredBy($binding, $metadata, $answeredAt, $issuer);
 
             /* 3. The back-channel exchange, with the stored verifier. */
             $tokens = $this->tokens->exchange(
                 metadata: $metadata,
                 clientId: $clientId,
                 clientSecret: $binding->secret('client_secret'),
-                redirectUri: AuthorisationRequest::callbackUrl(),
+                redirectUri: AuthorisationRequest::callbackFor($binding, $metadata),
                 code: $code,
                 verifier: $exchange['code_verifier'],
             );
@@ -248,12 +257,12 @@ final readonly class OidcCallbackController
      * is the operator debugging their provider, and "not found" would tell
      * them nothing.
      */
-    private function completeTestLogin(string $state, string $code): Response
+    private function completeTestLogin(string $state, string $code, ?string $answeredAt, ?string $issuer): Response
     {
         $back = null;
 
         try {
-            $completed = $this->context->acrossAllOrganisations(fn (): array => $this->testLogins->complete($state, $code));
+            $completed = $this->context->acrossAllOrganisations(fn (): array => $this->testLogins->complete($state, $code, $answeredAt, $issuer));
             // 🛑 Held to a same-origin path here, at the redirect, as well as
             // where OidcTestLogin stores and reads it: the sink does not trust
             // that every way a path reaches it went through those two.

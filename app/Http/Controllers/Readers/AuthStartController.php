@@ -7,13 +7,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Readers;
 
-use App\Auth\Providers\Bindings;
 use App\Readers\PkceChallenge;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderHandoff;
 use App\Readers\ReaderHandoffState;
 use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
+use App\Readers\SignInMethods;
 use App\Serving\RoutingSnapshotLoader;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -41,12 +41,12 @@ final readonly class AuthStartController
      *                                            one database read (§8.9.1)
      * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
      *                                  origin
-     * @param  Bindings  $bindings  the project's authentication bindings
+     * @param  SignInMethods  $methods  which of the project's sign-in methods serves a page
      */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private ReaderHandoff $handoff,
-        private Bindings $bindings,
+        private SignInMethods $methods,
     ) {}
 
     /**
@@ -131,21 +131,9 @@ final readonly class AuthStartController
          * than a second session mechanism — and it is why adding SAML in Phase
          * 25 was one more entry in the list below rather than a new flow.
          *
-         * 🛑 **First match wins, and the order is §8.12.3's.**
-         * `contextsFor()` returns bindings most-specific-of-type first, so a
-         * project that brings its own provider is served by it rather than by an
-         * installation-wide one. Where a project has *both* an `oidc` and a
-         * `saml` binding the list's order decides, which is a deterministic
-         * answer rather than a good one — §8.12.3 gives no precedence between
-         * two different types at the same specificity, and inventing one here
-         * would be this file deciding policy. The operator's remedy is to not
-         * configure two.
-         */
-        $project = $match->mount->project;
-
-        $viaProvider = null;
-
-        /*
+         * 🛑 Which method, where a project has several, is
+         * {@see SignInMethods}' answer: the one the page's own rule names.
+         *
          * 🛑 `ldap` and `password` too (RM-25 O-04). A list naming only the two
          * drivers with an identity provider to visit would send a reader of an
          * LDAP- or password-protected project who followed the sign-in link to the
@@ -153,12 +141,7 @@ final readonly class AuthStartController
          * for. Both are credential pages on the dashboard host (§8.14.12), and
          * both end in the same handoff code this origin is waiting for.
          */
-        foreach ($this->bindings->contextsFor($project->id, $project->organisationId, $project->authzEpoch) as $binding) {
-            if (in_array($binding->type, ['oidc', 'saml', 'ldap', 'password'], true) && $binding->isUsable()) {
-                $viaProvider = $binding->type;
-                break;
-            }
-        }
+        $viaProvider = $this->methods->forPath($snapshot, $returnPath)?->type;
 
         $redirect = new RedirectResponse(match ($viaProvider) {
             null => $this->handoff->startUrl($snapshot->domainId, $pkce->challenge, $returnPath),
@@ -169,7 +152,7 @@ final readonly class AuthStartController
                 $returnPath,
             ),
             default => $this->handoff->providerStartUrl(
-                $viaProvider,
+                $viaProvider === 'saml' ? 'saml' : 'oidc',
                 $snapshot->domainId,
                 $pkce->challenge,
                 $returnPath,

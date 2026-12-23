@@ -99,11 +99,40 @@ A binding leaves `verifying` only when both of these have passed:
 1. **A probe**, which checks that the sign-in method could work:
    `docup:auth:probe`, or **Probe** in the dashboard.
 2. **A test login**, in which a person signs in through it: `docup:auth:test-login`,
-   or **Test login** in the dashboard.
+   or **Test login** in the dashboard. [What you do](#complete-a-test-login)
+   depends on the method.
 
 A probe alone is not enough, and it cannot make a binding active by itself. A
 sign-in method set up against the wrong directory passes every probe: only a
 person signing in can show that it admits the right people.
+
+Only `active` and `degraded` bindings count when DocUp chooses which one applies
+to a project. A project's own binding takes the place of the organisation's or
+the installation's **of the same type** once it is active, so you can set one up
+beside a working one without locking anybody out.
+
+A change to a binding takes effect at the next request. A new password, a
+disabled binding or a deleted one ends the sign-ins it had made.
+
+### Complete a test login
+
+Start every one with `docup:auth:test-login <binding-id> --as=<your email>`, and
+add what the method needs:
+
+| Method | Add | What happens |
+|---|---|---|
+| `oidc`, `saml` | Nothing | DocUp prints your provider's address. Open it and sign in. |
+| `password` | `--password` | DocUp checks the password you type. |
+| `shared_link`, `reader_token` | `--credential` | DocUp checks a credential you have issued. |
+| `ldap` | `--username=<name> --password` | DocUp signs that person in to the directory, and creates no reader. |
+| `ip_allowlist` | `--address=<IP address>` | DocUp checks that the ranges let the address in. |
+| `mtls`, `header_trust` | `--host=<documentation host>` | DocUp prints an address on that host. Open it with your certificate, or through your proxy. |
+| `portal_session`, `public` | Nothing | It passes. There is nothing to present. |
+
+The dashboard's **Test login** does the same for the methods it can test. An IP
+allowlist is tested there with the address you are connected from.
+
+A test login makes no reader and signs nobody in.
 
 ### A degraded binding refuses readers
 

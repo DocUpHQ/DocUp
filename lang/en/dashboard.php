@@ -450,6 +450,7 @@ return [
         'delete_binding_question' => 'Delete the binding “:name”? Readers can no longer sign in with it. This cannot be undone.',
         'cancel' => 'Cancel',
         'no_bindings' => 'No bindings yet.',
+        'callback_url' => 'Register this redirect URI at the provider:',
         'test_intro' => 'Test :binding: present a credential issued on it, as a reader would.',
         'credential' => 'Credential',
         'password' => 'Password',

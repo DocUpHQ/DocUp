@@ -675,7 +675,7 @@ final class FiveProviderSessionTest extends TestCase
             ),
         ]);
 
-        $callback = $this->visit($this->dashboard(), '/_/auth/oidc/callback', [
+        $callback = $this->visit($this->dashboard(), (string) parse_url($sent['redirect_uri'] ?? '', PHP_URL_PATH), [
             'code' => 'the-code',
             'state' => $sent['state'] ?? '',
         ]);
