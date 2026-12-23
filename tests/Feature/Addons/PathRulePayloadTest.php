@@ -168,6 +168,39 @@ final class PathRulePayloadTest extends TestCase
     }
 
     /**
+     * 🛑 The offline formats are listed only to a reader the download would
+     * admit. A rule opened `/guide/` to everybody and kept the rest for
+     * members, and the anonymous reader of `/guide/` was offered the whole
+     * version's PDF at an address that refused them (RM-795, B29-11).
+     */
+    public function test_the_offline_formats_are_listed_only_to_a_reader_who_may_download_them(): void
+    {
+        $version = new ProjectVersion;
+        $version->forceFill([
+            'organisation_id' => $this->organisation->id, 'project_id' => $this->project->id, 'slug' => 'v3', 'kind' => 'release',
+            'language' => 'en', 'visibility' => 'public', 'listed' => true, 'active' => true, 'ref_name' => 'v3', 'ref_kind' => 'tag',
+        ])->save();
+
+        $writer = (new ArchiveWriter)
+            ->add('html/index.html', "<!doctype html><html><head></head><body>v3</body></html>\n")
+            ->add('html/guide/index.html', "<!doctype html><html><head></head><body>v3 guide</body></html>\n")
+            ->add('pdf/v3.pdf', "%PDF-1.4\n%%EOF\n");
+        app(Publisher::class)->publishUpload($version, $writer->toTarGz($this->fixtures.'/v3-'.bin2hex(random_bytes(3)).'.tar.gz'));
+
+        $policy = DB::table('reader_policies')->where('project_id', $this->project->id)->value('id');
+        DB::table('reader_policy_rules')->where('policy_id', $policy)->increment('position', 10);
+
+        /** @var ReaderPolicies $policies */
+        $policies = app(ReaderPolicies::class);
+        $policies->addRule($this->project, label: 'the guide of v3 is public', allow: true, requirement: ['leaf' => 'public'], versionSlugs: ['v3'], pathPatterns: ['/guide'], position: 1);
+        $policies->addRule($this->project, label: 'the rest of v3 is for members', allow: true, requirement: ['leaf' => 'binding', 'driver' => 'oidc'], versionSlugs: ['v3'], position: 2);
+        Cache::flush();
+
+        $this->assertSame([], $this->payload('/en/v3/guide/')['downloads'] ?? null, '🛑 a reader the download refuses was offered it');
+        $this->assertNotSame([], $this->payload('/en/v3/guide/', $this->asMember())['downloads'] ?? [], 'a member was not offered the download');
+    }
+
+    /**
      * 🛑 The flyout links this page in another version only where the reader
      * may open it there.
      *

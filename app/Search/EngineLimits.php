@@ -103,17 +103,26 @@ final readonly class EngineLimits
                     : $t('short_allowed', ['min' => $min]),
                 'live' => true,
             ],
+            /*
+             * 🛑 Each outcome follows from the engine's own figures, as its
+             * reason does. Both were "no results" whatever the engine, so on
+             * Meilisearch, with typo tolerance and no stopwords, a row said
+             * a misspelling finds nothing because it still matches (RM-795,
+             * B38-7).
+             */
             [
                 'term' => 'the',
-                'outcome' => $t('no_results'),
-                'why' => $this->stopwordTable === null
-                    ? $t('stopword', ['count' => $count])
-                    : $t('stopword_table', ['table' => $this->stopwordTable, 'count' => $count]),
+                'outcome' => $this->stopwordCount > 0 ? $t('no_results') : $t('results'),
+                'why' => match (true) {
+                    $this->stopwordCount === 0 => $t('no_stopwords'),
+                    $this->stopwordTable === null => $t('stopword', ['count' => $count]),
+                    default => $t('stopword_table', ['table' => $this->stopwordTable, 'count' => $count]),
+                },
                 'live' => true,
             ],
             [
                 'term' => 'authentcation',
-                'outcome' => $t('no_results'),
+                'outcome' => $this->typoTolerance ? $t('results') : $t('no_results'),
                 'why' => $this->typoTolerance ? $t('typo_tolerated') : $t('typo_refused'),
                 'live' => true,
             ],
@@ -123,12 +132,13 @@ final readonly class EngineLimits
                 'why' => $this->stemming ? $t('stems') : $t('no_stem'),
                 'live' => true,
             ],
-            [
+            // Measured on the default engine (ADR 0004), so shown only there.
+            ...($this->driver === SearchDriver::MysqlFulltext ? [[
                 'term' => 'api',
                 'outcome' => $t('about_100k'),
                 'why' => $t('common_term', ['sections' => number_format(self::MEASURED_AT_SECTIONS)]),
                 'live' => false,
-            ],
+            ]] : []),
         ];
     }
 

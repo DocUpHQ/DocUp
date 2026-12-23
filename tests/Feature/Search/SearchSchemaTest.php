@@ -255,6 +255,27 @@ final class SearchSchemaTest extends TestCase
      * requirement is about what an operator reads first. A UI that led with
      * `api` would be technically complete and would answer the wrong question.
      */
+    /**
+     * 🛑 On Meilisearch the examples say what Meilisearch does. Both
+     * outcomes were "no results" whatever the engine, so a misspelling was
+     * said to find nothing because it still matched, and `the` to find
+     * nothing as one of zero stopwords; the default engine's measured row
+     * was shown too (RM-795, B38-7).
+     */
+    public function test_the_illustrations_follow_the_engines_own_figures(): void
+    {
+        $meilisearch = new EngineLimits(SearchDriver::Meilisearch, minTokenSize: 1, maxTokenSize: 255, stopwordCount: 0, stemming: false, typoTolerance: true);
+        $rows = array_column($meilisearch->illustrations(), null, 'term');
+
+        $this->assertSame('results', $rows['authentcation']['outcome']);
+        $this->assertSame('results', $rows['the']['outcome']);
+        $this->assertStringContainsString('no stopwords', $rows['the']['why']);
+        $this->assertArrayNotHasKey('api', $rows, 'a measurement of the default engine was shown for Meilisearch');
+
+        $default = array_column((new MysqlFulltextEngine)->limits()->illustrations(), null, 'term');
+        $this->assertSame('no results', $default['authentcation']['outcome']);
+    }
+
     public function test_the_published_illustration_leads_with_a_two_character_term(): void
     {
         $illustrations = (new MysqlFulltextEngine)->limits()->illustrations();

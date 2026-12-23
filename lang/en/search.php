@@ -48,6 +48,7 @@ return [
         'short_allowed' => 'this server\'s minimum indexed token has been lowered to :min, so two-character terms do match',
         'stopword' => 'a stopword; this server has :count of them',
         'stopword_table' => 'a stopword in :table, this server\'s configured list of :count',
+        'no_stopwords' => 'this engine has no stopwords, so a common word is searched like any other',
         'typo_tolerated' => 'this engine tolerates typos, so a misspelling still matches',
         'typo_refused' => 'a misspelling, and this engine has no typo tolerance',
         'stems' => 'this engine stems, so the two share a root',

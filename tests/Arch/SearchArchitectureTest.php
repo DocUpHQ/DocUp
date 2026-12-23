@@ -474,6 +474,8 @@ final class SearchArchitectureTest extends TestCase
             ['POST', '/indexes/docup_search/documents'],
             ['PUT', '/indexes/docup_search/documents'],
             ['POST', '/indexes/docup_search/documents/delete'],
+            // Community, Meilisearch 1.2 onwards: reads documents by filter with no result cap (RM-795).
+            ['POST', '/indexes/docup_search/documents/fetch'],
             ['GET', '/indexes/docup_search/stats'],
             ['POST', '/indexes/docup_search/search'],
             ['GET', '/tasks/42'],

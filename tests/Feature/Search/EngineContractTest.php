@@ -409,6 +409,37 @@ final class EngineContractTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 A word with no letter or number is left out, so `%` and `&&` answer
+     * rather than error. `100 %` was `+100 +%` to MySQL, a syntax error, and
+     * the reader got a 500 (RM-795, B27-15).
+     */
+    public function test_a_word_of_symbols_alone_is_left_out(): void
+    {
+        $this->index(['html/index.html' => $this->page('Usage', 'u', 'Usage over 100 percent of the quota.')]);
+
+        foreach (['%', '100 %', '&&'] as $query) {
+            $this->assertSame(SearchState::Answered, $this->search($query)->state, $query);
+        }
+
+        $this->assertNotSame([], $this->search('100 %')->results, 'the word that was there is still searched for');
+    }
+
+    /**
+     * 🛑 Both engines take the first ten words, so eleven give one answer on
+     * both. Meilisearch ignored words after the tenth and MySQL required all
+     * of them (RM-795, B27-13).
+     */
+    public function test_words_after_the_tenth_count_on_neither_engine(): void
+    {
+        $this->index(['html/index.html' => $this->page('Words', 'w', 'alpha bravo charlie delta echo foxtrot golf hotel india juliet')]);
+
+        $outcome = $this->search('alpha bravo charlie delta echo foxtrot golf hotel india juliet kilomissing');
+
+        $this->assertSame(SearchState::Answered, $outcome->state);
+        $this->assertNotSame([], $outcome->results, 'the eleventh word counted on this engine');
+    }
+
     /** An empty query answers immediately, with no engine call and no decision. */
     public function test_an_empty_query_is_answered_without_asking_the_engine(): void
     {

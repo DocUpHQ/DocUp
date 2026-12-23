@@ -30,6 +30,7 @@ final class SearchRetentionCommand extends Command
 {
     protected $signature = 'docup:search-retention
         {--optimize : Run OPTIMIZE TABLE on search_documents. It LOCKS: maintenance window only (§10.9)}
+        {--report : Report the figures and delete nothing, for monitoring}
         {--json : Machine-readable output}';
 
     protected $description = 'Sweep orphaned search document generations and report reclaimable space';
@@ -37,7 +38,9 @@ final class SearchRetentionCommand extends Command
     /** Sweep orphaned search document generations and report reclaimable space (§8.16.11). */
     public function handle(SearchRetention $retention): int
     {
-        $swept = $retention->sweep();
+        // 🛑 --report reads and deletes nothing: polling this to watch the
+        // index used to sweep it every time (RM-795, B27-16).
+        $swept = $this->option('report') === true ? ['generations' => 0, 'documents' => 0] : $retention->sweep();
 
         if ($this->option('json') === true) {
             return $this->asJson($retention, $swept);

@@ -306,7 +306,7 @@ once. This table maps each Read the Docs property to its token. Where a row says
 | Read the Docs property | Group | DocUp token | Notes |
 |---|---|---|---|
 | `--readthedocs-font-size` | Global | `font.size.root` | Both are the root font size every chrome measurement derives from. |
-| `--readthedocs-flyout-background-color` | Flyout | `color.surface.raised` | DocUp paints the flyout on the raised surface, so one token covers the flyout, the header bar and the banners. |
+| `--readthedocs-flyout-background-color` | Flyout | `color.surface.page` | The version list is painted on the page surface. The bar that holds its button is `color.surface.raised`. |
 | `--readthedocs-flyout-color` | Flyout | `color.text.primary` | Body text inside the flyout. |
 | `--readthedocs-flyout-current-version-color` | Flyout | `color.brand.on-primary` | The current version is the selected option, painted on `color.brand.primary` — so the text colour is its pair. |
 | `--readthedocs-flyout-font-family` | Flyout | `font.body` | Chrome uses one body family. |
@@ -329,17 +329,17 @@ once. This table maps each Read the Docs property to its token. Where a row says
 | `--readthedocs-search-content-background-color` | Search | `color.surface.page` | The modal is painted on the page surface so it reads as a sheet above the document. |
 | `--readthedocs-search-content-border-color` | Search | `color.border.strong` | The modal's own border. |
 | `--readthedocs-search-input-background-color` | Search | `color.surface.page` | The input shares the modal's surface. |
-| `--readthedocs-search-result-section-color` | Search | `color.text.primary` | A result's title. |
+| `--readthedocs-search-result-section-color` | Search | `color.text.link` | A result's title, which is a link. |
 | `--readthedocs-search-result-section-subheading-color` | Search | `color.text.secondary` | A result's breadcrumb. |
-| `--readthedocs-search-result-section-highlight-color` | Search | `color.brand.accent` | The matched term. The contrast check judges the accent against both surfaces, so a highlight is legible by the same rule as everything else. |
-| `--readthedocs-search-result-section-border-color` | Search | `color.border.subtle` | Between results. |
-| `--readthedocs-search-backdrop-color` | Search | `color.surface.sunken` | DocUp derives the backdrop from the sunken surface at reduced opacity. |
+| `--readthedocs-search-result-section-highlight-color` | Search | *no equivalent* | A matched term has no colour of its own in DocUp: it is bold and underlined. A tint behind it would be a background the contrast check does not judge. |
+| `--readthedocs-search-result-section-border-color` | Search | *no equivalent* | DocUp draws no border between results; space separates them. |
+| `--readthedocs-search-backdrop-color` | Search | *no equivalent* | The backdrop is fixed, a 45% black, so it dims every theme the same way. |
 | `--readthedocs-search-filters-border-color` | Search | *no equivalent* | DocUp's search filters are not a styled surface of their own in its chrome. |
 | `--readthedocs-search-footer-background-color` | Search | *no equivalent* | DocUp's search modal has no footer: its keyboard hints are announced through the live region rather than printed in a bar. |
 | `--readthedocs-search-footer-code-background-color` | Search | *no equivalent* | See the row above — no footer, so no key legend to style. |
 | `--readthedocs-search-footer-code-border-color` | Search | *no equivalent* | See the row above. |
 
-Read the Docs documents 33 addon CSS custom properties. 27 have a DocUp token; the rest have no equivalent, and the Notes column says why rather than inventing one.
+Read the Docs documents 33 addon CSS custom properties. 24 have a DocUp token; the rest have no equivalent, and the Notes column says why rather than inventing one.
 
 <!-- END GENERATED: readthedocs-mapping -->
 

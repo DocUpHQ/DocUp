@@ -47,6 +47,7 @@ return [
         'short_allowed' => 'le plus petit jeton indexé par ce serveur a été abaissé à :min, les termes de deux caractères correspondent donc',
         'stopword' => 'un mot vide ; ce serveur en compte :count',
         'stopword_table' => 'un mot vide de :table, la liste configurée de ce serveur, qui en compte :count',
+        'no_stopwords' => 'ce moteur n’a pas de mots vides, un mot courant est donc cherché comme un autre',
         'typo_tolerated' => 'ce moteur tolère les fautes de frappe, une faute correspond donc quand même',
         'typo_refused' => 'une faute de frappe, et ce moteur ne tolère pas les fautes',
         'stems' => 'ce moteur racinise, les deux mots partagent donc une racine',

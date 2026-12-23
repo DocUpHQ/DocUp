@@ -99,6 +99,9 @@ enum SwallowSite: string
     /** {@see MetricStore}'s own reads. */
     case MetricStoreRead = 'metric_store_read';
 
+    /** A search the default engine's database refused, answered as "search is unavailable" (RM-795, B27-15). */
+    case SearchQueryRefused = 'search_query_refused';
+
     /**
      * Whether the failure is counted in {@see MetricStore}, for `/metrics`.
      *
