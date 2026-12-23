@@ -22,7 +22,20 @@
 	# certificates from the database instead: with no admin API there is no
 	# way to push one, and with the database there is no need.
 	admin off
-	frankenphp
+
+	# 🛑 SPEC 9.3.5: how many requests PHP answers at once.
+	#
+	# Left alone, FrankenPHP has two threads for each CPU and no more, so four
+	# slow uploads hold a two-CPU server. It starts with eight and adds some
+	# when requests wait. The ceiling is a number and not `auto`, which divides
+	# the machine's memory by PHP's limit and passes MySQL's 151 connections on
+	# a large server. A request that finds every thread busy for ten seconds is
+	# answered 503, so a queue cannot grow without end.
+	frankenphp {
+		num_threads 8
+		max_threads {$DOCUP_EDGE_MAX_THREADS:64}
+		max_wait_time 10s
+	}
 	order php_server before file_server
 	order intercept before php_server
 
@@ -38,6 +51,19 @@
 	# redirect itself is SPEC 8.11.1's, one step of a documented order rather
 	# than an implicit one.
 	auto_https disable_redirects
+
+	# A client that sends its request line, or a body, a byte at a time costs a
+	# connection for this long and no more. `read_body` is the whole time a
+	# body may take, and Caddy has no such limit for one path, so it is what
+	# SPEC 8.19.6's 1 GB archive needs on a slow line (about 2.4 Mbit/s). What
+	# keeps slow bodies away from PHP is (read_bodies_first), below.
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 1h
+			idle 2m
+		}
+	}
 
 	# -----------------------------------------------------------------------
 	# SPEC 8.10.11's permission endpoint.
@@ -142,6 +168,57 @@
 	}
 }
 
+# 🛑 SPEC 9.3.5 (RM-478): a request gets a PHP thread once its body is here.
+#
+# PHP reads a body while it holds a thread. Forty connections from anybody, each
+# sending one byte every few seconds, held every thread, and documentation,
+# dashboard, health checks and certificate requests all waited. A shorter
+# timeout does not help: the client connects again.
+#
+# So the edge reads the body first, up to 1 MB, and refuses a longer one with
+# 413. Reading `{http.request.body}` is what does it: Caddy reads the body to
+# expand the placeholder and gives PHP the copy. `max_size` has to come before
+# it, or the copy has no limit.
+#
+# An archive, a theme file and a webhook can be larger than an edge should keep
+# in memory, and those go to PHP as they arrive. 🛑 In threads of their own: slow
+# ones can hold up other large uploads, and nothing else. `@large` is the only
+# way there, and a body that says it is under 1 MB never takes it, so an
+# ordinary webhook does not wait behind an archive.
+#
+# 🛑 A new route that takes a large body has to be added to `@large`.
+# tests/Feature/Edge/RequestBodyLimitTest.php compares it with the
+# application's routes, and deploy/verify-edge.sh attacks a running edge.
+(php) {
+	@large {
+		method POST
+		path /api/v3/projects/*/versions/*/uploads /api/v3/projects/*/theme-assets /o/*/projects/*/versions/*/uploads /o/*/projects/*/theme/assets /_/webhook/*
+		not header_regexp Content-Length ^[0-9]{1,6}$
+	}
+	route {
+		vars @large docup_large yes
+		@small not vars {vars.docup_large} yes
+		request_body @small {
+			max_size 1MiB
+		}
+		vars @small docup_body {http.request.body}
+		vars docup_body ""
+	}
+
+	php_server @large {
+		request_body_timeout 30s
+		worker {
+			file /app/deploy/large-body-worker.php
+			num 1
+			max_threads 8
+			match *
+		}
+	}
+	php_server {
+		request_body_timeout 30s
+	}
+}
+
 # -------------------------------------------------------------------------------
 # SPEC 8.10.16: "Adding, verifying, activating, suspending or removing a domain
 # MUST take effect with **no proxy restart, config render or reload** in the
@@ -235,7 +312,7 @@
 
 	encode zstd gzip
 
-	php_server
+	import php
 }
 
 :80 {
@@ -435,5 +512,5 @@
 
 	encode zstd gzip
 
-	php_server
+	import php
 }

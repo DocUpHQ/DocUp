@@ -350,6 +350,24 @@ start, so expect a few that you did not ask for:
 `docker compose up -d` can now take up to 10 minutes, because the worker finishes
 the build it is on first.
 
+## Check your scripts after an upgrade
+
+Two limits are new in releases after 0.0.1:
+
+- **A token gives only the roles it could give directly.** A script that invites
+  people with a token needs `organisation.role.assign` as well as
+  `organisation.member.invite`, or `project.role.assign` for a role on a project.
+  Without it the API answers `403`. Inviting somebody as a plain **Member** needs
+  nothing new. 🛑 Until you upgrade, whoever holds a token with
+  `organisation.member.invite` can make themselves an administrator. Look at
+  **Members** for anybody you do not recognise.
+- **A request body can be 1 MB.** Larger ones are answered `413`. Archives, theme
+  files and webhooks keep the limits they had. An archive has an hour to arrive,
+  so 1 GB needs a line of about 2.4 Mbit/s.
+
+If you run your own copy of `deploy/Caddyfile`, compare it with the new one. 🛑 With
+the old file, anybody can stop the installation with a few dozen slow connections.
+
 ## If you switched to Meilisearch before this upgrade
 
 In releases up to 0.0.1, `docup:search-index` did not fill a new Meilisearch

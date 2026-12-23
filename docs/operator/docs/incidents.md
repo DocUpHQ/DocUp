@@ -112,6 +112,16 @@ below stops requests further out than the last:
    sources for 24 hours, so read the offenders from it rather than guessing from
    logs.
 
+**Slow uploads need nothing from you.** A client can hold a connection open by
+sending a request body a byte at a time. DocUp reads a body before it gives the
+request to PHP, so such a client costs a connection and no more. Archives, theme
+files and webhooks over 1 MB are the exception, and have threads of their own:
+slow ones can hold up another large upload, and nothing else. If readers get
+`503` with "maximum request handling time exceeded", every PHP thread was busy for
+ten seconds: the flood is of ordinary requests, and the steps above are for it.
+`DOCUP_EDGE_MAX_THREADS` in `.env` is how many run at once, 64 unless you set it.
+Each needs memory, and one of the database's 151 connections.
+
 ### 4. What not to do
 
 - 🛑 **Do not put the documentation behind a challenge page or a bot check.** It

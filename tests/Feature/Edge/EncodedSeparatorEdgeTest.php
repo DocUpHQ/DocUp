@@ -39,7 +39,7 @@ final class EncodedSeparatorEdgeTest extends TestCase
             $block = substr($caddyfile, $start, $end - $start + 1);
 
             $import = strpos($block, "\timport refuse_encoded_separators\n");
-            $php = strpos($block, "\tphp_server\n");
+            $php = strpos($block, "\timport php\n");
 
             $this->assertNotFalse($import, "{$listener} does not refuse escaped separators");
             $this->assertNotFalse($php, "{$listener} has no php_server");
