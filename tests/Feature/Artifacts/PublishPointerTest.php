@@ -256,6 +256,84 @@ final class PublishPointerTest extends TestCase
         $this->assertTrue($version->isWithinSoftLanding());
     }
 
+    /**
+     * 🛑 RM-545 (§8.7.5, §8.7.9): a rollback does not re-date the build it
+     * returns to. A build is shared by every version mounting its component,
+     * and one rolled back to on Wednesday became Wednesday's newest, so
+     * another project tracking the newest build went back to Monday's content.
+     */
+    public function test_a_rollback_leaves_the_builds_it_touches_as_they_finished(): void
+    {
+        $this->publish($this->tree('one'))->assertCreated();
+        $this->travel(1)->hours();
+        $this->publish($this->tree('two'))->assertCreated();
+        $this->context->for($this->organisation->id);
+        [$monday, $tuesday] = Build::query()->where('project_version_id', $this->version->id)->orderBy('finished_at')->get()->all();
+        $finished = [$monday->finished_at?->toIso8601String(), $tuesday->finished_at?->toIso8601String()];
+
+        $this->travel(1)->hours();
+        app(Publisher::class)->rollback($this->version->refresh(), 'test', $this->writer->id);
+
+        $this->assertSame($finished[0], $monday->refresh()->finished_at?->toIso8601String(), '🛑 the rollback re-dated the build it returned to');
+        $this->assertSame($finished[1], $tuesday->refresh()->finished_at?->toIso8601String());
+        $this->assertSame('published', $monday->state);
+        $this->assertSame($tuesday->id, Build::query()->where('component_id', $tuesday->component_id)->orderByDesc('finished_at')->value('id'), 'the newest build is still the newest');
+    }
+
+    /**
+     * 🛑 RM-546 (§8.8.4): an upload no mount selects is not published. The
+     * primary mount is pinned to the first build, so the second resolves to
+     * nothing new; it used to mint a revision, move the pointer and answer
+     * 201 `published` while readers saw no change.
+     */
+    public function test_an_upload_no_mount_selects_is_not_published(): void
+    {
+        $first = $this->publish($this->tree('one'))->assertCreated();
+        $this->context->for($this->organisation->id);
+        $manifest = $this->version->refresh()->published_manifest_id;
+        DB::table('component_mounts')->where('project_version_id', $this->version->id)->update([
+            'selector_kind' => 'pinned_build',
+            'selector_value' => (string) $first->json('build.id'),
+        ]);
+
+        $second = $this->publish($this->tree('two'))->assertStatus(202);
+
+        $this->assertFalse($second->json('published'));
+        $this->assertSame('not_selected', $second->json('refusal'));
+        $this->assertSame('success_unpublished', $second->json('build.state'));
+        $this->assertSame($manifest, $this->version->refresh()->published_manifest_id, '🛑 the pointer moved for a build no mount serves');
+    }
+
+    /**
+     * 🛑 RM-539 (§8.8.5): a second rollback returns to what readers were
+     * served, never to a release already rolled back as bad. Publish 1, 2
+     * and 3; roll 3 back to 2; publish 4; roll back: the highest revision
+     * below 4 is 3, which was withdrawn, and 2 is what was served.
+     */
+    public function test_a_second_rollback_returns_to_what_was_served(): void
+    {
+        $manifests = [];
+
+        foreach (['one', 'two', 'three'] as $tree) {
+            $manifests[] = (string) $this->publish($this->tree($tree))->assertCreated()->json('manifest.id');
+        }
+
+        $publisher = app(Publisher::class);
+        $this->context->for($this->organisation->id);
+        $publisher->rollback($this->version->refresh(), 'three is bad', $this->writer->id);
+        $this->assertSame($manifests[1], Uuid::toText((string) $this->version->refresh()->published_manifest_id));
+
+        $publisher->unpin($this->version->refresh(), $this->writer->id);
+        $this->publish($this->tree('four'))->assertCreated();
+        $publisher->rollback($this->version->refresh(), 'four is bad too', $this->writer->id);
+
+        $this->assertSame(
+            $manifests[1],
+            Uuid::toText((string) $this->version->refresh()->published_manifest_id),
+            '🛑 the rollback went to the release already withdrawn',
+        );
+    }
+
     /** 🛑 "Rollback restores build 1's bytes exactly." */
     public function test_rollback_restores_the_previous_builds_bytes_exactly(): void
     {

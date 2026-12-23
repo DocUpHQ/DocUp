@@ -193,7 +193,8 @@ final class DriftApprovalTest extends TestCase
         $this->assertSame(str_repeat('2', 40), $changes[0]['after']['commit_sha']);
         $this->assertNotSame($changes[0]['before']['build_id'], $changes[0]['after']['build_id']);
 
-        $this->assertSame('success_unpublished', $second->refresh()->state);
+        // RM-545: still `published`, because the staging version serves it.
+        $this->assertSame('published', $second->refresh()->state);
     }
 
     /**

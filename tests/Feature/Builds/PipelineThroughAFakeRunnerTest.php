@@ -910,10 +910,17 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->assertSame($reference->id, $second->component_id, '🛑 recorded as the primary component\'s');
         $this->assertSame(['' => $first[1]->uuid, 'reference' => $second->uuid], $this->served());
 
-        // Nothing has changed in the first, so asking for it runs no container.
+        /*
+         * Nothing has changed in the first, so asking for it runs no container
+         * and publishes nothing: it is the build the site serves (RM-545 reads
+         * that from the served manifest, so the first's own state no longer
+         * decides it).
+         */
         $before = count($this->runner->jobs());
-        $this->assertSame($first[1]->id, $this->buildAgain()?->id);
+        $this->assertNull($this->buildAgain());
+        $this->assertSame('unchanged', BuildRequest::query()->latest('id')->value('state'));
         $this->assertCount($before, $this->runner->jobs());
+        $this->assertSame(['' => $first[1]->uuid, 'reference' => $second->uuid], $this->served());
 
         $this->advertiseAt(self::REFERENCE_URL, ['refs/heads/main' => self::OTHER_COMMIT]);
         $this->runner->hasCommit(self::REFERENCE_URL, self::OTHER_COMMIT);
