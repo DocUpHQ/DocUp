@@ -450,13 +450,24 @@ final class Publisher
      * The compare-and-swap, the soft landing and the audit event are
      * `flip()`'s, unchanged — a reuse publish is a publish.
      *
+     * 🛑 Never a failed build. §8.7.9 reuses an existing *successful* build,
+     * and §8.7.13 says a failed contributor leaves the live composition as
+     * it was; the pipeline never asks, but this is the one door a build
+     * reaches a manifest through, so it refuses rather than trusts (RM-766).
+     *
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     *
+     * @throws \LogicException when the build failed
      */
     public function publishExistingBuild(
         ProjectVersion $version,
         Build $build,
         ?string $actorId = null,
     ): PublishOutcome {
+        if ($build->state === 'failed') {
+            throw new \LogicException('A failed build is never published (§8.7.13).');
+        }
+
         return $this->flip(
             version: $version,
             build: $build,

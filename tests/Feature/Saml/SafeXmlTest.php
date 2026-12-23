@@ -47,12 +47,12 @@ final class SafeXmlTest extends TestCase
     /**
      * 🛑 **The proof.** A DOCTYPE is refused with no parser constructed.
      *
-     * Proven by instrumentation rather than by argument: `libxml`'s own error
-     * counter and PHP's memory for the `DOMDocument` are both observable, but
-     * the decisive signal is simpler — `libxml_get_last_error()` is cleared
-     * before the call and must still be empty afterwards. A parser that had
-     * read a DTD and refused it would have left an error behind; a parser that
-     * was never constructed cannot.
+     * The empty error list below is not the proof, and this note once said
+     * it was: SafeXml clears libxml's errors and restores the setting before
+     * it returns, and a well-formed DTD raises no error anyway. The order is
+     * proven by
+     * {@see self::test_an_ill_formed_document_with_a_doctype_is_refused_for_the_doctype()},
+     * whose payload a parser would refuse as malformed (RM-765, B63-0).
      *
      * 🛑 And the refusal is `EntityDeclarationRefused`, not
      * `ResponseMalformed`. §17 asks for distinct audit events, and "somebody
@@ -90,10 +90,8 @@ final class SafeXmlTest extends TestCase
             }
 
             /*
-             * 🛑 No libxml error, because no libxml. A parser that had seen the
-             * DTD and rejected it would have recorded one here — so an empty
-             * error list after a refusal is the observable form of "the parser
-             * was never reached".
+             * And nothing left behind in libxml's error list. Not proof that
+             * no parser ran (see above), only that none leaked its errors.
              */
             $this->assertSame(
                 [],
@@ -101,6 +99,33 @@ final class SafeXmlTest extends TestCase
                 '🛑 §17: the '.$label.' payload must never reach a parser, and a parser '
                     .'that saw it would have left an error',
             );
+        }
+    }
+
+    /**
+     * 🛑 §17's "never reaches a parser", made observable (RM-765, B63-0): a
+     * document that is both ill-formed and carries a DOCTYPE. A parser that
+     * ran first would refuse it as malformed; the scan, which runs before
+     * any parser, refuses it for the declaration. Moving the scan after
+     * `loadXML()` turns this answer into ResponseMalformed.
+     */
+    public function test_an_ill_formed_document_with_a_doctype_is_refused_for_the_doctype(): void
+    {
+        foreach ([
+            'unclosed root' => '<!DOCTYPE r [<!ENTITY a "b">]><r>',
+            'mismatched tags' => '<!DOCTYPE r><r></s>',
+            'no root at all' => '<!DOCTYPE r [<!ENTITY a "b">]>',
+        ] as $label => $xml) {
+            try {
+                SafeXml::parse($xml);
+                $this->fail('🛑 the '.$label.' payload parsed');
+            } catch (SamlRefused $refused) {
+                $this->assertSame(
+                    SamlRejection::EntityDeclarationRefused,
+                    $refused->rejection,
+                    '🛑 the '.$label.' payload was refused as '.$refused->rejection->value.', so a parser saw it before the scan',
+                );
+            }
         }
     }
 

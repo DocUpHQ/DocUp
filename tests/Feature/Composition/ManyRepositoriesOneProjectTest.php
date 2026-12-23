@@ -214,6 +214,13 @@ final class ManyRepositoriesOneProjectTest extends TestCase
         $this->assertCount(1, $outcome->enqueued, 'one repository pushed, one build enqueued');
         Queue::assertPushed(RunBuild::class, 1);
 
+        // And it builds the source that was pushed to, not merely one request (RM-766, B56-5).
+        $this->assertSame(
+            $site['components']['reference']->id,
+            $outcome->enqueued[0]->component_id,
+            'the request rebuilds a source other than the one pushed to',
+        );
+
         $this->assertSame(
             1,
             BuildRequest::query()->where('organisation_id', $this->organisation->id)->count(),

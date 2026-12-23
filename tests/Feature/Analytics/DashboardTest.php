@@ -18,9 +18,11 @@ use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Response;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
 
 /**
@@ -362,37 +364,35 @@ final class DashboardTest extends TestCase
     }
 
     /**
-     * 🛑 The URL `Pages/Projects/Show.vue` hard-codes must be the URL the
-     * route answers on.
+     * 🛑 The project page's Analytics tab points at the analytics route, and
+     * the route answers.
      *
      * §8.17.1 makes enabling measurement a controller obligation under
-     * ePrivacy, and the switch for it was a page nothing navigated to until
-     * this phase's review - the second time that has happened in this file's
-     * history, which is why the template now carries a link and why this
-     * asserts the link cannot rot.
-     *
-     * The template builds the href by string interpolation, so Laravel's own
-     * route table is the only thing that can disagree with it. A rename of the
-     * route - or a change to the `/o/{org}/projects/{project}` prefix - would
-     * otherwise leave a link that 404s, with no test anywhere objecting. The
-     * rendered DOM is not asserted because the Inertia pages have no
-     * rendered-DOM harness; this asserts the half that can be.
+     * ePrivacy, and the switch for it was twice a page nothing navigated to.
+     * The tabs are built on the server now (ProjectNavigation), so this reads
+     * the link the page is actually given rather than comparing a route with
+     * a string in this file, which is all the test used to do (RM-766, B50-5).
      */
-    public function test_the_navigation_url_the_project_page_hard_codes_is_the_route(): void
+    public function test_the_project_page_links_to_the_analytics_route(): void
     {
         $expected = '/o/'.$this->organisation->slug.'/projects/'.$this->project->slug.'/analytics';
+        $administrator = $this->administrator();
 
-        $this->assertSame(
-            $expected,
-            parse_url(route('organisations.projects.analytics', [
-                'organisation' => $this->organisation->slug,
-                'project' => $this->project->slug,
-            ]), PHP_URL_PATH),
-            'Pages/Projects/Show.vue interpolates this path; the route must still answer on it',
-        );
+        $this->actingAs($administrator)
+            ->get('/o/'.$this->organisation->slug.'/projects/'.$this->project->slug)
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('nav.items', function (mixed $items) use ($expected): bool {
+                foreach ($items instanceof Collection ? $items->all() : (array) $items as $item) {
+                    if (is_array($item) && ($item['key'] ?? null) === 'analytics') {
+                        return ($item['href'] ?? null) === $expected;
+                    }
+                }
+
+                return false;
+            }));
 
         /* And it really is reachable, not merely named. */
-        $this->actingAs($this->administrator())->get($expected)->assertOk();
+        $this->actingAs($administrator)->get($expected)->assertOk();
     }
 
     private function userWithRole(Role $role, ?string $organisationId = null): User

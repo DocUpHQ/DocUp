@@ -293,6 +293,24 @@ final class SignatureVerifierTest extends TestCase
     }
 
     /**
+     * 🛑 An RSA-SHA1 SignatureMethod is refused, whatever else the document
+     * gets right (RM-765, B63-4). The allow-list test only walks whatever the
+     * list holds, so adding rsa-sha1 to it would have passed the suite.
+     */
+    public function test_an_rsa_sha1_signature_is_refused(): void
+    {
+        $this->assertNotContains(XMLSecurityKey::RSA_SHA1, SignatureVerifier::SIGNATURE_ALGORITHMS);
+
+        $this->assertRefusal(
+            SamlRejection::AlgorithmNotAllowed,
+            (new HostileSamlResponses(XMLSecurityKey::RSA_SHA1))->valid(),
+            fn ($response) => $response,
+            '🛑 an RSA-SHA1 signature is a SHA-1 signature',
+            message: 'the signature declares `'.XMLSecurityKey::RSA_SHA1.'`',
+        );
+    }
+
+    /**
      * 🛑 A SHA-1 digest is refused even under an allowed signature algorithm.
      *
      * The digest is what the signature actually covers, so checking only

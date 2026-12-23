@@ -790,8 +790,13 @@ final class CustomDomainTest extends TestCase
     {
         $domain = $this->verifiedDomain('docs.acme.example');
 
+        /*
+         * Two resolvers, both down. One resolver alone is always
+         * inconclusive, because agreement needs two, so the old version
+         * passed whatever it answered (RM-766, B72-0).
+         */
         $down = new Reverification(new DomainVerifier(
-            new AgreeingResolvers([(new FakeDnsRecords('a'))->down()->withCname('docs.acme.example', null)]),
+            new AgreeingResolvers([(new FakeDnsRecords('a'))->down(), (new FakeDnsRecords('b'))->down()]),
             $this->docsApex(),
         ));
 
@@ -809,6 +814,15 @@ final class CustomDomainTest extends TestCase
         // Checked, and asked again within the hour rather than tomorrow.
         $this->assertSame('2026-12-01 12:00:00', $after->last_checked_at?->toDateTimeString());
         $this->assertSame('2026-12-01 13:00:00', $after->next_check_at?->toDateTimeString());
+
+        // The control: two resolvers that answer, with no record, do start the clock.
+        $answering = new Reverification(new DomainVerifier(
+            new AgreeingResolvers([new FakeDnsRecords('a'), new FakeDnsRecords('b')]),
+            $this->docsApex(),
+        ));
+
+        $this->assertSame('failing', $answering->check($domain->refresh()));
+        $this->assertSame('failing', $this->refreshed($domain)->state);
     }
 
     /** A recovered domain comes back without anybody doing anything. */
