@@ -11,6 +11,7 @@ use App\Auth\OrganisationContext;
 use App\Builds\RepositoryFanout;
 use App\Models\Repository;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * `docup:repositories:poll` — §8.5.3's `ls-remote` poll.
@@ -22,7 +23,8 @@ use Illuminate\Console\Command;
  * 🛑 **Provisioned repositories are not polled.** A poll beside a working
  * webhook doubles the ref advertisements against the provider for no new
  * information, and providers rate-limit — which would eventually cost the
- * repositories that have no other trigger the one trigger they do have.
+ * repositories that have no other trigger the one trigger they do have. The
+ * exception is the first time: see {@see self::candidates()}.
  */
 final class PollRepositoriesCommand extends Command
 {
@@ -55,7 +57,7 @@ final class PollRepositoriesCommand extends Command
             try {
                 $outcome = $fanout->poll($repository);
                 $triggered += count($outcome->enqueued);
-            } catch (\RuntimeException $failure) {
+            } catch (\Throwable $failure) {
                 /*
                  * 🛑 One unreachable provider must not stop the batch.
                  * §8.3.1 has five providers and an installation may have
@@ -97,6 +99,10 @@ final class PollRepositoriesCommand extends Command
      * one of them in rotation. Ordering by id instead would poll the same
      * fifty for ever and never touch the fifty-first.
      *
+     * A repository with a working webhook is asked **once**, until its whole list
+     * of refs has been compared. A push names one ref, so a webhook alone never
+     * says what else the repository has, or what it no longer has (§8.6.15).
+     *
      * @return list<Repository>
      */
     private function candidates(): array
@@ -116,7 +122,9 @@ final class PollRepositoriesCommand extends Command
         $repositories = array_values(
             Repository::query()
                 ->where('state', 'active')
-                ->whereIn('webhook_state', ['unprovisioned', 'manual_required', 'failed'])
+                ->where(static fn (Builder $query): Builder => $query
+                    ->whereIn('webhook_state', ['unprovisioned', 'manual_required', 'failed'])
+                    ->orWhereNull('refs_compared_at'))
                 ->orderByRaw('webhook_checked_at IS NULL DESC')
                 ->orderBy('webhook_checked_at')
                 ->limit(is_int($batch) ? $batch : 50)

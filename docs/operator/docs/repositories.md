@@ -112,7 +112,9 @@ it. **Connected repositories** then shows the webhook's state:
 
 In every state but **Set up**, DocUp checks the repository for changes every
 15 minutes instead, so a push is still built, only later.
-`DOCUP_POLL_INTERVAL_MINUTES` sets the interval.
+`DOCUP_POLL_INTERVAL_MINUTES` sets the interval. A repository whose webhook is
+set up is checked once, so that DocUp learns which branches and tags it already
+has.
 
 ## Add the webhook by hand
 
@@ -130,6 +132,54 @@ it.
 Your provider must be able to reach DocUp over HTTPS. A provider on the
 internet cannot deliver to an installation that only your own network can
 reach, so there DocUp's 15-minute check does the work instead.
+
+## Branches and tags become versions
+
+Each branch and tag of a connected repository becomes a version of every project
+that uses the repository. `stable` moves to the highest tag, and `latest`
+follows the default branch. In a project made from several repositories,
+`latest` follows the one at the root of the site.
+
+- **When you push to a branch**, DocUp updates that branch's version and leaves
+  the others as they are.
+- **When you delete a branch or tag at your provider**, DocUp hides its version:
+  it leaves the version menu, the sitemap and search, and its pages stay at their
+  addresses. If the branch comes back, the version is listed again, unless you
+  hid it yourself. If the project uses another repository that has a branch or
+  tag of the same name, nothing is hidden.
+- **When you delete a version in DocUp**, it stays deleted, even while its
+  branch or tag is still in the repository. To publish that branch again, delete
+  it at your provider, wait until DocUp has seen that it is gone, and push it
+  again.
+
+🛑 The address of a deleted version is never given to another version, because
+readers' links and bookmarks still point at it. If you try to use it, DocUp
+answers `version.slug_taken`. Only the branch or tag that had the address can
+have it back.
+
+### Act on new and lost branches
+
+An automation rule does something each time a branch or tag appears or goes. You
+manage rules through the API, at
+`/api/v3/projects/{project}/automation-rules`:
+
+```bash
+curl -s -X POST https://docup.example.com/api/v3/projects/handbook/automation-rules \
+  -H "Authorization: Bearer $DOCUP_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"label":"Build releases","trigger":"version_created","ref_kind":"tag","ref_pattern":"^v","action":"build","position":1}'
+```
+
+A token needs `project.update` to write a rule, and for these actions it also
+needs what the action needs when you take it by hand:
+
+| Action | Also needs |
+|---|---|
+| `make_public`, `make_private` | `project.visibility.update` |
+| `build` | `project.version.publish` |
+
+Give each rule of a project a `position` of its own. Rules are tried in that
+order, and the first one that matches is the only one that acts, unless it has
+`continue_matching`.
 
 ## Connect your own git server
 

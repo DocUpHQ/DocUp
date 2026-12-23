@@ -43,13 +43,14 @@ final readonly class AutomationEngine
 {
     /**
      * @param  VersionOperations  $versions  renames and bulk changes to versions (§8.6.6, §8.6.7)
-     * @param  BuildRequestSink|null  $builds  where a `build` action's request goes; null for the
-     *                                         container's
+     * @param  BuildRequestSink  $builds  where a `build` action's request goes. Required: an
+     *                                    engine without one recorded the rule as fired and
+     *                                    built nothing (RM-466)
      * @param  DefaultVersionPointer  $pointer  the project's default version pointer (§8.6.14)
      */
     public function __construct(
         private VersionOperations $versions,
-        private ?BuildRequestSink $builds = null,
+        private BuildRequestSink $builds,
 
         /*
          * 🛑 §8.6.14's "settable by an automation rule" half, routed through
@@ -57,9 +58,7 @@ final readonly class AutomationEngine
          * `default_version_id` skips the `routing_epoch` bump, the defect the comment
          * above `MakePublic` records for `visibility`.
          *
-         * Defaulted rather than required so the five existing construction
-         * sites keep working, which is the idiom {@see VersionOperations}
-         * already uses for the same class.
+         * Defaulted because {@see VersionOperations} defaults the same class.
          */
         private DefaultVersionPointer $pointer = new DefaultVersionPointer,
     ) {}
@@ -244,7 +243,7 @@ final readonly class AutomationEngine
              * previous default until the snapshot expired.
              */
             AutomationAction::SetDefault => $this->pointer->set($project, $version, $actorId),
-            AutomationAction::Build => $this->builds?->requestBuild($version, 'repository_fanout'),
+            AutomationAction::Build => $this->builds->requestBuild($version, 'repository_fanout'),
             AutomationAction::DeleteVersion => $this->versions->delete($version, $actorId),
         };
 

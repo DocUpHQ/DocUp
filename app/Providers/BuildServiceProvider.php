@@ -7,11 +7,13 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Automation\BuildRequestSink;
 use App\Builds\Exceptions\SandboxMisconfigured;
 use App\Builds\Runner\DockerRunnerDriver;
 use App\Builds\Runner\RunnerDriver;
 use App\Builds\Runner\Spool;
 use App\Builds\Sandbox\SandboxPolicy;
+use App\Builds\VersionBuildRequests;
 use Illuminate\Support\ServiceProvider;
 
 /**
@@ -44,6 +46,10 @@ final class BuildServiceProvider extends ServiceProvider
         // A singleton so the worker and the runner cannot disagree about
         // where the spool is within one process.
         $this->app->singleton(Spool::class, static fn (): Spool => Spool::fromConfig());
+
+        // 🛑 §8.6.8: where an automation rule's `build` action goes. The engine
+        // requires it, so a missing binding fails instead of building nothing.
+        $this->app->bind(BuildRequestSink::class, VersionBuildRequests::class);
 
         $this->app->singleton(SandboxPolicy::class, static fn (): SandboxPolicy => SandboxPolicy::fromConfig());
     }

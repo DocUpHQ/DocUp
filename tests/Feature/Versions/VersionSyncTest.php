@@ -115,11 +115,7 @@ final class VersionSyncTest extends TestCase
         ]);
 
         $this->assertCount(2, $before->created);
-        $this->assertSame('v1.9.0', $this->channels->reconcile(
-            $this->project,
-            $this->versions(),
-            'main',
-        )->stable?->slug);
+        $this->assertSame('v1.9.0', $this->slugOf($this->project->resolved_stable_version_id));
 
         // ---------------------------------------------- the push
 
@@ -152,10 +148,11 @@ final class VersionSyncTest extends TestCase
             }
         }
 
+        // 🛑 RM-451: read, not worked out here. The sync is what moves it.
         $outcome = $this->channels->reconcile($this->reload($this->project), $this->versions(), 'main');
 
-        $this->assertSame('v2.0.0', $outcome->stable?->slug);
-        $this->assertTrue($outcome->stableMoved(), 'stable must have MOVED, not merely be correct');
+        $this->assertSame('v2.0.0', $this->slugOf($this->project->resolved_stable_version_id));
+        $this->assertFalse($outcome->stableMoved(), 'the sync had already moved it');
 
         // ...and `latest` is the default branch, which did not move.
         $this->assertSame('main', $outcome->latest?->slug);
@@ -553,6 +550,11 @@ final class VersionSyncTest extends TestCase
         sort($slugs);
 
         return $slugs;
+    }
+
+    private function slugOf(?string $versionId): ?string
+    {
+        return ProjectVersion::query()->whereKey($versionId)->first()?->slug;
     }
 
     /** @return list<ProjectVersion> */

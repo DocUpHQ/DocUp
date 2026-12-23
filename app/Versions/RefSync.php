@@ -16,6 +16,7 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\Repository;
 use App\Source\GitLogins;
+use App\Support\Invalidation;
 use App\Support\Uuid;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -40,48 +41,88 @@ use Illuminate\Support\Facades\DB;
  * its version back into `ref_disappeared_at = null`, but an `active` an
  * operator turned off stays off — the two are different facts, which is why
  * §8.6.15 gets its own column rather than overloading `active`.
+ *
+ * 🛑 **A ref is gone only when a whole list says so.** A push names one ref and
+ * says nothing about the rest, and one repository's list says nothing about
+ * another's ({@see ProjectRefs}). Reading either as the project's complete list
+ * hid every other version, and let a `delete_version` rule delete them
+ * (RM-449, RM-461).
  */
 final readonly class RefSync
 {
     /**
      * @param  RefResolver  $refs  a ref's commit, read without git (§8.5.1)
      * @param  GitLogins  $logins  what a private repository is read with
+     * @param  ProjectRefs  $known  which repository showed which ref (§8.6.15)
+     * @param  SlugReservations  $slugs  the addresses of deleted versions (§8.2.8)
+     * @param  ChannelResolver  $channels  what `stable` and `latest` point at (§8.6.4)
+     * @param  DefaultVersionPointer  $defaultPointer  the project's default version (§8.6.14)
      */
     public function __construct(
         private RefResolver $refs,
         private GitLogins $logins,
+        private ProjectRefs $known = new ProjectRefs,
+        private SlugReservations $slugs = new SlugReservations,
+        private ChannelResolver $channels = new ChannelResolver,
+        private DefaultVersionPointer $defaultPointer = new DefaultVersionPointer,
     ) {}
 
     /**
      * Synchronise one project's versions against one repository's refs.
      *
      * @param  list<DiscoveredRef>|null  $refs  already-discovered refs, or null to advertise
+     * @param  bool  $complete  whether `$refs` is everything the repository has.
+     *                          False for a push, which names the ref that moved
      */
-    public function sync(Project $project, Repository $repository, ?array $refs = null): SyncOutcome
-    {
+    public function sync(
+        Project $project,
+        Repository $repository,
+        ?array $refs = null,
+        bool $complete = true,
+    ): SyncOutcome {
         $discovered = $refs ?? $this->discover($repository);
         $defaultBranch = $repository->default_branch;
 
+        /*
+         * 🛑 Not the previews. A preview carries its pull request's branch name,
+         * which for a fork is a name from somebody else's repository. It lives
+         * and ends with the pull request (§8.20.1), not with this list.
+         */
         $existing = ProjectVersion::query()
             ->where('project_id', $project->id)
+            ->where('kind', '!=', 'preview')
             ->whereNotNull('ref_name')
             ->get()
             ->keyBy(static fn (ProjectVersion $version): string => $version->ref_kind.':'.$version->ref_name);
 
+        $deleted = $this->slugs->refsOf($project);
+
         $created = [];
         $updated = [];
-        $seen = [];
+        $returned = [];
         $refused = [];
         $quotas = app(Quotas::class);
 
         foreach ($discovered as $ref) {
-            $key = $ref->kind->value.':'.$ref->name;
-            $seen[] = $key;
+            $key = ProjectRefs::key($ref);
             $version = $existing->get($key);
 
             if ($version instanceof ProjectVersion) {
+                if ($version->ref_disappeared_at !== null || $version->unlisted_by_sync) {
+                    $returned[] = $version;
+                }
+
                 $updated[] = $this->refresh($version, $ref);
 
+                continue;
+            }
+
+            /*
+             * 🛑 §8.6.7, RM-450: somebody deleted this version while its branch or
+             * tag was still in the repository. The repository still having it is
+             * not a reason to publish it again.
+             */
+            if ($deleted[$key]['present'] ?? false) {
                 continue;
             }
 
@@ -107,12 +148,76 @@ final readonly class RefSync
                 continue;
             }
 
-            $created[] = $this->create($project, $ref, $defaultBranch);
+            $created[] = $this->create($project, $ref, $defaultBranch, $deleted[$key]['slug'] ?? null);
         }
 
-        $disappeared = $this->deactivateDisappeared($project, $existing, $seen);
+        $disappeared = $complete
+            ? $this->settleGone($project, $repository, $existing, $deleted, $discovered)
+            : [];
+
+        $this->known->seen($project, $repository, $discovered);
+        $this->repoint($project, $repository, $created !== [] || $returned !== [] || $disappeared !== []);
 
         return new SyncOutcome($created, $updated, $disappeared, $refused);
+    }
+
+    /**
+     * 🛑 §8.6.4, §8.6.14: work out `stable`, `latest` and the default again.
+     *
+     * Here, because a sync is what brings the tag that `stable` should move to.
+     * Left to the next change somebody made by hand, a release was pushed and
+     * built while the menu and the search went on calling the old one stable
+     * (RM-451).
+     */
+    private function repoint(Project $project, Repository $repository, bool $changed): void
+    {
+        /** @var list<ProjectVersion> $versions */
+        $versions = array_values(
+            ProjectVersion::query()->where('project_id', $project->id)->orderBy('id')->get()->all(),
+        );
+
+        $channels = $this->channels->reconcile(
+            $project,
+            $versions,
+            $this->known->decidesLatest($project, $repository) ? $repository->default_branch : null,
+        );
+
+        $this->defaultPointer->reconcile($project, $versions, $channels);
+
+        // The version list and the channels are in the routing snapshot (§8.9.1).
+        if ($changed || $channels->moved !== []) {
+            Invalidation::bumpRouting(
+                projectId: $project->id,
+                cause: 'version pointer change',
+                organisationId: $project->organisation_id,
+            );
+        }
+    }
+
+    /**
+     * Hide the versions whose ref is gone, and let go of the deleted ones'.
+     *
+     * @param  Collection<string, ProjectVersion>  $existing
+     * @param  array<string, array{slug: string, present: bool}>  $deleted
+     * @param  list<DiscoveredRef>  $advertised
+     * @return list<ProjectVersion> the versions hidden now
+     */
+    private function settleGone(
+        Project $project,
+        Repository $repository,
+        Collection $existing,
+        array $deleted,
+        array $advertised,
+    ): array {
+        $candidates = array_values(array_unique([...$existing->keys()->all(), ...array_keys($deleted)]));
+        $gone = $this->known->gone($project, $repository, $candidates, $advertised);
+
+        foreach (array_intersect($gone, array_keys($deleted)) as $key) {
+            [$kind, $name] = explode(':', $key, 2);
+            $this->slugs->refGone($project, $kind, $name);
+        }
+
+        return $this->deactivateDisappeared($project, $existing, $gone);
     }
 
     /**
@@ -190,15 +295,33 @@ final readonly class RefSync
         return $current;
     }
 
-    private function create(Project $project, DiscoveredRef $ref, ?string $defaultBranch): ProjectVersion
-    {
-        $taken = ProjectVersion::query()
-            ->where('project_id', $project->id)
-            ->where('language', 'en')
-            ->pluck('slug')
-            ->all();
+    /**
+     * @param  string|null  $formerSlug  the address this branch or tag had before its
+     *                                   version was deleted. It may have it back: the
+     *                                   same documentation at the same address is not
+     *                                   what §8.2.8 forbids
+     */
+    private function create(
+        Project $project,
+        DiscoveredRef $ref,
+        ?string $defaultBranch,
+        ?string $formerSlug = null,
+    ): ProjectVersion {
+        if ($formerSlug !== null) {
+            $former = ProjectVersion::onlyTrashed()
+                ->where('project_id', $project->id)
+                ->where('language', 'en')
+                ->where('slug', $formerSlug)
+                ->first();
 
-        $slug = VersionSlug::fromRef($ref->name, array_values(array_map(strval(...), $taken)));
+            $this->slugs->release($project, 'en', $formerSlug);
+
+            if ($former instanceof ProjectVersion) {
+                return $this->restore($project, $former, $ref);
+            }
+        }
+
+        $slug = $formerSlug ?? VersionSlug::fromRef($ref->name, $this->slugs->taken($project->id, 'en'));
 
         $version = new ProjectVersion;
         $version->forceFill([
@@ -267,22 +390,76 @@ final readonly class RefSync
         return $version;
     }
 
+    /**
+     * Bring back a version that was deleted after its ref went, now the ref is back.
+     *
+     * Its files went when it was deleted, so it has nothing to serve until the
+     * next build. Who may read it is the narrower of what it had and what a new
+     * version gets, because the project may have been closed since (§8.6.3).
+     */
+    private function restore(Project $project, ProjectVersion $version, DiscoveredRef $ref): ProjectVersion
+    {
+        $born = self::bornVisibility($project);
+
+        $version->forceFill([
+            'deleted_at' => null,
+            'active' => true,
+            'listed' => true,
+            'unlisted_by_sync' => false,
+            'ref_commit_sha' => $ref->commitSha,
+            'ref_seen_at' => now(),
+            'ref_disappeared_at' => null,
+            'visibility' => ($version->visibility === AccessLevel::Public ? $born : $version->visibility)->value,
+        ])->save();
+
+        Audit::record(
+            action: 'version.restored',
+            actorType: ActorType::System,
+            subjectType: 'project_version',
+            subjectId: $version->id,
+            organisationId: $project->organisation_id,
+            payload: [
+                'ref' => $ref->name,
+                'kind' => $ref->kind->value,
+                'slug' => $version->slug,
+                'visibility' => $version->visibility->value,
+            ],
+        );
+
+        return $version;
+    }
+
     /** A ref we already had: record that it is still there, and where it points. */
     private function refresh(ProjectVersion $version, DiscoveredRef $ref): ProjectVersion
     {
+        $back = $version->ref_disappeared_at !== null || $version->unlisted_by_sync;
+
         $version->forceFill([
             'ref_commit_sha' => $ref->commitSha,
             'ref_seen_at' => now(),
 
             /*
-             * 🛑 Cleared, and nothing else is. A ref that came back is not
-             * a version somebody reactivated: if an operator deactivated it
-             * while the branch was gone, that decision stands. §8.6.15
-             * separates "the ref disappeared" from "the version is off"
-             * precisely so one cannot undo the other.
+             * 🛑 Cleared, with the hiding a sync did for the same reason, and
+             * nothing else is. A ref that came back is not a version somebody
+             * reactivated: if an operator deactivated or hid it, that decision
+             * stands. §8.6.15 separates "the ref disappeared" from "the version
+             * is off" precisely so one cannot undo the other.
              */
             'ref_disappeared_at' => null,
+            'listed' => $version->listed || $version->unlisted_by_sync,
+            'unlisted_by_sync' => false,
         ])->save();
+
+        if ($back) {
+            Audit::record(
+                action: 'version.ref_returned',
+                actorType: ActorType::System,
+                subjectType: 'project_version',
+                subjectId: $version->id,
+                organisationId: $version->organisation_id,
+                payload: ['ref' => $ref->name, 'slug' => $version->slug, 'listed' => $version->listed],
+            );
+        }
 
         return $version;
     }
@@ -291,15 +468,15 @@ final readonly class RefSync
      * 🛑 §8.6.15: deactivate, never delete.
      *
      * @param  Collection<string, ProjectVersion>  $existing
-     * @param  list<string>  $seen
+     * @param  list<string>  $missing  `kind:name` of each ref no repository has
      * @return list<ProjectVersion>
      */
-    private function deactivateDisappeared(Project $project, $existing, array $seen): array
+    private function deactivateDisappeared(Project $project, Collection $existing, array $missing): array
     {
         $gone = [];
 
         foreach ($existing as $key => $version) {
-            if (in_array($key, $seen, true) || $version->ref_disappeared_at !== null) {
+            if (! in_array($key, $missing, true) || $version->ref_disappeared_at !== null) {
                 continue;
             }
 
@@ -323,6 +500,10 @@ final readonly class RefSync
                      * state this requirement is describing without naming.
                      */
                     'listed' => false,
+
+                    // So the version is listed again when its ref returns, and
+                    // one a person had already hidden is not.
+                    'unlisted_by_sync' => $version->listed,
                 ])->save();
             });
 

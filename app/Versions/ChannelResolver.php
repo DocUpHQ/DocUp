@@ -240,6 +240,10 @@ final readonly class ChannelResolver
      * which is also what makes `stable` move off a deleted release tag
      * without anybody deleting the version (§8.6.15).
      *
+     * 🛑 Never a preview. It carries the branch name its pull request came from,
+     * so a fork's branch called `stable` would otherwise become the project's
+     * `stable` before anybody had reviewed it (§8.20.1).
+     *
      * @param  list<ProjectVersion>  $versions
      * @return list<ProjectVersion>
      */
@@ -248,6 +252,7 @@ final readonly class ChannelResolver
         return array_values(array_filter(
             $versions,
             static fn (ProjectVersion $version): bool => $version->active
+                && $version->kind !== 'preview'
                 && $version->ref_disappeared_at === null,
         ));
     }
@@ -335,7 +340,8 @@ final readonly class ChannelResolver
             }
         }
 
-        $highest = $comparator->highest(array_keys($byRef), $excludePrereleases);
+        // PHP turns the key '2024' into a number, and a tag named by its year is one.
+        $highest = $comparator->highest(array_map(strval(...), array_keys($byRef)), $excludePrereleases);
 
         return $highest === null ? null : $byRef[$highest];
     }

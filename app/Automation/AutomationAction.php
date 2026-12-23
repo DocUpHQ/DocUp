@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Automation;
 
+use App\Auth\Capability;
+
 /**
  * §8.6.8's actions, plus §8.6.15's `delete_version`.
  *
@@ -74,9 +76,20 @@ enum AutomationAction: string
         };
     }
 
-    /** Whether firing this action needs §8.6.3's guarded-inheritance check re-run. */
-    public function changesVisibility(): bool
+    /**
+     * 🛑 §12.2: what taking this action by hand needs, where `project.update` is
+     * not enough. Null for the rest.
+     *
+     * A rule acts later and as the system, so whoever may write one may do
+     * whatever it does. With only `project.update` asked, a token that was refused
+     * a version's visibility wrote a rule that changed it (RM-463).
+     */
+    public function alsoNeeds(): ?Capability
     {
-        return $this === self::MakePublic || $this === self::MakePrivate;
+        return match ($this) {
+            self::MakePublic, self::MakePrivate => Capability::ProjectVisibilityUpdate,
+            self::Build => Capability::ProjectVersionPublish,
+            default => null,
+        };
     }
 }
