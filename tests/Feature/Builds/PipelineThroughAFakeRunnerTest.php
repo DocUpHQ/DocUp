@@ -962,6 +962,32 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
     }
 
     /**
+     * 🛑 RM-604 (§8.20.1): a mount the pull request does not touch follows
+     * its base version's ref, not the pull request's branch. A primary
+     * repository was asked for the branch of a pull request in another
+     * repository, did not have it, and a sound pull request was marked failed.
+     */
+    public function test_a_previews_untouched_mount_follows_its_base_ref(): void
+    {
+        $this->advertise(['refs/heads/main' => self::COMMIT]);
+
+        $base = $this->version->replicate();
+        $base->forceFill(['id' => Uuid::v7(), 'slug' => 'latest-base', 'kind' => 'channel', 'ref_name' => 'main', 'ref_kind' => 'branch'])->save();
+        $this->version->forceFill(['kind' => 'preview', 'ref_name' => 'feature/login', 'ref_kind' => 'branch'])->save();
+        $this->version->project?->forceFill(['fork_builds_enabled' => true])->save();
+        (new VersionPreview)->forceFill([
+            'id' => Uuid::v7(), 'organisation_id' => $this->version->organisation_id, 'project_id' => $this->version->project_id,
+            'project_version_id' => $this->version->id, 'base_version_id' => $base->id, 'provider' => 'github',
+            'repository_full_name' => 'acme/other', 'number' => 41, 'head_ref' => 'feature/login',
+            'head_sha' => self::OTHER_COMMIT, 'from_fork' => false, 'state' => 'open',
+        ])->save();
+
+        [, $build] = $this->build();
+
+        $this->assertSame('main', BuildSource::query()->where('build_id', $build->id)->sole()->ref, '🛑 the untouched mount was asked for the pull request\'s branch');
+    }
+
+    /**
      * 🛑 §8.20.1: a head branch that names another commit here is refused,
      * not built. On a fork's pull request the name is the contributor's to
      * choose, and the base repository's own branch of that name is content

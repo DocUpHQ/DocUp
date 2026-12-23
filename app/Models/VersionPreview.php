@@ -159,6 +159,25 @@ final class VersionPreview extends Model
     }
 
     /**
+     * The ref a preview's other mounts follow: its base version's (RM-604).
+     *
+     * 🛑 Never the pull request's branch. That branch is in the repository
+     * the pull request is in, and only its mount is re-pinned to the head
+     * commit; a primary mount in another repository was asked for the same
+     * branch, which it does not have, and a sound pull request was marked
+     * failed.
+     *
+     * @return string|null null when the version is not a preview, or its base has no ref
+     */
+    public static function baseRefOf(ProjectVersion $version): ?string
+    {
+        $preview = self::query()->where('project_version_id', $version->id)->first();
+        $base = $preview instanceof self ? $preview->baseVersion()->first() : null;
+
+        return $base instanceof ProjectVersion && is_string($base->ref_name) && $base->ref_name !== '' ? $base->ref_name : null;
+    }
+
+    /**
      * Whether a preview version shows a pull request from a fork.
      *
      * A preview whose row is missing counts as one: what it would build is

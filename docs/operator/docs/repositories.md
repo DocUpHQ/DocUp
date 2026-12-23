@@ -70,6 +70,11 @@ DocUp fetches it through the ref the provider keeps the pull request under:
 Bitbucket Cloud keeps no such ref, so there DocUp uses the pull request's
 branch.
 
+DocUp reports each preview on the pull request as a status check called
+`docup/preview`. When one pull request is previewed in more than one project,
+because several projects use the repository, each project's check is called
+`docup/preview/<project>` instead, so one cannot overwrite another.
+
 ### Pull requests from forks
 
 🛑 **A pull request from a fork is not built, and gets no preview.** Anybody can
