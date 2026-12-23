@@ -13,6 +13,7 @@ use App\Auth\Role;
 use App\Auth\RoleAssignments;
 use App\Auth\Scope;
 use App\Models\Build;
+use App\Models\BuildSource;
 use App\Models\Component;
 use App\Models\ComponentSource;
 use App\Models\DomainTombstone;
@@ -120,6 +121,44 @@ final class HardPurgeTest extends TestCase
      * moved and a member kept a session the organisation had granted. An
      * outsider's epoch does not move.
      */
+    /**
+     * 🛑 RM-682 (§8.5.1): purging a disconnected repository keeps the
+     * sources of builds made from it, with where they came from. The
+     * cascade deleted them, and with them the ref and commit each served
+     * build was pinned to.
+     */
+    public function test_purging_a_repository_keeps_the_sources_of_its_builds(): void
+    {
+        $organisation = $this->organisation();
+        $repository = $this->repository($organisation);
+        $build = $this->build($organisation);
+        $this->context->for($organisation->id);
+        $source = new BuildSource;
+        $source->forceFill([
+            'organisation_id' => $organisation->id,
+            'build_id' => $build,
+            'repository_id' => $repository->id,
+            'ref' => 'main',
+            'commit_sha' => str_repeat('a', 40),
+            'source_path' => '',
+        ])->save();
+        $this->context->spanAllOrganisations();
+
+        $this->assertSame($repository->normalised_url, $source->refresh()->repository_url, 'the source does not name where it came from');
+
+        $repository->delete();
+        Carbon::setTestNow(now()->addDays(app(Retention::class)->days(RetentionClass::SoftDeletedRows) + 1));
+        $this->assertSame(0, Artisan::call('docup:purge', [], new BufferedOutput));
+        Carbon::setTestNow();
+
+        $this->assertSame(0, DB::table('repositories')->where('id', $repository->id)->count(), 'the repository was not purged, so this proves nothing');
+        $kept = DB::table('build_sources')->where('id', $source->id)->first();
+        $this->assertNotNull($kept, '🛑 purging a repository deleted the sources of a published build');
+        $this->assertNull($kept->repository_id);
+        $this->assertSame($repository->normalised_url, $kept->repository_url);
+        $this->assertSame(str_repeat('a', 40), $kept->commit_sha);
+    }
+
     public function test_purging_an_organisation_bumps_its_members_permission_epochs(): void
     {
         $organisation = $this->organisation();

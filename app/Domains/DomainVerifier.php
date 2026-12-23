@@ -194,6 +194,8 @@ final readonly class DomainVerifier
             'id' => Uuid::v7(),
             'organisation_id' => $domain->organisation_id,
             'domain_id' => $domain->id,
+            // RM-681: the check names its host, so it survives the domain's release.
+            'host' => $domain->host,
             'method' => $method->value,
             'outcome' => $recorded,
             'observed' => $observed === [] ? null : $observed,
