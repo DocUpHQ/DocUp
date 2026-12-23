@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace Tests\Feature\Telemetry;
 
 use App\Auth\OrganisationContext;
+use App\Console\Doctor\Checks\TelemetryCheck;
+use App\Console\Doctor\DoctorReport;
 use App\Egress\DnsResolver;
 use App\Egress\Transport;
 use App\Features\Feature;
@@ -51,6 +53,9 @@ final class TelemetryTest extends TestCase
 
     private const string ADVISORIES = 'https://advisories.example.test/v1/check';
 
+    /** What the check asks: the feed, with this installation's release (RM-641). */
+    private const string ADVISORIES_ASKED = self::ADVISORIES.'?release=1.4.0';
+
     private FakeTransport $transport;
 
     protected function setUp(): void
@@ -88,6 +93,7 @@ final class TelemetryTest extends TestCase
         config()->set('docup.telemetry.advisory_check', $advisories);
         config()->set('docup.telemetry.endpoint', self::ENDPOINT);
         config()->set('docup.telemetry.advisory_endpoint', self::ADVISORIES);
+        config()->set('docup.release', '1.4.0');
 
         app(Features::class)->flush();
     }
@@ -300,10 +306,10 @@ final class TelemetryTest extends TestCase
         $advisories = app(Telemetry::class)->advisories();
 
         $this->assertSame(TelemetryOutcome::Disabled, $advisories['outcome']);
-        $this->assertSame(0, $this->transport->callsFor(self::ADVISORIES));
+        $this->assertSame(0, $this->transport->callsFor(self::ADVISORIES_ASKED));
 
         $this->optIn(telemetry: false, advisories: true);
-        $this->transport->json(self::ADVISORIES, ['advisories' => [['id' => 'DOCUP-1', 'summary' => 'x']]]);
+        $this->transport->json(self::ADVISORIES_ASKED, ['advisories' => [['id' => 'DOCUP-1', 'summary' => 'x']]]);
 
         $sent = app(Telemetry::class)->send();
         $found = app(Telemetry::class)->advisories();
@@ -317,12 +323,60 @@ final class TelemetryTest extends TestCase
     public function test_the_advisory_check_sends_no_payload(): void
     {
         $this->optIn(telemetry: false, advisories: true);
-        $this->transport->json(self::ADVISORIES, ['advisories' => []]);
+        $this->transport->json(self::ADVISORIES_ASKED, ['advisories' => []]);
 
         app(Telemetry::class)->advisories();
 
         $this->assertSame('GET', $this->transport->requests[0]['method']);
         $this->assertNull($this->transport->requests[0]['body']);
+    }
+
+    /**
+     * 🛑 RM-641 (§8.22.12): only a JSON object with an advisories list is an
+     * answer. A parked domain's page was read as "no advisories".
+     */
+    public function test_an_answer_of_another_shape_is_a_failed_check_not_a_clean_one(): void
+    {
+        $this->optIn(telemetry: false, advisories: true);
+        $this->transport->json(self::ADVISORIES_ASKED, ['status' => 'parked']);
+
+        $result = app(Telemetry::class)->advisories();
+
+        $this->assertSame(TelemetryOutcome::Rejected, $result['outcome']);
+        $this->assertSame([], $result['advisories']);
+        $this->assertNotSame(0, Artisan::call('docup:telemetry', ['--advisories' => true]), 'a feed that said nothing reported a clean installation');
+    }
+
+    /** RM-641: the release goes in the query, and an unstamped tree is not told none apply. */
+    public function test_the_release_is_sent_and_an_unstamped_tree_cannot_be_matched(): void
+    {
+        $this->optIn(telemetry: false, advisories: true);
+        $this->transport->json(self::ADVISORIES_ASKED, ['advisories' => []]);
+
+        app(Telemetry::class)->advisories();
+        $this->assertSame(1, $this->transport->callsFor(self::ADVISORIES_ASKED), 'the check did not say which release it runs');
+
+        config()->set('docup.release', '');
+        $unstamped = app(Telemetry::class)->advisories();
+        $this->assertSame(TelemetryOutcome::Rejected, $unstamped['outcome']);
+        $this->assertStringContainsString('names no release', (string) $unstamped['detail']);
+    }
+
+    /** RM-641: what the check found reaches docup:doctor, which fails on an advisory. */
+    public function test_the_doctor_reports_what_the_last_check_found(): void
+    {
+        $this->optIn(telemetry: false, advisories: true);
+        $this->transport->json(self::ADVISORIES_ASKED, ['advisories' => [['id' => 'DOCUP-2026-0001', 'summary' => 'x']]]);
+
+        app(Telemetry::class)->advisories();
+
+        $report = new DoctorReport;
+        app(TelemetryCheck::class)->run($report);
+        $finding = collect($report->results())->firstWhere('check', 'Security advisory check');
+
+        $this->assertIsArray($finding, 'the doctor says nothing about the advisory check');
+        $this->assertSame('fail', $finding['status']);
+        $this->assertStringContainsString('DOCUP-2026-0001', $finding['detail']);
     }
 
     /** `docup:telemetry` prints what it would send, and sends nothing. */
