@@ -18,6 +18,7 @@ use App\Auth\Providers\ReaderCredentials;
 use App\Automation\AutomationAction;
 use App\Automation\AutomationEngine;
 use App\Builds\RebuildAfterMove;
+use App\Composition\Navigation\LayoutTree;
 use App\Domains\DomainRefused;
 use App\Domains\Domains;
 use App\Domains\SharedOrigin;
@@ -451,6 +452,55 @@ final readonly class VersionOperations
 
             return true;
         });
+    }
+
+    /**
+     * Set or clear a version's navigation layout (§8.7.6, RM-563).
+     *
+     * 🛑 The one writer of `project_versions.layout_json` besides DocUp's own
+     * manual. Nothing could set it, so every composed project got one menu
+     * section per component, and a layout written by hand in the shape the
+     * guide showed was skipped item by item into an empty menu. The layout is
+     * checked against this version's mounts before it is stored; it takes
+     * effect at the version's next publish, which is when menus are made.
+     *
+     * @param  list<mixed>|null  $layout  null or an empty list to go back to one section per component
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     * @return list<string> what is wrong with the layout; empty when it was stored
+     */
+    public function setLayout(ProjectVersion $version, ?array $layout, ?string $actorId = null): array
+    {
+        $mounts = [];
+
+        foreach (DB::table('component_mounts')
+            ->join('components', 'components.id', '=', 'component_mounts.component_id')
+            ->where('component_mounts.project_version_id', $version->id)
+            ->get(['components.key', 'component_mounts.is_required']) as $mount) {
+            $mounts[(string) $mount->key] = (bool) $mount->is_required;
+        }
+
+        $problems = LayoutTree::problems($layout, $mounts);
+
+        if ($problems !== []) {
+            return $problems;
+        }
+
+        DB::transaction(function () use ($version, $layout, $actorId): void {
+            $version->forceFill(['layout_json' => $layout === [] ? null : $layout])->save();
+
+            // §8.22.4: the mutation and its audit row in one transaction.
+            Audit::record(
+                action: 'version.layout_set',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $version->organisation_id,
+                actorId: $actorId,
+                subjectType: 'project_version',
+                subjectId: $version->id,
+                payload: ['slug' => $version->slug, 'cleared' => $layout === null || $layout === []],
+            );
+        });
+
+        return [];
     }
 
     /**
