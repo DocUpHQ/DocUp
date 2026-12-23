@@ -19,6 +19,16 @@ The scheduler is the service people forget, and forgetting it is costly. The aud
 signature is what lets you prove later that nobody changed the log, and only
 `docup:doctor` notices when it is missing.
 
+A scheduler that runs can still do nothing. Its container says `healthy` when
+DocUp starts, whether or not the jobs succeed. The **Scheduled jobs** line of
+`docup:doctor` says when one last succeeded, and names each job that has failed
+three times in a row. It fails after ten minutes without a success. Read
+`docker compose logs scheduler` for the reason, then start it again:
+
+```bash
+docker compose restart scheduler
+```
+
 🛑 The scheduler also runs `docup:readers:maintain`, which retires grant keys
 when their time is up. Without the scheduler, a retired key stays published for
 ever: nothing breaks, but a key rotation you thought was finished is not. [Who

@@ -25,6 +25,7 @@ docker compose exec -T app php artisan docup:doctor </dev/null | grep -E 'FAIL|w
 | `app` restarts, and the log says two origins share a registrable domain | Two of `DOCUP_APP_HOST`, `DOCUP_DOCS_APEX` and `DOCUP_PREVIEW_APEX` are under one domain | Give them different registrable domains. Leave `DOCUP_PREVIEW_APEX` empty if there are only two |
 | `app` restarts, and the log names `DOCUP_TRUSTED_PROXIES` | It holds `*`, `private` or something that is not an address | Give the proxy's own address or network |
 | Compose starts to build instead of downloading | The checkout is not a release, or the host is not x86-64 | Let it build, or check out a release's tag |
+| The doctor says that no scheduled job has succeeded, or names one that fails every time | The scheduler is not running, or its jobs fail while its container says `healthy` | Read `docker compose logs scheduler --tail 50`, then `docker compose restart scheduler`. If the log says that a process cannot be started and DocUp is older than 1.0.0, [upgrade](operate.md#upgrade): earlier versions left a process behind every minute |
 | `containment` has exited with `1` | It ran before the database was prepared | Finish step 6 of the install, then `docker compose up -d` |
 
 ## It cannot be reached
