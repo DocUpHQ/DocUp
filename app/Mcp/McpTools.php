@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Mcp;
 
+use App\Access\ReaderGate;
 use App\Analytics\AnalyticsTarget;
 use App\Artifacts\OpenApi\OpenApiIngest;
 use App\Exceptions\McpError;
@@ -625,9 +626,9 @@ final readonly class McpTools implements McpCatalogue
             }
         }
 
-        $readable = $this->agentGate->mayReadEach($project, $version, array_keys($titles));
+        $readable = $this->agentGate->mayReadEach($project, $version, array_map(ReaderGate::linkTo(...), array_map(strval(...), array_keys($titles))));
 
-        return array_filter($titles, static fn (string $path): bool => $readable[$path] ?? false, ARRAY_FILTER_USE_KEY);
+        return array_filter($titles, static fn (int|string $path): bool => $readable[ReaderGate::linkTo((string) $path)] ?? false, ARRAY_FILTER_USE_KEY);
     }
 
     /**

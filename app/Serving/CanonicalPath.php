@@ -98,6 +98,41 @@ final class CanonicalPath
     private const MAX_BYTES = 2048;
 
     /**
+     * The file name an accepted path asks for (§8.9.1, RM-435).
+     *
+     * 🛑 One decode, and only of a path {@see self::reject()} has passed. That
+     * is what makes it safe: no escape left in such a path is a separator, a
+     * percent sign or a dot segment, so the segments afterwards are the
+     * segments the gate counted, and a second decode would change nothing.
+     *
+     * A build stores `Screen Shot.png` and `café.html` as they are named, and a
+     * path rule is written the way a person reads it. Everything that looks a
+     * file up or decides about one is given this form, so the two cannot
+     * disagree; {@see self::encode()} is the way back to an address.
+     */
+    public static function decode(string $path): string
+    {
+        return str_contains($path, '%') ? rawurldecode($path) : $path;
+    }
+
+    /**
+     * The one address {@see self::reject()} accepts for a file name: the
+     * inverse of {@see self::decode()}.
+     *
+     * 🛑 Not `rawurlencode()`, which also escapes `(`, `,`, `@` and the rest of
+     * RFC 3986's `pchar`. The gate refuses those escaped, so a link built with
+     * it to `notes (draft).html` was a 400.
+     */
+    public static function encode(string $name): string
+    {
+        return (string) preg_replace_callback(
+            '/[^'.preg_quote(self::RAW_ALLOWED, '/').'\/]/',
+            static fn (array $byte): string => rawurlencode($byte[0]),
+            $name,
+        );
+    }
+
+    /**
      * The §8.9.6 gate.
      *
      * @param  string  $path  the raw request path, exactly as it arrived, with

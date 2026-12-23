@@ -216,7 +216,7 @@ final readonly class Redirects
     public function setFor(string $projectId, int $routingEpoch): RedirectSet
     {
         $cached = Cache::remember(
-            'redirects:'.Uuid::toText($projectId).':'.$routingEpoch,
+            'redirects:2:'.Uuid::toText($projectId).':'.$routingEpoch,
             300,
             function () use ($projectId): array {
                 $rules = [];
@@ -251,8 +251,8 @@ final readonly class Redirects
                         'position' => (int) $rule->position,
                         'kind' => (string) $rule->kind,
                         'forced' => (bool) $rule->forced,
-                        'from' => (string) $rule->from_pattern,
-                        'to' => (string) $rule->to_target,
+                        'from' => self::asRequested((string) $rule->kind, (string) $rule->from_pattern),
+                        'to' => self::escaped((string) $rule->to_target),
                         'status' => (int) $rule->status,
                     ];
                 }
@@ -263,6 +263,24 @@ final readonly class Redirects
 
         /** @var list<array{id: string, position: int, kind: string, forced: bool, from: string, to: string, status: int}> $cached */
         return new RedirectSet($cached, RegexGuard::enabled());
+    }
+
+    /**
+     * A pattern in the spelling a request arrives in.
+     *
+     * An operator writes `/café/`, and a browser asks for `/caf%C3%A9/`, so the
+     * rule matched nothing (RM-435). What is already escaped is left alone, and
+     * so is a regular expression, which is written against the address itself.
+     */
+    private static function asRequested(string $kind, string $from): string
+    {
+        return $kind === RedirectKind::Regex->value ? $from : self::escaped($from);
+    }
+
+    /** A space or a non-ASCII character as `%XX`, which is all a `Location` may carry; the rest as written. */
+    private static function escaped(string $address): string
+    {
+        return (string) preg_replace_callback('/[^\x21-\x7E]/', static fn (array $byte): string => rawurlencode($byte[0]), $address);
     }
 
     /** @throws RedirectRefused */

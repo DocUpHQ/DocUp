@@ -36,7 +36,13 @@ final class RouteOutcome
     /**
      * The path resolved to a version, with `$remainder` left for the manifest.
      *
-     * @param  string  $remainder  component-relative, no leading slash
+     * 🛑 Given as it arrived and kept as a **file name**, decoded once
+     * ({@see CanonicalPath::decode()}, RM-435). The gate, the component ceiling,
+     * the shadow redirects and the manifest all read {@see self::$remainder}, so
+     * they judge the file that is served. {@see VersionUrl::document()} makes
+     * an address of it again.
+     *
+     * @param  string  $remainder  component-relative, no leading slash, as in the address
      */
     public static function resolved(
         string $matchedRule,
@@ -51,7 +57,7 @@ final class RouteOutcome
             mount: $mount,
             version: $version,
             language: $language,
-            remainder: $remainder,
+            remainder: CanonicalPath::decode($remainder),
         );
     }
 

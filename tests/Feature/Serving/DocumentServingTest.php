@@ -786,6 +786,87 @@ final class DocumentServingTest extends TestCase
         }
     }
 
+    /** @return iterable<string, array{0: string, 1: string}> the file in the build, and the address a browser asks for */
+    public static function namesABrowserEscapes(): iterable
+    {
+        yield 'an image with a space' => ['images/Screen Shot 1.png', 'images/Screen%20Shot%201.png'];
+        yield 'a page with an accent' => ['café.html', 'caf%C3%A9.html'];
+        yield 'a directory in Japanese' => ['入門/index.html', '%E5%85%A5%E9%96%80/'];
+        yield 'brackets and a comma, which are not escaped' => ['notes (draft), v2.html', 'notes%20(draft),%20v2.html'];
+    }
+
+    /**
+     * 🛑 §8.9.1 (RM-435): a file is reached by the name it has. Every one of
+     * these was a 404, and its unescaped address a 400, so no address reached
+     * it. The handoff header is escaped too, because both edge servers decode it.
+     */
+    #[DataProvider('namesABrowserEscapes')]
+    public function test_a_file_is_served_whatever_its_name(string $file, string $address): void
+    {
+        $this->publish(['html/'.$file => "<!doctype html><p>found</p>\n"]);
+
+        $served = $this->getExactly("http://{$this->host}/en/latest/{$address}")->assertOk();
+        $handedOver = (string) $served->headers->get('X-Accel-Redirect');
+        $this->assertSame(1, preg_match('/^[\x21-\x7E]+$/', $handedOver));
+        $this->assertStringEndsWith('/html/'.$file, rawurldecode($handedOver));
+
+        if (str_ends_with($file, '.html')) {
+            $this->assertStringContainsString("<https://{$this->host}/en/latest/{$address}>; rel=\"canonical\"", (string) $served->headers->get('Link'));
+        }
+    }
+
+    /** A directory's redirect and a redirect rule both answer with an address a browser can follow. */
+    public function test_a_redirect_to_or_from_such_a_name_is_followed(): void
+    {
+        $this->context->for($this->organisation->id);
+        $redirects = new Redirects;
+        $redirects->create($this->project, RedirectKind::Exact, '/en/latest/réglage.html', '/en/latest/café/', 301);
+        $redirects->create($this->project, RedirectKind::Prefix, '/en/latest/vieux dossier/:splat', '/en/latest/café/:splat', 302);
+        $this->context->forget();
+        $this->publish(['html/café/index.html' => "<!doctype html>\n"]);
+
+        foreach ([
+            'caf%C3%A9' => '/en/latest/caf%C3%A9/',
+            'r%C3%A9glage.html' => '/en/latest/caf%C3%A9/',
+            'vieux%20dossier/x.html' => '/en/latest/caf%C3%A9/x.html',
+        ] as $asked => $location) {
+            $this->getExactly("http://{$this->host}/en/latest/{$asked}")->assertRedirect()->assertHeader('Location', $location);
+        }
+    }
+
+    /**
+     * 🛑 §8.12.9 (RM-435), abuse corpus `authz-039`: making the page reachable
+     * must not take it out from under its rule. The rule is written as a person
+     * types it, as an address bar shows it, and the file may spell the letter as
+     * a Mac does; each must refuse the page, and search and exports ask the
+     * same question.
+     */
+    public function test_a_path_rule_covers_the_page_however_either_is_written(): void
+    {
+        $decomposed = "cafe\u{301}";
+        $this->publish(['html/café/index.html' => "<!doctype html>\n", 'html/'.$decomposed.'/index.html' => "<!doctype html>\n"]);
+        $asked = ['caf%C3%A9/', rawurlencode($decomposed).'/'];
+        $open = 0;
+
+        foreach (['/café', '/caf%C3%A9', '/'.$decomposed] as $pattern) {
+            $this->context->for($this->organisation->id);
+            $policies = app(ReaderPolicies::class);
+            DB::table('reader_policies')->where('project_id', $this->project->id)->delete();
+            $policies->createFor($this->project);
+            $policies->addRule($this->project, label: 'staff', allow: false, requirement: ['leaf' => 'public'], pathPatterns: [$pattern], position: 10);
+            $policies->addRule($this->project, label: 'everyone', allow: true, requirement: ['leaf' => 'public'], publicCacheMode: true, position: 20);
+            $this->context->forget();
+
+            $this->getExactly("http://{$this->host}/en/latest/guide.html")->assertOk();
+
+            foreach ($asked as $address) {
+                $open += $this->getExactly("http://{$this->host}/en/latest/{$address}")->getStatusCode() === 200 ? 1 : 0;
+            }
+        }
+
+        $this->assertSame((int) AbuseCorpus::expect('authz-039'), $open, '🛑 a rule missed its page over a spelling');
+    }
+
     /**
      * RM-407: a rule for every version fires on a request, whichever of
      * §8.6.9's schemes the mount uses, and in both of §8.11.1's passes.

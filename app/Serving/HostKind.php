@@ -30,6 +30,19 @@ enum HostKind: string
     /** A pull-request preview host under the preview apex (§8.20.1). */
     case Preview = 'preview';
 
+    /**
+     * The kind a stored domain resolves as, or null for one nothing serves.
+     *
+     * 🛑 `apex` is a custom domain (§8.10.8, RM-462). `Domains::add()` stores it
+     * apart because its DNS record is an A and not a CNAME, which is no
+     * difference to a reader. Compared as a kind of its own it matched nothing:
+     * `example.com` was proven, certified and shown as live, and never served.
+     */
+    public static function ofRow(string $kind): ?self
+    {
+        return $kind === 'apex' ? self::Custom : self::tryFrom($kind);
+    }
+
     /** The order §8.9.3 fixes. Lower sorts first. */
     public function precedence(): int
     {

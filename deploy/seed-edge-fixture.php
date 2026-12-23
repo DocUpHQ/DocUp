@@ -215,6 +215,8 @@ $archive = docup_tar(sys_get_temp_dir().'/docup-edge-'.$suffix.'.tar', [
         .'<link rel="stylesheet" href="assets/site.css">'
         ."</body></html>\n",
     'html/assets/site.css' => "body{color:#222}\n",
+    // SPEC 8.9.1: a name the browser, the application and the edge each have to spell the same way.
+    'html/assets/Écran 1 (draft).txt' => "EDGE-ESCAPED-NAME\n",
     /*
      * SPEC 8.11.5's build-supplied page (ADR 0014). Inline styles and
      * no root-absolute reference, so the ingestor records `false` and the

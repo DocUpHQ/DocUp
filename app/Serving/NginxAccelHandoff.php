@@ -57,7 +57,7 @@ final class NginxAccelHandoff implements ArtifactHandoff
         // Through HeaderValue like every other header this class sets: the
         // storage key reaches here from a route parameter, and Psalm 7.44's
         // taint analysis follows it that far (RM-328).
-        $response->headers->set('X-Accel-Redirect', HeaderValue::of(self::NOTFOUND_PREFIX.'/'.ltrim($storageKey, '/')));
+        $response->headers->set('X-Accel-Redirect', HeaderValue::of(self::NOTFOUND_PREFIX.'/'.CanonicalPath::encode(ltrim($storageKey, '/'))));
 
         return $response;
     }
@@ -66,7 +66,7 @@ final class NginxAccelHandoff implements ArtifactHandoff
     {
         $response = new Response('', Response::HTTP_OK);
 
-        $response->headers->set('X-Accel-Redirect', HeaderValue::of(self::INTERNAL_PREFIX.'/'.ltrim($storageKey, '/')));
+        $response->headers->set('X-Accel-Redirect', HeaderValue::of(self::INTERNAL_PREFIX.'/'.CanonicalPath::encode(ltrim($storageKey, '/'))));
 
         /*
          * 🛑 Buffering off, and this is not a performance tweak.

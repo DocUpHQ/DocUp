@@ -60,9 +60,8 @@ final class VersionUrl
      *
      * `$within` is relative to the version root — what
      * {@see RouteOutcome::$remainder} carries — so passing `''` returns the
-     * version root itself. No normalisation happens here: a caller holding a
-     * remainder got it from the resolver, which got it from a path
-     * {@see CanonicalPath} already refused if it was not canonical.
+     * version root itself. It is a file name, so it is encoded here and by no
+     * caller ({@see CanonicalPath::encode()}).
      */
     public static function document(
         SnapshotMount $mount,
@@ -70,7 +69,7 @@ final class VersionUrl
         SnapshotVersion $version,
         string $within,
     ): string {
-        return self::root($mount, $scheme, $version).$within;
+        return self::root($mount, $scheme, $version).CanonicalPath::encode($within);
     }
 
     /**

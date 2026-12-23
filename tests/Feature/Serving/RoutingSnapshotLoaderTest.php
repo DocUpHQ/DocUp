@@ -9,6 +9,7 @@ namespace Tests\Feature\Serving;
 
 use App\Auth\OrganisationContext;
 use App\Branding\ResolvedFrameAncestors;
+use App\Domains\Domains;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -286,6 +287,30 @@ final class RoutingSnapshotLoaderTest extends TestCase
         $id = Uuid::v7();
 
         $this->assertSame(Uuid::toText($id), RoutingSnapshotLoader::identify($id));
+    }
+
+    /**
+     * 🛑 §8.10.8 (RM-462): `example.com` is a custom domain like any other. It
+     * was proven, certified and shown as live, and answered every page with a
+     * 404, because it is stored as an `apex` and no host resolves as one.
+     */
+    public function test_a_proven_two_label_domain_serves_its_mount(): void
+    {
+        $host = 'apex-'.bin2hex(random_bytes(3)).'.test';
+        app(OrganisationContext::class)->for($this->organisation->id);
+        $domain = app(Domains::class)->add($this->organisation->id, $host);
+        app(OrganisationContext::class)->forget();
+        $this->assertSame('apex', $domain->kind);
+        $this->mount($host);
+
+        $this->assertFalse($this->loader()->load($host)->servable, 'not before it is proven');
+
+        DB::table('domains')->where('id', $domain->id)->update(['state' => 'active', 'verified_at' => now()]);
+        $snapshot = $this->loader()->load($host);
+
+        $this->assertTrue($snapshot->servable);
+        $this->assertSame(HostKind::Custom, $snapshot->kind);
+        $this->assertCount(1, $snapshot->mounts);
     }
 
     private function loader(): RoutingSnapshotLoader

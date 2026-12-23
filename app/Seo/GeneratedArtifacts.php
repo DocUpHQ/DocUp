@@ -16,6 +16,7 @@ use App\Models\DomainMount;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Projects\AiCrawlerSettings;
+use App\Serving\CanonicalPath;
 use App\Serving\FileKind;
 use App\Serving\Hreflang;
 use App\Serving\ManifestReader;
@@ -385,7 +386,8 @@ final readonly class GeneratedArtifacts
                 continue;
             }
 
-            $file = $this->fileFor($mounts, substr($page, strlen($root)));
+            // The link is an address, and the build holds names (RM-435).
+            $file = $this->fileFor($mounts, CanonicalPath::decode(substr($page, strlen($root))));
 
             if ($file === null) {
                 continue;
@@ -396,7 +398,7 @@ final readonly class GeneratedArtifacts
 
             foreach ([(string) preg_replace('/\.html?$/', '.md', $key), $key.'.md'] as $sibling) {
                 if ($sibling !== $key && isset($files[$sibling])) {
-                    $links[$index]['markdown'] = $root.($mountPath === '' ? '' : trim($mountPath, '/').'/').substr($sibling, strlen('html/'));
+                    $links[$index]['markdown'] = $root.CanonicalPath::encode(($mountPath === '' ? '' : trim($mountPath, '/').'/').substr($sibling, strlen('html/')));
 
                     break;
                 }
