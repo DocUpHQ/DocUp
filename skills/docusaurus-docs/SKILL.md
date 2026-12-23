@@ -12,7 +12,7 @@ metadata:
 
 This skill covers the tool. Use the `writing-docs` skill with it for what the pages say, and for the two checking scripts named here.
 
-A project uses Docusaurus if it has `docusaurus.config.js`, `.ts` or `.mjs`. Read that file and `sidebars.js` first. Pages are usually in `docs/`. If there is a `versioned_docs/` directory, it holds the text of older versions: change it only if the person asks for a fix in those versions.
+A project uses Docusaurus if it has `docusaurus.config.js`, `.ts`, `.mjs`, `.cjs`, `.mts` or `.cts`. Read that file and `sidebars.js` first. Pages are usually in `docs/`. If there is a `versioned_docs/` directory, it holds the text of older versions: change it only if the person asks for a fix in those versions.
 
 ## Start a new site
 

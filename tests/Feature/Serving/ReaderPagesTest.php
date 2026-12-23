@@ -151,6 +151,10 @@ final class ReaderPagesTest extends TestCase
     {
         $config = (string) file_get_contents(base_path('deploy/nginx.conf'));
 
+        // 🛑 RM-726: and the error log, which writes the request line on an upstream failure, keeps only `crit`.
+        $this->assertMatchesRegularExpression('/^\s*error_log\s+\S+\s+(crit|alert|emerg);/m', $config, 'the nginx error log would record a share link\'s query');
+        $this->assertDoesNotMatchRegularExpression('/^\s*error_log\s+\S+\s*;/m', $config);
+
         $this->assertMatchesRegularExpression('/^\s*access_log\s+\S+\s+docup_redacted;/m', $config);
         $this->assertSame(1, preg_match('/log_format\\s+docup_redacted\\s+(.+?);/s', $config, $format));
         $logged = $format[1] ?? '';

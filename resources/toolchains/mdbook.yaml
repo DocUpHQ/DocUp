@@ -54,7 +54,9 @@ formats:
   # stored mtimes remain, and `determinism` below says so.
   htmlzip:
     - mkdir -p "$DOCUP_OUTPUT/htmlzip"
-    - cd "$DOCUP_OUTPUT" && zip -q -r -X htmlzip/document.zip html
+    # In a subshell (RM-718): a `cd` here outlives the step, and a post_build
+    # hook after it ran in the output directory instead of the source.
+    - ( cd "$DOCUP_OUTPUT" && zip -q -r -X htmlzip/document.zip html )
 
 determinism: >-
   Deterministic. mdBook's default theme emits no timestamp and no

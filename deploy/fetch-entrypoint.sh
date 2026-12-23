@@ -381,15 +381,21 @@ CONFIG_FILE=""
 CONFIG_B64=""
 CONFIG_OVERSIZE=false
 
+# RM-721: whether a candidate exists is read from the tree, which a blobless
+# clone holds, so it needs no fetch. Its bytes may not be here yet, and git
+# fetches them from the repository then, so those reads carry the login
+# ("$@"). Without it a private repository's configuration read as "none":
+# its `sparse` key and everything else were silently ignored. A file that
+# exists and cannot be read now stops the fetch, never reads as absent.
 for candidate in .docup.yaml .docup.yml .readthedocs.yaml .readthedocs.yml; do
-    if git -C "$TARGET" cat-file -e "HEAD:${PREFIX}${candidate}" 2>/dev/null; then
+    if [ -n "$(git -C "$TARGET" ls-tree --name-only HEAD -- "${PREFIX}${candidate}" 2>/dev/null)" ]; then
         CONFIG_FILE="$candidate"
         break
     fi
 done
 
 if [ -n "$CONFIG_FILE" ]; then
-    CONFIG_BYTES=$(git -C "$TARGET" cat-file -s "HEAD:${PREFIX}${CONFIG_FILE}")
+    CONFIG_BYTES=$(git "$@" -C "$TARGET" cat-file -s "HEAD:${PREFIX}${CONFIG_FILE}")
 
     if [ "$CONFIG_BYTES" -gt "$MAX_CONFIG_BYTES" ]; then
         # SPEC 8.4.9's 256 KiB ceiling, applied before the bytes are read into
@@ -397,7 +403,7 @@ if [ -n "$CONFIG_FILE" ]; then
         CONFIG_OVERSIZE=true
         CONFIG_DIGEST="oversize"
     else
-        git -C "$TARGET" cat-file blob "HEAD:${PREFIX}${CONFIG_FILE}" > /tmp/docup-config
+        git "$@" -C "$TARGET" cat-file blob "HEAD:${PREFIX}${CONFIG_FILE}" > /tmp/docup-config
         CONFIG_DIGEST=$(sha256sum /tmp/docup-config | cut -d' ' -f1)
         CONFIG_B64=$(base64 -w0 < /tmp/docup-config)
         rm -f /tmp/docup-config
