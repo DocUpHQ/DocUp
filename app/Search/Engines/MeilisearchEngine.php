@@ -269,7 +269,7 @@ final readonly class MeilisearchEngine implements SearchEngine
         if ($this->transport->send('GET', '/indexes/'.$index)['status'] !== 200) {
             $created = $this->transport->send('POST', '/indexes', ['uid' => $index, 'primaryKey' => 'id']);
 
-            $this->awaitTask($created['body']);
+            $this->awaitTask($created);
         }
 
         $live = $this->declaredFilterSet();
@@ -288,7 +288,7 @@ final readonly class MeilisearchEngine implements SearchEngine
             'sortableAttributes' => ['page_rank', 'position'],
         ]);
 
-        $this->awaitTask($response['body']);
+        $this->awaitTask($response);
     }
 
     /**
@@ -422,7 +422,7 @@ final readonly class MeilisearchEngine implements SearchEngine
          */
         $response = $this->transport->send('POST', '/indexes/'.$this->index().'/documents', $documents);
 
-        $this->awaitTask($response['body']);
+        $this->awaitTask($response);
     }
 
     /**
@@ -483,7 +483,7 @@ final readonly class MeilisearchEngine implements SearchEngine
 
             if ($updates !== []) {
                 $response = $this->transport->send('PUT', '/indexes/'.$this->index().'/documents', $updates);
-                $this->awaitTask($response['body']);
+                $this->awaitTask($response);
             }
 
             if (count($page) < self::FILTER_PAGE) {
@@ -508,7 +508,7 @@ final readonly class MeilisearchEngine implements SearchEngine
             'filter' => $this->buildFilter([[$buildId, $buildGeneration]]),
         ]);
 
-        $this->awaitTask($response['body']);
+        $this->awaitTask($response);
 
         return $count;
     }
@@ -529,24 +529,18 @@ final readonly class MeilisearchEngine implements SearchEngine
             return [];
         }
 
-        try {
-            $response = $this->search0(
-                q: $this->queryString($query),
-                filter: $this->buildFilter($keys),
-                limit: max(1, $limit),
-            );
-        } catch (SearchRefused) {
-            /*
-             * 🛑 An unreachable engine is an empty result set on the reader's
-             * path, never an exception. §8.16.1 makes the default engine
-             * serviceless so that the optional one's outage is survivable, and
-             * that promise is only kept here: a 500 on every documentation page
-             * carrying a search box would be a worse outage than search being
-             * unavailable. `doctor` and `SearchQuery` are where the reason is
-             * reported.
-             */
-            return [];
-        }
+        /*
+         * 🛑 A refusal propagates (RM-648, §8.16.1). It was caught here and
+         * read as no hits, so SearchQuery answered "0 results" for every query
+         * and recorded each as a zero-result search while the engine was
+         * broken. SearchQuery turns it into SearchState::EngineUnavailable,
+         * which is still never an exception on a reader's path.
+         */
+        $response = $this->search0(
+            q: $this->queryString($query),
+            filter: $this->buildFilter($keys),
+            limit: max(1, $limit),
+        );
 
         $hits = [];
         $page = $response['hits'] ?? null;
@@ -621,10 +615,8 @@ final readonly class MeilisearchEngine implements SearchEngine
     {
         $parts = [];
 
-        foreach ($query->terms as $term) {
-            foreach (LiteralTerm::wordsOf($term) as $word) {
-                $parts[] = $word;
-            }
+        foreach (LiteralTerm::wordsOfAll($query->terms, count($query->phrases)) as $word) {
+            $parts[] = $word;
         }
 
         foreach ($query->phrases as $phrase) {
@@ -729,14 +721,22 @@ final readonly class MeilisearchEngine implements SearchEngine
      * A timeout **throws**, so the indexer records the build as unfinished
      * rather than marking a generation live on an engine that never caught up.
      *
-     * @param  array<array-key, mixed>  $body  the enqueue response
+     * 🛑 And an enqueue the engine refused **throws** (RM-647, §8.16.7). A 401,
+     * 403 or 413 carries no task uid, and this returned as if the write had
+     * worked: the build was marked indexed for good with nothing in the
+     * engine. Only a 2xx with a task uid is a write in progress.
+     *
+     * @param  array{status: int, body: array<array-key, mixed>}  $response  the enqueue response
+     *
+     * @throws SearchRefused when the engine refused the write, failed it, or never finished it
      */
-    private function awaitTask(array $body): void
+    private function awaitTask(array $response): void
     {
+        $body = $response['body'];
         $taskUid = $body['taskUid'] ?? ($body['uid'] ?? null);
 
-        if (! is_numeric($taskUid)) {
-            return;
+        if ($response['status'] < 200 || $response['status'] > 299 || ! is_numeric($taskUid)) {
+            throw new SearchRefused(SearchRejection::EngineRefused, ['status' => $response['status']]);
         }
 
         $deadline = (int) (microtime(true) * 1000) + self::TASK_TIMEOUT_MS;

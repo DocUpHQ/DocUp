@@ -542,6 +542,18 @@ final class Indexer
                 continue;
             }
 
+            /*
+             * 🛑 Over the extractor's limit, skipped before it is read (RM-645,
+             * §9.2). The extractor refused it after the read, by which time a
+             * page of hundreds of megabytes had already ended the whole pass
+             * for every project on the installation.
+             */
+            if (($files->bytes(BuildFiles::HTML_PREFIX.$path) ?? 0) > SectionExtractor::MAX_DOCUMENT_BYTES) {
+                $skipped++;
+
+                continue;
+            }
+
             $html = $files->document($path);
 
             if ($html === null) {
