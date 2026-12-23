@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace Tests\Feature\Tls;
 
 use App\Auth\OrganisationContext;
+use App\Console\Doctor\Checks\CertificateChainCheck;
+use App\Console\Doctor\DoctorReport;
 use App\Credentials\EnvelopeCipher;
 use App\Models\Certificate;
 use App\Models\Domain;
@@ -109,6 +111,30 @@ final class CertificateSourcesTest extends TestCase
             ),
             'the chain and key the edge receives must be a matching pair',
         );
+    }
+
+    /**
+     * 🛑 RM-610 (§8.10.15): a combined file, key and certificate in one, keeps
+     * only its certificates in `chain_pem`. The key was sealed properly, and a
+     * second copy sat in clear in the row and every backup of it.
+     */
+    public function test_a_combined_file_keeps_no_key_beside_the_chain(): void
+    {
+        $host = 'combined.'.$this->uniqueApex();
+        [$chain, $key] = $this->selfSigned($host);
+
+        $store = new CertificateStore(app(EnvelopeCipher::class));
+        $stored = $store->store($host, IssuedCertificate::fromPem($key."\n".$chain, $key), CertificateSourceKind::Uploaded);
+
+        $this->assertStringNotContainsString('PRIVATE KEY', $stored->refresh()->chain_pem, '🛑 the key sat in clear beside the chain');
+        $this->assertStringContainsString('BEGIN CERTIFICATE', $stored->chain_pem);
+
+        // A row stored before the fix: doctor names it, because its key needs replacing.
+        DB::table('certificates')->where('id', $stored->id)->update(['chain_pem' => $stored->chain_pem.$key]);
+        $report = new DoctorReport;
+        (new CertificateChainCheck)->run($report);
+        $this->assertSame('fail', $report->results()[0]['status']);
+        $this->assertStringContainsString($host, $report->results()[0]['detail']);
     }
 
     /**

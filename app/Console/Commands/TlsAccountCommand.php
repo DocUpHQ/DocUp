@@ -55,38 +55,53 @@ final class TlsAccountCommand extends Command
             return self::FAILURE;
         }
 
-        if (AcmeAccount::query()->where('label', $label)->exists()) {
+        /*
+         * 🛑 A pending account is registered again, with the key it already
+         * has (RM-614). The command said to re-run after a failed
+         * registration and then refused because the account existed, so an
+         * authority that timed out once left no way to register, and doctor
+         * called the pending row registered.
+         */
+        $existing = AcmeAccount::query()->where('label', $label)->first();
+
+        if ($existing instanceof AcmeAccount && $existing->state !== 'pending') {
             $this->components->error('An account labelled "'.$label.'" already exists.');
 
             return self::FAILURE;
         }
 
         $keys = new AcmeAccountKey($cipher);
-        $id = Uuid::v7();
 
-        try {
-            [, $sealed] = $keys->create($id);
-        } catch (CertificateRefused $refused) {
-            $this->components->error($refused->getMessage());
+        if ($existing instanceof AcmeAccount) {
+            $account = $existing;
+            $this->components->info('Registering "'.$label.'" again, with the key it already has.');
+        } else {
+            $id = Uuid::v7();
 
-            return self::FAILURE;
+            try {
+                [, $sealed] = $keys->create($id);
+            } catch (CertificateRefused $refused) {
+                $this->components->error($refused->getMessage());
+
+                return self::FAILURE;
+            }
+
+            $contact = $this->option('contact');
+
+            $account = new AcmeAccount;
+            $account->forceFill([
+                'id' => $id,
+                'label' => $label,
+                'kind' => $this->text('kind', 'public') === 'internal' ? 'internal' : 'public',
+                'directory_url' => $directory,
+                'contact' => is_string($contact) && $contact !== '' ? $contact : $this->configuredContact(),
+                'envelope_version' => $sealed->version,
+                'kek_fingerprint' => $sealed->kekFingerprint,
+                'wrapped_key' => $sealed->wrappedKey,
+                'ciphertext' => $sealed->ciphertext,
+                'state' => 'pending',
+            ])->save();
         }
-
-        $contact = $this->option('contact');
-
-        $account = new AcmeAccount;
-        $account->forceFill([
-            'id' => $id,
-            'label' => $label,
-            'kind' => $this->text('kind', 'public') === 'internal' ? 'internal' : 'public',
-            'directory_url' => $directory,
-            'contact' => is_string($contact) && $contact !== '' ? $contact : $this->configuredContact(),
-            'envelope_version' => $sealed->version,
-            'kek_fingerprint' => $sealed->kekFingerprint,
-            'wrapped_key' => $sealed->wrappedKey,
-            'ciphertext' => $sealed->ciphertext,
-            'state' => 'pending',
-        ])->save();
 
         $source = new AcmeCertificateSource(
             $account,
