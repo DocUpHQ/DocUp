@@ -64,6 +64,10 @@ A release, such as `v2.1`, keeps serving what it serves until somebody
 approves a change. Its first upload is published straight away. A later upload
 is held, and the upload answers that it is waiting for approval.
 
+If the release shows other components too, each stays at the build it had when
+the release was last published. A new build of one of them changes nothing the
+release serves.
+
 To publish it, open the project's **Versions** page. Under
 **Waiting for approval**, select **Approve and publish** beside the version.
 To keep the version as it is, select **Reject**. Either needs the same

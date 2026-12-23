@@ -23,6 +23,7 @@ use App\Models\Repository;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
@@ -176,6 +177,33 @@ final class SinglePassPlanTest extends TestCase
          * unrecoverable by switching back.
          */
         $this->assertSame($before['mount_rows'], $version->mounts()->count());
+    }
+
+    /**
+     * 🛑 RM-555 (§8.7.7): a single_pass manifest carries the strictest
+     * ceiling of every component the one build holds. It carried the
+     * primary's alone, so making the project public later served a
+     * `members` component's pages to everybody.
+     */
+    public function test_a_single_pass_manifest_carries_the_strictest_ceiling(): void
+    {
+        $site = $this->composedSite();
+        $version = $site['version'];
+        DB::table('component_mounts')
+            ->where('project_version_id', $version->id)
+            ->where('component_id', $site['components']['glossary']->id)
+            ->update(['min_access_snapshot' => AccessLevel::Members->value]);
+
+        $project = $version->project;
+        $this->assertInstanceOf(Project::class, $project);
+        $project->forceFill(['merge_policy' => 'single_pass'])->save();
+        Cache::flush();
+
+        app(Publisher::class)->publishExistingBuild($version->refresh(), $this->latestBuildOf($site['components']['handbook']));
+
+        $composed = $this->manifestOf($version);
+        $this->assertCount(1, $composed->mounts_json['mounts']);
+        $this->assertSame(AccessLevel::Members->value, $composed->mounts_json['mounts'][0]['min_access'], '🛑 the root row lost the stricter component\'s ceiling');
     }
 
     /**

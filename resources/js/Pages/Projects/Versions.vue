@@ -249,12 +249,13 @@ function setListed(version, listed) {
 // §8.8.7's held changes (RM-366): a `manual` version's change waits for somebody to decide it.
 const held = computed(() => props.versions.filter((version) => version.held))
 
+// RM-554: the change on the page is the one decided; a newer one is refused.
 function approveHeld(version) {
-  act('post', `${base.value}/${version.uuid}/held-change/approve`)
+  act('post', `${base.value}/${version.uuid}/held-change/approve`, { event: version.held?.event })
 }
 
 function rejectHeld(version) {
-  act('post', `${base.value}/${version.uuid}/held-change/reject`)
+  act('post', `${base.value}/${version.uuid}/held-change/reject`, { event: version.held?.event })
 }
 
 // RM-408: "Build now", offered only where a build can start.

@@ -263,6 +263,31 @@ final class OpenApiIngestTest extends TestCase
      * identifier, never attempted: measured, a parsed document is about
      * fifteen times its size (MemoryBudget).
      */
+    /**
+     * 🛑 RM-549 (§8.23.2): a small document of tiny objects is measured by
+     * its structure. 16 MiB of `{"a":1}` takes 946 MiB to decode; on its
+     * bytes alone it was admitted, and the parse ended the worker with a
+     * fatal error. A document of the same size that is mostly text is
+     * still admitted.
+     */
+    public function test_a_dense_document_is_measured_by_its_structure(): void
+    {
+        gc_collect_cycles();
+        $budget = new MemoryBudget(memory_get_usage() + MemoryBudget::DEFAULT_BYTES);
+        $dense = '{"x-dense":['.rtrim(str_repeat('{"a":1},', 2_000_000), ',').']}';
+
+        try {
+            $budget->admit('openapi/dense.json', strlen($dense), yaml: false, contents: $dense);
+            $this->fail('🛑 a document that decodes to about 900 MiB was admitted');
+        } catch (IngestRejected $rejected) {
+            $this->assertSame(RejectionCode::OpenApiMemoryExceeded, $rejected->rejection);
+        }
+
+        $text = '{"description":"'.str_repeat('words and more words ', 750_000).'"}';
+        $budget->admit('openapi/text.json', strlen($text), yaml: false, contents: $text);
+        $this->addToAssertionCount(1);
+    }
+
     public function test_a_document_too_large_for_the_memory_budget_is_refused_before_it_is_parsed(): void
     {
         // The budget collects garbage before it refuses, so what is in use is measured without any.

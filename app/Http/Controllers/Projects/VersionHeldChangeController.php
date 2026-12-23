@@ -10,6 +10,7 @@ namespace App\Http\Controllers\Projects;
 use App\Auth\Capability;
 use App\Composition\HeldChangeMissing;
 use App\Composition\HeldChanges;
+use App\Composition\HeldChangeSuperseded;
 use App\Http\Controllers\Projects\Concerns\ResolvesProjectSubjects;
 use App\Models\Project;
 use Illuminate\Http\RedirectResponse;
@@ -44,17 +45,21 @@ final class VersionHeldChangeController
     {
         $actor = $this->authorised($request, $project, Capability::ProjectVersionPublish);
         $resolved = $this->versionOf($project, $version);
+        // RM-554: the page always names the change it showed.
+        $event = $request->filled('event') ? $request->string('event')->value() : null;
 
         try {
             if ($decision === 'approve') {
-                $outcome = $this->held->approve($resolved, $actor->id);
+                $outcome = $this->held->approve($resolved, $actor->id, eventId: $event);
                 $message = $outcome?->published === true ? 'dashboard.versions.held_approved' : 'dashboard.versions.held_approved_later';
             } else {
-                $this->held->reject($resolved, $actor->id);
+                $this->held->reject($resolved, $actor->id, eventId: $event);
                 $message = 'dashboard.versions.held_rejected';
             }
         } catch (HeldChangeMissing) {
             throw ValidationException::withMessages(['held' => (string) __('dashboard.versions.held_missing', ['version' => $resolved->slug])]);
+        } catch (HeldChangeSuperseded) {
+            throw ValidationException::withMessages(['held' => (string) __('dashboard.versions.held_superseded', ['version' => $resolved->slug])]);
         }
 
         return back()->with('status', (string) __($message, ['version' => $resolved->slug]));
