@@ -13,6 +13,13 @@
 # "silent security degradation" — a private document served with no
 # `private, no-store` behind a correct-looking 200 — and a configuration that
 # fails to apply is indistinguishable from one that works until something looks.
+#
+# 🛑 And it is an installation, not only a test (RM-724): §11.3 makes nginx an
+# equal alternative, and the TLS guide sends operators here. So it runs the
+# queue worker and the scheduler, without which no build, publish, email,
+# retention purge or audit anchor ever happens, and keeps the database in a
+# named volume, so `docker compose down` then `up` keeps the data. CI's edge
+# leg starts only the services it names.
 
 name: docup-nginx
 
@@ -63,7 +70,7 @@ services:
     volumes:
       - .:/app
       - artifacts:/var/lib/docup/artifacts
-    environment:
+    environment: &nginx-app-environment
       APP_ENV: ${APP_ENV:-production}
       APP_KEY: ${APP_KEY}
       APP_DEBUG: ${APP_DEBUG:-false}
@@ -89,9 +96,44 @@ services:
       # set on an internal redirect (ADR 0001, SPEC 18.18).
       DOCUP_EDGE_DRIVER: nginx-accel
 
+  # --- the queue and the schedule, as compose.yaml runs them ---
+  worker:
+    build: *fpm
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+      db: { condition: service_healthy }
+      cache: { condition: service_started }
+    command: ["php", "artisan", "queue:work", "--tries=1", "--max-time=3600"]
+    stop_grace_period: 10m
+    volumes:
+      - .:/app
+      - artifacts:/var/lib/docup/artifacts
+    environment:
+      <<: *nginx-app-environment
+
+  scheduler:
+    build: *fpm
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+      db: { condition: service_healthy }
+      cache: { condition: service_started }
+    command: ["php", "artisan", "schedule:work"]
+    stop_grace_period: 2m
+    init: true
+    volumes:
+      - .:/app
+      - artifacts:/var/lib/docup/artifacts
+    environment:
+      <<: *nginx-app-environment
+      # The partition job's own account, as compose.yaml's scheduler has it.
+      DB_MAINTENANCE_PASSWORD: ${DB_MAINTENANCE_PASSWORD:-docup-maintenance}
+
   db:
     # Tag for the reader and Dependabot, digest for the bytes (CI-10).
     image: mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
+    # A named volume, so the data outlives `docker compose down` (RM-724).
+    volumes:
+      - db:/var/lib/mysql
     command:
       - --innodb-buffer-pool-size=${DB_BUFFER_POOL_SIZE:-256M}
     environment:
@@ -122,4 +164,5 @@ services:
     image: valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
 
 volumes:
+  db:
   artifacts:
