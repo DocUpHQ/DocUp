@@ -76,6 +76,11 @@ scheme nobody checked.
    shows **Revision 3 is live. Readers receive it on their next page load.**,
    with your revision's number.
 
+The **Theme** page edits tokens only. A draft saved there keeps the live
+revision's navigation, footer, announcement, 404 text, e-mail wording and
+locks, so changing a colour does not remove them. To change those, write a
+revision through the API.
+
 A draft changes nothing a reader sees until it is published. A preview applies
 your draft at its own level, with every other level as published, so it shows
 what publishing would really do.
@@ -95,9 +100,11 @@ distinct theme.
 
 1. On the project's **Theme** page, under **Assets**, choose the **Kind** of
    file, enter a **Label**, and choose the **File**.
-2. Select **Upload**. The dashboard shows **Stored as** and a hash.
-3. Use that hash as the value of the matching asset token, such as `asset.logo`,
-   in a theme revision.
+2. Select **Upload**. The dashboard shows the value to use, which is the
+   asset's id. The same id is listed beside the asset afterwards.
+3. Use that id as the value of the matching asset token, such as `asset.logo`,
+   in a theme revision. A font goes in `font.body` or `font.heading` as
+   `asset:<id>`.
 
 DocUp handles each kind of upload differently:
 

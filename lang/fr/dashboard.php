@@ -1139,7 +1139,7 @@ return [
         'overridden' => '(dérogation)',
         'preview' => 'Aperçu',
         'assets' => 'Ressources',
-        'assets_intro' => 'Les fichiers envoyés sont analysés et réencodés, le SVG est assaini, et le nom d’origine du fichier est ignoré. L’empreinte enregistrée est la valeur que prend un jeton de ressource.',
+        'assets_intro' => 'Les fichiers envoyés sont analysés et réencodés, le SVG est assaini, et le nom d’origine du fichier est ignoré. Un jeton de ressource prend l’identifiant de la ressource, affiché à côté de chacune ; une pile de polices nomme une police sous la forme asset:<id>.',
         'kind' => 'Type',
         'label' => 'Libellé',
         'file' => 'Fichier',
@@ -1147,7 +1147,7 @@ return [
         'not_json' => 'Les jetons doivent être un objet JSON de noms de jetons et de valeurs.',
         'unreadable' => 'Le fichier envoyé n\'a pas pu être lu.',
         'published' => 'La révision :number est en ligne. Les lecteurs la reçoivent au prochain chargement de page.',
-        'uploaded' => 'Enregistré sous :hash. Utilisez cette empreinte comme valeur d\'un jeton de ressource.',
+        'uploaded' => 'Enregistré. Utilisez :value comme valeur du jeton de ressource.',
     ],
 
     /*

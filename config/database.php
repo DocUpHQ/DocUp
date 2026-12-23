@@ -51,6 +51,13 @@ return [
 
         'mysql' => [
             'driver' => 'mysql',
+            /*
+             * 🛑 RM-667 (§15.1): a QueryException's message carries no bound
+             * values. It listed them, so a lock timeout during a password
+             * change sent the new hash, names and session ids to Sentry and
+             * the log.
+             */
+            'mask_bindings_in_exception_messages' => true,
             'url' => env('DB_URL'),
             'host' => env('DB_HOST', '127.0.0.1'),
             'port' => env('DB_PORT', '3306'),
@@ -102,6 +109,13 @@ return [
         */
         'maintenance' => [
             'driver' => 'mysql',
+            /*
+             * 🛑 RM-667 (§15.1): a QueryException's message carries no bound
+             * values. It listed them, so a lock timeout during a password
+             * change sent the new hash, names and session ids to Sentry and
+             * the log.
+             */
+            'mask_bindings_in_exception_messages' => true,
             'host' => env('DB_HOST', '127.0.0.1'),
             'port' => env('DB_PORT', '3306'),
             'database' => env('DB_DATABASE', 'laravel'),

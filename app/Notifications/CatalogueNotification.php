@@ -188,6 +188,12 @@ final class CatalogueNotification extends Notification
 
         $text = trim(html_entity_decode(strip_tags($html->toHtml()), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 
+        /*
+         * 🛑 Printed with its brackets escaped by the secured Markdown
+         * encoding AppServiceProvider turns on (RM-664), so text the slot's
+         * own parser left alone cannot become a link or an image when the
+         * template parses Markdown again.
+         */
         return $text === '' ? null : $text;
     }
 

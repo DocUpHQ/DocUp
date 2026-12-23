@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use App\Auth\Capability;
 use App\Auth\OrganisationContext;
 use App\Auth\RoleResolver;
 use App\Builds\ProjectOwners;
@@ -277,7 +278,7 @@ final class Notifications
 
             $user = $row->user;
 
-            if ($user instanceof User) {
+            if ($user instanceof User && $this->mayStillHear($user, $event, $organisationId, $projectId)) {
                 $recipients[] = [$user, $row];
             }
         }
@@ -291,6 +292,41 @@ final class Notifications
         }
 
         return $recipients;
+    }
+
+    /**
+     * Whether a subscriber may still be told this (RM-671, §8.18.1).
+     *
+     * 🛑 Asked at send time, every time. A subscription outlived the access it
+     * was made with: a member whose roles were all revoked went on receiving
+     * private project names, version names and failure codes. A project's
+     * event needs the project; any other needs the organisation; and break-glass
+     * openings and policy reachability, which describe who may read what,
+     * need `audit.read` as well. Public for the digest, which asks again
+     * when it sends what was held.
+     *
+     * @param  string  $organisationId  raw 16 bytes
+     * @param  string|null  $projectId  raw 16 bytes, for a project's event
+     */
+    public function mayStillHear(User $user, NotificationEvent $event, string $organisationId, ?string $projectId): bool
+    {
+        $project = $projectId === null
+            ? null
+            : $this->context->acrossAllOrganisations(static fn (): ?Project => Project::query()->whereKey($projectId)->first());
+
+        $sees = $project instanceof Project
+            ? $user->can(Capability::ProjectView->value, $project) === true
+            : $user->can(Capability::OrganisationView->value, $organisationId) === true;
+
+        if (! $sees) {
+            return false;
+        }
+
+        if (in_array($event, [NotificationEvent::BreakGlassOpened, NotificationEvent::PolicyReachabilityChanged], true)) {
+            return $user->can(Capability::AuditRead->value, $organisationId) === true;
+        }
+
+        return true;
     }
 
     /**
@@ -407,20 +443,36 @@ final class Notifications
      * claimed the rows and wants the outcome either way.
      *
      * @param  list<NotificationDigestItem>  $items
+     * @return DigestOutcome sent, refused for the recipient, or not taken by the server
      */
-    public function sendDigest(User $user, DigestCadence $cadence, array $items): void
+    public function sendDigest(User $user, DigestCadence $cadence, array $items): DigestOutcome
     {
         if ($items === []) {
-            return;
+            return DigestOutcome::Sent;
         }
 
-        AttachUnsubscribeHeader::during(
-            $user,
-            $items[0]->event,
-            function () use ($user, $cadence, $items): void {
-                $user->notify(new DigestNotification($cadence, $items));
-            },
-        );
+        /*
+         * 🛑 A mail failure is this person's, never the run's (RM-677,
+         * §8.18.4). It escaped, so the digest whose items were already
+         * claimed was lost and nobody after them was served, on every run
+         * while the mail server was down. Recorded as an immediate send's
+         * failure is, and answered so the command can release the items.
+         */
+        try {
+            AttachUnsubscribeHeader::during(
+                $user,
+                $items[0]->event,
+                function () use ($user, $cadence, $items): void {
+                    $user->notify(new DigestNotification($cadence, $items));
+                },
+            );
+        } catch (TransportExceptionInterface $failure) {
+            $this->bounced($user, $items[0]->event, $failure);
+
+            return MailRefusal::reasonFrom($failure) === null ? DigestOutcome::NotSent : DigestOutcome::RecipientRefused;
+        }
+
+        return DigestOutcome::Sent;
     }
 
     // ---------------------------------------------------------------- sending

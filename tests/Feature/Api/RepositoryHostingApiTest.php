@@ -236,6 +236,32 @@ final class RepositoryHostingApiTest extends TestCase
             ->assertJsonPath('message', __('dashboard.repositories.reasons.unauthorised'));
     }
 
+    /**
+     * 🛑 RM-680 (§8.7): deleting a component detaches its sources, so its
+     * repository can be disconnected at once. The source rows stayed live,
+     * and the disconnect was refused as `source.still_in_use` for 30 days.
+     */
+    public function test_a_deleted_components_repository_can_be_disconnected(): void
+    {
+        $token = $this->mintFor($this->organisation(), [
+            Capability::OrganisationView,
+            Capability::OrganisationRepositoryManage,
+            Capability::OrganisationComponentManage,
+        ]);
+
+        $repository = $this->withToken($token)->postJson('/api/v3/repositories', [
+            'url' => 'https://github.com/acme/manual.git',
+            'provider' => 'github',
+        ])->assertCreated()->json('data.id');
+        $component = $this->withToken($token)->postJson('/api/v3/components', ['key' => 'manual', 'name' => 'Manual'])
+            ->assertCreated()->json('data.id');
+        $this->withToken($token)->postJson('/api/v3/components/'.$component.'/sources', ['repository' => $repository])->assertCreated();
+
+        $this->withToken($token)->deleteJson('/api/v3/components/'.$component)->assertNoContent();
+
+        $this->withToken($token)->deleteJson('/api/v3/repositories/'.$repository)->assertNoContent();
+    }
+
     /** An account a repository still reads with stays until the repository has gone. */
     public function test_an_account_in_use_is_not_removed(): void
     {

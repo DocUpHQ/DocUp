@@ -13,6 +13,7 @@ use App\Branding\CascadeLevel;
 use App\Branding\TokenRefused;
 use App\Http\Controllers\Projects\Concerns\ResolvesThemeSubjects;
 use App\Models\Project;
+use App\Support\Uuid;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -70,8 +71,15 @@ final class ThemeAssetUploadController
             return back()->withErrors(['file' => $refused->identifier().': '.$refused->userMessage()]);
         }
 
+        /*
+         * 🛑 The value a token takes is the asset's id, and `asset:<id>` in a
+         * font stack (RM-659, §8.14.7). The page said to use the content hash,
+         * which the grammar refuses, and showed the id nowhere.
+         */
+        $id = Uuid::toText($accepted->asset->id);
+
         return back()->with('status', (string) __('dashboard.theme.uploaded', [
-            'hash' => $accepted->asset->content_hash,
+            'value' => $kind === AssetKind::Font ? 'asset:'.$id : $id,
         ]));
     }
 }

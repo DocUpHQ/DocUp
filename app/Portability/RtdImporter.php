@@ -507,7 +507,7 @@ final readonly class RtdImporter
 
             foreach ($mapped as $rule) {
                 try {
-                    $this->redirects->create(
+                    $created = $this->redirects->create(
                         project: $project,
                         kind: $rule->kind,
                         from: $rule->from,
@@ -524,6 +524,17 @@ final readonly class RtdImporter
                     );
 
                     continue;
+                }
+
+                /*
+                 * 🛑 Switched off here too, when it was there (RM-674, §8.21.1).
+                 * create() always switches a rule on, so a redirect a team had
+                 * turned off on Read the Docs sent readers away again after
+                 * the move, and the report said nothing.
+                 */
+                if (! $redirect->enabled) {
+                    $this->redirects->setEnabled($created, false, $actorId);
+                    $report->finding($rtd->slug.' redirect #'.($redirect->pk ?? 0), 'imported switched off, as it was on Read the Docs');
                 }
 
                 if ($rule->note !== null) {
