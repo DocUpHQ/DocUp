@@ -566,7 +566,21 @@ final class ReaderAuthorisationTest extends TestCase
         $this->context->forget();
         Cache::flush();
 
-        $this->fromAddress($inside, $cookies)->assertOk();
+        /*
+         * 🛑 Read as a browser reads (RM-429): with whatever the last response
+         * set. A grant holds no network, so one minted here refused the page's
+         * own stylesheet, and every page after it, until it expired.
+         */
+        foreach (['the first page', 'the next one', 'and the one after'] as $read) {
+            $page = $this->fromAddress($inside, $cookies);
+            $this->assertSame(200, $page->getStatusCode(), "{$read}, from inside the allowlist with a live session");
+
+            foreach ($page->baseResponse->headers->getCookies() as $cookie) {
+                $cookies[$cookie->getName()] = (string) $cookie->getValue();
+            }
+        }
+
+        $this->assertArrayNotHasKey(ReaderCookies::GRANT, $cookies, '🛑 a grant that could never be used was set');
 
         /*
          * 🛑 §9.4's `header-009`: an allow for this reader must never reach an

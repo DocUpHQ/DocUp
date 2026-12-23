@@ -188,6 +188,9 @@ final readonly class SearchScopes
             }
         });
 
+        // Each hit is decided against its component's level now, so all of them are read together.
+        $this->manifests->prepare(array_map(static fn (ScopeFact $fact): ?string => $fact->manifestId, $facts));
+
         return new AuthorisedScope($facts, $gateClosed);
     }
 

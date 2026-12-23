@@ -17,6 +17,8 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Support\Invalidation;
 use App\Support\Uuid;
+use App\Versions\VersionOperations;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -326,6 +328,15 @@ final readonly class ReaderPolicies
                 'updated_at' => now(),
             ]);
 
+            /*
+             * 🛑 §8.6.3 (RM-448): a rule that keeps anybody out is a
+             * "non-public access rule", so a branch this public project
+             * discovers from now on is not born public.
+             */
+            if (! $allow || ! $parsed->isPublicTerminal()) {
+                DB::table('projects')->where('id', $project->id)->update(['has_ever_been_guarded' => true]);
+            }
+
             $this->settle($project, 'reader_policy_rule.created', $actorId, [
                 'rule' => Uuid::toText($id),
                 'position' => (string) $position,
@@ -410,6 +421,113 @@ final readonly class ReaderPolicies
 
             return true;
         });
+    }
+
+    /**
+     * 🛑 Whether renaming a version to `$to` would put it under a rule it is
+     * not under today, or put another version under one of its rules (RM-432).
+     *
+     * Rules name versions by slug, so whoever chooses a version's slug can
+     * choose its rules. Renaming needs `project.update`, and changing who may
+     * read needs `project.visibility.update`. {@see VersionOperations::rename()}
+     * refuses a rename this answers true for, unless the caller holds both.
+     */
+    public function renameWouldChangeAccess(ProjectVersion $version, string $to): bool
+    {
+        foreach ($this->rulesReaching($version) as ['slugs' => $slugs, 'languages' => $languages]) {
+            $names = in_array($version->slug, $slugs, true);
+
+            if (in_array($to, $slugs, true) !== $names && ($names === false || $this->otherLanguageHas($version, $to, $languages))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * 🛑 Keep every rule that names a version on that version when its slug
+     * changes (§12.3, RM-432). Called inside the rename's transaction.
+     *
+     * A rule matches a stored slug. Left alone, "`partners` needs a sign-in"
+     * matched nothing once the version was `partners-2026`, and the next rule,
+     * "everything else is open", served it to everybody.
+     *
+     * The old slug stays in the rule as well where another language still uses
+     * it, because one rule covers `en/v2` and `fr/v2` together.
+     *
+     * @param  string  $from  the slug the version had; `$version` already has the new one
+     */
+    public function followRename(ProjectVersion $version, string $from, ?string $actorId = null): void
+    {
+        $project = $version->project;
+
+        if (! $project instanceof Project) {
+            return;
+        }
+
+        foreach ($this->rulesReaching($version, lock: true) as ['id' => $id, 'slugs' => $slugs, 'languages' => $languages]) {
+            if (! in_array($from, $slugs, true)) {
+                continue;
+            }
+
+            $kept = $this->otherLanguageHas($version, $from, $languages)
+                ? $slugs
+                : array_filter($slugs, static fn (string $slug): bool => $slug !== $from);
+            $now = array_values(array_unique([...$kept, $version->slug]));
+
+            DB::table('reader_policy_rules')->where('id', $id)->update([
+                'version_selector' => json_encode(['slugs' => $now, 'languages' => $languages]),
+                'updated_at' => now(),
+            ]);
+
+            $this->settle($project, 'reader_policy_rule.version_renamed', $actorId, [
+                'rule' => Uuid::toText($id),
+                'from' => $from,
+                'to' => $version->slug,
+            ]);
+        }
+    }
+
+    /**
+     * The stored rules that name any version and could name this one: those
+     * with a slug list, for its language or for every language.
+     *
+     * @return list<array{id: string, slugs: list<string>, languages: list<string>}>
+     */
+    private function rulesReaching(ProjectVersion $version, bool $lock = false): array
+    {
+        $rows = DB::table('reader_policy_rules as r')
+            ->join('reader_policies as p', 'p.id', '=', 'r.policy_id')
+            ->where('p.project_id', $version->project_id)
+            ->orderBy('r.position')
+            ->when($lock, static fn (Builder $query): Builder => $query->lockForUpdate())
+            ->get(['r.id', 'r.version_selector']);
+
+        $rules = [];
+
+        foreach ($rows as $row) {
+            $selector = json_decode(is_string($row->version_selector) ? $row->version_selector : '', true);
+            $slugs = self::strings(is_array($selector) ? ($selector['slugs'] ?? []) : []);
+            $languages = self::strings(is_array($selector) ? ($selector['languages'] ?? []) : []);
+
+            if ($slugs !== [] && ($languages === [] || in_array($version->language, $languages, true))) {
+                $rules[] = ['id' => (string) $row->id, 'slugs' => $slugs, 'languages' => $languages];
+            }
+        }
+
+        return $rules;
+    }
+
+    /** @param  list<string>  $languages  the rule's own; empty means every language */
+    private function otherLanguageHas(ProjectVersion $version, string $slug, array $languages): bool
+    {
+        return ProjectVersion::query()
+            ->where('project_id', $version->project_id)
+            ->where('slug', $slug)
+            ->where('language', '!=', $version->language)
+            ->when($languages !== [], static fn ($query) => $query->whereIn('language', $languages))
+            ->exists();
     }
 
     /**

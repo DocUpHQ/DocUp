@@ -456,6 +456,20 @@ RE;
 
         return DB::transaction(function () use ($project, $was, $level, $actorId): Project {
             $project->visibility = $level;
+
+            /*
+             * 🛑 §8.6.3's latch (RM-448): "A newly discovered version MUST
+             * inherit `private` whenever the project has **ever** had a
+             * non-public access rule". `members` is the default, so opening a
+             * project is the ordinary way to have a public one, and without this
+             * the next branch anybody pushed was published to everyone. Set as
+             * the level is left, because until then the level itself is what a
+             * new version inherits. Nothing clears it.
+             */
+            if ($was !== AccessLevel::Public) {
+                $project->has_ever_been_guarded = true;
+            }
+
             $project->save();
 
             // §8.22.4: the mutation and its audit row in one transaction.

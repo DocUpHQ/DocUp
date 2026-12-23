@@ -159,7 +159,10 @@ final class CompositionController
                 return DegradedResponse::for((string) $reader->degradedBinding);
             }
 
-            foreach ($this->versionsOf($mount) as $version) {
+            $versions = $this->versionsOf($mount);
+            $this->manifests->prepare(array_map(static fn (SnapshotVersion $version): ?string => $version->publishedManifestId, array_slice($versions, 0, self::MAX_VERSIONS)));
+
+            foreach ($versions as $version) {
                 if ($examined === self::MAX_VERSIONS) {
                     break 2;
                 }

@@ -127,83 +127,96 @@ final readonly class BundleExporter
      * The offline formats keep their own directories, because that is where
      * the download links in the HTML already point.
      *
+     * @param  list<string>|null  $only  reader paths from {@see self::pathsOf()};
+     *                                   null means every one
      * @return iterable<string, string> reader path => bytes
      */
-    public function filesOf(ProjectVersion $version): iterable
+    public function filesOf(ProjectVersion $version, ?array $only = null): iterable
     {
-        $manifestId = $version->published_manifest_id;
+        $wanted = $only === null ? null : array_flip($only);
 
-        if (! is_string($manifestId) || $manifestId === '') {
-            return;
-        }
-
-        $buildIdText = $this->buildIdFor($manifestId);
-
-        if ($buildIdText === null) {
-            return;
-        }
-
-        foreach ($this->manifests->files($buildIdText) as $path => $entry) {
-            $contents = $this->store->get($this->manifests->storageKeyFor($buildIdText, $path));
-
-            if ($contents === null) {
+        foreach ($this->entriesOf($version) as $path => $key) {
+            if ($wanted !== null && ! isset($wanted[$path])) {
                 continue;
             }
 
-            yield (str_starts_with($path, 'html/') ? substr($path, 5) : $path) => $contents;
+            $contents = $this->store->get($key);
+
+            if ($contents !== null) {
+                yield $path => $contents;
+            }
         }
     }
 
     /**
-     * 🛑 §8.7.7's ceiling over the files {@see self::filesOf()} yields: the
-     * primary mount's, because that is the only mount whose files it yields.
+     * The paths {@see self::filesOf()} would yield, without reading a file.
      *
-     * Asked by {@see StaticExporter} before it decides whether a version is
-     * public enough to export (B-02). A bundle is the whole version
-     * in one folder, which is the reason §8.7.7's download case gives for
-     * asking: a `restricted` primary component on a project declassified later
-     * would hand over every page the serving path refuses one at a time.
-     *
-     * `none()` only where there is nothing to export: no published manifest,
-     * or no primary mount in it.
+     * @return list<string>
      */
-    public function ceilingOf(ProjectVersion $version): ComponentCeiling
+    public function pathsOf(ProjectVersion $version): array
+    {
+        return array_map(strval(...), array_keys($this->entriesOf($version)));
+    }
+
+    /**
+     * 🛑 §8.7.7's ceiling of whichever component answers a path, as serving
+     * asks for it.
+     *
+     * Asked by {@see StaticExporter} of every file it is about to write
+     * (B-02). An export is the whole version in one folder, so a component the
+     * serving path refuses page by page must not be handed over in one go.
+     */
+    public function ceilingAt(ProjectVersion $version, string $path): ComponentCeiling
+    {
+        return $this->manifests->ceilingForPath($version->published_manifest_id, $path);
+    }
+
+    /**
+     * Every file a published version serves, across **every** component mounted
+     * in it (§8.21.4: "export every project's HTML tree"; RM-473).
+     *
+     * 🛑 §8.8.3: a version points at a **manifest**, not a build, and the
+     * manifest names a build per mount. Each mount's pages are under its own
+     * `mount_path`. A file is kept only where its own mount is the one that
+     * answers its address, which the resolver decides: a page of the primary
+     * component under `api/` is not served while something is mounted there, so
+     * it is not exported either.
+     *
+     * The offline formats come from the primary mount alone (§8.7.19).
+     *
+     * @return array<string, string> reader path => storage key
+     */
+    private function entriesOf(ProjectVersion $version): array
     {
         $manifestId = $version->published_manifest_id;
 
         if (! is_string($manifestId) || $manifestId === '') {
-            return ComponentCeiling::none();
+            return [];
         }
 
+        $entries = [];
+
         foreach ($this->manifests->mounts($manifestId) as $mount) {
-            if ($mount['is_primary']) {
-                return ComponentCeiling::of($this->manifests->ceilingFor($manifestId, $mount['mount_path']));
+            if ($mount['build_id'] === null) {
+                continue;
+            }
+
+            foreach (array_keys($this->manifests->files($mount['build_id'])) as $stored) {
+                $isPage = str_starts_with($stored, 'html/');
+
+                if (! $isPage && ! $mount['is_primary']) {
+                    continue;
+                }
+
+                $path = $isPage ? ltrim($mount['mount_path'].'/'.substr($stored, strlen('html/')), '/') : $stored;
+
+                if (! $isPage || $this->manifests->mountPathFor($manifestId, $path) === $mount['mount_path']) {
+                    $entries[$path] = $this->manifests->storageKeyFor($mount['build_id'], $stored);
+                }
             }
         }
 
-        return ComponentCeiling::none();
-    }
-
-    /**
-     * Which build's bytes a manifest publishes.
-     *
-     * 🛑 §8.8.3: a version points at a **manifest**, not a build, and the
-     * manifest names the build per mount. The primary mount is the one whose
-     * files are the version's own; a composed version's other mounts are
-     * other builds, and exporting only the primary would silently drop them
-     * — so this returns the primary and {@see self::export()} records the
-     * count, with the composition gap stated in the build log rather than
-     * discovered by a reader.
-     */
-    private function buildIdFor(string $manifestId): ?string
-    {
-        foreach ($this->manifests->mounts($manifestId) as $mount) {
-            if ($mount['is_primary'] && is_string($mount['build_id'])) {
-                return $mount['build_id'];
-            }
-        }
-
-        return null;
+        return $entries;
     }
 
     /** `<language>/<version-slug>/<path>`, which is §7.3's own grammar. */

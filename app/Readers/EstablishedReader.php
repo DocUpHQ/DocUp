@@ -41,6 +41,10 @@ final readonly class EstablishedReader
      *                                    "a bad credential" decide whether a
      *                                    401 is permitted, and a null grant is
      *                                    both.
+     * @param  string|null  $degradedBinding  the name of a sign-in method that
+     *                                        is out of service (§8.12.19)
+     * @param  bool  $grantable  whether a grant could answer the next request
+     *                           like this one, and so is worth minting
      */
     public function __construct(
         public ReaderContext $context,
@@ -48,7 +52,19 @@ final readonly class EstablishedReader
         public ?SessionRecord $session = null,
         public bool $credentialRejected = false,
         public ?string $degradedBinding = null,
+        public bool $grantable = true,
     ) {}
+
+    /**
+     * The same reader, on a request no grant can answer for.
+     *
+     * {@see ReaderResolver} says which those are: a rule that asks for a
+     * network, or a second credential beside the session.
+     */
+    public function withoutGrant(): self
+    {
+        return new self($this->context, $this->grant, $this->session, $this->credentialRejected, $this->degradedBinding, grantable: false);
+    }
 
     /**
      * 🛑 §8.12.19: "A degraded binding MUST **deny** with a branded 503 naming
@@ -78,13 +94,14 @@ final readonly class EstablishedReader
     /**
      * Whether an allowed request should be issued a fresh grant.
      *
-     * 🛑 True exactly when a session exists and no usable grant does. A request
+     * 🛑 True exactly when a session exists, no usable grant does, and one
+     * could be used ({@see self::withoutGrant()}). A request
      * that already holds a valid grant is re-issued nothing — otherwise every
      * asset on a sixty-asset page would mint and set a cookie, which is sixty
      * signatures and sixty `Set-Cookie` headers where §8.12.13 budgets one.
      */
     public function needsGrant(): bool
     {
-        return $this->session !== null && $this->grant === null;
+        return $this->session !== null && $this->grant === null && $this->grantable;
     }
 }

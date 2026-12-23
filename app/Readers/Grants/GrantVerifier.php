@@ -350,6 +350,15 @@ final readonly class GrantVerifier
 
         $leaf = is_string($claims['lf'] ?? null) ? AccessLeaf::tryFrom((string) $claims['lf']) : null;
 
+        /*
+         * 🛑 The same for a leaf no grant may claim (RM-429): a network the
+         * reader may have left, or a share link or token whose own scope the
+         * grant did not record. The minter writes none of the three.
+         */
+        if ($leaf === AccessLeaf::Gate || $leaf?->carriesScope() === true) {
+            return null;
+        }
+
         $prefix = $claims['pfx'] ?? null;
         $ruleId = $bytes($claims['rid'] ?? null);
 

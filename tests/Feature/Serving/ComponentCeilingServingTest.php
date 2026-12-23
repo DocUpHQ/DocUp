@@ -303,6 +303,51 @@ final class ComponentCeilingServingTest extends TestCase
     }
 
     /**
+     * 🛑 §8.7.7 (RM-447), abuse corpus `composition-019`: a component tightened
+     * **after** it was published is held to what it demands now.
+     *
+     * The manifest is immutable and still says `public`. While the project was
+     * private nobody could tell; the day it was opened, everybody could read a
+     * component whose owner had closed it. A rollback goes back to a manifest
+     * that says the same, so it is asked too.
+     */
+    public function test_a_component_tightened_after_publishing_stays_closed_when_the_project_opens(): void
+    {
+        $this->parts['handbook'] = $this->makeComponent('handbook', AccessLevel::Public);
+        $this->parts['partner'] = $this->makeComponent('partner', AccessLevel::Public);
+        $this->mounts->attach($this->version, $this->parts['handbook'], '', isPrimary: true);
+        $this->mounts->attach($this->version, $this->parts['partner'], 'partner', isPrimary: false);
+
+        foreach ($this->parts as $component) {
+            $this->buildFor($component);
+        }
+
+        $publisher = app(Publisher::class);
+        $publisher->publishExistingBuild($this->version, $this->latestBuildOf($this->parts['handbook']));
+        $publisher->publishExistingBuild($this->version->refresh(), $this->latestBuildOf($this->parts['handbook']));
+
+        $epoch = (int) $this->project->refresh()->authz_epoch;
+        $this->components->setMinAccess($this->parts['partner'], AccessLevel::Members);
+        $this->assertGreaterThan($epoch, (int) $this->project->refresh()->authz_epoch, '§10.8: a tightened ceiling is an access change');
+
+        $this->project->forceFill(['visibility' => AccessLevel::Public->value])->save();
+        $this->version->forceFill(['visibility' => AccessLevel::Public->value])->save();
+        Cache::flush();
+
+        $refusal = (int) AbuseCorpus::expect('composition-019');
+
+        $this->read('/en/v1/')->assertOk();
+        $this->assertSame($refusal, $this->read('/en/v1/partner/')->getStatusCode(), '🛑 the manifest of the day it was published opened a component that is closed now');
+        $this->read('/en/v1/partner/', $this->asMember())->assertOk();
+
+        $publisher->rollback($this->version->refresh(), 'a bad release');
+        Cache::flush();
+
+        $this->read('/en/v1/')->assertOk();
+        $this->assertSame($refusal, $this->read('/en/v1/partner/')->getStatusCode(), '🛑 a rollback opened it again');
+    }
+
+    /**
      * 🛑 And the refusal **names the ceiling** when the reader holds a
      * credential — which is the assertion that proves it was §8.7.7 and not
      * some other conjunct that refused.

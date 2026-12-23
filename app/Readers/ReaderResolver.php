@@ -8,11 +8,13 @@ declare(strict_types=1);
 namespace App\Readers;
 
 use App\Access\AccessDecision;
+use App\Access\AccessLeaf;
 use App\Access\AccessSurface;
 use App\Access\BreakGlass;
 use App\Access\EffectiveAccess;
 use App\Access\PolicySimulator;
 use App\Access\ReaderContext;
+use App\Access\ReaderPolicies;
 use App\Auth\Providers\EdgeAssertion;
 use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Auth\Providers\ProviderResolver;
@@ -90,6 +92,7 @@ final readonly class ReaderResolver
          * ask the operator's directory, and the constructor should say so.
          */
         private DirectoryGroups $directoryGroups,
+        private ReaderPolicies $policies,
     ) {}
 
     /**
@@ -117,6 +120,7 @@ final readonly class ReaderResolver
         $epoch = $project->combinedEpoch();
 
         $presented = self::cookie($request, ReaderCookies::GRANT);
+        $grantable = $this->grantCanAnswer($request, $project);
 
         if ($presented !== null) {
             $grant = $this->verifier->grantFor($presented, $domainId, $epoch, $surface, $now);
@@ -130,7 +134,7 @@ final readonly class ReaderResolver
                  * not establish a reader on project B's mount of the same
                  * domain.
                  */
-                if (hash_equals($grant->projectId, $project->id)) {
+                if ($grantable && hash_equals($grant->projectId, $project->id)) {
                     return new EstablishedReader(
                         context: $grant->readerContext(),
                         grant: $grant,
@@ -149,11 +153,41 @@ final readonly class ReaderResolver
                 $domainId,
                 $project,
                 $now,
-                credentialRejected: $this->verifier->wasMintedFor($presented, $domainId, $project->id),
+                /*
+                 * A grant that verified and was only set aside, because this
+                 * request needs more than it can say, was not rejected.
+                 */
+                credentialRejected: $grant === null && $this->verifier->wasMintedFor($presented, $domainId, $project->id),
+                grantable: $grantable,
             );
         }
 
-        return $this->fromSession($request, $domainId, $project, $now, credentialRejected: false);
+        return $this->fromSession($request, $domainId, $project, $now, credentialRejected: false, grantable: $grantable);
+    }
+
+    /**
+     * Whether a grant can stand in for the session on this request (RM-429).
+     *
+     * A grant says who the reader is: their level and the bindings they signed
+     * in through. It says nothing about two other things a rule can ask for,
+     * and a request that needs either is established in full.
+     *
+     * - 🛑 **The network.** `{gate}` is true of an address, and the address is
+     *   the request's. A grant without it refused every reader of
+     *   `all: [gate, binding]` from their second request on. A grant with it
+     *   would admit them from anywhere for the rest of its life.
+     * - **Another credential in the same request.** A share link or a token
+     *   sent beside a grant would be ignored, and the page it opens refused.
+     *
+     * No grant is minted where none could be used, or every response would set
+     * a cookie the next request sets aside.
+     */
+    private function grantCanAnswer(Request $request, SnapshotProject $project): bool
+    {
+        return self::cookie($request, ReaderCookies::SHARE) === null
+            && self::bearer($request) === null
+            && self::password($request) === null
+            && ! $this->policies->forProject($project->id, $project->authzEpoch)->usesLeaf(AccessLeaf::Gate);
     }
 
     /**
@@ -202,6 +236,17 @@ final readonly class ReaderResolver
             return [];
         }
 
+        /*
+         * 🛑 §9.3.2: a page a shared cache may keep never carries a grant
+         * (RM-436, CWE-524). RFC 9111 §7.3 lets a cache store a response with
+         * its `Set-Cookie`, and one that does would hand this reader's grant to
+         * every visitor after them. Nothing is lost: a page everybody may read
+         * needs no grant, and the first page that is not public mints one.
+         */
+        if ($decision->rulePubliclyCacheable) {
+            return [];
+        }
+
         $token = $this->minter->mint(
             decision: $decision,
             reader: $reader->context,
@@ -228,6 +273,7 @@ final readonly class ReaderResolver
         SnapshotProject $project,
         int $now,
         bool $credentialRejected,
+        bool $grantable,
     ): EstablishedReader {
         $handle = self::cookie($request, ReaderCookies::SESSION);
         $session = null;
@@ -271,7 +317,7 @@ final readonly class ReaderResolver
             $this->directoryGroups->refresh($session->readerIdentityId, $now);
         }
 
-        return $this->establishAs(
+        $established = $this->establishAs(
             $session,
             $project,
             new ReaderPresentation(
@@ -317,6 +363,8 @@ final readonly class ReaderResolver
             ),
             credentialRejected: $credentialRejected || $sessionRejected,
         );
+
+        return $grantable ? $established : $established->withoutGrant();
     }
 
     /**

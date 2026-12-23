@@ -18,6 +18,7 @@ use App\Auth\OrganisationContext;
 use App\Operations\Exceptions\UnreadableStoredFormat;
 use App\Operations\StoredFormats;
 use App\Support\Uuid;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -81,6 +82,17 @@ final class ManifestReader
     ];
 
     /**
+     * {@see self::currentCeilings()}' answers, by the request that asked.
+     *
+     * Static because one request holds several of these readers: the search, its
+     * result links and the gate each have one. Keyed weakly, so an entry goes
+     * with its request and the next one starts with nothing.
+     *
+     * @var \WeakMap<Request, array<string, array<string, AccessLevel>>>|null
+     */
+    private static ?\WeakMap $ceilings = null;
+
+    /**
      * @param  ArtifactStore  $store  where manifests are kept
      * @param  OrganisationContext  $context  a manifest is read across organisations
      * @param  Resolver  $resolver  the one mount matcher (§4.3/7)
@@ -121,7 +133,104 @@ final class ManifestReader
      */
     public function mounts(string $manifestId): array
     {
-        return $this->composition($manifestId)['mounts'];
+        $ceilings = $this->currentCeilings($manifestId);
+
+        return array_map(static function (array $mount) use ($ceilings): array {
+            $published = AccessLevel::tryFrom($mount['min_access']) ?? AccessLevel::Restricted;
+            $current = $mount['build_id'] === null ? null : ($ceilings[$mount['build_id']] ?? null);
+
+            $mount['min_access'] = ($current !== null && $current->stricter($published) ? $current : $published)->value;
+
+            return $mount;
+        }, $this->composition($manifestId)['mounts']);
+    }
+
+    /**
+     * Read several manifests' current ceilings in one query, for a caller about
+     * to ask about each of them: a version list, or a search across projects.
+     *
+     * Without it each manifest costs a query of its own, and the cost of a
+     * listing would grow with what it lists.
+     *
+     * @param  list<string|null>  $manifestIds  raw 16 bytes; null is a version with nothing published
+     */
+    public function prepare(array $manifestIds): void
+    {
+        $request = request();
+
+        if ($request->route() !== null) {
+            $held = self::ceilings()[$request] ?? [];
+            $missing = array_values(array_diff(array_unique(array_filter($manifestIds, is_string(...))), array_map(strval(...), array_keys($held))));
+
+            self::ceilings()[$request] = $held + $this->readCeilings($missing);
+        }
+    }
+
+    /**
+     * 🛑 What each published build's component demands **now** (§8.7.7, RM-447).
+     *
+     * A manifest is immutable, so the ceiling in it is the one of the day it was
+     * published. A component tightened since then was still served at the old
+     * level: harmless while the version was at least as private, and a
+     * disclosure the day somebody opened the project, or rolled back. The
+     * stricter of the two applies. A loosened component does not open anything
+     * here, because the published value still stands until a new publish.
+     *
+     * 🛑 Read from the database and never from the cache: this value changes,
+     * and a stale one is the fault being fixed. It is one indexed read, kept for
+     * the request it was made in, because a listing asks once per link. Outside
+     * a routed request there is no such moment to keep it for, so a queue worker
+     * reads it each time.
+     *
+     * @param  string  $manifestId  raw 16 bytes
+     * @return array<string, AccessLevel> by build id, as UUID text
+     */
+    private function currentCeilings(string $manifestId): array
+    {
+        $this->prepare([$manifestId]);
+
+        return self::ceilings()[request()][$manifestId] ?? $this->readCeilings([$manifestId])[$manifestId];
+    }
+
+    /** @return \WeakMap<Request, array<string, array<string, AccessLevel>>> */
+    private static function ceilings(): \WeakMap
+    {
+        return self::$ceilings ??= new \WeakMap;
+    }
+
+    /**
+     * @param  list<string>  $manifestIds
+     * @return array<string, array<string, AccessLevel>> one entry for every manifest asked about
+     */
+    private function readCeilings(array $manifestIds): array
+    {
+        $ceilings = array_fill_keys($manifestIds, []);
+
+        foreach ($manifestIds === [] ? [] : $this->context->acrossAllOrganisations(
+            static fn (): array => DB::table('manifest_builds')
+                ->join('components', 'components.id', '=', 'manifest_builds.component_id')
+                ->whereIn('manifest_builds.manifest_id', $manifestIds)
+                ->get(['manifest_builds.manifest_id', 'manifest_builds.build_id', 'components.min_access'])
+                ->all(),
+        ) as $row) {
+            if (is_string($row->manifest_id) && is_string($row->build_id)) {
+                $ceilings[$row->manifest_id][Uuid::toText($row->build_id)]
+                    = AccessLevel::tryFrom(is_string($row->min_access) ? $row->min_access : '') ?? AccessLevel::Restricted;
+            }
+        }
+
+        return $ceilings;
+    }
+
+    /**
+     * Which mount answers a path, or null when none does.
+     *
+     * @param  string  $manifestId  raw 16 bytes
+     * @param  string  $path  relative to the version root
+     */
+    public function mountPathFor(string $manifestId, string $path): ?string
+    {
+        return $this->resolver->resolveMount($this->mounts($manifestId), $path)?->mountPath;
     }
 
     /**

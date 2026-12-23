@@ -505,7 +505,7 @@ final class GrantTest extends TestCase
             'ep' => '9',
             'iat' => (string) $issued,
             'exp' => (string) ($issued + 300),
-            'lf' => AccessLeaf::Share->value,
+            'lf' => AccessLeaf::Binding->value,
             'pfx' => '/guide',
             'rid' => Uuid::toText($rule),
         ];
@@ -522,7 +522,7 @@ final class GrantTest extends TestCase
         $this->assertSame($issued + 300, $grant->expiresAt);
         $this->assertSame(AccessSurface::Proxy, $grant->surface);
         $this->assertSame(AccessLevel::Members, $grant->level);
-        $this->assertSame(AccessLeaf::Share, $grant->satisfiedBy);
+        $this->assertSame(AccessLeaf::Binding, $grant->satisfiedBy);
         $this->assertSame('/guide', $grant->pathPrefix);
         $this->assertSame($rule, $grant->ruleId);
 
@@ -531,6 +531,25 @@ final class GrantTest extends TestCase
         $this->assertNull($bare->pathPrefix);
         $this->assertNull($bare->ruleId);
         $this->assertNull($bare->satisfiedBy);
+    }
+
+    /**
+     * 🛑 RM-429: no grant claims a network or a scoped credential. A reader can
+     * leave the network inside the grant's life, and a share link or a token
+     * has a scope of its own, which the grant would replace with the version's.
+     * An older release signed all three.
+     */
+    public function test_a_grant_claiming_a_network_or_a_scoped_credential_is_refused(): void
+    {
+        foreach (AccessLeaf::cases() as $leaf) {
+            $read = GrantVerifier::fromClaims([...$this->claims(), 'lf' => $leaf->value]);
+
+            if ($leaf === AccessLeaf::Binding || $leaf === AccessLeaf::Public) {
+                $this->assertSame($leaf, $read?->satisfiedBy);
+            } else {
+                $this->assertNull($read, '🛑 a grant claimed '.$leaf->value);
+            }
+        }
     }
 
     /**

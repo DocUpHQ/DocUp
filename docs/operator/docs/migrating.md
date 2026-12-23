@@ -276,6 +276,9 @@ links your generator wrote still work. Version channels, such as `stable`, are
 real folders with copied files, because a link inside an archive does not
 survive and a redirect would need a server.
 
+Every component of a project built from several repositories is exported, at
+the address it is served from.
+
 Three things are not in the export, and the manifest it writes names each
 one:
 
@@ -283,13 +286,20 @@ one:
   follow are written to a `_redirects` file in the format Netlify, Cloudflare
   Pages and Vercel read. The rest are listed in `redirects.json` with the
   reason, rather than approximated by a rule that behaves differently.
-- **Access control.** A static site enforces none, so the export skips every
-  version that an anonymous reader cannot read today, and the manifest names
-  it. Add `--include-private` to include everything, and read the manifest: it
-  says, in those words, that private content is included and that the export
-  enforces nothing.
+- **Access control.** A static site enforces none, so the export leaves out
+  every page that an anonymous reader cannot read today. The manifest names
+  each version left out, under `skipped_non_public`, and each single file that
+  a path rule or a component's level protects, under
+  `skipped_protected_paths`. Add `--include-private` to include everything, and
+  read the manifest: it says, in those words, that private content is included
+  and that the export enforces nothing.
 - **Search.** The search index lives on the server. The export can be browsed
   but not searched.
+
+🛑 DocUp leaves files out, and never changes one. A public page that links to a
+protected page, or a search index your generator built, still names it. Read
+[what a path rule hides](access.md#what-a-path-rule-hides-and-what-it-cannot)
+before you publish the folder.
 
 The export needs no licence, support contract or key. It is the same Apache-2.0
 product you are leaving.

@@ -190,7 +190,12 @@ final class VersionsController
             }
 
             if (array_key_exists('slug', $validated) && (string) $validated['slug'] !== $resolved->slug) {
-                $this->versions->rename($resolved, (string) $validated['slug'], $actor->id);
+                $this->versions->rename(
+                    $resolved,
+                    (string) $validated['slug'],
+                    $actor->id,
+                    mayChangeAccess: $actor->can(Capability::ProjectVisibilityUpdate->value, $project),
+                );
             }
         } catch (VersionRefused $refused) {
             throw ValidationException::withMessages(['slug' => $refused->userMessage()]);

@@ -396,6 +396,8 @@ final readonly class AddonsController
             ->get()
             ->all();
 
+        $this->manifests->prepare(array_map(static fn (ProjectVersion $row): ?string => $row->published_manifest_id, $candidates));
+
         $rows = [];
 
         foreach ($candidates as $row) {

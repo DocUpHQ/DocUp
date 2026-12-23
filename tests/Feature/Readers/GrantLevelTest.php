@@ -14,6 +14,7 @@ use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Auth\SessionStamps;
 use App\Models\BreakGlassGrant;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -216,6 +217,90 @@ final class GrantLevelTest extends TestCase
         app(BreakGlass::class)->close($window, $owner);
 
         $this->get404('/en/unnamed/', $cookies, '🛑 the override outlived its window');
+    }
+
+    /**
+     * 🛑 The window reaches an owner who was already reading (RM-428): opening
+     * one refuses the grant in their browser, and closing it takes effect on
+     * the next request whatever they hold.
+     */
+    public function test_opening_and_closing_a_window_refuses_the_grants_already_out(): void
+    {
+        $this->policy(['versionSlugs' => ['named']], ['leaf' => 'public']);
+
+        $owner = $this->user(Role::InstallationOwner);
+        $owner->forceFill(['two_factor_secret' => encrypt('JBSWY3DPEHPK3PXP'), 'two_factor_confirmed_at' => now()])->save();
+        session([SessionStamps::SECOND_FACTOR_AT => time(), SessionStamps::CONFIRMED_AT => time()]);
+
+        $cookies = [ReaderCookies::SESSION => $this->sessionFor($owner)];
+        $cookies = array_merge($cookies, self::cookiesOf($this->visit('/en/named/', $cookies)));
+        $this->assertArrayHasKey(ReaderCookies::GRANT, $cookies, 'the owner is reading on a grant, or this test proves nothing');
+        $this->get404('/en/unnamed/', $cookies, 'no window is open');
+
+        $window = app(BreakGlass::class)->open($owner, $this->project, 'the on-call runbook is needed for tonight\'s outage');
+
+        $inside = $this->visit('/en/unnamed/', $cookies);
+        $inside->assertOk();
+        $inside->assertHeader(ReaderGate::DECISION_HEADER, 'allow:break_glass;rule=2');
+
+        app(BreakGlass::class)->close($window, $owner);
+
+        $this->get404('/en/unnamed/', $cookies, '🛑 the override outlived its window');
+        $this->visit('/en/named/', $cookies)->assertOk();
+    }
+
+    /**
+     * 🛑 A grant remembers that the reader signed in, not what let them into
+     * the first page (RM-429). An open page came first here, and the page that
+     * asks for a sign-in was then refused for the life of the grant.
+     */
+    public function test_a_grant_from_an_open_page_still_knows_the_reader_signed_in(): void
+    {
+        $this->policy(['pathPatterns' => ['/partners']], ['leaf' => 'public']);
+
+        $cookies = [ReaderCookies::SESSION => $this->sessionFor($this->user())];
+        $open = $this->visit('/en/latest/', $cookies);
+        $open->assertOk();
+        $cookies = array_merge($cookies, self::cookiesOf($open));
+        $this->assertArrayHasKey(ReaderCookies::GRANT, $cookies, 'the open page set a grant, or this test proves nothing');
+
+        $this->visit('/en/latest/partners/', $cookies)->assertOk();
+    }
+
+    /**
+     * 🛑 §9.3.2 (RM-436), abuse corpus `cache_deception-007`: no response a shared cache
+     * may keep carries a grant, on the 200 or the 304.
+     *
+     * RFC 9111 §7.3 lets a cache store a response with its `Set-Cookie`. One
+     * that does would hand this reader's grant to everybody after them.
+     */
+    public function test_a_page_a_shared_cache_may_keep_sets_no_grant(): void
+    {
+        $this->seedKnowledge($this->versions['latest'], 'index.html', '# latest');
+        $cookies = [ReaderCookies::SESSION => $this->sessionFor($this->user(Role::InstallationOwner))];
+
+        foreach (['/en/latest/', '/_/md/en/latest/'] as $path) {
+            $read = $this->visit($path, $cookies);
+            $read->assertOk();
+
+            $again = TestResponse::fromBaseResponse($this->app->handle(Request::create(
+                "https://{$this->host}{$path}",
+                'GET',
+                [],
+                $cookies,
+                [],
+                ['HTTP_IF_NONE_MATCH' => (string) $read->headers->get('ETag')],
+            )));
+            $this->assertSame(304, $again->getStatusCode(), $path);
+
+            foreach (['200' => $read, '304' => $again] as $status => $response) {
+                $this->assertStringContainsString('public', (string) $response->headers->get('CDN-Cache-Control'), "{$path} {$status} is publicly cacheable, or this test proves nothing");
+                $this->assertSame(AbuseCorpus::expect('cache_deception-007'), implode(',', array_keys(self::cookiesOf($response))) ?: 'no cookie', "🛑 {$path} {$status} set a cookie a shared cache would replay");
+            }
+        }
+
+        /* A page that is not public still sets one, so the reader is not slower where it matters. */
+        $this->assertArrayHasKey(ReaderCookies::GRANT, self::cookiesOf($this->visit('/en/team/', $cookies)));
     }
 
     /** Read a page a rule names, then ask for what no rule names. */

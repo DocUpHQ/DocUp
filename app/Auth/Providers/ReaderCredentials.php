@@ -11,6 +11,7 @@ use App\Access\CredentialScope;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Models\Project;
+use App\Models\ProjectVersion;
 use App\Support\SecretToken;
 use App\Support\Uuid;
 use App\Unsafe\UnsafeMode;
@@ -628,6 +629,41 @@ final readonly class ReaderCredentials
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', date('Y-m-d H:i:s.v', $now - 30 * 86400))
             ->delete();
+    }
+
+    /**
+     * 🛑 Keep share links and reader tokens on the version they were issued
+     * for when its slug changes (RM-432). Called inside the rename's
+     * transaction.
+     *
+     * A scope names slugs. Left alone, a link to `v2` stopped working when
+     * `v2` was renamed, and opened whatever version was next given the slug.
+     *
+     * @param  string  $from  the slug the version had; `$version` already has the new one
+     */
+    public function followRename(ProjectVersion $version, string $from): void
+    {
+        $shared = ProjectVersion::query()
+            ->where('project_id', $version->project_id)
+            ->where('slug', $from)
+            ->where('language', '!=', $version->language)
+            ->exists();
+
+        foreach (DB::table('reader_credentials')->where('project_id', $version->project_id)->lockForUpdate()->get(['id', 'version_selector']) as $row) {
+            $slugs = self::stringList($row->version_selector ?? null);
+
+            if (! in_array($from, $slugs, true)) {
+                continue;
+            }
+
+            // A scope has no language, so where another language keeps the old slug the link still covers it.
+            $kept = $shared ? $slugs : array_filter($slugs, static fn (string $slug): bool => $slug !== $from);
+
+            DB::table('reader_credentials')->where('id', $row->id)->update([
+                'version_selector' => (string) json_encode(array_values(array_unique([...$kept, $version->slug]))),
+                'updated_at' => now()->format('Y-m-d H:i:s.v'),
+            ]);
+        }
     }
 
     /**

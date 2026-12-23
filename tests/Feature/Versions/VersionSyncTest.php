@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Versions;
 
+use App\Access\ReaderPolicies;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
@@ -16,12 +17,14 @@ use App\Models\ProjectVersion;
 use App\Models\Repository;
 use App\Models\RoleAssignment;
 use App\Models\User;
+use App\Projects\Projects;
 use App\Support\Uuid;
 use App\Versions\ChannelResolver;
 use App\Versions\DiscoveredRef;
 use App\Versions\RefKind;
 use App\Versions\RefSync;
 use App\Versions\SyncOutcome;
+use App\Versions\VersionOperations;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -288,6 +291,81 @@ final class VersionSyncTest extends TestCase
             AccessLevel::Public,
             $this->project->fresh()?->visibility,
             'the control: the project itself is still public, so this is the latch and not the current state',
+        );
+    }
+
+    /**
+     * 🛑 The ordinary way to a public project (RM-448): it is created with the
+     * default visibility, and opened later. Nobody ever changed one version, so
+     * the latch was never set and the next branch was published to everyone.
+     */
+    public function test_a_project_that_was_private_and_is_opened_gives_private_branches(): void
+    {
+        $projects = new Projects;
+        $projects->setVisibility($this->project, AccessLevel::Members);
+        $this->syncRefs([['main', RefKind::Branch]]);
+        $this->assertSame(
+            AccessLevel::Members,
+            ProjectVersion::query()->where('ref_name', 'main')->firstOrFail()->visibility,
+            'while the project is private, a new version is as private as the project and no more',
+        );
+
+        $projects->setVisibility($this->project->refresh(), AccessLevel::Public);
+        $this->syncRefs([['main', RefKind::Branch], ['next', RefKind::Branch]]);
+
+        $this->assertSame(
+            AccessLevel::Restricted,
+            ProjectVersion::query()->where('ref_name', 'next')->firstOrFail()->visibility,
+            '🛑 §8.6.3: a branch of a once-private project was born public',
+        );
+    }
+
+    /** 🛑 §8.6.3 names a rule, not a level: one that keeps anybody out counts, and one for everybody does not. */
+    public function test_a_rule_that_keeps_readers_out_makes_later_branches_private(): void
+    {
+        $policies = app(ReaderPolicies::class);
+        $policies->createFor($this->project);
+        $policies->addRule($this->project, label: 'everybody', allow: true, requirement: ['leaf' => 'public']);
+        $this->assertFalse($this->project->refresh()->has_ever_been_guarded);
+
+        $policies->addRule($this->project, label: 'staff', allow: true, requirement: ['leaf' => 'binding'], pathPatterns: ['/internal']);
+        $this->assertTrue($this->project->refresh()->has_ever_been_guarded);
+    }
+
+    /**
+     * 🛑 The migration finds the projects the latch missed, by each kind of
+     * evidence, and leaves a project that was always open alone.
+     */
+    public function test_the_migration_latches_every_project_that_was_once_guarded(): void
+    {
+        $projects = new Projects;
+        $make = fn (string $slug): Project => $projects->create($this->project->organisation_id, $slug.'-'.bin2hex(random_bytes(3)), $slug, visibility: AccessLevel::Public);
+
+        $open = $make('open');
+        $opened = $make('opened');
+        $projects->setVisibility($opened, AccessLevel::Members);
+        $projects->setVisibility($opened, AccessLevel::Public);
+
+        $version = $make('version');
+        app(VersionOperations::class)->create($version, 'draft');
+
+        $ruled = $make('ruled');
+        app(ReaderPolicies::class)->createFor($ruled);
+        app(ReaderPolicies::class)->addRule($ruled, label: 'staff', allow: true, requirement: ['any' => [['leaf' => 'binding'], ['leaf' => 'share']]]);
+
+        $lenient = $make('lenient');
+        app(ReaderPolicies::class)->createFor($lenient);
+        app(ReaderPolicies::class)->addRule($lenient, label: 'everybody', allow: true, requirement: ['leaf' => 'public']);
+
+        $all = [$open, $opened, $version, $ruled, $lenient];
+        DB::table('projects')->whereIn('id', array_map(static fn (Project $project): string => $project->id, $all))->update(['has_ever_been_guarded' => false]);
+
+        (require database_path('migrations/2026_12_23_010000_latch_projects_that_were_guarded.php'))->up();
+
+        $this->assertSame(
+            [false, true, true, true, false],
+            array_map(static fn (Project $project): bool => (bool) $project->refresh()->has_ever_been_guarded, $all),
+            'open, opened later, a private version, a rule that keeps somebody out, a rule for everybody',
         );
     }
 
