@@ -350,6 +350,11 @@ it is in service. Move it to `disabled` first, then delete it. That removes its
 readers' records, their sessions and its credentials together. The audit log
 keeps when each credential was issued and revoked.
 
+DocUp also refuses to delete an OIDC or SAML binding while a reader's sign-in
+through it is in progress. The refusal says how many. Try again after ten
+minutes, when the attempt has expired, or move the binding to `disabled`
+first, which stops the attempt.
+
 The scheduled `docup:readers:maintain` job removes expired credentials 30 days
 after they expire. Until then, you can still answer "who had access to this,
 and when did it end?": the audit log records when a credential was issued and

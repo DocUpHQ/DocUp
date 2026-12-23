@@ -43,39 +43,53 @@ return new class extends Migration
               ALGORITHM=INSTANT
             SQL);
 
-        Schema::table('api_references', function (Blueprint $table): void {
-            $table->json('nav_json')->nullable();
-        });
+        /*
+         * 🛑 Each step below is guarded. MySQL does not roll DDL back, and
+         * docup:upgrade sets a short lock wait: a long read on `builds` timed
+         * out the ALTER after `nav_json` was added, and every retry then
+         * stopped at "Duplicate column name" with maintenance mode on
+         * (RM-782, B36-6). Guarded, a retry carries on from where it stopped.
+         * MigrationRepeatabilityTest holds later migrations to the rule.
+         */
+        if (! Schema::hasColumn('api_references', 'nav_json')) {
+            Schema::table('api_references', function (Blueprint $table): void {
+                $table->json('nav_json')->nullable();
+            });
+        }
 
-        DB::statement(<<<'SQL'
-            ALTER TABLE `builds`
-              ADD COLUMN `openapi_index_generated` TINYINT(1) NULL,
-              ALGORITHM=INSTANT
-            SQL);
+        if (! Schema::hasColumn('builds', 'openapi_index_generated')) {
+            DB::statement(<<<'SQL'
+                ALTER TABLE `builds`
+                  ADD COLUMN `openapi_index_generated` TINYINT(1) NULL,
+                  ALGORITHM=INSTANT
+                SQL);
+        }
 
-        Schema::create('api_reference_settings', function (Blueprint $table): void {
-            $table->uuidKey();
-            $table->uuidForeign('organisation_id');
-            $table->uuidForeign('project_id');
-            $table->uuidForeign('component_id', nullable: true);
-            $table->string('reference_name', 63)->collation('ascii_bin')->nullable();
+        if (! Schema::hasTable('api_reference_settings')) {
+            Schema::create('api_reference_settings', function (Blueprint $table): void {
+                $table->uuidKey();
+                $table->uuidForeign('organisation_id');
+                $table->uuidForeign('project_id');
+                $table->uuidForeign('component_id', nullable: true);
+                $table->string('reference_name', 63)->collation('ascii_bin')->nullable();
 
-            // '' for the project's default, '<component uuid>/<name>' for one reference.
-            $table->string('scope_key', 100)->collation('ascii_bin')->default('');
+                // '' for the project's default, '<component uuid>/<name>' for one reference.
+                $table->string('scope_key', 100)->collation('ascii_bin')->default('');
 
-            // NULL inherits: an override with no renderer takes the project's.
-            $table->enum('renderer', ['redoc', 'swagger_ui'])->nullable();
-            $table->json('try_it_out_origins')->nullable();
+                // NULL inherits: an override with no renderer takes the project's.
+                $table->enum('renderer', ['redoc', 'swagger_ui'])->nullable();
+                $table->json('try_it_out_origins')->nullable();
 
-            $table->datetime('created_at', 3)->nullable();
-            $table->datetime('updated_at', 3)->nullable();
+                $table->datetime('created_at', 3)->nullable();
+                $table->datetime('updated_at', 3)->nullable();
 
-            $table->unique(['project_id', 'scope_key'], 'api_reference_settings_scope_unique');
+                $table->unique(['project_id', 'scope_key'], 'api_reference_settings_scope_unique');
 
-            $table->foreign('organisation_id')->references('id')->on('organisations')->cascadeOnDelete();
-            $table->foreign('project_id')->references('id')->on('projects')->cascadeOnDelete();
-            $table->foreign('component_id')->references('id')->on('components')->cascadeOnDelete();
-        });
+                $table->foreign('organisation_id')->references('id')->on('organisations')->cascadeOnDelete();
+                $table->foreign('project_id')->references('id')->on('projects')->cascadeOnDelete();
+                $table->foreign('component_id')->references('id')->on('components')->cascadeOnDelete();
+            });
+        }
 
         DataClassification::annotate('api_references', [
             ['nav_json', 'content', 'content', null, '§8.23.10: tags and operation summaries from the document'],

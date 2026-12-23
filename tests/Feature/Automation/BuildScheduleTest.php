@@ -20,6 +20,7 @@ use App\Support\Uuid;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
@@ -270,6 +271,38 @@ final class BuildScheduleTest extends TestCase
         $this->assertTrue(CronSchedule::isValid('0 2 * * *', 'Europe/London'));
         $this->assertFalse(CronSchedule::isValid('0 2 * * *', 'Nowhere/Nothing'));
         $this->assertFalse(CronSchedule::isValid('@nonsense', 'UTC'));
+    }
+
+    /**
+     * 🛑 A schedule for a version that is purged goes with it. The key set it
+     * to null, which means "the default version", so the purged version's
+     * nightly schedule began building the default one (RM-782, B35-8).
+     */
+    public function test_a_schedule_goes_with_its_purged_version(): void
+    {
+        $doomed = new ProjectVersion;
+        $doomed->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'project_id' => $this->project->id,
+            'slug' => 'v2-1-0',
+            'kind' => 'release',
+            'language' => 'en',
+            'active' => true,
+            'listed' => true,
+            'published' => false,
+            'visibility' => AccessLevel::Public->value,
+        ])->save();
+
+        $schedule = $this->schedule('0 2 * * *', 'UTC');
+        $schedule->forceFill(['project_version_id' => $doomed->id, 'next_run_at' => CarbonImmutable::now()->subMinute()])->save();
+
+        DB::table('project_versions')->where('id', $doomed->id)->delete();
+
+        $this->assertFalse(DB::table('build_schedules')->where('id', $schedule->id)->exists(), 'the schedule went with its version');
+
+        $this->runCommand('docup:schedules:run');
+        $this->assertFalse(BuildRequest::query()->where('trigger', 'schedule')->exists(), 'nothing was built in its place');
     }
 
     /**

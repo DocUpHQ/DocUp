@@ -60,6 +60,9 @@ return new class extends Migration
      */
     public function down(): void
     {
+        // The classification rows go with their columns (RM-782, B35-12).
+        DataClassification::forget('users', ['two_factor_secret', 'two_factor_recovery_codes', 'two_factor_confirmed_at']);
+
         Schema::table('users', function (Blueprint $table): void {
             $table->dropColumn([
                 'two_factor_secret',
