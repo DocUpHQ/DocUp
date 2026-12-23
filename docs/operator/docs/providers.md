@@ -247,7 +247,26 @@ Anything other than exactly one `Bearer` token counts as no token at all.
 
 ### An IP allowlist
 
-A list of address ranges, IPv4 and IPv6, in CIDR form.
+A list of address ranges, IPv4 and IPv6, in CIDR form. The dashboard cannot
+create one, so use the command line. This lets in one network for the
+`handbook` project:
+
+```bash
+docker compose exec app php artisan docup:auth:create handbook ip_allowlist "Office network" \
+    --config='ranges=["203.0.113.0/24"]'
+```
+
+`ranges` is a JSON list, even for one range. Then probe it, test it and make it
+`active`, as [From the command line](#from-the-command-line) shows. The test
+login takes an address that the list should let in:
+
+```bash
+docker compose exec app php artisan docup:auth:test-login <binding-id> --as=you@example.com --address=203.0.113.9
+```
+
+🛑 If a proxy or tunnel stands in front of DocUp, set
+[`DOCUP_TRUSTED_PROXIES`](configuration.md) first. Without it, every reader
+appears to come from the proxy's address.
 
 🛑 **An allowlist is a gate, never an identity.** It narrows where a reader can
 be, and says nothing about who they are, so a reader who passes it is still

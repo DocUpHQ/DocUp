@@ -9,6 +9,7 @@ namespace Tests\Feature\Providers;
 
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\DriverRegistry;
+use App\Auth\Providers\Saml\AuthnRequest;
 use App\Auth\Role;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -142,6 +143,18 @@ final class EveryMethodActivatesTest extends TestCase
         $this->assertBecomesActive($binding);
     }
 
+    /** RM-809: no guide named the setting an allowlist needs, so nobody could make one from the guide. */
+    public function test_the_allowlist_in_the_guide_works_as_printed(): void
+    {
+        $guide = (string) file_get_contents(base_path('docs/operator/docs/providers.md'));
+        $this->assertSame(1, preg_match('/ip_allowlist "[^"]+"[^\']+\'(ranges=[^\']+)\'/', $guide, $config));
+        $this->assertSame(1, preg_match('/--address=([0-9.]+)/', $guide, $address));
+
+        $binding = $this->verifying('ip_allowlist', [$config[1] ?? '']);
+        $this->assertSame(0, $this->tryIt($binding, ['--address' => $address[1] ?? '']), $this->output);
+        $this->assertBecomesActive($binding);
+    }
+
     /** The provider's own answer, at the one address a reader's comes to. */
     public function test_a_saml_method_becomes_active(): void
     {
@@ -151,6 +164,11 @@ final class EveryMethodActivatesTest extends TestCase
             'sso_url=https://idp.example.test/realms/acme/protocol/saml',
             'certificate='.$idp->certificateBody(),
         ]);
+
+        // RM-809: what to compare with the provider's own settings, as saml.md says.
+        $this->auth('probe', ['binding' => $binding]);
+        $this->assertStringContainsString('ACS URL: '.AuthnRequest::acsUrl(), $this->output);
+        $this->assertStringContainsString('Entity ID: '.AuthnRequest::entityId(), $this->output);
 
         // 🛑 A response that fails any of a reader's checks proves nothing.
         [$relayState, $requestId] = $this->samlRequest($binding);
