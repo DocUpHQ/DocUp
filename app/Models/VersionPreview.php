@@ -36,7 +36,7 @@ use Illuminate\Support\Carbon;
  * @property string $organisation_id
  * @property string $project_id
  * @property string $project_version_id the ephemeral version this preview is
- * @property string $base_version_id the version whose mounts were cloned
+ * @property string|null $base_version_id the version whose mounts were cloned; null once it was purged (RM-684)
  * @property string|null $integration_id
  * @property string|null $repository_id 🛑 §8.20.4: what the preview is found by (RM-587)
  * @property string|null $component_mount_id the first mount re-pinned to the head commit (§8.20.1)
