@@ -192,7 +192,7 @@ final readonly class GarbageCollector
 
         $dwell = $at->copy()->subHours($this->dwellHours());
         $sweepId = Uuid::v7();
-        $prefix = $this->store->quarantinePrefixFor($sweepId);
+        $used = null;
 
         $eligible = 0;
         $swept = 0;
@@ -231,7 +231,7 @@ final readonly class GarbageCollector
                 $released++;
 
                 if (! $dryRun) {
-                    $candidate->delete();
+                    $this->reprieve($candidate);
                 }
 
                 continue;
@@ -247,8 +247,22 @@ final readonly class GarbageCollector
                 continue;
             }
 
+            /*
+             * 🛑 The sweep is written on the row BEFORE the move, and a row
+             * that already has one is finished under it. A move the store
+             * failed partway, or a killed process, left half the files under
+             * one sweep and the next night moved the rest under another, which
+             * the row and the audit event named alone. The first folder was
+             * never expired, and a restore from the recorded sweep got half a
+             * site (RM-790, B10-13). The removal is recorded first too, so a
+             * half-moved build is never reused ({@see BuildIdentity::reusable()}).
+             */
             ArtifactReaper::recordRemoval($id);
-            $moved = $this->store->movePrefix($from, $prefix.'/'.ltrim($from, '/'));
+            $candidateSweep = $candidate->sweep_id ?? $sweepId;
+            $candidate->forceFill(['sweep_id' => $candidateSweep])->save();
+            $used = $candidateSweep;
+
+            $moved = $this->store->movePrefix($from, $this->store->quarantinePrefixFor($candidateSweep).'/'.ltrim($from, '/'));
 
             $grace = $at->copy()->addDays($this->retention->days(RetentionClass::QuarantinedObjects));
 
@@ -266,7 +280,7 @@ final readonly class GarbageCollector
                 subjectId: $id,
                 reasonCode: $candidate->reason,
                 payload: [
-                    'sweep' => Uuid::toText($sweepId),
+                    'sweep' => Uuid::toText($candidateSweep),
                     'objects' => $moved,
                     'bytes' => $size,
                     'grace_until' => $grace->toIso8601ZuluString(),
@@ -278,7 +292,6 @@ final readonly class GarbageCollector
                 'state' => 'quarantined',
                 'swept_at' => $at,
                 'grace_until' => $grace,
-                'sweep_id' => $sweepId,
                 'bytes' => $size,
             ])->save();
 
@@ -293,7 +306,7 @@ final readonly class GarbageCollector
             'released' => $released,
             'bytes' => $bytes,
             'objects' => $objects,
-            'sweep' => $swept > 0 && ! $dryRun ? Uuid::toText($sweepId) : null,
+            'sweep' => $used !== null ? Uuid::toText($used) : null,
             'incomplete' => $incomplete,
         ];
     }
@@ -399,6 +412,24 @@ final readonly class GarbageCollector
             'bytes' => $bytes,
             'incomplete' => $incomplete,
         ];
+    }
+
+    /**
+     * Let a candidate that is live again go.
+     *
+     * One whose sweep was interrupted has files in quarantine already, so
+     * they are put back first, or the live build would serve without them
+     * (RM-790, B10-13).
+     */
+    private function reprieve(GcCandidate $candidate): void
+    {
+        if ($candidate->sweep_id !== null && $candidate->sweep_id !== '') {
+            $this->restore($candidate);
+
+            return;
+        }
+
+        $candidate->delete();
     }
 
     /**
@@ -674,7 +705,7 @@ final readonly class GarbageCollector
             $released++;
 
             if (! $dryRun) {
-                $candidate->delete();
+                $this->reprieve($candidate);
             }
         }
 

@@ -164,7 +164,8 @@ final readonly class OpenApiIngest
              * one reference's, not the whole directory's.
              */
             foreach ((new OpenApiSources($files))->references() as $name => $path) {
-                $references[] = $this->reference(new OpenApiSources($files, $this->caps, $this->budget), $name, $path);
+                // `(string)`: `openapi/2024.yaml` is a valid name, and its key is an integer (RM-790, B10-11).
+                $references[] = $this->reference(new OpenApiSources($files, $this->caps, $this->budget), (string) $name, (string) $path);
             }
 
             return $references;

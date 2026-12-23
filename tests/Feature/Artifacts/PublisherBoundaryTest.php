@@ -238,6 +238,54 @@ final class PublisherBoundaryTest extends TestCase
     }
 
     /**
+     * 🛑 A reused build gets the publish-time checks an upload gets. With its
+     * only mount below the root, an upload was refused and a reuse of the
+     * same build was accepted (RM-790, B11-21).
+     */
+    public function test_a_reused_build_is_held_to_the_same_checks_as_an_upload(): void
+    {
+        $this->publisher()->publishUpload($this->fresh(), $this->tree('first'));
+        $build = Build::query()->where('project_version_id', $this->version->id)->firstOrFail();
+
+        ComponentMount::query()->where('project_version_id', $this->version->id)->update(['is_primary' => false]);
+
+        try {
+            $this->publisher()->publishExistingBuild($this->fresh(), $build, actorId: null);
+            $this->fail('a reused build was published with no primary mount');
+        } catch (CompositionRefused $refused) {
+            $this->assertSame(CompositionRejection::PrimaryMountMissing->value, $refused->identifier());
+        }
+    }
+
+    /**
+     * A pipeline build keeps the start its row was opened with. Publishing
+     * gave it a new one, so a ten-minute build was recorded as one second
+     * (RM-790, B13-18).
+     */
+    public function test_a_pipeline_build_keeps_its_start_time(): void
+    {
+        $this->publisher()->publishUpload($this->fresh(), $this->tree('opened'));
+        $component = (string) Build::query()->where('project_version_id', $this->version->id)->value('component_id');
+
+        $started = now()->subMinutes(10)->startOfSecond();
+        $build = new Build;
+        $build->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'project_version_id' => $this->version->id,
+            'component_id' => $component,
+            'content_key' => hash('sha256', 'opened-by-the-pipeline'),
+            'kind' => 'full',
+            'state' => 'running',
+            'started_at' => $started,
+        ])->save();
+
+        $this->publisher()->publishUpload($this->fresh(), $this->tree('built'), buildId: $build->id);
+
+        $this->assertSame($started->toDateTimeString(), $build->fresh()?->started_at?->toDateTimeString());
+    }
+
+    /**
      * 🛑 RM-444: a version that needs two components is uploaded one at a time.
      * The first is refused, because the second has nothing yet. It was left
      * running for ever, and every later upload to the version answered 500.

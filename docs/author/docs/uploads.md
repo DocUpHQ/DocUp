@@ -103,6 +103,17 @@ else:
 Each single-file directory holds one file. Two PDF files are refused as
 `contract.multiple_pdf_files`, rather than DocUp choosing one for you.
 
+A tar must end with its end-of-archive block, which every tar program writes.
+A tar that stops without one was cut short, by a job that was stopped or a
+full disk, and is refused as `contract.unreadable_archive` rather than
+published with its later pages missing.
+
+🛑 **Write every page as UTF-8.** DocUp serves pages as UTF-8, whatever their
+`<meta charset>` says. A page in another encoding, such as ISO-8859-1 or
+Shift_JIS, is published as built, but every character outside ASCII in it
+displays wrongly, and the reader chrome is not added to the version. The
+build's chrome warning names those pages.
+
 ## Size limits
 
 | Limit | Default | Setting | Refusal |
@@ -175,7 +186,12 @@ Each file directly under `openapi/` named `<name>.json`, `<name>.yaml` or
   `contract.openapi_unsupported_version`.
 - **A `$ref`** may point into the same document, or to another file under
   `openapi/` by a relative path, such as `../schemas/pet.yaml#/Pet`. DocUp
-  combines them into one document when it publishes.
+  combines them into one document when it publishes. A discriminator's
+  `mapping` may name a file in the same way, and is rewritten with it.
+- **A value is kept as you wrote it.** A `$ref` inside an `example`, a
+  `default`, a `const`, an `enum` or an example's `value` is data, and is
+  never followed. An unquoted date or time in YAML, such as
+  `2020-01-01T00:00:00Z`, keeps its text.
 
 DocUp checks each document against the OpenAPI schema for its version, and
 reports what it finds in the build log and in the upload's result. What it

@@ -584,6 +584,32 @@ final class PublishPointerTest extends TestCase
     }
 
     /**
+     * 🛑 §8.8.10: the quota is read under a lock on the organisation's row, in
+     * the transaction that records the bytes. Read before that, two uploads at
+     * once both fitted and together went over it (RM-790, B11-9).
+     */
+    public function test_the_quota_is_read_under_the_organisation_lock(): void
+    {
+        config(['artifacts.quotas.organisation_artifact_bytes' => 1_000_000]);
+
+        $queries = [];
+        DB::listen(static function ($query) use (&$queries): void {
+            $queries[] = strtolower($query->sql);
+        });
+
+        $this->publish($this->tree('one'))->assertSuccessful();
+
+        $lock = collect($queries)->search(static fn (string $sql): bool => str_contains($sql, 'from `organisations`') && str_contains($sql, 'for update'));
+        $sum = collect($queries)->search(static fn (string $sql): bool => str_contains($sql, 'sum(`build_outputs`.`total_bytes`)'));
+        $record = collect($queries)->search(static fn (string $sql): bool => str_starts_with($sql, 'insert into `build_outputs`'));
+
+        $this->assertIsInt($lock, 'the organisation row was not locked');
+        $this->assertIsInt($sum, 'the quota was not read');
+        $this->assertIsInt($record, 'the bytes were not recorded');
+        $this->assertTrue($lock < $sum && $sum < $record, 'the quota was read outside the lock that records the bytes');
+    }
+
+    /**
      * 🛑 RM-540 (§8.8.10): a build whose files are gone leaves the quota.
      * Its row stays, so a rebuilt site summed every copy it ever had, and an
      * organisation at its limit could never get under it again. A

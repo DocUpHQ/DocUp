@@ -2475,6 +2475,28 @@
       "note": "🛑 §18.11 vector four. A closed root makes `element.shadowRoot` null, the runtime keeps it in a module-scoped WeakMap and exposes nothing on `window`, so there is no route from the page to the switcher at all."
     },
     {
+      "id": "addons-024",
+      "category": "addons",
+      "subject": "injection",
+      "defends": "8.15.3",
+      "input": "a meta description whose quoted value holds \"</head>\"",
+      "document": "<!doctype html><html><head><meta name=\"description\" content=\"How the </head> tag works\"></head><body>page</body></html>",
+      "assert_after_raw_text": true,
+      "expect": "injected",
+      "note": "🛑 RM-790 (B10-12). Legal HTML that a minifier writes from an escaped source. The tags went into the attribute: their first quote ended the value, so 'tag works\">' showed as text at the top of the page and the loader never ran. The record said `injected`. The scan now steps over quoted attribute values."
+    },
+    {
+      "id": "addons-025",
+      "category": "addons",
+      "subject": "injection",
+      "defends": "8.15.3",
+      "input": "a title whose text holds \"</head>\"",
+      "document": "<!doctype html><html><head><title>The </head> tag</title></head><body>page</body></html>",
+      "assert_after_raw_text": true,
+      "expect": "injected",
+      "note": "🛑 RM-790 (B10-12). `<title>` is escapable raw text: nothing in it is markup until `</title>`. The tags went into the title and the browser tab showed their source. The scan now skips `<title>` and `<textarea>` as it skips `<script>` and `<style>`."
+    },
+    {
       "id": "search-001",
       "category": "search",
       "subject": "search_query",

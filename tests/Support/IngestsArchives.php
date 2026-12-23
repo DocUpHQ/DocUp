@@ -75,7 +75,7 @@ trait IngestsArchives
     /**
      * A tar of `$files`, written in the order given.
      *
-     * @param  array<string, string>  $files  path => bytes
+     * @param  array<int|string, string>  $files  path => bytes; a name of digits is an int key in PHP
      */
     protected function tar(string $name, array $files): string
     {

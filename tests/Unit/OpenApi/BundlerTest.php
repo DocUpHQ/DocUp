@@ -151,6 +151,126 @@ final class BundlerTest extends TestCase
         $this->assertStringContainsString('"example":"2026-01-01"', $json);
     }
 
+    /**
+     * 🛑 An unquoted timestamp keeps the text its author wrote. Parsed as a
+     * date, each of these came back changed (RM-790, B11-19).
+     */
+    public function test_an_unquoted_timestamp_keeps_its_text(): void
+    {
+        $values = ['2020-01-01T00:00:00Z', '2020-01-01T10:00:00.123Z', '0000-00-00', '2026-01-01', '2020-01-01T10:00:00+01:00'];
+        $schemas = '';
+
+        foreach ($values as $i => $value) {
+            $schemas .= "    Block{$i}: {type: string, example: {$value}}\n    Plain{$i}:\n      type: string\n      example: {$value} # a comment\n      enum:\n        - {$value}\n";
+        }
+
+        $files = [
+            'api.yaml' => "openapi: 3.1.0\ninfo:\n  title: Dates\n  version: '1'\n  description: |\n    example: 2020-01-01T00:00:00Z\npaths: {}\ncomponents:\n  schemas:\n".$schemas,
+        ];
+
+        $bundle = $this->bundle($files);
+
+        foreach ($values as $i => $value) {
+            $this->assertSame($value, $bundle->components->schemas->{"Block{$i}"}->example, "flow form of {$value}");
+            $this->assertSame($value, $bundle->components->schemas->{"Plain{$i}"}->example, "block form of {$value}");
+            $this->assertSame([$value], $bundle->components->schemas->{"Plain{$i}"}->enum, "list form of {$value}");
+        }
+
+        // A block scalar is text, and stays exactly as written.
+        $this->assertSame("example: 2020-01-01T00:00:00Z\n", $bundle->info->description);
+    }
+
+    /**
+     * 🛑 A `$ref` in an example, a default, a const or an enum is data, and
+     * is copied as it is. The same `$ref` where a schema goes is still
+     * followed, and still refused when it is remote (RM-790, B10-15).
+     */
+    public function test_a_ref_inside_an_example_is_data(): void
+    {
+        $files = [
+            'api.yaml' => <<<'YAML'
+                openapi: 3.1.0
+                info: {title: Data, version: '1'}
+                paths: {}
+                components:
+                  schemas:
+                    Accepted:
+                      type: object
+                      example: {$ref: 'https://example.com/schema.json'}
+                      default: {$ref: './other.yaml'}
+                      const: {$ref: '#/nowhere'}
+                      enum: [{$ref: 'https://example.com/a.json'}]
+                      examples: [{$ref: 'https://example.com/b.json'}]
+                      properties:
+                        default: {$ref: './named.yaml'}
+                  examples:
+                    default:
+                      value: {$ref: 'https://example.com/c.json'}
+                YAML,
+            'named.yaml' => "type: string\n",
+        ];
+
+        $bundle = $this->bundle($files);
+        $accepted = $bundle->components->schemas->Accepted;
+
+        $this->assertSame('https://example.com/schema.json', $accepted->example->{'$ref'});
+        $this->assertSame('./other.yaml', $accepted->default->{'$ref'});
+        $this->assertSame('#/nowhere', $accepted->const->{'$ref'});
+        $this->assertSame('https://example.com/a.json', $accepted->enum[0]->{'$ref'});
+        $this->assertSame('https://example.com/b.json', $accepted->examples[0]->{'$ref'});
+        $this->assertSame('https://example.com/c.json', $bundle->components->examples->default->value->{'$ref'});
+
+        // A property called `default` is a schema, and its reference was followed.
+        $this->assertStringStartsWith('#/components/schemas/', $accepted->properties->default->{'$ref'});
+
+        $this->assertRefused(RejectionCode::OpenApiRefRemote, [
+            'api.yaml' => "openapi: 3.1.0\ninfo: {title: Remote, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n    Remote:\n      \$ref: 'https://example.com/schema.json'\n",
+        ]);
+    }
+
+    /**
+     * 🛑 A discriminator mapping that names a file is rewritten to where the
+     * bundle put that schema. It named a file the bundle did not hold, so the
+     * variant could not be chosen (RM-790, B10-14). A bare name is kept.
+     */
+    public function test_a_discriminator_mapping_follows_its_schema_into_the_bundle(): void
+    {
+        foreach (['yaml', 'json'] as $format) {
+            $dog = $format === 'yaml' ? "type: object\nproperties: {bark: {type: boolean}}\n" : '{"type": "object", "properties": {"bark": {"type": "boolean"}}}';
+            $files = [
+                'api.yaml' => <<<YAML
+                    openapi: 3.1.0
+                    info: {title: Pets, version: '1'}
+                    paths: {}
+                    components:
+                      schemas:
+                        Cat: {type: object}
+                        Pet:
+                          oneOf:
+                            - \$ref: './schemas/dog.{$format}'
+                            - \$ref: '#/components/schemas/Cat'
+                          discriminator:
+                            propertyName: type
+                            mapping:
+                              dog: './schemas/dog.{$format}'
+                              cat: Cat
+                    YAML,
+                "schemas/dog.{$format}" => $dog,
+            ];
+
+            $pet = $this->bundle($files)->components->schemas->Pet;
+
+            $this->assertSame($pet->oneOf[0]->{'$ref'}, $pet->discriminator->mapping->dog, "{$format}: the mapping and the oneOf name the same schema");
+            $this->assertStringStartsWith('#/components/schemas/', $pet->discriminator->mapping->dog);
+            $this->assertSame('Cat', $pet->discriminator->mapping->cat);
+        }
+
+        $this->assertRefused(RejectionCode::OpenApiRefMissing, [
+            'api.yaml' => "openapi: 3.1.0\ninfo: {title: Missing, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n    Pet:\n      discriminator:\n        propertyName: type\n        mapping: {dog: './schemas/missing.yaml#/nowhere'}\n",
+            'schemas/missing.yaml' => "type: object\n",
+        ]);
+    }
+
     public function test_a_reference_that_is_only_itself_is_refused(): void
     {
         $files = [

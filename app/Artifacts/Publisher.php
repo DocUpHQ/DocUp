@@ -35,6 +35,7 @@ use App\Models\DriftEvent;
 use App\Models\ManifestBuild;
 use App\Models\ManifestLinkIssue;
 use App\Models\MountResolution;
+use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\ProjectVersionManifest;
@@ -221,9 +222,14 @@ final class Publisher
          * references the prefix, and §20.3 exempts a failed build's objects from
          * both the age floor and the quarantine precisely because they can never
          * have been served.
+         *
+         * The check itself is in recordBuild(), under a lock on the
+         * organisation's row, in the transaction that records the bytes. Two
+         * uploads checked before either was recorded both fitted, and together
+         * went over the quota (RM-790, B11-9).
          */
         try {
-            $this->quotas->assertArtifactBytesAvailable($version->organisation_id, $result->totalBytes);
+            $build = $this->recordBuild($version, $component, $buildId, $result, $chromeMode);
         } catch (IngestRejected $rejection) {
             $this->store->deletePrefix($this->store->prefixFor($buildId));
 
@@ -234,6 +240,10 @@ final class Publisher
              * can make room is not always the one who uploaded. After the
              * delete, so nobody is told about bytes still on the disk.
              */
+            if ($rejection->rejection !== RejectionCode::QuotaExceeded) {
+                throw $rejection;
+            }
+
             app(Notifications::class)->dispatch(
                 event: NotificationEvent::QuotaExceeded,
                 organisationId: $version->organisation_id,
@@ -247,10 +257,6 @@ final class Publisher
             );
 
             throw $rejection;
-        }
-
-        try {
-            $build = $this->recordBuild($version, $component, $buildId, $result, $chromeMode);
         } catch (\Throwable $failure) {
             // No row names these files, so nothing would ever collect them.
             $this->store->deletePrefix($this->store->prefixFor($buildId));
@@ -268,24 +274,7 @@ final class Publisher
                 $this->recordProvenance($build, $source);
             }
 
-            /*
-             * 🛑 §8.7.3's half that no index can enforce, checked here because
-             * the requirement says here: "the two halves the index cannot
-             * enforce — that **at least one** exists, and that it sits at
-             * `mount_path=''` — MUST be enforced at publish time, which fails
-             * closed when either does not hold."
-             *
-             * After `recordBuild()`, so the degenerate mount created
-             * for an uncomposed version exists by now and a first publish is
-             * not refused for lacking a mount it was about to be given. Before
-             * `flip()`, so a version that genuinely cannot be composed never
-             * becomes the published one.
-             *
-             * It also re-runs §8.7.7's ceiling over every mount, which is the
-             * backstop for a project loosened or a component tightened since
-             * the mount was made.
-             */
-            $this->mounts->assertPublishable($version);
+            // §8.7.3's publish-time check is in flip(), for every publish (RM-790, B11-21).
 
             return $this->flip(
                 version: $version,
@@ -978,6 +967,11 @@ final class Publisher
         string $chromeMode,
     ): Build {
         return DB::transaction(function () use ($version, $component, $buildId, $result, $chromeMode): Build {
+            // 🛑 §8.8.10: the quota is read and the bytes recorded under one
+            // lock per organisation, so two uploads cannot both fit (RM-790, B11-9).
+            Organisation::withoutGlobalScopes()->whereKey($version->organisation_id)->lockForUpdate()->first();
+            $this->quotas->assertArtifactBytesAvailable($version->organisation_id, $result->totalBytes);
+
             /*
              * 🛑 Find-or-new, and the reason is §8.19.6:
              * "The built-in runner MUST be implemented as the first consumer
@@ -1007,7 +1001,9 @@ final class Publisher
                 'state' => 'running',
                 'file_count' => $result->fileCount,
                 'total_bytes' => $result->totalBytes,
-                'started_at' => now(),
+                // Kept when the pipeline opened the row: a ten-minute build was
+                // recorded as one second, and the wait estimate with it (RM-790, B13-18).
+                'started_at' => $build->started_at ?? now(),
 
                 /*
                  * 🛑 §8.15.4: "`builds.injector_version` MUST be stamped and a
@@ -1181,6 +1177,29 @@ final class Publisher
 
             if ($locked === null) {
                 throw new \RuntimeException('The version disappeared while publishing.');
+            }
+
+            /*
+             * 🛑 §8.7.3's half that no index can enforce: "that **at least
+             * one** exists, and that it sits at `mount_path=''` — MUST be
+             * enforced at publish time, which fails closed when either does
+             * not hold." It also re-runs §8.7.7's ceiling over every mount,
+             * the backstop for a project loosened or a component tightened
+             * since the mount was made.
+             *
+             * Here, under the version lock, for every publish: an upload, a
+             * reused build and an approved held change alike. Only the upload
+             * was checked, so a version loosened after a members-only
+             * component was mounted was refused for an upload and accepted
+             * for a reuse (RM-790, B11-21). Not for a rollback, which returns
+             * to a manifest this check passed when it was published. Not for
+             * a version with no mounts at all either: that is the degenerate
+             * case, whose one build is its root (see recordManifestBuilds()),
+             * and a reuse reaches it before any upload has given the version
+             * its mount.
+             */
+            if ($reason !== 'rollback' && ComponentMount::query()->where('project_version_id', $locked->id)->exists()) {
+                $this->mounts->assertPublishable($locked);
             }
 
             /*

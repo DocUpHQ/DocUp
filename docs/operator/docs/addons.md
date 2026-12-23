@@ -126,7 +126,9 @@ curl -s https://docs-admin.example.com/api/v3/builds/$BUILD -H "Authorization: B
 ```
 
 `mode_applied` is what readers of that build get, and `warning` names the
-affected files. The mode the project asked for is on its **Reader chrome**
+affected files. Its `advice` says what each kind of affected page means for
+readers. A page that is not UTF-8 is the one to fix first: DocUp serves it as
+UTF-8, so its text displays wrongly as well as lacking the chrome. The mode the project asked for is on its **Reader chrome**
 page.
 
 **2. A redirect page without a `<head>` is not a problem.** A page whose body is
@@ -146,7 +148,14 @@ builds](#re-apply-chrome-to-older-builds) describes.
 
 !!! warning "Every build from before this release reports as stale"
 
-    The code that adds the tags is at version 3. Version 2's tags were HTML
+    The code that adds the tags is at version 4. Version 3 added them inside
+    a `<title>` or a quoted attribute value that held the text `</head>`, such
+    as `<meta name="description" content="How the </head> tag works">`. On
+    such a page the chrome was missing and stray text showed at the top, or
+    the browser tab showed the tags. If a page title or description of yours
+    mentions `</head>`, re-apply the chrome.
+
+    Version 2's tags were HTML
     and not XML, so a page ending in `.xhtml`, which browsers read as XML,
     showed an error instead of the page. If any of your sites has `.xhtml`
     pages, re-apply the chrome to them.

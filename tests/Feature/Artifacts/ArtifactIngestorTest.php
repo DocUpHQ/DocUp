@@ -15,6 +15,7 @@ use App\Artifacts\Exceptions\IngestRejected;
 use App\Artifacts\FileManifest;
 use App\Artifacts\IngestCaps;
 use App\Artifacts\LocalArtifactStore;
+use App\Artifacts\RejectionCode;
 use App\Artifacts\TarArchiveWriter;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\Storage;
@@ -237,6 +238,33 @@ final class ArtifactIngestorTest extends TestCase
         }
 
         $this->assertSame([], Storage::disk('artifacts')->allFiles(), '🛑 a failed ingest left its files stored');
+    }
+
+    /**
+     * 🛑 A tar cut short at a member boundary is refused, not published with
+     * its later pages missing. Without its end-of-archive block it was taken
+     * as complete (RM-790, B11-13).
+     */
+    public function test_a_tar_cut_short_at_a_member_boundary_is_refused(): void
+    {
+        TarArchiveWriter::write($this->fixtures.'/whole.tar', [
+            'html/index.html' => '<html><body><main><h1>Home</h1></main></body></html>',
+            'html/guide.html' => '<html><body><main><h1>Guide</h1></main></body></html>',
+        ]);
+        $whole = (string) file_get_contents($this->fixtures.'/whole.tar');
+
+        // Every trailing zero block gone: the archive ends where a member does.
+        $end = strlen(rtrim($whole, "\0"));
+        $cut = substr($whole, 0, (int) (ceil($end / 512) * 512));
+        file_put_contents($this->fixtures.'/cut.tar', $cut);
+
+        try {
+            $this->ingestor->ingest($this->buildId, $this->fixtures.'/cut.tar');
+            $this->fail('a tar cut short was accepted');
+        } catch (IngestRejected $rejection) {
+            $this->assertSame(RejectionCode::UnreadableArchive, $rejection->rejection);
+            $this->assertStringContainsString('cut short', $rejection->getMessage());
+        }
     }
 
     /**

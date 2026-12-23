@@ -71,8 +71,15 @@ final class ChromeInjector
      * its `<meta>` was not closed, which is HTML and not XML, so every `.xhtml`
      * page, served as `application/xhtml+xml`, stopped at the injected tag
      * with a parse error and showed the reader nothing.
+     *
+     * 🛑 **4** (RM-790, B10-12): the scan skips `<title>`, `<textarea>` and
+     * quoted attribute values. A `<meta content="How the </head> tag works">`
+     * or a `<title>The </head> tag</title>` took the tags: in the attribute,
+     * their first quote ended the value and the rest showed as text with no
+     * loader running; in the title, the tab showed their source. Both were
+     * recorded as `injected`.
      */
-    public const VERSION = 3;
+    public const VERSION = 4;
 
     /**
      * The loader path: stable, under the reserved namespace, never hashed.
@@ -83,7 +90,7 @@ final class ChromeInjector
      */
     public const LOADER_PATH = '/_/addons/docup.js';
 
-    /** The two tags as every injector version has written them (versions 1 to 3). */
+    /** The two tags as every injector version has written them (versions 1 to 4). */
     private const string EARLIER_TAGS = '#<script defer(?:="defer")? src="/_/addons/docup\.js"></script><meta name="docup" content="b=[0-9A-Za-z-]*"/?>#';
 
     /**
@@ -238,22 +245,83 @@ final class ChromeInjector
             }
 
             /*
-             * 🛑 Raw-text elements. Inside `<script>` and `<style>` nothing is
-             * markup until the matching end tag — which is exactly why their
-             * contents can hold a `</head>` a browser never sees as one.
+             * 🛑 Raw-text and escapable raw-text elements. Inside `<script>`,
+             * `<style>`, `<title>` and `<textarea>` nothing is markup until the
+             * matching end tag — which is exactly why their contents can hold
+             * a `</head>` a browser never sees as one. The start tag is
+             * stepped over first, so a quoted attribute on it cannot end the
+             * element early.
              */
-            foreach (['script', 'style'] as $element) {
+            foreach (['script', 'style', 'title', 'textarea'] as $element) {
                 if (self::opensElementAt($html, $at, $element)) {
-                    $at = self::skipTo($html, '</'.$element, $at + 1 + strlen($element));
+                    $at = self::skipTo($html, '</'.$element, self::skipTag($html, $at));
 
                     continue 2;
                 }
+            }
+
+            /*
+             * 🛑 Any other start tag is stepped over whole, quoted attribute
+             * values included: `<meta content="the </head> tag">` holds a
+             * `</head>` that is text (RM-790, B10-12).
+             */
+            if (ctype_alpha($html[$at + 1] ?? '')) {
+                $at = self::skipTag($html, $at);
+
+                continue;
             }
 
             $at++;
         }
 
         return null;
+    }
+
+    /**
+     * The offset just past the start tag that begins here.
+     *
+     * A quote opens an attribute value only after `=`, as the HTML tokenizer
+     * reads it, and the value runs to the matching quote, whatever it holds.
+     * A value whose quote never closes runs to the end of the document, so no
+     * `</head>` is found and the page is refused rather than injected into
+     * the middle of a tag.
+     */
+    private static function skipTag(string $html, int $at): int
+    {
+        $length = strlen($html);
+        $cursor = $at + 1;
+
+        while ($cursor < $length) {
+            $char = $html[$cursor];
+
+            if ($char === '>') {
+                return $cursor + 1;
+            }
+
+            $cursor++;
+
+            if ($char !== '=') {
+                continue;
+            }
+
+            while ($cursor < $length && strspn($html[$cursor], " \t\n\r\f") === 1) {
+                $cursor++;
+            }
+
+            $quote = $html[$cursor] ?? '';
+
+            if ($quote === '"' || $quote === "'") {
+                $close = strpos($html, $quote, $cursor + 1);
+
+                if ($close === false) {
+                    return $length;
+                }
+
+                $cursor = $close + 1;
+            }
+        }
+
+        return $length;
     }
 
     /**
