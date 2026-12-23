@@ -2723,6 +2723,10 @@ jobs:
           # by count, and every other row is compared like any other table:
           # through a copy without it, because CHECKSUM TABLE takes no WHERE.
           # The copy names its columns because `id_text` is generated.
+          #
+          # `audit_chain_heads` names each chain's last event, so that event
+          # moved one head on. It is moved back only where it is exactly that
+          # event: a head naming anything else stays as it is, and differs.
           restore_events="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
             "SELECT COUNT(*) FROM docup_restored.audit_events WHERE action = 'installation.restored'")"
           if [ "$restore_events" -ne 1 ]; then
@@ -2735,12 +2739,7 @@ jobs:
           mysql -h 127.0.0.1 -u root -pdocup-root -e "
             CREATE TABLE docup_restored.audit_events_before_restore LIKE docup_restored.audit_events;
             INSERT INTO docup_restored.audit_events_before_restore (${columns})
-              SELECT ${columns} FROM docup_restored.audit_events WHERE action <> 'installation.restored';"
-
-          # `audit_chain_heads` names each chain's last event, so that event
-          # moved one head on. It is moved back only where it is exactly that
-          # event: a head naming anything else stays as it is, and differs.
-          mysql -h 127.0.0.1 -u root -pdocup-root -e "
+              SELECT ${columns} FROM docup_restored.audit_events WHERE action <> 'installation.restored';
             CREATE TABLE docup_restored.audit_chain_heads_before_restore LIKE docup_restored.audit_chain_heads;
             INSERT INTO docup_restored.audit_chain_heads_before_restore (chain_key, sequence, hash)
               SELECT h.chain_key, IF(e.id IS NULL, h.sequence, e.sequence - 1), IF(e.id IS NULL, h.hash, e.prev_hash)
