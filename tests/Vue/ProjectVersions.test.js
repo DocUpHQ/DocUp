@@ -464,6 +464,22 @@ describe('Projects/Versions', () => {
     expect(button.disabled).toBe(false)
   })
 
+  it('leaves the focus on Build now after the build is asked for (RM-706)', async () => {
+    const buildable = versions.map((version) => ({ ...version, buildable: version.slug === 'v1' }))
+    view = await render({ versions: buildable })
+
+    const button = view.el.querySelector('[data-version-build="v-1"]')
+    button.focus()
+    button.click()
+    await settle()
+
+    router.post.mock.calls[0][2].onSuccess()
+    await settle()
+
+    expect(document.activeElement).toBe(button)
+    expect(document.activeElement).not.toBe(view.el.querySelector('[data-add-version]'))
+  })
+
   it('shows no held changes when none is waiting', async () => {
     view = await render()
 

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
 import { computed, reactive } from 'vue'
-import { Head, router } from '@inertiajs/vue3'
+import { Head, router, usePage } from '@inertiajs/vue3'
 import { CircleCheck, CircleDashed, CircleX, Play, TriangleAlert } from '@lucide/vue'
 import LabelledField from '@/Components/LabelledField.vue'
 import PageNotice from '@/Components/PageNotice.vue'
@@ -50,6 +50,13 @@ const SURFACES = ['proxy', 'download', 'search', 'addons']
 const PATH_EXAMPLE = '/en/latest/guide/internal.html'
 // RFC 5737's documentation range: an example that is nobody's address.
 const ADDRESS_EXAMPLE = '198.51.100.4'
+
+/*
+ * RM-704: a refused question is said beside its field, and the previous
+ * answer is not shown under it, where it read as the answer to the new one.
+ */
+const errors = computed(() => usePage().props.errors ?? {})
+const invalid = computed(() => Object.keys(errors.value).length > 0)
 
 const form = reactive({
   host: props.asked.host ?? props.hosts[0]?.host ?? '',
@@ -160,10 +167,16 @@ function ask() {
             <!-- 🛑 Beside the identity, not inside it. SPEC 8.12.17 classifies
                  `ip_allowlist` as a {gate} and never an identity: being on a
                  network does not make somebody anybody. -->
-            <LabelledField v-slot="{ id }" :label="t.address" class="min-w-0 flex-[2_1_10rem]">
+            <LabelledField
+              v-slot="{ id, field }"
+              :label="t.address"
+              :error="errors.address"
+              class="min-w-0 flex-[2_1_10rem]"
+            >
               <Input
                 :id="id"
                 v-model="form.address"
+                v-bind="field"
                 class="font-mono"
                 name="address"
                 :placeholder="ADDRESS_EXAMPLE"
@@ -208,7 +221,7 @@ function ask() {
           {{ refused === 'identity_deprovisioned' ? t.refused_deprovisioned : t.refused_unknown }}
         </PageNotice>
 
-        <section v-if="answer" class="flex flex-col gap-5" data-testid="answer">
+        <section v-if="answer && !invalid" class="flex flex-col gap-5" data-testid="answer">
           <div
             role="status"
             :class="['flex items-start gap-3 rounded-md px-4 py-3.5', VERDICTS[verdict].classes]"

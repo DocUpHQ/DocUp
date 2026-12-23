@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { messages, resetInertia, router } from './inertia-stub.js'
+import { messages, pageErrors, resetInertia, router } from './inertia-stub.js'
 import { kitEnvironment, mount, projectNav, settle } from './mount.js'
 
 vi.mock('@inertiajs/vue3', async () => (await import('./inertia-stub.js')).stub)
@@ -56,6 +56,16 @@ describe('Projects/ApiReferences', () => {
       t,
       ...overrides,
     })
+
+  // RM-704: Laravel names a refused origin by its position.
+  it('says why one origin was refused', async () => {
+    pageErrors['origins.1'] = 'The origins.1 field must not be greater than 300 characters.'
+    view = await render()
+
+    expect(view.el.querySelector('[data-testid="api-references-error"]').textContent).toContain(
+      'must not be greater than 300 characters',
+    )
+  })
 
   it('lists each reference with its versions and its viewer, inheriting by default', async () => {
     view = await render()

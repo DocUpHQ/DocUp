@@ -39,12 +39,30 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from '@/Components/ui/sidebar'
 
 const props = defineProps({
   shell: { type: Object, required: true },
   url: { type: String, required: true },
 })
+
+const sidebar = useSidebar()
+
+/*
+ * RM-695: on a phone the menu is a drawer over the page, and following a
+ * link in it left it open over the page the link opened. Any link closes
+ * it; on a wide screen it is not a drawer, and this changes nothing.
+ */
+function closeOnLink(event) {
+  if (
+    sidebar.isMobile.value &&
+    event.target instanceof Element &&
+    event.target.closest('a[href]')
+  ) {
+    sidebar.setOpenMobile(false)
+  }
+}
 
 const t = computed(() => props.shell.t ?? {})
 const current = computed(() => props.shell.current ?? null)
@@ -158,6 +176,7 @@ function isCurrent(item) {
   >
     <!-- 🛑 h-16 and border-b: the same as ShellTopBar's, so the two lines meet. -->
     <SidebarHeader
+      @click="closeOnLink"
       class="h-16 shrink-0 flex-row items-center border-b px-5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
     >
       <Link
@@ -177,7 +196,7 @@ function isCurrent(item) {
     </SidebarHeader>
 
     <SidebarContent>
-      <nav :aria-label="t.main_navigation" class="flex flex-col py-2">
+      <nav :aria-label="t.main_navigation" class="flex flex-col py-2" @click="closeOnLink">
         <SidebarGroup
           v-for="section in sections"
           :key="section.key"

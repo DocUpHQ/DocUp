@@ -154,6 +154,7 @@ function open(kind, version = null) {
 
 function close() {
   panel.value = null
+  opener.value = null
 }
 
 function askToDelete(version) {
@@ -228,13 +229,26 @@ function act(method, url, data = {}, busyFor = null) {
   if (busyFor !== null && busy.value === busyFor) return
   refusal.value = null
 
+  // RM-706: the control pressed keeps the focus while it is still on the page.
+  const pressed = document.activeElement
+
   const options = {
     preserveScroll: true,
     onStart: () => (busy.value = busyFor),
     onFinish: () => (busy.value = null),
     onError: (errors) => (refusal.value = Object.values(errors)[0] ?? null),
-    // A deleted version's row has gone, and focus must not be left on nothing.
-    onSuccess: () => nextTick(focusOpener),
+    /*
+     * A deleted version's row has gone, and focus must not be left on
+     * nothing. Every other action leaves the control where it was, so it
+     * keeps the focus; moving it sent the page to 'Add version' at the top
+     * after every Build now (RM-706).
+     */
+    onSuccess: () =>
+      nextTick(() => {
+        if (method === 'delete' || !(pressed instanceof HTMLElement) || !pressed.isConnected) {
+          focusOpener()
+        }
+      }),
   }
 
   if (method === 'delete') {
