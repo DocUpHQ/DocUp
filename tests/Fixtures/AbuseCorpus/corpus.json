@@ -4621,6 +4621,14 @@
       "input": "two projects with a provider each; a reader who began at the first project's provider is sent on to the second's, which answers with its own code and the first project's state",
       "expect": "oidc.answered_elsewhere",
       "note": "RM-439, CWE-346, RFC 9700 section 4.4. DocUp posted the code to the token endpoint of the provider the state named, whose owner could spend it with a state of their own and read the other tenant's documentation as that reader. Refused before the code is sent anywhere."
+    },
+    {
+      "id": "policy-021",
+      "category": "policy",
+      "defends": "8.2.2",
+      "input": "a maintainer in one organisation opens their own project's simulator with host=<another organisation's documentation host>",
+      "expect": "0",
+      "note": "RM-433, CWE-639. The right to simulate was checked on the caller's project and the question was answered about whichever project the host resolved to: its slug, private versions, required level and rule labels, with the audit row left in the caller's own trail. Expected: 0 answers that differ from the one for a host nobody uses."
     }
   ]
 }

@@ -19,6 +19,8 @@ use App\Access\SimulatedIdentity;
 use App\Access\SimulationAnswer;
 use App\Access\SimulationRefused;
 use App\Artifacts\Publisher;
+use App\Auth\ApiTokens;
+use App\Auth\Capability;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
@@ -44,6 +46,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
 use Tests\Support\HostileSamlResponses;
 use Tests\TestCase;
@@ -475,6 +478,7 @@ final class PolicySimulatorTest extends TestCase
         $this->context->for($this->organisation->id);
 
         $answer = app(PolicySimulator::class)->simulate(
+            $this->project,
             SimulatedIdentity::anonymous(),
             'nothing-here.example.test',
             '/en/v1/',
@@ -552,6 +556,7 @@ final class PolicySimulatorTest extends TestCase
         $this->context->for($this->organisation->id);
 
         $later = app(PolicySimulator::class)->simulate(
+            $this->project,
             SimulatedIdentity::reader($this->reader->id),
             $this->host,
             '/en/v1/',
@@ -592,6 +597,7 @@ final class PolicySimulatorTest extends TestCase
         $this->context->for($this->organisation->id);
 
         $search = app(PolicySimulator::class)->simulate(
+            $this->project,
             SimulatedIdentity::reader($this->reader->id),
             $this->host,
             '/en/v1/',
@@ -656,6 +662,113 @@ final class PolicySimulatorTest extends TestCase
         } catch (SimulationRefused $refused) {
             $this->assertSame('no_such_identity', $refused->reasonCode);
         }
+    }
+
+    /**
+     * 🛑 §8.2.2 (RM-433), abuse corpus `policy-021`: a host resolves across the
+     * whole installation, so asking about another organisation's address must
+     * say exactly what asking about one nobody uses says. It named their
+     * project, their private versions, the rule that decides and its label.
+     *
+     * On the page and through the API, because the check belongs to the
+     * simulator and not to whichever caller remembers it.
+     */
+    public function test_another_projects_address_answers_as_one_nobody_uses(): void
+    {
+        [$elsewhere, $asker, $token] = $this->anotherOrganisation();
+        $nobodys = 'nobody-'.bin2hex(random_bytes(3)).'.'.$this->docsApex();
+        $api = '/api/v3/projects/'.$elsewhere->uuid.'/policy-simulations';
+        $page = '/o/'.$this->slugOf($elsewhere).'/projects/'.$elsewhere->slug.'/policy/simulate?';
+
+        $told = [];
+
+        foreach (['/en/v1/', '/en/open/', '/en/no-such-version/', '/', '/en/v1/appendix/secret.html'] as $path) {
+            $answers = [];
+
+            foreach ([$this->host, $nobodys] as $host) {
+                $asked = ['host' => $host, 'path' => $path, 'identity' => 'anonymous', 'address' => '192.0.2.1'];
+                $body = $this->withToken($token)->postJson($api, $asked)->assertOk()->json('data');
+                $props = $this->actingAs($asker)->get($page.http_build_query($asked))->assertOk()->inertiaProps('answer');
+                $this->assertIsArray($body);
+                $this->assertIsArray($props);
+                $this->assertFalse($body['resolved']);
+                $answers[] = str_replace($host, 'the host', (string) json_encode([$body, $props]));
+            }
+
+            if ($answers[0] !== $answers[1]) {
+                $told[$path] = $answers;
+            }
+        }
+
+        $this->assertCount((int) AbuseCorpus::expect('policy-021'), $told, '🛑 the answers tell the two apart: '.json_encode($told));
+
+        // The control: its own organisation is told.
+        $this->assertTrue($this->simulate(SimulatedIdentity::anonymous(), '/en/open/')->reachedAVersion());
+    }
+
+    /** 🛑 And a colleague's other project is not a way in either: the right is held on one project. */
+    public function test_another_project_of_the_same_organisation_is_not_answered_about(): void
+    {
+        $this->context->for($this->organisation->id);
+        $sibling = Project::query()->create(['slug' => 'sibling', 'name' => 'Sibling', 'visibility' => 'public']);
+
+        $answer = app(PolicySimulator::class)->simulate($sibling, SimulatedIdentity::anonymous(), $this->host, '/en/open/');
+
+        $this->assertFalse($answer->reachedAVersion());
+        $this->assertNull($answer->projectSlug);
+    }
+
+    /**
+     * 🛑 §8.2.1 (RM-433, RM-465): `users` is the installation's, so a person of
+     * another organisation is as unknown here as nobody, by the picker and by
+     * an identifier somebody already has.
+     */
+    public function test_another_organisations_people_are_not_named(): void
+    {
+        [$elsewhere, $asker] = $this->anotherOrganisation();
+        $this->context->for($this->organisation->id);
+        DB::table('role_assignments')->insert(self::role($this->organisation->id, $this->operator->id));
+        $this->context->forget();
+
+        $page = '/o/'.$this->slugOf($elsewhere).'/projects/'.$elsewhere->slug.'/policy/simulate';
+        $members = $this->actingAs($asker)->get($page)->assertOk()->inertiaProps('members');
+        $this->assertSame([['uuid' => $asker->uuid, 'label' => $asker->name]], $members);
+
+        $answered = $this->actingAs($asker)->get($page.'?'.http_build_query([
+            'host' => $this->host, 'path' => '/en/v1/', 'identity' => 'member', 'subject' => $this->operator->uuid,
+        ]))->assertOk();
+        $this->assertSame('no_such_identity', $answered->inertiaProps('refused'));
+        $this->assertStringNotContainsString($this->operator->name, (string) $answered->getContent());
+    }
+
+    /** @return array{0: Project, 1: User, 2: string} a project of another tenant, its administrator and their API token */
+    private function anotherOrganisation(): array
+    {
+        $other = Organisation::query()->create(['name' => 'Globex', 'slug' => 'globex-'.bin2hex(random_bytes(3))]);
+        $this->context->for($other->id);
+
+        $project = Project::query()->create(['slug' => 'theirs', 'name' => 'Theirs', 'visibility' => 'public']);
+        $asker = User::factory()->create(['name' => 'Gail of Globex']);
+        DB::table('role_assignments')->insert(self::role($other->id, $asker->id));
+        [, $token] = app(ApiTokens::class)->mint(user: $asker, organisation: $other, name: 'sim', capabilities: [Capability::ProjectView, Capability::ProjectPolicySimulate]);
+
+        $this->context->forget();
+
+        return [$project, $asker, (string) $token];
+    }
+
+    private function slugOf(Project $project): string
+    {
+        return (string) DB::table('organisations')->where('id', $project->organisation_id)->value('slug');
+    }
+
+    /** @return array<string, mixed> */
+    private static function role(string $organisationId, string $userId): array
+    {
+        return [
+            'id' => Uuid::toBytes(Uuid::v7()), 'organisation_id' => $organisationId, 'subject_type' => 'user', 'subject_id' => $userId,
+            'scope_type' => 'organisation', 'scope_id' => $organisationId, 'role' => 'org_admin', 'source' => 'manual', 'created_at' => now(), 'updated_at' => now(),
+        ];
     }
 
     /** §8.13.7's deprovisioned identity has no reader to simulate. */
@@ -963,7 +1076,7 @@ final class PolicySimulatorTest extends TestCase
         $this->context->for($this->organisation->id);
 
         try {
-            return app(PolicySimulator::class)->simulate($identity, $this->host, $path, now: $now);
+            return app(PolicySimulator::class)->simulate($this->project, $identity, $this->host, $path, now: $now);
         } finally {
             $this->context->forget();
         }

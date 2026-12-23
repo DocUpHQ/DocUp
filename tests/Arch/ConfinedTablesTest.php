@@ -43,7 +43,6 @@ final class ConfinedTablesTest extends TestCase
         'app/Auth/SeparationOfDuty.php',
         'app/Builds/ProjectOwners.php',
         'app/Domains/OrganisationOwners.php',
-        'app/Http/Controllers/PolicySimulatorController.php',
     ];
 
     public function test_only_the_named_classes_read_role_assignments(): void
