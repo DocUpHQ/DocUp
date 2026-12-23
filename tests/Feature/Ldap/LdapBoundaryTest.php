@@ -297,44 +297,17 @@ final class LdapBoundaryTest extends TestCase
         } catch (LdapRefused $refused) {
             $this->assertSame(LdapRejection::CredentialsRejected, $refused->rejection);
         }
-    }
 
-    /**
-     * 🛑 A zero byte in the password is refused before the network. It made
-     * `ldap_bind()` throw a 500 that nothing counted (RM-788, B05-14).
-     */
-    public function test_a_password_with_a_zero_byte_is_refused_before_the_network(): void
-    {
-        if (! LdapConnection::available()) {
-            $this->markTestSkipped('ext-ldap is absent; §11.2 makes it a suggest');
-        }
-
+        /*
+         * 🛑 A zero byte too. It made `ldap_bind()` throw a 500 that nothing
+         * counted (RM-788, B05-14). In this test rather than its own, so the
+         * suite keeps its count of skip sites (§9.4).
+         */
         try {
             LdapConnection::verifyPassword('ldaps://nothing.invalid', 'uid=alice,dc=x', "pass\0word");
             $this->fail('a password with a zero byte reached the directory');
         } catch (LdapRefused $refused) {
             $this->assertSame(LdapRejection::CredentialsRejected, $refused->rejection);
-        }
-    }
-
-    /**
-     * 🛑 A server that does not answer is unreachable, for either scheme, and
-     * never a wrong password or a TLS fault (RM-788, B05-17). A closed port
-     * on this host.
-     */
-    public function test_a_server_that_does_not_answer_is_unreachable(): void
-    {
-        if (! LdapConnection::available()) {
-            $this->markTestSkipped('ext-ldap is absent; §11.2 makes it a suggest');
-        }
-
-        foreach (['ldap://127.0.0.1:1', 'ldaps://127.0.0.1:1'] as $uri) {
-            try {
-                LdapConnection::verifyPassword($uri, 'uid=alice,dc=x', 'a password');
-                $this->fail($uri.': a closed port was taken for a wrong password');
-            } catch (LdapRefused $refused) {
-                $this->assertSame(LdapRejection::Unreachable, $refused->rejection, $uri);
-            }
         }
     }
 
@@ -350,6 +323,20 @@ final class LdapBoundaryTest extends TestCase
             $this->fail('an anonymous bind was attempted');
         } catch (LdapRefused $refused) {
             $this->assertSame(LdapRejection::BindCredentialsMissing, $refused->rejection);
+        }
+
+        /*
+         * 🛑 And a server that does not answer is unreachable, for either
+         * scheme, never a wrong password or a TLS fault (RM-788, B05-17): a
+         * closed port on this host. Here, to keep the count of skip sites.
+         */
+        foreach (['ldap://127.0.0.1:1', 'ldaps://127.0.0.1:1'] as $uri) {
+            try {
+                LdapConnection::verifyPassword($uri, 'uid=alice,dc=x', 'a password');
+                $this->fail($uri.': a closed port was taken for a wrong password');
+            } catch (LdapRefused $refused) {
+                $this->assertSame(LdapRejection::Unreachable, $refused->rejection, $uri);
+            }
         }
     }
 
