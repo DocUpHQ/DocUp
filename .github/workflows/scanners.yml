@@ -99,6 +99,10 @@ on:
 permissions:
   contents: read
 
+# Why, at length, in gate.yml (RM-776, B45-8).
+env:
+  COMPOSER_MAX_PARALLEL_HTTP: '6'
+
 # A newer push to a pull request makes its older run moot, so that run is
 # cancelled. Nothing else is: a manual run on `main` would otherwise cancel the
 # scheduled run sharing its ref, and a cancelled scan reports nothing at all.
@@ -297,7 +301,7 @@ jobs:
           php-version: '8.5'
           extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
           coverage: none
-          tools: composer:v2
+          tools: composer:2.11.3
 
       - name: Provide an environment file before anything boots the app
         run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env

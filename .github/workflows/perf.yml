@@ -45,6 +45,10 @@ on:
 permissions:
   contents: read
 
+# Why, at length, in gate.yml (RM-776, B45-8).
+env:
+  COMPOSER_MAX_PARALLEL_HTTP: '6'
+
 concurrency:
   group: perf-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -89,7 +93,7 @@ jobs:
         env:
           COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ secrets.GITHUB_TOKEN }}"}}'
         run: |
-          docker compose run --rm --no-deps -e COMPOSER_AUTH app \
+          docker compose run --rm --no-deps -e COMPOSER_AUTH -e COMPOSER_MAX_PARALLEL_HTTP app \
             composer install --no-interaction --prefer-dist --no-progress
 
       - name: Start the stack

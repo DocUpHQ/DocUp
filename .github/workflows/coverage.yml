@@ -31,8 +31,8 @@
 # OIDC token, and Codecov accepts a fork's upload without one.
 #
 # 🛑 The uploader is pinned. The action downloads Codecov's CLI when it runs,
-# and by default the latest one, which would be the only unpinned code in CI
-# (SPEC 9.3.6). `version` names the release; the action checks its
+# and by default the latest one, which would be unpinned code in CI (SPEC
+# 9.3.6), as Composer was until every job named its exact version (RM-776). `version` names the release; the action checks its
 # signature against Codecov's published key before running it.
 
 name: coverage
@@ -99,7 +99,7 @@ jobs:
           # pcov rather than Xdebug: it only counts lines, which is all a
           # report needs, at a fraction of Xdebug's cost.
           coverage: pcov
-          tools: composer:v2
+          tools: composer:2.11.3
           # checks.yml's upload limits, for checks.yml's reason. pcov is told
           # to watch app/ only, which is the code measured; the memory limit
           # is raised because the driver holds the counts for the whole run.

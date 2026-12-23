@@ -36,6 +36,16 @@ declare(strict_types=1);
 | 🛑 This file only READS. It runs no code from either revision and installs
 | nothing; the only thing it fetches is each package's registry document.
 |
+| Every committed npm lock is read, each against its own `.npmrc` and its
+| own expected name: the root's, and `deploy/node`'s, which is installed in
+| the image that runs every Node project's build and was never read (RM-776,
+| B45-3).
+|
+| A package npm bundled inside another's tarball (`"inBundle": true`) has no
+| `resolved` of its own: it arrived inside the enclosing package, so that
+| package's registry date stands for both. It passes only when that package
+| is in the lock and is itself from the registry (RM-776, B45-4).
+|
 | Usage in CI:  php .github/scripts/lock-age.php <base> [<head>]
 */
 
@@ -49,6 +59,17 @@ final class LockAge
     /** The name npm writes from this repository's root (package.json's own). */
     public const string LOCK_NAME = 'DocUp';
 
+    /**
+     * Every npm lock the repository commits, with the `.npmrc` that governs
+     * it and the name npm writes into it there.
+     *
+     * @var list<array{lock: string, npmrc: string, name: string}>
+     */
+    public const array LOCKS = [
+        ['lock' => 'package-lock.json', 'npmrc' => '.npmrc', 'name' => self::LOCK_NAME],
+        ['lock' => 'deploy/node/package-lock.json', 'npmrc' => 'deploy/node/.npmrc', 'name' => 'docup-build-node'],
+    ];
+
     /** A package name the registry can be asked about, scoped or not; nothing else reaches a URL. */
     private const string NAME = '#^(@[a-z0-9~][a-z0-9._~-]*/)?[a-z0-9~][a-z0-9._~-]*$#';
 
@@ -60,18 +81,19 @@ final class LockAge
      * @param  int  $days  the cooldown, in days
      * @param  callable(string, string): ?int  $published  when a name's version was published, as a Unix time, or null when the registry does not say
      * @param  int  $now  the time to measure ages from, as a Unix time
+     * @param  string  $lockName  the name npm writes into this lock where it lives
      * @return list<string>
      *
      * @throws JsonException when either lock is not JSON
      */
-    public static function problems(?string $baseLock, string $headLock, int $days, callable $published, int $now): array
+    public static function problems(?string $baseLock, string $headLock, int $days, callable $published, int $now, string $lockName = self::LOCK_NAME): array
     {
         $head = self::lock($headLock);
-        $base = $baseLock === null ? ['name' => self::LOCK_NAME, 'packages' => []] : self::lock($baseLock);
+        $base = $baseLock === null ? ['name' => $lockName, 'packages' => []] : self::lock($baseLock);
         $problems = [];
 
-        if ($head['name'] !== self::LOCK_NAME) {
-            $problems[] = sprintf('the lock is named "%s", not "%s": it was not written from this repository\'s root', $head['name'], self::LOCK_NAME);
+        if ($head['name'] !== $lockName) {
+            $problems[] = sprintf('the lock is named "%s", not "%s": it was not written where it lives', $head['name'], $lockName);
         }
 
         $asked = [];
@@ -84,6 +106,10 @@ final class LockAge
             $was = $base['packages'][$path] ?? null;
 
             if (is_array($was) && ($was['version'] ?? null) === ($entry['version'] ?? null) && ($was['resolved'] ?? null) === ($entry['resolved'] ?? null)) {
+                continue;
+            }
+
+            if (($entry['inBundle'] ?? false) === true && self::bundledByRegistryPackage($path, $head['packages'])) {
                 continue;
             }
 
@@ -233,6 +259,27 @@ final class LockAge
      *
      * @param  array<string, mixed>  $entry
      */
+    /**
+     * Whether the package that bundles this one is in the lock and came from
+     * the registry, so its date covers what it bundled.
+     *
+     * @param  array<string, array<string, mixed>>  $packages
+     */
+    private static function bundledByRegistryPackage(string $path, array $packages): bool
+    {
+        $at = strrpos($path, '/node_modules/');
+
+        if ($at === false) {
+            return false;
+        }
+
+        $parent = $packages[substr($path, 0, $at)] ?? null;
+
+        return is_array($parent)
+            && ($parent['inBundle'] ?? false) !== true
+            && str_starts_with(is_string($parent['resolved'] ?? null) ? $parent['resolved'] : '', self::REGISTRY);
+    }
+
     private static function nameOf(string $path, array $entry): string
     {
         if (is_string($entry['name'] ?? null)) {
@@ -294,21 +341,6 @@ if (PHP_SAPI === 'cli' && isset($argv) && realpath($argv[0]) === __FILE__) {
         exit(1);
     }
 
-    $headLock = gate_scope_read($head, 'package-lock.json');
-
-    if ($headLock === null) {
-        fwrite(STDOUT, "::error::{$head} has no package-lock.json\n");
-        exit(1);
-    }
-
-    $days = max(LockAge::cooldown(gate_scope_read($base, '.npmrc')), LockAge::cooldown(gate_scope_read($head, '.npmrc')));
-
-    if ($days < 1) {
-        fwrite(STDOUT, "::error::neither revision's .npmrc sets min-release-age\n");
-        exit(1);
-    }
-
-    /** @var array<string, string|null> $documents */
     $documents = [];
     $context = stream_context_create(['http' => [
         'method' => 'GET',
@@ -316,31 +348,56 @@ if (PHP_SAPI === 'cli' && isset($argv) && realpath($argv[0]) === __FILE__) {
         'timeout' => 30,
         'ignore_errors' => false,
     ]]);
+    $failed = false;
 
-    try {
-        $problems = LockAge::problems(
-            gate_scope_read($base, 'package-lock.json'),
-            $headLock,
-            $days,
-            static function (string $name, string $version) use (&$documents, $context): ?int {
-                $documents[$name] ??= (($body = @file_get_contents(LockAge::documentUrl($name), false, $context)) === false ? null : $body);
+    foreach (LockAge::LOCKS as $lock) {
+        $headLock = gate_scope_read($head, $lock['lock']);
 
-                return $documents[$name] === null ? null : LockAge::publishedIn($documents[$name], $version);
-            },
-            time(),
-        );
-    } catch (JsonException|InvalidArgumentException $unreadable) {
-        fwrite(STDOUT, "::error::{$unreadable->getMessage()}\n");
+        if ($headLock === null) {
+            fwrite(STDOUT, "::error::{$head} has no {$lock['lock']}\n");
+            $failed = true;
+
+            continue;
+        }
+
+        $days = max(LockAge::cooldown(gate_scope_read($base, $lock['npmrc'])), LockAge::cooldown(gate_scope_read($head, $lock['npmrc'])));
+
+        if ($days < 1) {
+            fwrite(STDOUT, "::error::neither revision's {$lock['npmrc']} sets min-release-age\n");
+            $failed = true;
+
+            continue;
+        }
+
+        try {
+            $problems = LockAge::problems(
+                gate_scope_read($base, $lock['lock']),
+                $headLock,
+                $days,
+                static function (string $name, string $version) use (&$documents, $context): ?int {
+                    $documents[$name] ??= (($body = @file_get_contents(LockAge::documentUrl($name), false, $context)) === false ? null : $body);
+
+                    return $documents[$name] === null ? null : LockAge::publishedIn($documents[$name], $version);
+                },
+                time(),
+                $lock['name'],
+            );
+        } catch (JsonException|InvalidArgumentException $unreadable) {
+            fwrite(STDOUT, "::error::{$lock['lock']}: {$unreadable->getMessage()}\n");
+            $failed = true;
+
+            continue;
+        }
+
+        foreach ($problems as $problem) {
+            fwrite(STDOUT, "::error::{$lock['lock']}: {$problem}\n");
+            $failed = true;
+        }
+    }
+
+    if ($failed) {
         exit(1);
     }
 
-    foreach ($problems as $problem) {
-        fwrite(STDOUT, "::error::{$problem}\n");
-    }
-
-    if ($problems !== []) {
-        exit(1);
-    }
-
-    echo '::notice::'.count($documents)." changed package(s) dated; none younger than {$days} days\n";
+    echo '::notice::'.count($documents).' changed package(s) dated across '.count(LockAge::LOCKS)." locks; none younger than its cooldown\n";
 }

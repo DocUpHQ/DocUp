@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# 🛑 §9.3.6 (RM-324): `.npmrc`'s seven-day cooldown binds only when npm
+# writes the lock, and an npm older than 11.10 ignores it with a warning.
+# `npm ci` installs the lock as written and dates nothing, so a lock holding
+# a package published that morning passed CI once. This dates every entry a
+# pull request adds or changes, in every committed npm lock, against the
+# registry, fails by name on one younger than the cooldown, and fails a lock
+# that lost an entry something still asks for.
+#
+# 🛑 On every pull request, with no `paths:` filter, so a ruleset can require
+# it (SPEC 9.4 says a path-filtered workflow cannot be required). It lived in
+# audit.yml behind that workflow's filter, so a red result could not block a
+# merge (RM-776, B45-3). A pull request that changes no lock compares each
+# lock with itself and asks the registry nothing, in seconds.
+
+name: lock age
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lock-age:
+    name: no JavaScript dependency younger than the cooldown
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The base's locks and .npmrc files are read with `git show`.
+          fetch-depth: 0
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          coverage: none
+      - name: Date every lock entry the pull request adds or changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: php .github/scripts/lock-age.php "$BASE" HEAD

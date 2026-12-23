@@ -92,6 +92,34 @@ final class BranchFlowTest extends TestCase
     }
 
     /**
+     * 🛑 From a fork, a branch's name proves nothing: only work branches
+     * count, into what takes them, and a dependabot/ branch must be
+     * Dependabot's (RM-776, B45-7).
+     */
+    public function test_a_forks_branch_is_judged_as_a_fork_and_dependabot_must_be_dependabot(): void
+    {
+        $fork = 'someone/DocUp';
+
+        $this->assertSame(0, self::check('development', 'feature/idea', $fork)[0], 'a fork\'s feature into development');
+        $this->assertSame(0, self::check('development', 'bugfix/typo', $fork)[0], 'a fork\'s bugfix into development');
+        $this->assertSame(0, self::check('release/1.4.0', 'bugfix/typo', $fork)[0], 'a fork\'s bugfix into a release');
+
+        foreach ([
+            'a fork\'s release into main' => ['main', 'release/9.9.9'],
+            'a fork\'s main into development' => ['development', 'main'],
+            'a fork\'s release into development' => ['development', 'release/9.9.9'],
+            'a fork\'s dependabot branch' => ['development', 'dependabot/npm_and_yarn/x-1.0.0'],
+            'a fork\'s development into a project' => ['project/search-v2', 'development'],
+        ] as $case => [$base, $head]) {
+            $this->assertSame(1, self::check($base, $head, $fork)[0], $case);
+        }
+
+        [$exit, $output] = self::check('development', 'dependabot/npm_and_yarn/x-1.0.0', author: 'someone');
+        $this->assertSame(1, $exit, 'a dependabot/ branch opened by a person');
+        $this->assertStringContainsString('only Dependabot', $output);
+    }
+
+    /**
      * A name is the pull request's own text, so it is escaped before it is
      * printed: `%` first, as the sign-off check does. A git ref name cannot
      * hold `:`, so a name cannot start a workflow command of its own.
@@ -115,7 +143,8 @@ final class BranchFlowTest extends TestCase
         /** @var array<string, mixed> $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
 
-        $this->assertSame(['pull_request' => null], $workflow['on'] ?? null);
+        // `edited` is how a base change arrives (RM-776, B45-1).
+        $this->assertSame(['pull_request' => ['types' => ['opened', 'synchronize', 'reopened', 'edited']]], $workflow['on'] ?? null);
         $this->assertSame(['contents' => 'read'], $workflow['permissions'] ?? null);
 
         /** @var array<string, array<string, mixed>> $jobs */
@@ -133,7 +162,13 @@ final class BranchFlowTest extends TestCase
 
         $step = $steps[0];
         $this->assertSame(self::STEP, $step['name'] ?? null);
-        $this->assertSame(['BASE' => '${{ github.base_ref }}', 'HEAD' => '${{ github.head_ref }}'], $step['env'] ?? null);
+        $this->assertSame([
+            'BASE' => '${{ github.base_ref }}',
+            'HEAD' => '${{ github.head_ref }}',
+            'HEAD_REPO' => '${{ github.event.pull_request.head.repo.full_name }}',
+            'REPO' => '${{ github.repository }}',
+            'AUTHOR' => '${{ github.event.pull_request.user.login }}',
+        ], $step['env'] ?? null);
         $this->assertStringNotContainsString('${{', (string) ($step['run'] ?? ''));
         $this->assertStringStartsWith('set -euo pipefail', (string) ($step['run'] ?? ''));
     }
@@ -143,13 +178,13 @@ final class BranchFlowTest extends TestCase
      *
      * @return array{0: int, 1: string} the exit code, and what it printed
      */
-    private static function check(string $base, string $head): array
+    private static function check(string $base, string $head, string $headRepo = 'DocUpHQ/DocUp', string $author = 'dependabot[bot]'): array
     {
         /** @var array{jobs: array{flow: array{steps: list<array{run: string}>}}} $workflow */
         $workflow = Yaml::parseFile(self::WORKFLOW);
 
         $result = (new Factory)
-            ->env(['BASE' => $base, 'HEAD' => $head])
+            ->env(['BASE' => $base, 'HEAD' => $head, 'HEAD_REPO' => $headRepo, 'REPO' => 'DocUpHQ/DocUp', 'AUTHOR' => $author])
             ->run(['bash', '-c', $workflow['jobs']['flow']['steps'][0]['run']]);
 
         return [(int) $result->exitCode(), trim($result->output().$result->errorOutput())];

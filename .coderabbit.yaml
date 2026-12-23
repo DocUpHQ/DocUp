@@ -79,9 +79,10 @@ reviews:
     phpcs:
       enabled: false
     # The same reason (CI-11): secret-scan.yml runs gitleaks and
-    # workflow-lint.yml runs actionlint on every pull request, with a
-    # committed configuration (CI-11, CI-12). Copies here, at their own
-    # defaults, could only repeat those checks or disagree with them.
+    # workflow-lint.yml runs actionlint on every pull request, actionlint at
+    # its own defaults with no configuration file, as SPEC 9.4 requires
+    # (CI-12). Copies here could only repeat those checks or disagree with
+    # them.
     gitleaks:
       enabled: false
     actionlint:
@@ -108,7 +109,9 @@ reviews:
         read through an `is_numeric` check first is this repository's required
         idiom at PHPStan level 9. Comments here explain why, never what, so a
         comment that only restates the code is a finding.
-    - path: "app/{Serving,Auth,Artifacts,Config,Egress,Source,Credentials,Logging,Builds,Webhooks,Automation,Composition,Collections,Domains,Tls,Analytics}/**/*.php"
+    # Every namespace phpstan-strict.neon holds at level 9, in its order;
+    # ReviewConfigurationTest keeps the two lists the same (RM-776, B45-11).
+    - path: "app/{Serving,Auth,Artifacts,Config,Egress,Source,Credentials,Logging,Builds,Webhooks,Notifications,Automation,Composition,Collections,Domains,Tls,Redirects,Seo,Access,Readers,OAuth,Support,Concerns,Models,Http/Middleware,Branding,Addons,Search,Analytics,Previews,Retention,DataProtection,Audit,Unsafe,Features,Telemetry,Operations}/**/*.php"
       instructions: >-
         PHPStan level 9 applies here (`phpstan-strict.neon`). These namespaces
         hold the serving, authentication, artifact and configuration paths, so

@@ -13,6 +13,11 @@
 # (CI-10). Dependabot reads only `FROM` lines, so the
 # `COPY --from=composer:2` this replaces was pinned by nobody and updated by
 # nobody. Only the one binary is copied out of it, further down.
+#
+# 🛑 This digest is Composer 2.11.3, and every CI job's setup-php names the
+# same exact version (`tools: composer:2.11.3`), which WorkflowSupplyChainTest
+# holds equal to this line: `composer:v2` floated to whatever was newest on
+# the day (RM-776, B45-9). Moving the digest means moving both.
 FROM composer:2@sha256:faffbcaa22e8687143d4d26d474105f78a9ab13cd2835e3292b52d2768d75e50 AS composer
 
 # 🛑 PINNED TO THE 8.5 LINE, not `latest` (2026-12-05).

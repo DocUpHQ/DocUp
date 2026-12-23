@@ -114,7 +114,7 @@ updates:
     cooldown:
       default-days: 7
 
-  # All ten compose files. The fetcher takes every root file matching
+  # Every compose file in the root. The fetcher takes every root file matching
   # `(docker-)?compose(-\w+)?(\.[\w-]+)?\.ya?ml` (dependabot-core,
   # docker/lib/dependabot/docker_compose/file_fetcher.rb, read 2026-12-10).
   # The exit criterion of SPEC 17's CI work, a Dependabot pull request per ecosystem, is what
