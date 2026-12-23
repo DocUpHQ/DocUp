@@ -180,8 +180,12 @@ command prints how to replace each affected family. Then, family by family:
   key again. The certificate chain is not encrypted, and the private key is.
 - **ACME accounts**: create a new account. The certificate authority issues
   against a new one.
-- **Grant signing keys**: run `docup:readers:rotate`. Every reader session the
-  lost key signed stops working, and readers sign in again.
+- **Grant signing keys**: run `docup:readers:rotate` twice. The first run
+  publishes a new key and leaves the lost one signing, so sign-in still fails.
+  Wait as long as it tells you, one JWKS cache window, then run it again: the
+  new key starts signing. Check with `docup:readers:rotate --status` that the
+  active key is the new one. Every reader session the lost key signed stops
+  working, and readers sign in again.
 - **Identity providers**: enter the client secret again, from your provider's
   console. The client ID and settings are not encrypted, so the binding itself
   stays.

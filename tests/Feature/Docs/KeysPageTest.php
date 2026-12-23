@@ -117,6 +117,19 @@ final class KeysPageTest extends TestCase
     }
 
     /**
+     * 🛑 RM-755 (§8.12.11): after a lost APP_KEY, the grant signing key is
+     * replaced by running the rotation twice. The first run only publishes a
+     * pending key and the lost one keeps signing, so an operator told to run
+     * it once believed sign-in was restored while it still failed.
+     */
+    public function test_the_grant_key_remedy_says_to_run_the_rotation_twice(): void
+    {
+        $this->assertMatchesRegularExpression('/`docup:readers:rotate` twice/', $this->page());
+        $this->assertStringContainsString('run it again', SealedRecord::GrantSigningKeys->reentry());
+        $this->assertStringContainsString('--status', SealedRecord::GrantSigningKeys->reentry());
+    }
+
+    /**
      * The rotation path cannot read what it rotates, which is §9.1.7's
      * "rotate but never read" and the property that makes a security
      * administrator role possible at all.
