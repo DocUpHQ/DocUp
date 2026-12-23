@@ -115,6 +115,12 @@ To erase straight away and see the full report, add `--now` to `--confirm`.
 DocUp refuses to erase the installation's last owner, because nobody would be
 left to run it. Make someone else an owner first, with `docup:roles:assign`.
 
+Someone who was invited and never made an account has only their invitations.
+Give their email address to `docup:erase` or `docup:dsar:export` as you would
+for an account. `docup:erase --confirm` deletes those invitations straight
+away, with or without `--now`. DocUp also deletes every invitation 30 days after
+it was accepted, revoked or ran out (`DOCUP_INVITATION_RETENTION_DAYS`).
+
 ### What erasure does
 
 - **The account's name, email address and time zone are overwritten.** The
@@ -258,6 +264,7 @@ The defaults are below. The report shows what your settings put in force.
 | `oauth_pending` | 60 minutes | fixed | `docup:readers:maintain` | `oauth_pending_authorizations` |
 | `id_jag_replays` | 7 minutes | at most 7 minutes | `docup:readers:maintain` | `id_jag_replays` |
 | `oauth_client_metadata` | 24 hours | at most 24 hours | `docup:readers:maintain` | `oauth_clients` |
+| `invitations` | 30 days | 1 – 400 days | `docup:purge` | `invitations` |
 
 <!-- END GENERATED: retention-owners -->
 

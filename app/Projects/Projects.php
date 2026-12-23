@@ -105,6 +105,11 @@ final class Projects
         $this->assertSlugUsable($slug);
         $this->assertProjectSlotAvailable($organisationId);
 
+        // §8.2.8 (RM-517): a slug a deleted project held stays its own, purge or no purge.
+        if (SlugReservations::isReserved($organisationId, $slug)) {
+            throw ProjectRefused::of(ProjectRejection::SlugTaken, $slug);
+        }
+
         /*
          * 🛑 §8.1.5's "mechanically force every project public" (A-01),
          * at creation. Forced rather than refused, unlike
@@ -524,6 +529,8 @@ RE;
         }
 
         DB::transaction(function () use ($project, $actorId): void {
+            // §8.2.8 (RM-517): the API's deletion reserves the slug as the command's does.
+            SlugReservations::reserve($project);
             $project->delete();
 
             Audit::record(

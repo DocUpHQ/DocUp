@@ -74,6 +74,7 @@ final class RetentionSweep
             'access_decisions' => $this->accessDecisions($dryRun, $at),
             'agent_usage_hourly' => $this->agentUsage($dryRun, $at),
             'oauth_grants' => $this->agentGrants($dryRun, $at),
+            'invitations' => $this->invitations($dryRun, $at),
             'oauth_tokens' => $this->agentTokens($dryRun, $at),
             'project_version_manifests' => $this->manifests->prune($dryRun),
             'audit exports (files)' => $this->auditExports($dryRun),
@@ -142,6 +143,30 @@ final class RetentionSweep
             detail: 'agent grants revoked or run out more than '.$days.' days ago, with their tokens',
             apply: static fn (): Builder => DB::table('oauth_grants')
                 ->where(static fn (Builder $ended): Builder => $ended->where('revoked_at', '<', $cutoff)->orWhere('expires_at', '<', $cutoff)),
+        );
+    }
+
+    /**
+     * Invitations that were accepted, revoked or ran out (RM-523). A pending
+     * one is kept: it is a live offer, and its row is what accepts it.
+     *
+     * @return array{class: string, deleted: int, incomplete: bool, detail: string}
+     */
+    private function invitations(bool $dryRun, Carbon $at): array
+    {
+        $days = $this->retention->days(RetentionClass::Invitations);
+        $cutoff = $at->copy()->subDays($days);
+
+        return $this->delete(
+            class: RetentionClass::Invitations,
+            table: 'invitations',
+            dryRun: $dryRun,
+            detail: 'invitations accepted, revoked or run out more than '.$days.' days ago',
+            apply: static fn (): Builder => DB::table('invitations')
+                ->where(static fn (Builder $ended): Builder => $ended
+                    ->where('accepted_at', '<', $cutoff)
+                    ->orWhere('revoked_at', '<', $cutoff)
+                    ->orWhere('expires_at', '<', $cutoff)),
         );
     }
 

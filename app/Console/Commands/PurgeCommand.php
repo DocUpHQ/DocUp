@@ -15,6 +15,8 @@ use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Auth\RoleAssignments;
 use App\Models\Build;
+use App\Models\Organisation;
+use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Retention\Purgeable;
 use App\Retention\Retention;
@@ -182,24 +184,29 @@ final class PurgeCommand extends Command
             }
 
             /*
-             * 🛑 Bytes before rows, and only for a version.
+             * 🛑 Bytes before rows, for a version and for everything that
+             * takes versions with it.
              *
-             * A purged `project_versions` row takes its builds with it by
-             * cascade, and `ArtifactReaper` is the only thing that knows where
-             * a build's bytes live. Deleting the rows first would leave the
-             * objects with nothing left pointing at them — an orphan in the
-             * artifact store that no sweep can find, which is the same failure
-             * as not purging at all except that it is invisible.
+             * A purged version leaves its build rows behind with no version
+             * (the foreign key is SET NULL), and `ArtifactReaper` is the only
+             * thing that knows where a build's bytes live. A project or an
+             * organisation takes its versions by cascade, and so used to skip
+             * this altogether (RM-516): the builds survived with no version,
+             * the collector kept the newest three of them as retained copies
+             * for ever, and the private documentation outlived the 30 days
+             * the operator was told was its erasure floor.
              */
-            if ($class === ProjectVersion::class) {
+            /** @var list<string> $leaving */
+            $leaving = $doomed->modelKeys();
+            $versions = $this->versionsLeavingWith($class, $leaving);
+
+            if ($versions !== null) {
                 // 🛑 Not the ones another project still serves (§8.7.9).
-                /** @var list<string> $leaving */
-                $leaving = $doomed->modelKeys();
-                $live = LiveBuilds::ids(exceptVersions: $leaving);
+                $live = LiveBuilds::ids(exceptVersions: $versions);
 
                 $reaper->discardAll(
                     Build::query()
-                        ->whereIn('project_version_id', $leaving)
+                        ->whereIn('project_version_id', $versions)
                         ->cursor()
                         ->reject(static fn (Build $build): bool => isset($live[$build->id])),
                 );
@@ -238,6 +245,37 @@ final class PurgeCommand extends Command
         }
 
         return $counts;
+    }
+
+    /**
+     * The versions a purge of these rows takes with it, deleted ones
+     * included, or null when the model holds no versions.
+     *
+     * @param  class-string  $class
+     * @param  list<string>  $leaving  raw 16-byte keys
+     * @return list<string>|null raw 16 bytes each
+     */
+    private function versionsLeavingWith(string $class, array $leaving): ?array
+    {
+        $column = match ($class) {
+            ProjectVersion::class => null,
+            Project::class => 'project_id',
+            Organisation::class => 'organisation_id',
+            default => false,
+        };
+
+        if ($column === false) {
+            return null;
+        }
+
+        if ($column === null) {
+            return $leaving;
+        }
+
+        /** @var list<string> $ids */
+        $ids = DB::table('project_versions')->whereIn($column, $leaving)->pluck('id')->all();
+
+        return $ids;
     }
 
     /**

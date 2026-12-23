@@ -24,6 +24,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
 use App\Notifications\CatalogueNotification;
+use App\Retention\RetentionSweep;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Log\Events\MessageLogged;
@@ -241,6 +242,97 @@ final class ErasureTest extends TestCase
 
         $this->assertNotSame(0, $code);
         $this->assertSame('Owner', User::query()->findOrFail($owner->id)->name);
+    }
+
+    /**
+     * 🛑 RM-523 (§8.22.7, §8.22.8): somebody invited who never made an account
+     * can be exported and erased by address. Before, both commands said no
+     * user matched, and the register's rule for invitations, which works by
+     * address, could only run once an account was found. The erasure runs at
+     * once: queued, it would look its subject up again by a key that names
+     * no row.
+     */
+    public function test_an_address_only_invitations_hold_is_exported_and_erased(): void
+    {
+        $subject = $this->subjectWithDataEverywhere();
+        $invited = 'never-joined-'.bin2hex(random_bytes(3)).'@example.test';
+        DB::table('invitations')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => DB::table('invitations')->where('email', $subject['email'])->value('organisation_id'),
+            'email' => $invited,
+            'token_hash' => hash('sha256', bin2hex(random_bytes(16))),
+            'token_hash_prefix' => bin2hex(random_bytes(6)),
+            'role' => 'org_member',
+            'invited_by' => $subject['id'],
+            'scope_type' => 'organisation',
+            'scope_id' => DB::table('invitations')->where('email', $subject['email'])->value('organisation_id'),
+            'expires_at' => now()->subDays(3),
+            'created_at' => now()->subDays(17),
+            'updated_at' => now()->subDays(17),
+        ]);
+
+        $bundle = storage_path('framework/dsar-'.bin2hex(random_bytes(6)).'.json');
+        $this->assertSame(0, Artisan::call('docup:dsar:export', ['subject' => $invited, '--output' => $bundle], new BufferedOutput));
+        $exported = (string) file_get_contents($bundle);
+        unlink($bundle);
+        $this->assertStringContainsString('org_member', $exported, 'the export carries the invitation');
+
+        $this->assertSame(0, Artisan::call('docup:erase', ['subject' => $invited, '--confirm' => true], new BufferedOutput));
+        $this->assertFalse(DB::table('invitations')->where('email', $invited)->exists(), '🛑 the invited address survived its erasure');
+        $this->assertTrue(DB::table('users')->where('id', $subject['id'])->where('email', $subject['email'])->exists(), 'nobody else was touched');
+
+        $this->assertNotSame(0, Artisan::call('docup:erase', ['subject' => 'nobody-'.bin2hex(random_bytes(3)).'@example.test'], new BufferedOutput));
+    }
+
+    /**
+     * RM-523 (§20.3): `docup:purge` removes an invitation thirty days after it
+     * was accepted, revoked or ran out, and never a pending one, whose row is
+     * what accepts it.
+     */
+    public function test_ended_invitations_are_purged_and_pending_ones_kept(): void
+    {
+        $subject = $this->subjectWithDataEverywhere();
+        $organisationId = DB::table('invitations')->where('email', $subject['email'])->value('organisation_id');
+        $invite = function (string $label, array $state) use ($subject, $organisationId): string {
+            $email = $label.'-'.bin2hex(random_bytes(3)).'@example.test';
+            DB::table('invitations')->insert([
+                'id' => Uuid::v7(),
+                'organisation_id' => $organisationId,
+                'email' => $email,
+                'token_hash' => hash('sha256', bin2hex(random_bytes(16))),
+                'token_hash_prefix' => bin2hex(random_bytes(6)),
+                'role' => 'org_member',
+                'invited_by' => $subject['id'],
+                'scope_type' => 'organisation',
+                'scope_id' => $organisationId,
+                'expires_at' => now()->addDays(14),
+                'created_at' => now()->subDays(60),
+                'updated_at' => now()->subDays(60),
+                ...$state,
+            ]);
+
+            return $email;
+        };
+
+        $gone = [
+            $invite('expired', ['expires_at' => now()->subDays(31)]),
+            $invite('accepted', ['accepted_at' => now()->subDays(31)]),
+            $invite('revoked', ['revoked_at' => now()->subDays(31)]),
+        ];
+        $kept = [
+            $invite('pending', []),
+            $invite('recently-expired', ['expires_at' => now()->subDays(29)]),
+        ];
+
+        app(RetentionSweep::class)->run();
+
+        foreach ($gone as $email) {
+            $this->assertFalse(DB::table('invitations')->where('email', $email)->exists(), $email.' was kept past its retention');
+        }
+
+        foreach ($kept as $email) {
+            $this->assertTrue(DB::table('invitations')->where('email', $email)->exists(), $email.' was purged early');
+        }
     }
 
     /**

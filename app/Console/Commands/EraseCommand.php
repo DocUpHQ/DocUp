@@ -90,7 +90,12 @@ final class EraseCommand extends Command
             return $this->rehearse($subject, $needle);
         }
 
-        if ($this->option('now') !== true) {
+        /*
+         * RM-523: an address only invitations hold is erased at once. The
+         * queued job finds its subject again by key, and this one's key names
+         * no row, so queued it would erase nothing and say nothing.
+         */
+        if ($this->option('now') !== true && ($found['invited_only'] ?? false) !== true) {
             return $this->queue($subject, $found['id']);
         }
 

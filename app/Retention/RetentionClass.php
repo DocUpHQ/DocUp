@@ -74,6 +74,13 @@ enum RetentionClass: string
     case OAuthClientMetadata = 'oauth_client_metadata';
 
     /**
+     * §8.22.7, §20.3 (RM-523): invitations, from the day they were accepted,
+     * revoked or ran out. Each holds the address it was sent to, and one
+     * never accepted held it for ever.
+     */
+    case Invitations = 'invitations';
+
+    /**
      * 🛑 Whether the operator may switch this class off entirely.
      *
      * Exactly one class answers false, and §8.22.6 is why: "`deleted_at` MUST

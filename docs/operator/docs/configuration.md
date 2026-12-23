@@ -218,6 +218,7 @@ setting that does not exist.
 | `DOCUP_IMAGE_SPHINX_DIGEST` | *empty* (commented out) | `config/builds.php` |
 | `DOCUP_IMAGE_WARDEN` | `docup/warden:1` (commented out) | `config/builds.php` |
 | `DOCUP_INGRESS_ADDRESSES` | *empty* | `config/domains.php` |
+| `DOCUP_INVITATION_RETENTION_DAYS` | `30` (commented out) | `config/retention.php` |
 | `DOCUP_LIMIT_MCP_ANONYMOUS` | `60` (commented out) | `config/docup.php` |
 | `DOCUP_LIMIT_MCP_CLIENT` | `1200` (commented out) | `config/docup.php` |
 | `DOCUP_LIMIT_MCP_PRINCIPAL` | `120` (commented out) | `config/docup.php` |

@@ -213,6 +213,50 @@ final class HardPurgeTest extends TestCase
         $this->assertSame([], $store->list($store->prefixFor((string) $builds['alone']->getKey())));
     }
 
+    /**
+     * 🛑 RM-516 (§8.2.8): a purged project takes its versions' files with it.
+     * Its versions go by cascade, which never ran the branch that discards
+     * bytes, and their builds were then kept as retained copies for ever.
+     */
+    public function test_a_purged_project_takes_its_versions_files(): void
+    {
+        Storage::fake('artifacts');
+        $store = app(ArtifactStore::class);
+        $project = $this->makeOne(Project::class);
+        $this->assertInstanceOf(Project::class, $project);
+        $version = $this->save(new ProjectVersion, [
+            'organisation_id' => $project->organisation_id,
+            'project_id' => $project->id,
+            'slug' => 'latest',
+            'kind' => 'release',
+        ]);
+        $component = $this->makeComponent(Organisation::query()->findOrFail($project->organisation_id));
+
+        $builds = [];
+
+        foreach (range(1, 4) as $copy) {
+            $builds[] = $build = $this->save(new Build, [
+                'organisation_id' => $project->organisation_id,
+                'project_version_id' => $version->getKey(),
+                'component_id' => $component->id,
+                'content_key' => hash('sha256', $copy.bin2hex(random_bytes(8))),
+                'state' => 'published',
+                'finished_at' => now()->subHours(5 - $copy),
+            ]);
+            $store->put($store->keyFor((string) $build->getKey(), 'html/index.html'), '<!doctype html>');
+        }
+
+        $project->delete();
+        $this->context->spanAllOrganisations();
+        Carbon::setTestNow(now()->addDays(app(Retention::class)->days(RetentionClass::SoftDeletedRows) + 1));
+        $this->assertSame(0, Artisan::call('docup:purge', [], new BufferedOutput));
+        $this->assertSame(0, Artisan::call('docup:purge', [], new BufferedOutput), 'a second night keeps nothing either');
+
+        foreach ($builds as $build) {
+            $this->assertSame([], $store->list($store->prefixFor((string) $build->getKey())), '🛑 a purged project left its pages in the store');
+        }
+    }
+
     /** And nothing inside the window is touched, for any of them. */
     public function test_nothing_inside_the_window_is_purged(): void
     {
