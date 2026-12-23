@@ -441,6 +441,8 @@ return new class extends Migration
 
         Schema::table('domain_mounts', function (Blueprint $table): void {
             $table->dropForeign(['theme_assignment_id']);
+            // MySQL made this index for the key and leaves it when the key goes (RM-771, B60-11).
+            $table->dropIndex('domain_mounts_theme_assignment_id_foreign');
         });
 
         Schema::dropIfExists('theme_assignments');

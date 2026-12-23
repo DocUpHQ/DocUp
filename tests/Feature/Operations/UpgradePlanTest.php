@@ -75,6 +75,13 @@ final class UpgradePlanTest extends TestCase
 
     protected function tearDown(): void
     {
+        /*
+         * A failed upgrade leaves the dashboard in maintenance on purpose, and
+         * the flag is a file in storage/: cleared here, so a test run alone or
+         * last does not leave the checkout answering 503 (RM-771, B60-5).
+         */
+        app(MaintenanceMode::class)->disable();
+
         if ($this->directory !== null && File::isDirectory($this->directory)) {
             File::deleteDirectory($this->directory);
         }

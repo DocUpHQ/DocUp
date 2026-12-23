@@ -122,6 +122,32 @@ final class DomainsPageTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 §8.2.2: another organisation's domain, sent to this organisation's
+     * URL by its own administrator, is 404 and untouched. Tenant scoping
+     * refuses it today; nothing here would have noticed it stop (RM-771,
+     * B60-10).
+     */
+    public function test_another_organisations_domain_is_not_found_here(): void
+    {
+        $context = app(OrganisationContext::class);
+        $context->spanAllOrganisations();
+        $other = Organisation::query()->create(['name' => 'Elsewhere', 'slug' => 'elsewhere-'.bin2hex(random_bytes(4))]);
+        $context->for($other->id);
+        $theirs = app(Domains::class)->add($other->id, 'theirs-'.bin2hex(random_bytes(3)).'.example.com');
+        $context->forget();
+
+        $admin = $this->personWith(Role::OrgAdmin);
+
+        $this->actingAs($admin)->delete($this->url('/'.$theirs->uuid))->assertNotFound();
+        $this->actingAs($admin)->post($this->url('/'.$theirs->uuid.'/verify'))->assertNotFound();
+
+        $row = Domain::query()->withoutGlobalScopes()->whereKey($theirs->id)->sole();
+        $this->assertSame($other->id, $row->organisation_id);
+        $this->assertSame($theirs->state, $row->state, 'unchanged');
+        $this->assertFalse(DomainTombstone::query()->withoutGlobalScopes()->where('host', $theirs->host)->exists());
+    }
+
     /** A refused hostname and a missing DNS record are both said in words. */
     public function test_refusals_are_worded(): void
     {

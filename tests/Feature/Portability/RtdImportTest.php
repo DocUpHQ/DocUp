@@ -179,6 +179,16 @@ final class RtdImportTest extends TestCase
         $this->assertContains('/faq.html', $patterns);
         $this->assertNotContains('/faq.html/', $patterns, 'a .html leaf has no slash form to match');
         $this->assertContains('/install.html', $patterns);
+
+        /*
+         * 🛑 And the twin itself, both ways round: every rule above ends in
+         * .html, which has no twin, so the twin was never made and the test
+         * passed without it (RM-771, B61-3).
+         */
+        $this->assertContains('/quickstart', $patterns);
+        $this->assertContains('/quickstart/', $patterns, 'an extensionless page gets its slash twin');
+        $this->assertContains('/changelog/', $patterns);
+        $this->assertContains('/changelog', $patterns, 'a page written with its slash gets the bare twin');
     }
 
     public function test_an_undocumented_redirect_type_is_reported_and_never_guessed(): void

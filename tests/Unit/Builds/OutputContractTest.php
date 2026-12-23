@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Builds;
 
 use App\Audit\CanonicalJson;
+use App\Builds\BuildEnvironment;
 use App\Builds\BuildPlan;
 use App\Builds\Fragments\FragmentDigest;
 use App\Builds\Toolchain\ToolchainPlan;
@@ -47,6 +48,35 @@ final class OutputContractTest extends TestCase
     /** A fixed context, so the edit-link variables are part of what is pinned. */
     private const CLONE_URL = 'https://github.com/docup/fixture.git';
 
+    /** Every `python.install` form, and a command on each hook DocUp appends to. */
+    private const PYTHON_AND_HOOKS = <<<'YAML'
+        version: 2
+        toolchain: sphinx
+        formats: all
+        sphinx:
+          configuration: docs/conf.py
+        python:
+          install:
+            - requirements: requirements.txt
+            - path: .
+              extra_requirements: [docs]
+            - path: packages/core
+              method: uv
+            - path: tools/
+              method: setuptools
+            - path: plain
+              method: pip
+        build:
+          jobs:
+            post_checkout: [echo post_checkout]
+            pre_create_environment: [echo pre_create_environment]
+            post_create_environment: [echo post_create_environment]
+            pre_install: [echo pre_install]
+            post_install: [echo post_install]
+            pre_build: [echo pre_build]
+            post_build: [echo post_build]
+        YAML;
+
     public function test_what_a_build_is_given_is_what_these_versions_were_recorded_for(): void
     {
         $record = $this->record();
@@ -78,12 +108,27 @@ final class OutputContractTest extends TestCase
     public function test_the_rendering_covers_every_preset_and_the_edit_links(): void
     {
         $rendered = $this->rendered();
-        $presets = array_keys($rendered['presets']);
         $names = ToolchainPresets::names();
+        $expected = [...$names, ...array_map(static fn (string $name): string => $name.' formats: all', $names)];
+        $presets = array_keys($rendered['presets']);
         sort($presets);
-        sort($names);
+        sort($expected);
 
-        $this->assertSame($names, $presets, 'every preset is rendered');
+        $this->assertSame($expected, $presets, 'every preset is rendered, by default and with every format');
+
+        // The other formats, the install methods and the hooks are in it (RM-771, B67-0).
+        $this->assertNotSame(
+            $rendered['presets']['sphinx']['build_script'],
+            $rendered['presets']['sphinx formats: all']['build_script'],
+            'every format renders more than the default',
+        );
+        $python = (string) $rendered['python_and_hooks']['environment_script'].$rendered['python_and_hooks']['build_script'];
+
+        foreach (['uv pip install', "python 'tools/setup.py' install", 'echo pre_install', 'echo post_build'] as $line) {
+            $this->assertStringContainsString($line, $python);
+        }
+
+        $this->assertNotSame([], $rendered['container_environment']);
 
         $this->assertSame(
             'https://github.com/docup/fixture/edit/main/{path}',
@@ -110,6 +155,8 @@ final class OutputContractTest extends TestCase
      *
      * @return array{
      *     presets: array<string, array{environment: array<string, string>, environment_script: string|null, build_script: string}>,
+     *     python_and_hooks: array{environment: array<string, string>, environment_script: string|null, build_script: string},
+     *     container_environment: array<string, string>,
      *     single_pass: array{playbook: string, prepare: list<string>, environment: array<string, string>, environment_script: string|null, build_script: string},
      * }
      */
@@ -131,7 +178,34 @@ final class OutputContractTest extends TestCase
                 'environment_script' => $plan->environmentScript(),
                 'build_script' => $plan->buildScript(),
             ];
+
+            /*
+             * 🛑 And with every format. Default HTML alone left the htmlzip,
+             * PDF and EPUB commands outside the guard, so a fix to one shipped
+             * with no version bump and reached no unchanged version (RM-771,
+             * B67-0).
+             */
+            $all = ToolchainPlan::resolve(
+                config: ConfigParser::parse(self::withAllFormats($files['.docup.yaml']), '.docup.yaml'),
+                sourcePath: '',
+                presentFiles: array_keys($files),
+                htmlContext: $context,
+            );
+
+            $presets[$toolchain.' formats: all'] = [
+                'environment' => $all->environment(),
+                'environment_script' => $all->environmentScript(),
+                'build_script' => $all->buildScript(),
+            ];
         }
+
+        // Every python.install method, and a command on every hook DocUp appends to.
+        $python = ToolchainPlan::resolve(
+            config: ConfigParser::parse(self::PYTHON_AND_HOOKS, '.docup.yaml'),
+            sourcePath: '',
+            presentFiles: ['docs/conf.py', 'requirements.txt'],
+            htmlContext: $context,
+        );
 
         $handbook = SlotFactory::make('handbook', 'docs', true);
         $glossary = SlotFactory::make('glossary', 'docs', false);
@@ -153,6 +227,15 @@ final class OutputContractTest extends TestCase
 
         return [
             'presets' => $presets,
+            'python_and_hooks' => [
+                'environment' => $python->environment(),
+                'environment_script' => $python->environmentScript(),
+                'build_script' => $python->buildScript(),
+            ],
+            // The variables every build container is given, for a fixed build.
+            'container_environment' => (new BuildEnvironment(
+                'docs.example.com', 'handbook', self::CLONE_URL, 'main', str_repeat('a', 40), 'v1', 'tag', '/handbook/',
+            ))->forContainer(),
             'single_pass' => [
                 'playbook' => $composition->contents,
                 'prepare' => $composition->prepare,
@@ -161,6 +244,14 @@ final class OutputContractTest extends TestCase
                 'build_script' => $composed->buildScript(),
             ],
         ];
+    }
+
+    /** A fixture's configuration, asking for every format. */
+    private static function withAllFormats(string $yaml): string
+    {
+        $yaml = (string) preg_replace('/^formats:.*$/m', '', $yaml);
+
+        return (string) preg_replace('/^(toolchain: .*)$/m', "$1\nformats: all", $yaml, 1);
     }
 
     /** @return array{pipeline_version: int, fragment_version: int, digest: string} */

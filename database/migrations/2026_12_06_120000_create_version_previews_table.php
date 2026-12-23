@@ -263,9 +263,15 @@ return new class extends Migration
         Schema::dropIfExists('version_previews');
         DataClassification::forget('version_previews');
 
+        /*
+         * Back to the column as the create migration made it, default
+         * included: the up() above dropped `DEFAULT 'channel'` with its
+         * MODIFY, and a down() that left it dropped was found by stepping
+         * each migration back (RM-771, B60-11).
+         */
         DB::statement(
             "ALTER TABLE project_versions
-             MODIFY COLUMN kind ENUM('channel', 'release') NOT NULL"
+             MODIFY COLUMN kind ENUM('channel', 'release') NOT NULL DEFAULT 'channel'"
         );
     }
 };
