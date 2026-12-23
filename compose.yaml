@@ -542,6 +542,11 @@ services:
       # The application fills `storage` first, as for the worker.
       app: { condition: service_started }
     command: ["php", "artisan", "schedule:work"]
+    # 🛑 RM-814. A job that runs in the background outlives the command that
+    # started it, and falls to process 1 when it ends. PHP does not collect it,
+    # so one was left every minute until no process could start and every
+    # scheduled job failed. This puts one in front of it that does.
+    init: true
     # The same override, for the same reason the worker needs it: the
     # FrankenPHP base image's HEALTHCHECK probes Caddy's admin API, and this
     # container serves no HTTP. `schedule:list` proves the application boots

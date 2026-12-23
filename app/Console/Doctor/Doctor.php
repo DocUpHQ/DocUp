@@ -43,6 +43,7 @@ use App\Console\Doctor\Checks\MetricsStoreCheck;
 use App\Console\Doctor\Checks\OpenApiRenderersCheck;
 use App\Console\Doctor\Checks\OriginsCheck;
 use App\Console\Doctor\Checks\PartitionsCheck;
+use App\Console\Doctor\Checks\ScheduleCheck;
 use App\Console\Doctor\Checks\SearchCheck;
 use App\Console\Doctor\Checks\SeparationOfDutyCheck;
 use App\Console\Doctor\Checks\SharedOriginCheck;
@@ -118,6 +119,7 @@ final class Doctor
         McpCheck::class,
         AnalyticsCheck::class,
         CompiledAssetsCheck::class,
+        ScheduleCheck::class,
     ];
 
     /** @param  Container  $container  builds each check with its dependencies */

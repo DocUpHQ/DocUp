@@ -40,6 +40,7 @@ use App\OAuth\ConsentScreen;
 use App\OAuth\OAuthIssuer;
 use App\OAuth\SignInPrompt;
 use App\Operations\DevelopmentServices;
+use App\Operations\ScheduleHealth;
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
 use App\Search\Engines\MeilisearchEngine;
@@ -57,6 +58,8 @@ use Illuminate\Auth\Events\Logout;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Console\Events\ScheduledTaskFailed;
+use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSending;
@@ -275,6 +278,10 @@ final class AppServiceProvider extends ServiceProvider
          * mail that {@see Notifications} sends.
          */
         Event::listen(MessageSending::class, AttachUnsubscribeHeader::class);
+
+        // §15.1: what the doctor says about the scheduled jobs.
+        Event::listen(ScheduledTaskFinished::class, [ScheduleHealth::class, 'finished']);
+        Event::listen(ScheduledTaskFailed::class, [ScheduleHealth::class, 'failed']);
 
         $this->assertOriginSeparation();
         $this->refuseLooseProxyTrust();

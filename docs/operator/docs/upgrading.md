@@ -378,14 +378,19 @@ run after the upgrade fills it. To do it at once:
 docker compose exec app php artisan docup:search-index
 ```
 
-## If backups or notifications had stopped
+## If backups, scheduled jobs or notifications had stopped
 
-Two faults in releases up to 0.0.1 could stop these without a word on the
+Three faults in releases up to 0.0.1 could stop these without a word on the
 dashboard:
 
 - **Backups.** `docup:backup` ended with `Allowed memory size of 134217728 bytes
   exhausted` once a table held more than about 100 MB. If you have had no backup
   for that reason, [make one](backup.md) as soon as you have upgraded.
+- **Scheduled jobs.** The scheduler left a finished process behind every minute.
+  Where its container has a limit on processes, every scheduled job failed once
+  it was reached: within hours, with a low one. The upgrade starts a new
+  scheduler that collects them, and the **Scheduled jobs** line of
+  `docup:doctor` now says when jobs fail. Webhooks that were waiting are sent.
 - **Notifications.** When the mail server was down, DocUp marked everybody it
   tried to reach as having no mailbox, and sent them nothing again. The upgrade
   removes those marks. An address that really is gone is marked again by the next
