@@ -10,14 +10,19 @@ namespace App\Access;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Auth\Providers\ReaderPresentation;
+use App\Auth\RoleResolver;
+use App\Models\Project;
 use App\Models\ReaderIdentity;
 use App\Models\User;
 use App\Readers\EstablishedReader;
 use App\Readers\ReaderResolver;
 use App\Readers\SessionRecord;
+use App\Serving\HostKind;
 use App\Serving\ManifestReader;
 use App\Serving\Resolver;
 use App\Serving\RouteKind;
+use App\Serving\RouteOutcome;
+use App\Serving\RoutingSnapshot;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotProject;
@@ -84,11 +89,20 @@ final readonly class PolicySimulator
         private ReaderPolicies $policies,
         private Bindings $bindings,
         private ManifestReader $manifests,
+        private RoleResolver $roles,
     ) {}
 
     /**
-     * Answer §8.12.25's question.
+     * Answer §8.12.25's question, about one project.
      *
+     * 🛑 §8.2.2 (RM-433), abuse corpus `policy-021`: a host resolves across the
+     * whole installation, so the caller's right to ask about *their* project
+     * says nothing about the one the host turns out to serve. An address that
+     * is not this project's gets the answer an unknown host gets, whoever owns
+     * it, or the simulator would tell one organisation what §8.12.23's
+     * identical 404s keep from it.
+     *
+     * @param  Project  $about  the project the caller has been authorised to ask about
      * @param  string  $host  the documentation host, as a reader would send it
      * @param  string  $path  the request path, as a reader would send it —
      *                        version-rooted and absolute, because that is what
@@ -112,6 +126,7 @@ final readonly class PolicySimulator
      *                           organisation whose project the URL resolves to
      */
     public function simulate(
+        Project $about,
         SimulatedIdentity $identity,
         string $host,
         string $path,
@@ -120,10 +135,9 @@ final readonly class PolicySimulator
     ): SimulationAnswer {
         $now ??= time();
 
-        $snapshot = $this->snapshots->load($host);
-        $route = $this->resolver->resolveRoute($snapshot, $path);
+        [$snapshot, $route] = $this->routeWithin($about, $host, $path);
 
-        [$label, $groups, $lapsed] = $this->describe($identity, $now);
+        [$label, $groups, $lapsed] = $this->describe($identity, $about, $now);
 
         if ($route->kind !== RouteKind::Resolved || $route->mount === null || $route->version === null) {
             /*
@@ -205,6 +219,30 @@ final readonly class PolicySimulator
             degradedBinding: $established->degradedBinding,
             projectId: $project->id,
         );
+    }
+
+    /**
+     * What the address means, where it is this project's to ask about.
+     *
+     * 🛑 The host given back is the normalised one either way, and an unknown
+     * host goes through the same two calls, so the two answers are the same
+     * object built the same way.
+     *
+     * @return array{0: RoutingSnapshot, 1: RouteOutcome}
+     */
+    private function routeWithin(Project $about, string $host, string $path): array
+    {
+        $snapshot = $this->snapshots->load($host);
+        $route = $this->resolver->resolveRoute($snapshot, $path);
+        $serves = array_map(static fn (SnapshotMount $mount): string => $mount->project->id, $snapshot->mounts);
+
+        if (in_array($about->id, $serves, true) && ($route->mount === null || $route->mount->project->id === $about->id)) {
+            return [$snapshot, $route];
+        }
+
+        $nothing = RoutingSnapshot::empty($snapshot->host, HostKind::Custom);
+
+        return [$nothing, $this->resolver->resolveRoute($nothing, $path)];
     }
 
     /**
@@ -306,7 +344,7 @@ final readonly class PolicySimulator
      *
      * @throws SimulationRefused
      */
-    private function describe(SimulatedIdentity $identity, int $now): array
+    private function describe(SimulatedIdentity $identity, Project $about, int $now): array
     {
         if ($identity->kind === SimulatedIdentityKind::Anonymous) {
             return [null, [], false];
@@ -315,7 +353,9 @@ final readonly class PolicySimulator
         if ($identity->kind === SimulatedIdentityKind::Member) {
             $user = User::query()->find($identity->userId);
 
-            if (! $user instanceof User) {
+            // 🛑 `users` is the whole installation's (§8.2.1), so somebody with no
+            // role here is as unknown as nobody. Their name is not this tenant's to read.
+            if (! $user instanceof User || $this->roles->rolesAnywhere($user, $about->organisation_id) === []) {
                 throw SimulationRefused::noSuchIdentity();
             }
 

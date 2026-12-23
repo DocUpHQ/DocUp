@@ -142,6 +142,12 @@ function probe(binding) {
   router.post(`${base.value}/bindings/${binding.id}/probe`, {}, { preserveScroll: true })
 }
 
+// These are tested with something typed here. Every other method is tested by a
+// sign-in somewhere else, or by the request itself (RM-437).
+function presentsACredential(binding) {
+  return ['shared_link', 'reader_token', 'password'].includes(binding.type)
+}
+
 function testLogin(binding) {
   router.post(`${base.value}/bindings/${binding.id}/test-login`)
 }
@@ -246,7 +252,17 @@ const nextStates = {
         </thead>
         <tbody>
           <tr v-for="binding in bindings" :key="binding.id" :data-binding="binding.name">
-            <th scope="row" class="break-words">{{ binding.name }}</th>
+            <th scope="row" class="break-words">
+              {{ binding.name }}
+              <span
+                v-if="binding.callback_url"
+                class="text-muted-foreground block text-xs font-normal"
+                :data-testid="`callback-${binding.name}`"
+              >
+                {{ t.callback_url }}
+                <code class="font-mono break-all">{{ binding.callback_url }}</code>
+              </span>
+            </th>
             <td>
               <code class="font-mono">{{ binding.type }}</code>
             </td>
@@ -274,7 +290,7 @@ const nextStates = {
                   {{ t.probe }}
                 </Button>
                 <Button
-                  v-if="binding.type === 'oidc' && binding.state === 'verifying'"
+                  v-if="!presentsACredential(binding) && binding.state === 'verifying'"
                   type="button"
                   variant="outline"
                   size="sm"
@@ -284,10 +300,7 @@ const nextStates = {
                   {{ t.test_login }}
                 </Button>
                 <Button
-                  v-if="
-                    ['shared_link', 'reader_token', 'password'].includes(binding.type) &&
-                    binding.state === 'verifying'
-                  "
+                  v-if="presentsACredential(binding) && binding.state === 'verifying'"
                   type="button"
                   variant="outline"
                   size="sm"

@@ -310,20 +310,42 @@ final class BindingTestLoginTest extends TestCase
         $sent = self::queryOf($location);
         $this->stubTokenEndpoint($this->provider->idToken(self::ISSUER, 'client-acme', $sent['nonce'] ?? ''));
 
-        $back = $this->visit('/_/auth/oidc/callback', ['code' => 'the-code', 'state' => $sent['state'] ?? '']);
+        $back = $this->visit('/_/auth/oidc/callback/'.Uuid::toText($this->bindingId), ['code' => 'the-code', 'state' => $sent['state'] ?? '']);
         $this->assertSame($access.'?status=binding-test-login-passed', $back->headers->get('Location'));
         $this->assertSame($this->operator->id, DB::table('auth_provider_bindings')->where('id', $this->bindingId)->value('verified_by'));
     }
 
+    /** 🛑 A test login faces the same check a reader does: a code from elsewhere is sent to nobody (RM-439). */
+    public function test_an_answer_at_another_address_is_not_a_test_login(): void
+    {
+        $started = $this->begin();
+
+        $landed = $this->visit('/_/auth/oidc/callback', ['code' => 'the-code', 'state' => $started['state']]);
+
+        $this->assertStringContainsString('binding-test-login-failed', (string) $landed->headers->get('Location'));
+        $this->assertSame(0, $this->transport->callsFor(self::ISSUER.'/protocol/openid-connect/token'));
+    }
+
     /**
-     * A driver with no test login DocUp can run is refused by name, not
-     * handed a test that is not its own: an IP allowlist proves nothing about
-     * a person, so there is no sign-in to complete (§8.12.19; RM-2).
+     * §8.12.3's one provider for the whole installation belongs to no
+     * organisation, and its test login failed for that alone (RM-437).
      */
-    public function test_the_api_refuses_a_test_login_a_driver_does_not_have(): void
+    public function test_a_provider_for_the_whole_installation_can_be_tested(): void
+    {
+        DB::table('auth_provider_bindings')->where('id', $this->bindingId)->update(['organisation_id' => null, 'scope_type' => 'installation', 'scope_id' => null]);
+
+        $started = $this->begin();
+        $this->stubTokenEndpoint($this->provider->idToken(self::ISSUER, 'client-acme', $started['nonce']));
+
+        $this->assertSame('binding-test-login-passed', $this->land($started['state']));
+    }
+
+    /** An allowlist is tested with an address it should let in: the caller's own, or one they name (RM-437). */
+    public function test_the_api_tests_an_allowlist_with_an_address(): void
     {
         $this->context->for($this->organisation->id);
-        $allowlist = app(Bindings::class)->create(
+        $bindings = app(Bindings::class);
+        $allowlist = $bindings->create(
             scopeType: 'project',
             scopeId: $this->project->id,
             type: 'ip_allowlist',
@@ -331,6 +353,7 @@ final class BindingTestLoginTest extends TestCase
             config: ['ranges' => ['192.0.2.0/24']],
             organisationId: $this->organisation->id,
         );
+        $bindings->transition($allowlist, BindingState::Verifying);
         [, $token] = app(ApiTokens::class)->mint(
             user: $this->operator,
             organisation: $this->organisation,
@@ -338,11 +361,11 @@ final class BindingTestLoginTest extends TestCase
             capabilities: [Capability::OrganisationView, Capability::ProjectView, Capability::ProjectVisibilityUpdate],
         );
         $this->context->forget();
+        $url = '/api/v3/projects/'.$this->project->uuid.'/bindings/'.Uuid::toText($allowlist).'/test-login';
 
-        $this->withToken((string) $token)
-            ->postJson('/api/v3/projects/'.$this->project->uuid.'/bindings/'.Uuid::toText($allowlist).'/test-login')
-            ->assertStatus(422)
-            ->assertJsonPath('error', 'binding.test_login_unavailable');
+        $this->withToken((string) $token)->postJson($url)->assertStatus(422)->assertJsonPath('error', 'binding.test_login_failed');
+        $this->withToken((string) $token)->postJson($url, ['address' => 'the office'])->assertStatus(422);
+        $this->withToken((string) $token)->postJson($url, ['address' => '192.0.2.9'])->assertCreated()->assertJsonPath('test_login.completed', true);
     }
 
     /** @return array{state: string, nonce: string} */
@@ -360,7 +383,7 @@ final class BindingTestLoginTest extends TestCase
     /** The status the shared callback redirected to the dashboard with. */
     private function land(string $state): string
     {
-        $response = $this->visit('/_/auth/oidc/callback', ['code' => 'the-code', 'state' => $state]);
+        $response = $this->visit('/_/auth/oidc/callback/'.Uuid::toText($this->bindingId), ['code' => 'the-code', 'state' => $state]);
         $this->assertSame(302, $response->getStatusCode());
 
         return self::queryOf((string) $response->headers->get('Location'))['status'] ?? '';

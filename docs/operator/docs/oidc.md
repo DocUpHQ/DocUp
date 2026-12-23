@@ -20,13 +20,23 @@ Register DocUp as a client at your identity provider, and collect these:
 | A client ID | **Client ID** |
 | A client secret, for a confidential client | **Client secret**, which DocUp encrypts |
 
-Register this redirect URI at your provider, with your dashboard's hostname:
+You also register a redirect URI at your provider. Each binding has its own, so
+DocUp shows it once you have created the binding: under the binding's name on
+the **Access** page, and from `docup:auth:create`. It looks like this:
 
 ```text
-https://<your dashboard host>/_/auth/oidc/callback
+https://<your dashboard host>/_/auth/oidc/callback/<binding-id>
 ```
 
-🛑 **Register one redirect URI, whatever custom domains your projects use.**
+If your provider will not create a client without a redirect URI, enter any
+address on your dashboard's hostname, and replace it afterwards.
+
+🛑 **Do not share one redirect URI between bindings.** The address is how DocUp
+knows which provider answered. Without that, whoever runs one project's provider
+could collect sign-in codes meant for another's.
+
+🛑 **Register one redirect URI for a binding, whatever custom domains your
+projects use.**
 Do not register one for each documentation domain. The provider never learns
 which domain the reader started from: DocUp keeps that itself and reads it back
 from its own database. This was tested with Keycloak 26.0.8, which issued codes
@@ -56,7 +66,8 @@ it, so that what you typed and what DocUp compares are the same string.
 3. Enter the **Issuer**, the **Client ID** and, for a confidential client, the
    **Client secret**.
 4. Under **Provisioning**, choose **Create readers on first sign-in**.
-5. Select **Create binding**. The binding starts as `draft`.
+5. Select **Create binding**. The binding starts as `draft`, and its redirect
+   URI is shown under its name. Register that at your provider.
 6. In the binding's row, select **verifying**, then **Probe**.
 7. Select **Test login**, and sign in through your provider yourself.
 8. When the probe and the test login have both passed, select **active**.
@@ -72,16 +83,21 @@ printf '%s' "$CLIENT_SECRET" | docker compose exec -T app php artisan docup:auth
     --config=provisioning=create_reader_and_map_groups --secret=client_secret
 ```
 
-Then probe it, complete a test login, and make it active:
+The command prints the redirect URI. Register it at your provider, then move the
+binding to `verifying`, probe it, and start a test login:
 
 ```bash
-docker compose exec app php artisan docup:auth:probe "Engineering sign-in"
+docker compose exec app php artisan docup:auth:transition <binding-id> verifying
+docker compose exec app php artisan docup:auth:probe <binding-id>
 docker compose exec app php artisan docup:auth:test-login <binding-id> --as=you@example.com
 ```
 
 `docup:auth:test-login` prints the address to open. After you sign in there,
-move the binding on with `docup:auth:transition`, first to `verifying`, then to
-`active`.
+make the binding active:
+
+```bash
+docker compose exec app php artisan docup:auth:transition <binding-id> active
+```
 
 ### For a whole organisation
 
@@ -183,6 +199,7 @@ that eventually is:
 | Check | What it stops |
 |---|---|
 | **PKCE S256, always** | Someone who intercepts an authorisation code from using it |
+| **An address for each binding** | A code from one provider being sent to another, which could then use it |
 | **Exact `iss`** | One provider claiming to be another, or a lookalike such as `…example.com.attacker.test` |
 | **Exact `aud`, and `azp`** | A token made for another client at the same provider |
 | **Single-use `nonce`** | An ID token from an earlier sign-in being used again in a later one |
@@ -269,6 +286,7 @@ your setup from an attack:
 
 | Audit action | What it usually means |
 |---|---|
+| `oidc.answered_elsewhere.refused` | A sign-in was answered at another binding's address. Either the wrong redirect URI is registered, or someone tried to pass one provider's code to another. |
 | `oidc.issuer_mismatch.refused` | The issuer in DocUp and at the provider differ. |
 | `oidc.audience_mismatch.refused` | A wrong client ID, or a token for a different client. |
 | `oidc.at_hash_invalid.refused` | Your provider does not send `at_hash`. |

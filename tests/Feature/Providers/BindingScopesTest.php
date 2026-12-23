@@ -125,6 +125,9 @@ final class BindingScopesTest extends TestCase
         $this->assertSame($this->organisation->id, $row->scope_id);
         $this->assertSame($this->organisation->id, $row->organisation_id);
 
+        // A draft is offered to nobody, so it is put into service first (RM-438).
+        DB::table('auth_provider_bindings')->where('id', $row->id)->update(['state' => 'active']);
+
         $offered = array_map(
             static fn (array $binding): mixed => $binding['id'] ?? null,
             app(Bindings::class)->forProject($this->project->id, $this->organisation->id, 1),
@@ -132,7 +135,6 @@ final class BindingScopesTest extends TestCase
         $this->assertContains((string) $row->id, $offered, 'an organisation-wide binding applies to its projects');
 
         // §8.24.8: an active one is also how the organisation's people sign an AI application in.
-        DB::table('auth_provider_bindings')->where('id', $row->id)->update(['state' => 'active']);
         $this->assertSame(['Everyone'], array_column(app(Bindings::class)->forAgents($this->organisation->id), 'name'));
     }
 

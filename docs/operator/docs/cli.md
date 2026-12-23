@@ -73,7 +73,7 @@ list of commands, so it cannot miss one.
 | `docup:auth:delete` | Delete an authentication binding nothing depends on | no — writes |
 | `docup:auth:list` | List every authentication binding, its state and its warnings | yes |
 | `docup:auth:probe` | Probe authentication bindings and record the verdict | yes |
-| `docup:auth:test-login` | Run a binding's human test login: print the OIDC URL to open, or check a credential | yes |
+| `docup:auth:test-login` | Run a binding's human test login: print the address to open, or check a credential | yes |
 | `docup:auth:transition` | Move an authentication binding to another state | no — writes |
 | `docup:backup` | Write a backup: artifacts, then the database, with a manifest | yes |
 | `docup:branding-reference` | Generate the api_only reference payload and its rendered chrome | gate — exit code |

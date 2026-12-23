@@ -9,9 +9,9 @@ namespace App\Http\Controllers\Projects;
 
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\Bindings;
-use App\Auth\Providers\CredentialTestLogin;
 use App\Auth\Providers\Oidc\OidcRefused;
-use App\Auth\Providers\Oidc\OidcTestLogin;
+use App\Auth\Providers\Saml\SamlRefused;
+use App\Auth\Providers\TestLogins\TestLogins;
 use App\Http\Controllers\Projects\Concerns\AuthorisesAccessConfiguration;
 use App\Http\Controllers\Readers\OidcCallbackController;
 use App\Models\Project;
@@ -48,41 +48,33 @@ final class AccessBindingTestLoginController
         Project $project,
         string $binding,
         Bindings $bindings,
-        OidcTestLogin $testLogins,
-        CredentialTestLogin $credentialTests,
+        TestLogins $testLogins,
     ): Response {
         $actor = $this->authoriseAccess($request, $project);
         $row = $bindings->rowForProject($project, $binding) ?? abort(404);
 
-        if ($row->type !== 'oidc') {
-            $validated = $request->validate([
-                'credential' => ['nullable', 'string', 'max:512'],
-                'password' => ['nullable', 'string', 'max:1024'],
-            ]);
-
-            try {
-                $credentialTests->attempt(
-                    bindingId: (string) $row->id,
-                    operator: $actor,
-                    credential: is_string($validated['credential'] ?? null) ? $validated['credential'] : null,
-                    password: is_string($validated['password'] ?? null) ? $validated['password'] : null,
-                    address: $request->ip(),
-                );
-            } catch (BindingRefused $refused) {
-                return back()->withErrors(['binding' => $refused->identifier().': '.$refused->getMessage()]);
-            }
-
-            return back()->with('status', 'binding-test-login-passed');
-        }
+        $validated = $request->validate([
+            'credential' => ['nullable', 'string', 'max:512'],
+            'password' => ['nullable', 'string', 'max:1024'],
+        ]);
 
         try {
-            $started = $testLogins->begin(
+            $started = $testLogins->run(
                 bindingId: (string) $row->id,
                 operator: $actor,
+                presented: [
+                    'credential' => is_string($validated['credential'] ?? null) ? $validated['credential'] : null,
+                    'password' => is_string($validated['password'] ?? null) ? $validated['password'] : null,
+                    'address' => $request->ip(),
+                ],
                 returnPath: route('organisations.projects.access', ['organisation' => $organisationSlug, 'project' => $project->slug], absolute: false),
             );
-        } catch (BindingRefused|OidcRefused $refused) {
-            return back()->withErrors(['binding' => ($refused instanceof OidcRefused ? $refused->rejection->value : $refused->identifier()).': '.$refused->getMessage()]);
+        } catch (BindingRefused|OidcRefused|SamlRefused $refused) {
+            return back()->withErrors(['binding' => $refused->identifier().': '.$refused->getMessage()]);
+        }
+
+        if ($started === null) {
+            return back()->with('status', 'binding-test-login-passed');
         }
 
         return Inertia::location($started['url']);

@@ -866,7 +866,7 @@ final class ComponentCeilingServingTest extends TestCase
 
         $this->context->for($this->organisation->id);
         $simulator = app(PolicySimulator::class);
-        $answer = $simulator->simulate(SimulatedIdentity::member((string) $this->member?->id), $this->host, '/en/v1/internal/');
+        $answer = $simulator->simulate($this->project, SimulatedIdentity::member((string) $this->member?->id), $this->host, '/en/v1/internal/');
 
         $this->assertNotNull($answer->decision);
         $this->assertFalse($answer->decision->allowed, '🛑 the simulator allowed what serving refuses');
@@ -874,7 +874,7 @@ final class ComponentCeilingServingTest extends TestCase
         $this->assertSame($live->headers->get(ReaderGate::DECISION_HEADER), $answer->decision->header());
 
         // And anonymously, where the live answer is a challenge rather than a denial.
-        $anonymous = $simulator->simulate(SimulatedIdentity::anonymous(), $this->host, '/en/v1/internal/');
+        $anonymous = $simulator->simulate($this->project, SimulatedIdentity::anonymous(), $this->host, '/en/v1/internal/');
         $this->assertNotNull($anonymous->decision);
         $this->assertSame(
             $this->read('/en/v1/internal/')->headers->get(ReaderGate::DECISION_HEADER),
@@ -882,7 +882,7 @@ final class ComponentCeilingServingTest extends TestCase
         );
 
         // The control: the public root is allowed by both.
-        $root = $simulator->simulate(SimulatedIdentity::anonymous(), $this->host, '/en/v1/');
+        $root = $simulator->simulate($this->project, SimulatedIdentity::anonymous(), $this->host, '/en/v1/');
         $this->assertNotNull($root->decision);
         $this->assertTrue($root->decision->allowed);
     }

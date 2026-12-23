@@ -81,7 +81,12 @@ You can simulate:
 - **Anonymous**: nobody.
 - **A documentation reader**: a real reader your identity provider has vouched
   for, listed by name, with the groups they hold now.
-- **A dashboard member**: someone with an account on this installation.
+- **A dashboard member**: someone with a role in this organisation, or in the
+  whole installation.
+
+The simulator answers about the project you opened it from, and no other. An
+address that belongs to another project gets the same answer as one that nobody
+uses: it did not resolve.
 
 An address sits beside the identity, not inside it, because being on a network
 does not make someone anybody.

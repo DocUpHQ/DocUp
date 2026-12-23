@@ -61,6 +61,7 @@ final class OidcCorpusTest extends TestCase
         'oidc-014' => [self::class, 'test_an_issuer_in_private_address_space_is_refused'],
         'oidc-015' => [OidcExchangeTest::class, 'test_the_endpoints_own_query_cannot_shadow_docups_parameters'],
         'oidc-016' => [TwoRealmLoginTest::class, 'test_a_redeemed_response_presented_again_is_audited_as_a_replay'],
+        'oidc-017' => [TwoRealmLoginTest::class, 'test_a_code_from_another_provider_is_sent_to_nobody'],
     ];
 
     /** 🛑 Every case names a real outcome and names its requirement. */

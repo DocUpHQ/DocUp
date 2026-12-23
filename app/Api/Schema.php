@@ -410,6 +410,7 @@ final class Schema
             'shareable' => 'boolean',
             'config' => 'object',
             'has_secrets' => 'boolean',
+            'callback_url' => 'string',
             'probe' => 'object',
             'probe_failures' => 'integer',
             'verified_at' => 'string',

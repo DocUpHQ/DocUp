@@ -504,7 +504,7 @@ final class AgentPrincipalTest extends TestCase
             'id_token' => $this->provider->idToken($this->realm, 'agents-client', $sent['nonce'], overrides: ['sub' => $subject] + $claims),
         ]);
 
-        return $this->get($this->host.'/_/auth/oidc/callback?'.http_build_query(['code' => 'the-code', 'state' => $sent['state']]));
+        return $this->get($this->host.'/_/auth/oidc/callback/'.Uuid::toText($this->bindings['oidc']).'?'.http_build_query(['code' => 'the-code', 'state' => $sent['state']]));
     }
 
     /**

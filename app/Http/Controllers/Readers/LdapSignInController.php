@@ -9,7 +9,6 @@ namespace App\Http\Controllers\Readers;
 
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingContext;
-use App\Auth\Providers\Bindings;
 use App\Auth\Providers\Federation\ProvisioningRefused;
 use App\Auth\Providers\Ldap\LdapAudit;
 use App\Auth\Providers\Ldap\LdapAuthenticator;
@@ -23,6 +22,7 @@ use App\Readers\HandoffRefused;
 use App\Readers\ReaderHandoff;
 use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
+use App\Readers\SignInMethods;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Uuid;
 use Illuminate\Http\RedirectResponse;
@@ -100,7 +100,7 @@ final readonly class LdapSignInController
     /**
      * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
      *                                            one database read (§8.9.1)
-     * @param  Bindings  $bindings  the project's authentication bindings
+     * @param  SignInMethods  $methods  which of the project's sign-in methods serves a page
      * @param  OrganisationContext  $context  reads across organisations
      * @param  LdapAuthenticator  $authenticator  the LDAP sign-in (§8.12.18)
      * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
@@ -109,7 +109,7 @@ final readonly class LdapSignInController
      */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
-        private Bindings $bindings,
+        private SignInMethods $methods,
         private OrganisationContext $context,
         private LdapAuthenticator $authenticator,
         private ReaderHandoff $handoff,
@@ -355,20 +355,16 @@ final readonly class LdapSignInController
          * a reader who could name one could have DocUp send their password to
          * a directory of their choosing.
          */
-        foreach ($this->bindings->contextsFor($snapshotProject->id, $snapshotProject->organisationId, $snapshotProject->authzEpoch) as $candidate) {
-            if ($candidate->type === 'ldap' && $candidate->isUsable()) {
-                return [
-                    'domain' => $domain,
-                    'project' => $project,
-                    'binding' => $candidate,
-                    'challenge' => $challenge,
-                    'returnPath' => $returnPath,
-                    'label' => $candidate->name,
-                ];
-            }
-        }
+        $binding = $this->methods->forPath($snapshot, $returnPath, 'ldap');
 
-        return null;
+        return $binding === null ? null : [
+            'domain' => $domain,
+            'project' => $project,
+            'binding' => $binding,
+            'challenge' => $challenge,
+            'returnPath' => $returnPath,
+            'label' => $binding->name,
+        ];
     }
 
     /** @param array<array-key, mixed> $pending */
