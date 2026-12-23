@@ -103,9 +103,11 @@ final class Quotas
      * The question every path that makes a version asks first (RM-272): the
      * API's create and branch and tag discovery. Until then the quota was
      * configured, documented and asserted by a test, and no path consulted
-     * it. Preview versions are counted, because they occupy the same rows,
-     * but are not refused: a preview is closed within §8.20.4's seven days
-     * and refusing one would fail a pull request for its project's age.
+     * it. 🛑 Preview versions are neither counted nor refused. Refusing one
+     * would fail a pull request for its project's age; counting them was
+     * worse, because §8.20.4's purge removes a closed preview's files and
+     * keeps its row, so a hundred long-closed pull requests filled the
+     * project and its next release tag got no version (RM-792, B18-17).
      *
      * @param  string  $projectId  raw 16 bytes
      */
@@ -118,7 +120,7 @@ final class Quotas
 
     private function versionsUsed(string $projectId): int
     {
-        return ProjectVersion::query()->where('project_id', $projectId)->count();
+        return ProjectVersion::query()->where('project_id', $projectId)->where('kind', '!=', 'preview')->count();
     }
 
     /**

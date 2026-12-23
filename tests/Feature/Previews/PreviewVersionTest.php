@@ -317,6 +317,27 @@ final class PreviewVersionTest extends TestCase
      * A closed pull request whose documentation stays readable until a cron
      * fires is the requirement not being met for however long that is.
      */
+    /**
+     * 🛑 RM-684 (§8.20.4): deleting a preview's base version closes the
+     * preview, and purging the base keeps the preview's record. The record
+     * went with the base by cascade, so nothing could expire the preview.
+     */
+    public function test_deleting_and_purging_the_base_closes_the_preview_and_keeps_its_record(): void
+    {
+        $opened = (new PreviewVersions)->openOrUpdate($this->project, $this->request(), $this->base);
+
+        app(VersionOperations::class)->delete($this->base);
+
+        $preview = $opened->preview->refresh();
+        self::assertSame('closed', $preview->state, '🛑 the preview of a deleted version stayed open');
+        self::assertFalse(ProjectVersion::query()->findOrFail($preview->project_version_id)->active);
+
+        DB::table('project_versions')->where('id', $this->base->id)->delete();
+
+        self::assertTrue(VersionPreview::query()->whereKey($preview->id)->exists(), '🛑 purging the base took the preview\'s record');
+        self::assertNull($preview->refresh()->base_version_id);
+    }
+
     public function test_closing_a_pull_request_stops_the_preview_immediately(): void
     {
         $previews = new PreviewVersions;
@@ -550,6 +571,31 @@ final class PreviewVersionTest extends TestCase
             $opened->preview->refresh()->artifacts_purge_after?->toDateString(),
             'a redelivery must not roll the window forward',
         );
+    }
+
+    /**
+     * 🛑 Reopening clears the first purge's date with the rest of the
+     * closure, so a second closure is purged too. It was kept, and the sweep
+     * skips a row that has one, so the files of a pull request closed twice
+     * were kept for ever (RM-792, B18-5).
+     */
+    public function test_a_reopened_preview_can_be_purged_again(): void
+    {
+        $previews = new PreviewVersions;
+        $opened = $previews->openOrUpdate($this->project, $this->request(), $this->base);
+
+        $previews->close($opened->preview, Carbon::parse('2026-12-01 09:00:00'));
+        $opened->preview->refresh()->forceFill(['artifacts_purged_at' => Carbon::parse('2026-12-08 09:00:00')])->save();
+
+        $previews->openOrUpdate($this->project, $this->request(), $this->base);
+        self::assertNull($opened->preview->refresh()->artifacts_purged_at, 'reopening kept the first purge\'s date');
+
+        $previews->close($opened->preview->refresh(), Carbon::parse('2026-12-10 09:00:00'));
+        $preview = $opened->preview->refresh();
+
+        self::assertSame('closed', $preview->state);
+        self::assertSame('2026-12-17', $preview->artifacts_purge_after?->toDateString());
+        self::assertNull($preview->artifacts_purged_at, 'the sweep would skip the second closure');
     }
 
     /**

@@ -795,6 +795,33 @@ final readonly class Bindings
     }
 
     /**
+     * 🛑 RM-683 (§8.22.6): free an organisation's sign-in methods for its
+     * purge. Their credentials, the identities they vouched for and their
+     * pending sign-ins are deleted, so the organisation's cascade can take
+     * the bindings. §8.12.19 forbids deleting a binding something still
+     * names, which is why those keys RESTRICT; the organisation's cascade
+     * reached the bindings first and refused the whole delete, which
+     * stopped every retention sweep. An ordinary deletion is still refused.
+     */
+    public function releaseOrganisation(string $organisationId): void
+    {
+        /** @var list<string> $ids */
+        $ids = DB::table('auth_provider_bindings')->where('organisation_id', $organisationId)->pluck('id')->all();
+
+        if ($ids === []) {
+            return;
+        }
+
+        foreach ($ids as $id) {
+            app(OidcExchange::class)->forgetBinding($id);
+            app(SamlExchange::class)->forgetBinding($id);
+        }
+
+        DB::table(ReaderCredentials::TABLE)->whereIn('binding_id', $ids)->delete();
+        DB::table('reader_identities')->whereIn('binding_id', $ids)->delete();
+    }
+
+    /**
      * Delete a binding, refusing while a policy rule names it.
      *
      * 🛑 §8.12.19: "A referenced binding MUST NOT be deletable." A rule names

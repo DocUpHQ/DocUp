@@ -13,6 +13,7 @@ use App\Artifacts\LiveBuilds;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
+use App\Auth\Providers\Bindings;
 use App\Auth\RoleAssignments;
 use App\Models\Build;
 use App\Models\Component;
@@ -82,11 +83,21 @@ final class PurgeCommand extends Command
     protected $description = 'Hard-purge deleted rows past their recovery window, and sweep the retention classes this job owns';
 
     /**
+     * What failed this run, one line each. 🛑 RM-683: one organisation that
+     * could not be purged threw out of the whole command, so every sweep and
+     * the collection after it were skipped every night, and the scheduler
+     * logged a failure nobody read. Each row and each phase now fails alone,
+     * and the command exits non-zero if anything did.
+     *
+     * @var list<string>
+     */
+    private array $failures = [];
+
+    /**
      * Hard-purge rows past the §8.22.6 recovery window, and sweep the §20.3 classes this job owns.
      */
     public function handle(
         Retention $retention,
-        RetentionSweep $sweep,
         ArtifactReaper $reaper,
         GarbageCollector $collector,
     ): int {
@@ -111,13 +122,40 @@ final class PurgeCommand extends Command
          */
         [$purged, $swept, $collected] = app(OrganisationContext::class)->acrossAllOrganisations(
             fn (): array => [
-                $this->hardPurge($cutoff, $days, $dryRun, $reaper),
-                $sweep->run($dryRun),
-                $this->collect($collector, $dryRun),
+                $this->phase('hard purge', fn (): array => $this->hardPurge($cutoff, $days, $dryRun, $reaper)),
+                // Resolved inside its phase, so a sweep that cannot even be built fails alone.
+                $this->phase('retention sweep', fn (): array => app(RetentionSweep::class)->run($dryRun)),
+                $this->phase('artifact collection', fn (): array => $this->collect($collector, $dryRun)),
             ],
         );
 
-        return $this->render($retention, $purged, $swept, $collected, $cutoff, $days, $dryRun);
+        $status = $this->render($retention, $purged, $swept, $collected, $cutoff, $days, $dryRun);
+
+        foreach ($this->failures as $failure) {
+            $this->error('  '.$failure);
+        }
+
+        return $this->failures === [] ? $status : self::FAILURE;
+    }
+
+    /**
+     * One phase, whose failure is recorded and does not stop the others.
+     *
+     * @template T of array<array-key, mixed>
+     *
+     * @param  \Closure(): T  $work
+     * @return T|array{}
+     */
+    private function phase(string $name, \Closure $work): array
+    {
+        try {
+            return $work();
+        } catch (\Throwable $failed) {
+            $this->failures[] = $name.' failed: '.$failed->getMessage();
+            report($failed);
+
+            return [];
+        }
     }
 
     /**
@@ -225,36 +263,44 @@ final class PurgeCommand extends Command
                 );
             }
 
-            DB::transaction(function () use ($doomed, $class, $declared, $days): void {
-                foreach ($doomed as $row) {
-                    /*
-                     * 🛑 The audit event is written BEFORE the row goes.
-                     * Afterwards there would be nothing left to describe:
-                     * §8.22.1 retains audit events past the data they
-                     * describe, and that is only possible if the event exists
-                     * while the subject still does.
-                     */
-                    Audit::record(
-                        action: $declared['action'],
-                        actorType: ActorType::System,
-                        organisationId: $this->organisationIdOf($row),
-                        subjectType: $this->subjectTypeOf($class),
-                        subjectId: (string) $row->getKey(),
-                        payload: ['recovery_window_days' => $days],
-                    );
+            foreach ($doomed as $row) {
+                try {
+                    // One transaction per row, so one that cannot go keeps the others (RM-683).
+                    DB::transaction(function () use ($row, $class, $declared, $days): void {
+                        /*
+                         * 🛑 The audit event is written BEFORE the row goes.
+                         * Afterwards there would be nothing left to describe:
+                         * §8.22.1 retains audit events past the data they
+                         * describe, and that is only possible if the event exists
+                         * while the subject still does.
+                         */
+                        Audit::record(
+                            action: $declared['action'],
+                            actorType: ActorType::System,
+                            organisationId: $this->organisationIdOf($row),
+                            subjectType: $this->subjectTypeOf($class),
+                            subjectId: (string) $row->getKey(),
+                            payload: ['recovery_window_days' => $days],
+                        );
 
-                    /*
-                     * 🛑 RM-227 (§10.8): before the row goes, because the
-                     * cascade that follows removes the rows naming its
-                     * members and calls no code on the way.
-                     */
-                    if ($row->getTable() === 'organisations') {
-                        app(RoleAssignments::class)->organisationPurged((string) $row->getKey());
-                    }
+                        /*
+                         * 🛑 RM-227 (§10.8): before the row goes, because the
+                         * cascade that follows removes the rows naming its
+                         * members and calls no code on the way.
+                         */
+                        if ($row->getTable() === 'organisations') {
+                            app(RoleAssignments::class)->organisationPurged((string) $row->getKey());
+                            // RM-683: its sign-in methods' credentials and identities first.
+                            app(Bindings::class)->releaseOrganisation((string) $row->getKey());
+                        }
 
-                    $row->forceDelete();
+                        $row->forceDelete();
+                    });
+                } catch (\Throwable $failed) {
+                    $this->failures[] = sprintf('%s %s could not be purged: %s', $row->getTable(), bin2hex((string) $row->getKey()), $failed->getMessage());
+                    report($failed);
                 }
-            });
+            }
         }
 
         return $counts;

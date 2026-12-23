@@ -141,9 +141,11 @@ final readonly class PreviewAnnouncer
         $token = $this->tokenFor($repository);
 
         if (! $token instanceof SecretString) {
-            $this->record($preview, $state, AnnouncementOutcome::NoCredential, [
+            // The kind says why: a deploy key or an app credential cannot call a provider's API.
+            $this->record($preview, $state, AnnouncementOutcome::NoCredential, array_filter([
                 'provider' => $repository->provider->value,
-            ]);
+                'credential_kind' => $repository->credential instanceof RepositoryCredential ? $repository->credential->kind->value : null,
+            ], static fn (mixed $value): bool => $value !== null));
 
             return AnnouncementOutcome::NoCredential;
         }
@@ -173,23 +175,36 @@ final readonly class PreviewAnnouncer
          */
         $status = $dialect->status($announcement);
 
+        // 🛑 A refused status check is said, even when the comment is posted
+        // (RM-792, B18-18). A token that may comment but not set statuses
+        // left no check, and the audit said `preview.announced`.
+        $statusRefused = [];
+
         if ($status instanceof AnnouncementCall) {
             $response = $this->send($status, $authorisation);
 
             if (RateLimit::describes($response)) {
                 return $this->degrade($preview, $state, $response);
             }
+
+            if (! $response->successful()) {
+                $statusRefused = ['status_check_refused' => $response->status];
+            }
         }
 
-        return $this->comment($preview, $dialect, $announcement, $authorisation);
+        return $this->comment($preview, $dialect, $announcement, $authorisation, $statusRefused);
     }
 
-    /** @param  array<string, string>  $authorisation */
+    /**
+     * @param  array<string, string>  $authorisation
+     * @param  array{status_check_refused?: int}  $statusRefused  the status check's refusal, carried into the record
+     */
     private function comment(
         VersionPreview $preview,
         Dialect $dialect,
         PreviewAnnouncement $announcement,
         array $authorisation,
+        array $statusRefused = [],
     ): AnnouncementOutcome {
         $existing = $announcement->commentRef;
 
@@ -205,12 +220,27 @@ final readonly class PreviewAnnouncer
              */
             $this->record($preview, $announcement->state, AnnouncementOutcome::Updated, [
                 'comment' => 'not_editable',
-            ]);
+            ] + $statusRefused);
 
             return AnnouncementOutcome::Updated;
         }
 
         $response = $this->send($call, $authorisation);
+
+        /*
+         * 🛑 The comment was deleted, by somebody tidying the pull request.
+         * Every later push edited a comment that was gone and recorded a
+         * refusal, and the preview link never came back (RM-792, B18-19).
+         * The stored id is let go and one new comment posted.
+         */
+        $create = $existing !== null && in_array($response->status, [404, 410], true) ? $dialect->createComment($announcement) : null;
+
+        if ($create instanceof AnnouncementCall) {
+            $preview->forceFill(['comment_external_ref' => null])->saveQuietly();
+            $existing = null;
+            $call = $create;
+            $response = $this->send($call, $authorisation);
+        }
 
         if (RateLimit::describes($response)) {
             return $this->degrade($preview, $announcement->state, $response);
@@ -219,7 +249,7 @@ final readonly class PreviewAnnouncer
         if (! $response->successful()) {
             $this->record($preview, $announcement->state, AnnouncementOutcome::Refused, [
                 'status' => $response->status,
-            ]);
+            ] + $statusRefused);
 
             return AnnouncementOutcome::Refused;
         }
@@ -229,9 +259,9 @@ final readonly class PreviewAnnouncer
 
             if ($ref !== null) {
                 /*
-                 * 🛑 Stored, or every push adds a comment. The marker line
-                 * in {@see PreviewAnnouncement::body()} is the fallback for
-                 * the identifier being lost; this is the primary.
+                 * 🛑 Stored, or every push adds a comment. It is the only way
+                 * the comment is found again: nothing searches for the marker
+                 * line in {@see PreviewAnnouncement::body()}.
                  */
                 $preview->forceFill(['comment_external_ref' => $ref])->saveQuietly();
             }
@@ -239,7 +269,7 @@ final readonly class PreviewAnnouncer
 
         $outcome = $existing === null ? AnnouncementOutcome::Posted : AnnouncementOutcome::Updated;
 
-        $this->record($preview, $announcement->state, $outcome, []);
+        $this->record($preview, $announcement->state, $outcome, $statusRefused);
 
         return $outcome;
     }
@@ -333,7 +363,8 @@ final readonly class PreviewAnnouncer
         array $payload,
     ): void {
         Audit::record(
-            action: $outcome === AnnouncementOutcome::Posted || $outcome === AnnouncementOutcome::Updated
+            // A refused status check makes a posted comment a degraded announcement (RM-792, B18-18).
+            action: ($outcome === AnnouncementOutcome::Posted || $outcome === AnnouncementOutcome::Updated) && ! isset($payload['status_check_refused'])
                 ? 'preview.announced'
                 : 'preview.announcement_degraded',
             actorType: ActorType::System,

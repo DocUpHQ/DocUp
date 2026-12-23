@@ -255,7 +255,8 @@ final readonly class SamlAcsController
      */
     private function completeTestLogin(string $relayState, string $xml): Response
     {
-        $back = null;
+        // RM-705: read first, so a failure lands back where the operator was.
+        $back = LocalPath::of($this->context->acrossAllOrganisations(fn (): ?string => $this->testLogins->returnPathOf($relayState)));
 
         try {
             // Held to a same-origin path here too, at the redirect.

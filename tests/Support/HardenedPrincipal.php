@@ -61,8 +61,15 @@ trait HardenedPrincipal
          */
         self::administer($root, 'CREATE USER '.$account.' IDENTIFIED BY '.$root->getPdo()->quote($password));
 
-        // What the MySQL image's MYSQL_USER receives on first initialisation.
-        self::administer($root, 'GRANT ALL ON `'.str_replace('`', '``', $schema).'`.* TO '.$account);
+        /*
+         * What the MySQL image's MYSQL_USER receives on first initialisation:
+         * ALL on the schema's name with `_` and `%` escaped (RM-728). The
+         * test schema is `docup_test`, so a hardening that revoked only the
+         * literal name left this grant standing, and the literal grant here
+         * hid it.
+         */
+        $pattern = str_replace(['_', '%'], ['\\_', '\\%'], $schema);
+        self::administer($root, 'GRANT ALL ON `'.str_replace('`', '``', $pattern).'`.* TO '.$account);
 
         self::administer($root, 'SET @docup_app_user = '.$root->getPdo()->quote($this->hardenedUser));
 

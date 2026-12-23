@@ -75,8 +75,10 @@ final class GateIntegrityTest extends TestCase
         'mutation-scope' => ['mutation scope from the diff'],
         // The groups come from the diff at run time, so the names do too.
         // None is a check the ruleset requires: a name it waited on could be
-        // one no run reports.
+        // one no run reports. The next job's fixed name stands for them all
+        // (RM-729).
         'mutation' => ['mutation score (${{ matrix.group.name }})'],
+        'mutation-result' => ['every mutation group passed'],
         'ldap' => ['LDAP against a real OpenLDAP'],
         'oidc' => ['OIDC against a real Keycloak'],
         'mcp' => ['MCP against the official client'],
@@ -95,6 +97,7 @@ final class GateIntegrityTest extends TestCase
      */
     private const array NEEDS = [
         'mutation' => 'mutation-scope',
+        'mutation-result' => ['mutation-scope', 'mutation'],
         'asvs-evidence' => ['baseline', 'sandbox', 'ldap', 'meilisearch', 'tls'],
     ];
 
@@ -204,6 +207,9 @@ final class GateIntegrityTest extends TestCase
                 'set -o pipefail',
                 'sudo env "PATH=$PATH" "DB_HOST=${DB_HOST}" "DB_DATABASE=${DB_DATABASE}" "DOCUP_WORKSPACE_ROOT=${DOCUP_WORKSPACE_ROOT}" "DOCUP_RUNNER_SPOOL=${DOCUP_RUNNER_SPOOL}" "DOCUP_SANDBOX_NETWORK=${DOCUP_SANDBOX_NETWORK}" "DOCUP_BUILD_ISOLATION=${DOCUP_BUILD_ISOLATION}" "DOCUP_SANDBOX_EGRESS=${DOCUP_SANDBOX_EGRESS}" "DOCUP_CGROUP_ROOT=${DOCUP_CGROUP_ROOT}" "DOCUP_E2E=${DOCUP_E2E}" "NO_COLOR=${NO_COLOR}" ./vendor/bin/pest tests/Feature/Builds --colors=never --log-junit /tmp/junit-sandbox.xml 2>&1 | tee /tmp/sandbox.log',
             ],
+        ],
+        'mutation-result' => [
+            'Every mutation group passed' => ['[ "$SCOPE" = success ] && [ "$MUTATION_GROUPS" = success ]'],
         ],
         'mutation' => [
             'SPEC 9.4\'s mutation score' => [
@@ -356,7 +362,16 @@ final class GateIntegrityTest extends TestCase
              * skipped under the same names, and a skipped required check reads
              * as passed. Each now finds its own base (RM-776, B45-6).
              */
-            $this->assertArrayNotHasKey('if', $job, "job `{$id}` runs on a condition");
+            /*
+             * The one exception is the mutation aggregate's `always()`, which
+             * is the opposite of a skip: it runs whatever its needs did, so a
+             * failed group reports as its failure (RM-729).
+             */
+            if ($id === 'mutation-result') {
+                $this->assertSame('always()', $job['if'] ?? null, 'the mutation aggregate can be skipped, and a skipped required check reads as passed');
+            } else {
+                $this->assertArrayNotHasKey('if', $job, "job `{$id}` runs on a condition");
+            }
 
             foreach (self::steps($id) as $index => $step) {
                 $label = "`{$id}` / `".($step['name'] ?? $step['uses'] ?? "step {$index}").'`';

@@ -11,6 +11,9 @@ use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Automation\AutomationAction;
 use App\Automation\AutomationEngine;
+use App\Automation\AutomationRefused;
+use App\Automation\AutomationRejection;
+use App\Automation\AutomationRules;
 use App\Automation\AutomationTrigger;
 use App\Models\AutomationRule;
 use App\Models\Organisation;
@@ -333,6 +336,41 @@ final class AutomationRuleTest extends TestCase
             'commit message' => [['commit_message_pattern' => '^Release '], ['messages' => ['Release 2.0']], ['messages' => ['Fix a typo']]],
             'pull-request label' => [['pr_label' => 'publish'], ['labels' => ['docs', 'publish']], ['labels' => ['docs']]],
         ];
+    }
+
+    /**
+     * 🛑 A rule that nothing could match is refused when it is written. A
+     * `pr_label` rule and a `version_disappeared` rule with `path_globs` were
+     * accepted and never fired, because no delivery carries labels to the
+     * rules and a deleted ref changes no paths (RM-792, B23-7).
+     */
+    public function test_a_filter_no_event_can_satisfy_is_refused_at_the_write(): void
+    {
+        $rules = app(AutomationRules::class);
+
+        foreach ([
+            'pr_label' => fn () => $rules->create(project: $this->project, label: 'internal', trigger: 'version_created', action: 'make_private', prLabel: 'internal'),
+            'path_globs on version_disappeared' => fn () => $rules->create(project: $this->project, label: 'gone', trigger: 'version_disappeared', action: 'delete_version', pathGlobs: ['docs/**']),
+        ] as $case => $create) {
+            try {
+                $create();
+                $this->fail($case.' was accepted');
+            } catch (AutomationRefused $refused) {
+                $this->assertSame(AutomationRejection::FilterNeverMatches, $refused->rejection, $case);
+            }
+        }
+
+        $this->assertSame(0, AutomationRule::query()->where('project_id', $this->project->id)->count());
+
+        // The same filters where they can match are still accepted.
+        $rule = $rules->create(project: $this->project, label: 'docs', trigger: 'version_created', action: 'build', pathGlobs: ['docs/**']);
+
+        try {
+            $rules->update($rule, ['pr_label' => 'internal']);
+            $this->fail('pr_label was accepted by an update');
+        } catch (AutomationRefused $refused) {
+            $this->assertSame(AutomationRejection::FilterNeverMatches, $refused->rejection);
+        }
     }
 
     /** `set_default` writes §8.6.14's stored pointer. */

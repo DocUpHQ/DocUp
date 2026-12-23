@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { messages, resetInertia, router } from './inertia-stub.js'
+import { messages, pageErrors, resetInertia, router } from './inertia-stub.js'
 import { kitEnvironment, mount, projectNav, settle } from './mount.js'
 
 vi.mock('@inertiajs/vue3', async () => (await import('./inertia-stub.js')).stub)
@@ -35,6 +35,19 @@ describe('Projects/Theme', () => {
       versions: [{ slug: 'latest', language: 'en' }],
       asset_kinds: ['logo'],
     })
+
+  // RM-704: a refused label is said beside the field, which is marked required.
+  it('says beside the label field why an upload was refused', async () => {
+    pageErrors.label = 'The label field is required.'
+    view = await render()
+
+    const input = view.el.querySelector('#asset-label')
+    expect(input.required).toBe(true)
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect(view.el.querySelector('[data-testid="theme-assets"]').textContent).toContain(
+      'The label field is required.',
+    )
+  })
 
   // RM-786 (B40-13): a preview keeps the page, and so the editor's unsaved tokens.
   it('keeps unsaved tokens through a preview', async () => {

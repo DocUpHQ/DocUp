@@ -1,7 +1,7 @@
 <script setup>
 // SPDX-FileCopyrightText: 2026 The DocUp contributors
 // SPDX-License-Identifier: Apache-2.0
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { Head, router, usePage } from '@inertiajs/vue3'
 import PageBody from '@/Components/PageBody.vue'
 import PageHeader from '@/Components/PageHeader.vue'
@@ -45,6 +45,18 @@ const origins = reactive(
 )
 const saved = ref(false)
 const page = usePage()
+
+/*
+ * Laravel names a refused origin by its position, `origins.2`, and only the
+ * whole-list error was shown, so an over-long origin was dropped silently
+ * (RM-704).
+ */
+const originsError = computed(() => {
+  const errors = page.props.errors ?? {}
+  const key = Object.keys(errors).find((name) => name === 'origins' || name.startsWith('origins.'))
+
+  return key ? errors[key] : null
+})
 
 /*
  * "Saved" belongs to the last save alone: it goes when one starts and stays
@@ -123,13 +135,8 @@ function saveReference(reference) {
   <PageBody>
     <PageHeader :title="t.title" :intro="t.intro" />
 
-    <PageNotice
-      v-if="page.props.errors?.origins"
-      tone="danger"
-      role="alert"
-      data-testid="api-references-error"
-    >
-      {{ page.props.errors.origins }}
+    <PageNotice v-if="originsError" tone="danger" role="alert" data-testid="api-references-error">
+      {{ originsError }}
     </PageNotice>
     <PageNotice v-if="saved" tone="success" role="status" data-testid="api-references-saved">
       {{ t.saved }}

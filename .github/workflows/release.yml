@@ -378,13 +378,8 @@ jobs:
           coverage: none
           tools: composer:2.11.3
 
-      # Dev dependencies ARE installed here, deliberately: the CycloneDX
-      # generator is itself a dev dependency, so with --no-dev the command does
-      # not exist and the job fails with "no commands defined in the CycloneDX
-      # namespace". What keeps dev packages out of the DOCUMENT is --omit=dev
-      # on the generator itself, which reads the lock file rather than the
-      # vendor directory. The distinction is easy to collapse and the failure
-      # mode differs: wrong flag, no SBOM; missing flag, a misleading one.
+      # Production dependencies only: both SBOMs are read from this tree by
+      # Syft, so it holds what an operator runs and nothing else.
       #
       # 🛑 --no-scripts, because post-autoload-dump runs `artisan
       # package:discover`, which boots the application, and AppServiceProvider
@@ -392,8 +387,8 @@ jobs:
       # and this job has no business inventing one: enumerating dependencies
       # needs the lock file, not a running application. The gate is what proves
       # the app boots.
-      - name: Install dependencies, including the SBOM generator
-        run: composer install --no-interaction --prefer-dist --no-progress --no-scripts
+      - name: Install production dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress --no-scripts --no-dev
 
       # 🛑 The tree names the release it is (RM-261). `docup:upgrade` reads its
       # stamp from the RELEASE file, which the published image carries and an
@@ -409,32 +404,6 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: php .github/scripts/release-stamp.php "$TAG"
 
-      - name: Generate the CycloneDX SBOM
-        env:
-          # Otherwise the root component's version is derived from git metadata
-          # and comes out null wherever that is unavailable - which is how it
-          # behaved first time it was run. An SBOM that does not say which
-          # version it describes is not much of a bill of materials, and it
-          # fails silently, so the version is stated rather than detected.
-          COMPOSER_ROOT_VERSION: ${{ steps.version.outputs.version }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          composer CycloneDX:make-sbom \
-            --output-format=JSON \
-            --output-file="build/release/docup-${VERSION}.cdx.json" \
-            --omit=dev \
-            --spec-version=1.6 \
-            --no-interaction
-
-      # Prune to production before Syft runs. Syft catalogues what is actually
-      # installed, so a vendor directory still holding the test suite would
-      # make the SPDX document disagree with the CycloneDX one about what an
-      # operator runs, and two SBOMs that contradict each other are worse than
-      # one, because nothing says which to believe.
-      - name: Reduce the tree to production dependencies
-        run: composer install --no-interaction --prefer-dist --no-progress --no-scripts --no-dev
-
       - name: Generate the SPDX SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
@@ -447,6 +416,38 @@ jobs:
           config: .syft.yaml
           upload-artifact: false
           upload-release-assets: false
+
+      # 🛑 RM-732: the CycloneDX document from the same tree and the same
+      # cataloguer as the SPDX one. It was made by cyclonedx-php-composer,
+      # which reads composer.lock alone, so every npm package compiled into
+      # public/build (Vue, Inertia, Redoc, the Sentry browser SDK) was missing
+      # from a signed document that claimed to inventory them, and the two
+      # SBOMs disagreed.
+      - name: Generate the CycloneDX SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: build/release/docup-${{ steps.version.outputs.version }}.cdx.json
+          config: .syft.yaml
+          upload-artifact: false
+          upload-release-assets: false
+
+      # Syft names a directory scan's root after the directory and leaves its
+      # version empty. The release says which release it describes, so the
+      # root is stated rather than detected; the check below holds it.
+      - name: Name the release in the CycloneDX root
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2016
+          php -r '
+            $f = $argv[1];
+            $d = json_decode(file_get_contents($f), true, 512, JSON_THROW_ON_ERROR);
+            $d["metadata"]["component"] = array_merge($d["metadata"]["component"] ?? [], ["type" => "application", "name" => "docup", "version" => $argv[2]]);
+            file_put_contents($f, json_encode($d, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n");
+          ' "build/release/docup-${VERSION}.cdx.json" "$VERSION"
 
       # Fail loudly on an empty or truncated SBOM. A zero-component SBOM is a
       # generator that silently found nothing, and it would otherwise sail
@@ -469,6 +470,12 @@ jobs:
               if ($n < 10) { fwrite(STDERR, "$f lists only $n components; refusing to sign it\n"); exit(1); }
               printf("%s: %d components\n", basename($f), $n);
             ' "$f"
+
+            # 🛑 RM-732: and both lock files are in it. A PHP-only document
+            # passed the count above on its own.
+            for purl in 'pkg:composer/laravel/framework@' 'pkg:npm/vue@'; do
+              grep -q "$purl" "$f" || { echo "$f names no $purl: a lock file is missing from it" >&2; exit 1; }
+            done
           done
 
           # And that the CycloneDX document names the version it describes.

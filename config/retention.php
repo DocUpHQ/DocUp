@@ -289,6 +289,25 @@ return [
         ],
 
         /*
+         * 🛑 How long an open preview may go with no delivery that changed it
+         * before it is closed as abandoned (RM-792, B18-15). A pull request
+         * merged while DocUp was down for an upgrade sent its `closed` event
+         * to nothing, and GitHub does not resend one by itself, so the
+         * preview stayed public with its files held from collection for ever.
+         * The next push to a still-open pull request opens it again.
+         */
+        'preview_idle' => [
+            'days' => env('DOCUP_PREVIEW_IDLE_DAYS'),
+            'default' => 30,
+            'min' => 7,
+            'max' => 365,
+            'variable' => 'DOCUP_PREVIEW_IDLE_DAYS',
+            'tables' => ['version_previews'],
+            'owner' => 'docup:previews:purge',
+            'note' => 'an open preview with no delivery for this long is closed; its purge window starts then',
+        ],
+
+        /*
          * The grace before a swept object is hard-deleted. No table yet: the
          * quarantine is object storage, not rows, and the sweep belongs to the
          * artifact store.

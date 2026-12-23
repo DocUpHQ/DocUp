@@ -9,6 +9,7 @@ namespace Tests\Feature\Retention;
 
 use App\Artifacts\ArtifactStore;
 use App\Auth\OrganisationContext;
+use App\Auth\Providers\Bindings;
 use App\Auth\Role;
 use App\Auth\RoleAssignments;
 use App\Auth\Scope;
@@ -30,6 +31,8 @@ use App\Organisations\Teams;
 use App\Retention\Purgeable;
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
+use App\Retention\RetentionSweep;
+use App\Support\SecretToken;
 use App\Support\Uuid;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -157,6 +160,67 @@ final class HardPurgeTest extends TestCase
         $this->assertNull($kept->repository_id);
         $this->assertSame($repository->normalised_url, $kept->repository_url);
         $this->assertSame(str_repeat('a', 40), $kept->commit_sha);
+    }
+
+    /**
+     * 🛑 RM-683 (§8.22.6): an organisation with reader sign-in is purged. A
+     * binding a reader had signed in through, or a share link named, held
+     * the delete in place, so it threw and every sweep after it was skipped.
+     */
+    public function test_an_organisation_with_reader_sign_in_is_purged(): void
+    {
+        $organisation = $this->organisation();
+        $this->context->for($organisation->id);
+        $project = Project::query()->create(['slug' => 'p-'.bin2hex(random_bytes(3)), 'name' => 'P', 'visibility' => 'members']);
+        $binding = app(Bindings::class)->create(
+            scopeType: 'project',
+            scopeId: $project->id,
+            type: 'password',
+            name: 'readers',
+            secrets: ['password' => 'Reading-Room-42'],
+            organisationId: $organisation->id,
+        );
+        DB::table('reader_identities')->insert([
+            'id' => Uuid::v7(), 'organisation_id' => $organisation->id, 'binding_id' => $binding,
+            'subject_hash' => random_bytes(32), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $secret = SecretToken::generate('docup_rlink');
+        DB::table('reader_credentials')->insert([
+            'id' => Uuid::v7(), 'organisation_id' => $organisation->id, 'project_id' => $project->id, 'binding_id' => $binding,
+            'kind' => 'shared_link', 'label' => 'auditors', 'secret_hash' => SecretToken::hash($secret),
+            'secret_hash_prefix' => SecretToken::prefix($secret), 'version_selector' => '[]', 'path_patterns' => '[]',
+            'expires_at' => now()->addWeek(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->context->spanAllOrganisations();
+
+        $organisation->delete();
+        Carbon::setTestNow(now()->addDays(app(Retention::class)->days(RetentionClass::SoftDeletedRows) + 1));
+        $output = new BufferedOutput;
+        $this->assertSame(0, Artisan::call('docup:purge', [], $output), $output->fetch());
+        Carbon::setTestNow();
+
+        $this->assertSame(0, DB::table('organisations')->where('id', $organisation->id)->count(), '🛑 the organisation could not be purged');
+        $this->assertSame(0, DB::table('auth_provider_bindings')->where('id', $binding)->count());
+        $this->assertSame(0, DB::table('reader_identities')->where('binding_id', $binding)->count());
+    }
+
+    /**
+     * 🛑 RM-683: one phase that fails does not skip the others, and the
+     * command says so with its exit code.
+     */
+    public function test_a_failing_sweep_skips_nothing_else_and_fails_the_command(): void
+    {
+        $this->app->bind(RetentionSweep::class, static fn () => throw new \RuntimeException('the sweep broke'));
+
+        $organisation = $this->organisation();
+        $organisation->delete();
+        Carbon::setTestNow(now()->addDays(app(Retention::class)->days(RetentionClass::SoftDeletedRows) + 1));
+        $output = new BufferedOutput;
+        $status = Artisan::call('docup:purge', [], $output);
+        Carbon::setTestNow();
+
+        $this->assertSame(0, DB::table('organisations')->where('id', $organisation->id)->count(), 'the purge before the broken sweep did not run');
+        $this->assertSame(1, $status, 'a broken sweep reported success');
     }
 
     public function test_purging_an_organisation_bumps_its_members_permission_epochs(): void

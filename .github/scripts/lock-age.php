@@ -123,6 +123,22 @@ final class LockAge
                 continue;
             }
 
+            /*
+             * 🛑 RM-730: the tarball npm installs is `resolved`, and the age is
+             * read for name and version. Unless the two name the same thing, a
+             * lock could date an old ws@8.18.0 and install a package published
+             * an hour ago from another URL, with that tarball's own integrity.
+             * So `resolved` must be the URL the registry gives that name and
+             * version, build metadata aside.
+             */
+            $expected = self::REGISTRY.$name.'/-/'.basename($name).'-'.preg_replace('/\+.*$/', '', $version).'.tgz';
+
+            if ($resolved !== $expected) {
+                $problems[] = "{$path} locks {$name}@{$version} but installs {$resolved}, not {$expected}";
+
+                continue;
+            }
+
             $key = $name.'@'.$version;
 
             if (isset($asked[$key])) {

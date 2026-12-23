@@ -119,11 +119,15 @@ final readonly class CronSchedule
              * a round trip that comes back different is a time that did not
              * exist. Skipped, per the semantics above.
              *
-             * An ambiguous time needs no test: PHP resolves a repeated wall
-             * clock to its FIRST occurrence, which is the semantic this
-             * class documents, and the round trip matches.
+             * An ambiguous time resolves to its FIRST occurrence, which is
+             * the semantic this class documents. 🛑 So during the repeated
+             * hour that occurrence can be in the past: at the second 01:15,
+             * the next 01:30 resolves to the first, 45 minutes earlier, and
+             * a past next run fired every minute until the wall clock caught
+             * up (RM-792, B53-3). A run is always strictly after `$after`;
+             * an earlier one has had its turn, and the next day's is taken.
              */
-            if ($resolved->format('Y-m-d H:i:s') === $wall) {
+            if ($resolved->format('Y-m-d H:i:s') === $wall && $resolved->getTimestamp() > $after->getTimestamp()) {
                 return CarbonImmutable::createFromTimestampUTC($resolved->getTimestamp());
             }
 

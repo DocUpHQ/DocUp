@@ -240,6 +240,26 @@ final class BuildScheduleTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 Inside the repeated hour, the next run is still later than now. At
+     * the second 01:15 (06:15 UTC), the next 01:30 resolved to its first
+     * occurrence, 45 minutes earlier, and the schedule fired every minute
+     * until the wall clock passed 01:30 (RM-792, B53-3).
+     */
+    public function test_a_next_run_asked_for_inside_the_repeated_hour_is_in_the_future(): void
+    {
+        $schedule = new CronSchedule('30 1 * * *', 'America/New_York');
+
+        foreach (['2026-11-01 06:15:00', '2026-11-01 05:45:00', '2026-11-01 06:29:59'] as $now) {
+            $after = CarbonImmutable::parse($now, 'UTC');
+            $next = $schedule->nextAfter($after);
+
+            $this->assertNotNull($next);
+            $this->assertTrue($next->greaterThan($after), 'a next run before '.$now.': '.$next->format('Y-m-d H:i:s'));
+            $this->assertSame('2026-11-02 06:30:00', $next->format('Y-m-d H:i:s'), $now);
+        }
+    }
+
     /** An ordinary day is unaffected by any of the above. */
     public function test_an_ordinary_day_resolves_to_the_expected_instant(): void
     {

@@ -12,8 +12,12 @@ use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Models\ProjectVersion;
 use App\Models\VersionPreview;
+use App\Retention\Retention;
+use App\Retention\RetentionClass;
+use App\Support\Uuid;
 use App\Versions\VersionOperations;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
 
 /**
  * §8.20.4's second half: "artifacts deleted 7 days later".
@@ -73,6 +77,66 @@ final readonly class PreviewPurge
      */
     public function sweep(?\DateTimeInterface $now = null): array
     {
+        return $this->sweepReporting($now)['purged'];
+    }
+
+    /**
+     * Close every open preview with no delivery for the idle window.
+     *
+     * 🛑 The `closed` delivery is the only other way a preview closes, and a
+     * provider does not resend one DocUp missed while it was down. Such a
+     * preview stayed public, with its files held from collection, for ever
+     * (RM-792, B18-15). Closed here, its purge window starts as any other's,
+     * and a later push to a pull request that is still open opens it again.
+     *
+     * @param  \DateTimeInterface|null  $now  the moment to measure the idle window back from
+     * @return list<VersionPreview> the previews closed
+     */
+    public function closeIdle(?\DateTimeInterface $now = null): array
+    {
+        $at = $now === null ? Carbon::now() : Carbon::instance($now);
+        $before = $at->copy()->subDays(app(Retention::class)->days(RetentionClass::PreviewIdle));
+
+        /** @var list<VersionPreview> $idle */
+        $idle = $this->context->acrossAllOrganisations(
+            static fn (): array => array_values(
+                VersionPreview::query()
+                    ->where('state', 'open')
+                    ->where('updated_at', '<=', $before)
+                    ->orderBy('updated_at')
+                    ->orderBy('id')
+                    ->get()
+                    ->all(),
+            ),
+        );
+
+        $closed = [];
+
+        foreach ($idle as $preview) {
+            $this->context->withinOrganisation(
+                $preview->organisation_id,
+                static fn (): PreviewOutcome => app(PreviewVersions::class)->close($preview, $at),
+            );
+
+            $closed[] = $preview;
+        }
+
+        return $closed;
+    }
+
+    /**
+     * The sweep, with the previews it could not purge.
+     *
+     * 🛑 One preview's failure is reported and the sweep goes on. It ended
+     * the command at the first preview whose files could not be deleted, and
+     * every night began with that same row, so no later preview of any
+     * organisation was ever purged (RM-792, B18-14).
+     *
+     * @param  \DateTimeInterface|null  $now  the deadline to compare against
+     * @return array{purged: list<VersionPreview>, failed: list<array{preview: VersionPreview, error: string}>}
+     */
+    public function sweepReporting(?\DateTimeInterface $now = null): array
+    {
         $deadline = $now === null ? Carbon::now() : Carbon::instance($now);
 
         /** @var list<VersionPreview> $due */
@@ -91,18 +155,28 @@ final readonly class PreviewPurge
         );
 
         $purged = [];
+        $failed = [];
 
         foreach ($due as $preview) {
-            /** @var VersionPreview $done */
-            $done = $this->context->withinOrganisation(
-                $preview->organisation_id,
-                fn (): VersionPreview => $this->purge($preview, $deadline),
-            );
+            try {
+                /** @var VersionPreview $done */
+                $done = $this->context->withinOrganisation(
+                    $preview->organisation_id,
+                    fn (): VersionPreview => $this->purge($preview, $deadline),
+                );
 
-            $purged[] = $done;
+                $purged[] = $done;
+            } catch (\Throwable $failure) {
+                Log::error('a closed preview\'s artifacts could not be purged', [
+                    'preview' => Uuid::toText($preview->id),
+                    'exception' => $failure,
+                ]);
+
+                $failed[] = ['preview' => $preview, 'error' => $failure->getMessage()];
+            }
         }
 
-        return $purged;
+        return ['purged' => $purged, 'failed' => $failed];
     }
 
     /**

@@ -70,6 +70,7 @@ final class AutomationRules
         [$resolvedTrigger, $resolvedAction] = $this->assertTriggerAndAction($trigger, $action);
 
         $this->assertFiltersUsable($refKind, $refPattern, $pathGlobs, $commitMessagePattern);
+        self::assertFiltersCanMatch($resolvedTrigger, $pathGlobs, $prLabel);
 
         return DB::transaction(function () use (
             $project, $label, $resolvedTrigger, $resolvedAction, $refKind, $refPattern,
@@ -151,6 +152,7 @@ final class AutomationRules
         );
 
         $this->assertFiltersUsable($refKind, $refPattern, $pathGlobs, $commitMessagePattern);
+        self::assertFiltersCanMatch($resolvedTrigger, $pathGlobs, Changes::nullableString($changes, 'pr_label', $rule->pr_label));
 
         return DB::transaction(function () use (
             $rule, $changes, $resolvedTrigger, $resolvedAction, $refKind,
@@ -277,6 +279,30 @@ final class AutomationRules
             if ($glob === '' || str_starts_with($glob, '/') || str_contains($glob, '..')) {
                 throw AutomationRefused::of(AutomationRejection::PathGlobUnusable, $glob);
             }
+        }
+    }
+
+    /**
+     * Refuse a filter that nothing this trigger sees could match (RM-792, B23-7).
+     *
+     * @param  list<string>|null  $pathGlobs
+     *
+     * @throws AutomationRefused
+     */
+    private static function assertFiltersCanMatch(AutomationTrigger $trigger, ?array $pathGlobs, ?string $prLabel): void
+    {
+        if ($prLabel !== null && $prLabel !== '') {
+            throw AutomationRefused::of(
+                AutomationRejection::FilterNeverMatches,
+                'pr_label: no delivery carries pull-request labels to a rule; previews are made without the rules',
+            );
+        }
+
+        if ($trigger === AutomationTrigger::VersionDisappeared && ($pathGlobs ?? []) !== []) {
+            throw AutomationRefused::of(
+                AutomationRejection::FilterNeverMatches,
+                'path_globs on version_disappeared: a deleted branch or tag changes no paths',
+            );
         }
     }
 

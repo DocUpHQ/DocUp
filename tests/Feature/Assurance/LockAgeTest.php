@@ -118,6 +118,26 @@ final class LockAgeTest extends TestCase
     }
 
     /**
+     * 🛑 RM-730: a lock that dates one package and installs another is
+     * refused. The review's lock: node_modules/cn at 0.5.2, long published,
+     * resolved to a tarball published today. Dated by name it passed, and
+     * npm ci installed the new tarball.
+     */
+    public function test_a_tarball_that_is_not_the_locked_version_is_refused(): void
+    {
+        $head = self::decode(self::lock(['cn' => '0.5.2']));
+        $head['packages']['node_modules/cn']['resolved'] = \LockAge::REGISTRY.'published-today/-/published-today-9.9.9.tgz';
+
+        $problems = \LockAge::problems(null, (string) json_encode($head), 7, static fn (): int => 0, time());
+
+        $this->assertCount(1, $problems);
+        $this->assertStringContainsString('locks cn@0.5.2 but installs', $problems[0]);
+
+        // The control: the same lock with the registry's own URL passes.
+        $this->assertSame([], \LockAge::problems(null, self::lock(['cn' => '0.5.2']), 7, static fn (): int => 0, time()));
+    }
+
+    /**
      * A lock that lost an entry something still asks for is the lock a
      * platform-specific npm writes, and `npm ci` on Linux cannot install it.
      * An entry nobody asks for any more is an ordinary removal, and one moved

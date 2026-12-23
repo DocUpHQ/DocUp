@@ -46,6 +46,7 @@ enum RetentionClass: string
     case BuildArtifactsRetained = 'build_artifacts_retained';
     case BuildArtifactsFailed = 'build_artifacts_failed';
     case PreviewArtifacts = 'preview_artifacts';
+    case PreviewIdle = 'preview_idle';
     case QuarantinedObjects = 'quarantined_objects';
     case ManifestRevisions = 'manifest_revisions';
     case DomainVerificationEvents = 'domain_verification_events';

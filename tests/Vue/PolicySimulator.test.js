@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, projectNav, settle } from './mount.js'
 
 const get = vi.fn()
+const simulatorErrors = {}
 vi.mock('@inertiajs/vue3', () => ({
+  usePage: () => ({ props: { errors: simulatorErrors } }),
   Link: {
     props: { href: { type: String, default: '#' } },
     setup:
@@ -30,7 +32,10 @@ describe('PolicySimulator', () => {
   let page
 
   beforeEach(() => get.mockClear())
-  afterEach(() => page?.unmount())
+  afterEach(() => {
+    page?.unmount()
+    Object.keys(simulatorErrors).forEach((key) => delete simulatorErrors[key])
+  })
 
   /*
    * The page's copy arrives as `t` (§9.5.2, RM-71). The verdicts these tests
@@ -74,6 +79,20 @@ describe('PolicySimulator', () => {
     satisfied_by_binding: null,
     publicly_cacheable: false,
     ...overrides,
+  })
+
+  // RM-704: a refused address is said beside it, and the previous answer
+  // is not left under the new question, where it read as its answer.
+  it('says why an address was refused and shows no stale answer', async () => {
+    simulatorErrors.address = 'The address field must be a valid IP address.'
+    page = await mount(PolicySimulator, {
+      ...base,
+      answer: { summary: 'decided', identity_groups: [], unsimulatable: [], resolved: false },
+    })
+
+    expect(page.el.textContent).toContain('The address field must be a valid IP address.')
+    expect(page.el.querySelector('[name="address"]').getAttribute('aria-invalid')).toBe('true')
+    expect(page.el.querySelector('[data-testid="answer"]')).toBeNull()
   })
 
   it('asks anonymously by default, with no subject', async () => {

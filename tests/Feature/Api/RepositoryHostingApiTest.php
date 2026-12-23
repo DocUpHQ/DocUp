@@ -15,9 +15,12 @@ use App\Credentials\CredentialVault;
 use App\Egress\DnsResolver;
 use App\Egress\Transport;
 use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectVersion;
 use App\Models\Repository;
 use App\Models\RepositoryCredential;
 use App\Models\User;
+use App\Models\VersionPreview;
 use App\Models\WebhookIntegration;
 use App\Support\Uuid;
 use App\Webhooks\IntegrationSecrets;
@@ -260,6 +263,58 @@ final class RepositoryHostingApiTest extends TestCase
         $this->withToken($token)->deleteJson('/api/v3/components/'.$component)->assertNoContent();
 
         $this->withToken($token)->deleteJson('/api/v3/repositories/'.$repository)->assertNoContent();
+    }
+
+    /**
+     * 🛑 Disconnecting a repository closes its open previews. Its pull
+     * requests can send no closure afterwards, so they stayed public with
+     * their files held for ever (RM-792, B18-15).
+     */
+    public function test_disconnecting_a_repository_closes_its_open_previews(): void
+    {
+        $organisation = $this->organisation();
+        $token = $this->mintFor($organisation);
+
+        $repository = $this->withToken($token)->postJson('/api/v3/repositories', [
+            'url' => 'https://github.com/acme/previewed.git',
+            'provider' => 'github',
+        ])->assertCreated()->json('data.id');
+
+        $preview = $this->context->withinOrganisation($organisation->id, function () use ($organisation, $repository): VersionPreview {
+            $project = Project::query()->create(['slug' => 'previewed-'.bin2hex(random_bytes(3)), 'name' => 'Previewed', 'visibility' => 'public']);
+            $versions = [];
+
+            foreach (['main' => 'channel', 'pr-7' => 'preview'] as $slug => $kind) {
+                $version = new ProjectVersion;
+                $version->forceFill(['organisation_id' => $organisation->id, 'project_id' => $project->id, 'slug' => $slug, 'kind' => $kind, 'language' => 'en', 'visibility' => 'public', 'active' => true])->save();
+                $versions[$kind] = $version;
+            }
+
+            $preview = new VersionPreview;
+            $preview->forceFill([
+                'organisation_id' => $organisation->id,
+                'project_id' => $project->id,
+                'project_version_id' => $versions['preview']->id,
+                'base_version_id' => $versions['channel']->id,
+                'repository_id' => Uuid::toBytes((string) $repository),
+                'provider' => 'github',
+                'repository_full_name' => 'acme/previewed',
+                'number' => 7,
+                'head_ref' => 'feature',
+                'head_sha' => str_repeat('a', 40),
+                'from_fork' => false,
+                'state' => 'open',
+            ])->save();
+
+            return $preview;
+        });
+
+        $this->withToken($token)->deleteJson('/api/v3/repositories/'.$repository)->assertNoContent();
+
+        $closed = $this->context->withinOrganisation($organisation->id, static fn (): ?VersionPreview => VersionPreview::query()->find($preview->id));
+        $this->assertInstanceOf(VersionPreview::class, $closed);
+        $this->assertSame('closed', $closed->state);
+        $this->assertNotNull($closed->artifacts_purge_after, 'the purge window never started');
     }
 
     /** An account a repository still reads with stays until the repository has gone. */
