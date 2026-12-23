@@ -318,9 +318,8 @@ adapters.redoc = async ({ element, documentUrl, spec, files, payload }) => {
 
 /** Load a stylesheet from this origin, once. */
 export function loadStyle(href) {
-  // Compared as attributes rather than through a selector: `CSS.escape` is
-  // not reliably there on a documentation page (measured with the chrome
-  // loaded), and an href needs no escaping to be compared.
+  // Compared as attributes rather than through a selector, because an href
+  // needs no escaping to be compared.
   if (
     !href ||
     [...document.querySelectorAll('link[data-docup-openapi-style]')].some(

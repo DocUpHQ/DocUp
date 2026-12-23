@@ -39,7 +39,7 @@
 
 import { strict as assert } from 'node:assert'
 import test from 'node:test'
-import { hostOf, payload, run, runtimeSource, shadowCss } from './harness.mjs'
+import { hostOf, payload, run, runtimeSource, shadowCss, runScript } from './harness.mjs'
 
 /** The hostile stylesheet, attempting every CSS route §18.11 names. */
 const HOSTILE_CSS = `<style>
@@ -137,6 +137,37 @@ test('nothing exposes a ::part, and nothing is reachable on window (§18.11, ::p
     for (const name of ['docup', 'DocUp', '__docup', 'docupChrome']) {
         assert.equal(context.window[name], undefined, `the runtime must not expose window.${name}`)
     }
+
+    context.close()
+})
+
+test('no name of the runtime is shared with the page, in either direction (§8.15.5, RM-475)', async () => {
+    const context = await run({
+        // Names the runtime uses at its own top level, declared by the page.
+        before: "const el = 'the page'; let t = 1; var TAG = 'the page'; function render() { return 'the page' }",
+    })
+
+    assert.ok(context.shadow?.querySelector('[data-docup-switcher]'), 'chrome renders on a page with such names')
+
+    runScript(context.window, `
+        window.seen = {
+            roots: typeof roots,
+            start: typeof start,
+            css: typeof CSS === 'string',
+            el, t, TAG, render: render(),
+        }
+    `)
+
+    assert.deepEqual({ ...context.window.seen }, {
+        roots: 'undefined',
+        start: 'undefined',
+        css: false,
+        el: 'the page',
+        t: 1,
+        TAG: 'the page',
+        render: 'the page',
+    })
+    assert.deepEqual(context.messages, [], 'nothing was declared twice')
 
     context.close()
 })

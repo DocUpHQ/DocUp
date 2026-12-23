@@ -162,7 +162,7 @@ export async function run(options = {}) {
     const dom = new JSDOM(html, {
         url: 'https://demo.docs.test/en/v1/guide.html',
         pretendToBeVisual: true,
-        runScripts: 'outside-only',
+        runScripts: 'dangerously',
         virtualConsole,
     })
 
@@ -240,11 +240,16 @@ export async function run(options = {}) {
      * the browser's job and not a claim this suite makes.
      */
 
-    if (before !== '') {
-        window.eval(before)
+    // `defer` runs the injected tag once the page is parsed.
+    if (window.document.readyState === 'loading') {
+        await new Promise((resolve) => window.document.addEventListener('DOMContentLoaded', resolve, { once: true }))
     }
 
-    window.eval(runtimeSource())
+    if (before !== '') {
+        runScript(window, before)
+    }
+
+    runScript(window, runtimeSource())
 
     // The runtime awaits a promise before rendering; let the microtasks drain.
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -267,6 +272,21 @@ export async function run(options = {}) {
         messages,
         close: () => dom.window.close(),
     }
+}
+
+/**
+ * Run a script the way the page does: as a classic `<script>` element.
+ *
+ * 🛑 Not `window.eval()`, which gives each script a scope of its own. The tag
+ * DocUp injects does not, and that is how every top-level name of the runtime
+ * was shared with the page while the tests passed (RM-475).
+ */
+export function runScript(window, source) {
+    const script = window.document.createElement('script')
+
+    script.textContent = source
+    window.document.head.appendChild(script)
+    script.remove()
 }
 
 /**

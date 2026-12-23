@@ -362,8 +362,13 @@ final readonly class AddonsPayload
              * working untouched when `chrome_mode` is `off` or takeover is
              * disabled". Both halves are expressed here, so the runtime has one
              * boolean to read and cannot implement half the rule.
+             *
+             * And it leaves it alone when DocUp has no answer to give. The
+             * generator's search works; a dialog that says search is not
+             * configured would stand in front of it (RM-476).
              */
-            'takeover' => $this->appliedChromeMode($context) !== 'off'
+            'takeover' => $available
+                && $this->appliedChromeMode($context) !== 'off'
                 && (bool) $project->addons_search_takeover,
 
             // §8.15.12's own default, applied when the project has not chosen.

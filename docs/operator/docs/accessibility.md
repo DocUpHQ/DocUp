@@ -20,8 +20,6 @@ the organisation that publishes it. Ask that organisation about its content.
 DocUp partly meets level AA of the Web Content Accessibility Guidelines (WCAG)
 2.2. These parts do not meet it yet:
 
-- If an organisation lets DocUp replace its own search box, moving to that box
-  opens DocUp's search.
 - An organisation can choose theme colours with too little contrast. DocUp warns
   it, and refuses the worst unless an administrator overrides that. API
   reference pages, drawn by ReDoc or Swagger UI, also have muted labels and
@@ -44,4 +42,4 @@ and we read each page's code against the guidelines.
 Write to <accessibility@docup.co.uk>. Tell us the page, what went wrong, and the
 browser and assistive technology you use.
 
-Prepared on 17 December 2026.
+Prepared on 23 December 2026.

@@ -149,6 +149,9 @@ final class ReaderChromeSettingsTest extends TestCase
             ->assertJsonPath('data.reader_chrome.search_takeover', true)
             ->assertJsonPath('data.reader_chrome.search_selector', '#docs-search input');
 
+        // §8.15.12's takeover needs a search to offer in its place (RM-476).
+        DB::table('projects')->where('id', $this->project->id)->update(['search_generation' => 1, 'search_policy_generation' => DB::raw('policy_generation'), 'search_indexed_at' => now()]);
+
         $payload = $this->addons();
 
         $this->assertSame('api_only', $payload['chrome_mode']);

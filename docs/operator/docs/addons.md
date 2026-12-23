@@ -91,11 +91,12 @@ describes. When search cannot answer for a project, because nothing is indexed
 yet or the index is behind the current access policy, the search box says so,
 rather than offering a search that finds nothing.
 
-When your generator has its own search box, DocUp's chrome takes it over. It
-catches the focus and the click rather than removing the box, so if DocUp's
-search fails to open, your generator's search still works. With the takeover
-switched off, or the chrome mode set to `off`, DocUp leaves your generator's
-search alone.
+When your generator has its own search box, DocUp's chrome takes it over: a click
+in the box, Enter, or the first letter typed there opens DocUp's search. Moving
+through the page with Tab does not. The box itself stays, so if DocUp's search
+fails to open, your generator's search still works. With the takeover switched
+off, the chrome mode set to `off`, or no search available for the project, DocUp
+leaves your generator's search alone.
 
 !!! note "If DocUp does not find your search box"
 

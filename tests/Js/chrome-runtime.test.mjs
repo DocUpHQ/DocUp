@@ -349,8 +349,57 @@ test('🛑 §8.17.1: consent granted after a refused click is honoured', async (
     context.close()
 })
 
+/** What the server sends for a project that is indexed and lets DocUp take its box over. */
+const TAKEN = {
+    search: { enabled: true, endpoint: '/_/search', takeover: true, selector: "input[type='search'], [role='search'] input" },
+}
+
+/** Press a key in the generator's own box, and say whether the page still acted on it. */
+function press(context, control, key, more = {}) {
+    return control.dispatchEvent(new context.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more }))
+}
+
+test('§8.15.8: closing the search leaves the reader on the box it was opened from (RM-476)', async () => {
+    const context = await run({ body: MKDOCS, data: payload(TAKEN) })
+    const control = context.document.querySelector('.md-search__input')
+    const modal = context.shadow.querySelector('#docup-search')
+    const input = context.shadow.querySelector('[data-docup-search]')
+
+    control.focus()
+    assert.equal(modal.hasAttribute('hidden'), true, 'the focus alone opens nothing (3.2.1)')
+
+    control.click()
+    assert.equal(modal.hasAttribute('hidden'), false)
+
+    input.dispatchEvent(new context.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+
+    assert.equal(modal.hasAttribute('hidden'), true, 'and it stays closed')
+    assert.equal(context.document.activeElement, control, 'the focus is back')
+    assert.equal(press(context, control, 'Tab'), true, 'and Tab leaves it (2.1.2)')
+    assert.equal(modal.hasAttribute('hidden'), true)
+
+    context.close()
+})
+
+test('§8.15.12: typing in the generator box begins the search in DocUp', async () => {
+    const context = await run({ body: MKDOCS, data: payload(TAKEN) })
+    const control = context.document.querySelector('.md-search__input')
+    const modal = context.shadow.querySelector('#docup-search')
+
+    for (const [key, more] of [['ArrowDown'], ['Shift'], ['Process'], ['c', { ctrlKey: true }], ['c', { metaKey: true }], ['a', { isComposing: true }]]) {
+        assert.equal(press(context, control, key, more), true, `${key} is left to the page`)
+        assert.equal(modal.hasAttribute('hidden'), true)
+    }
+
+    assert.equal(press(context, control, 'i'), false)
+    assert.equal(modal.hasAttribute('hidden'), false)
+    assert.equal(context.shadow.querySelector('[data-docup-search]').value, 'i', 'the first letter is not lost')
+
+    context.close()
+})
+
 test('§8.15.12: the takeover intercepts the generator control without removing it', async () => {
-    const context = await run({ body: MKDOCS })
+    const context = await run({ body: MKDOCS, data: payload(TAKEN) })
     const control = context.document.querySelector('.md-search__input')
 
     assert.ok(control, 'the generator control is still in the document')
