@@ -13,6 +13,7 @@ use App\Builds\SafePattern;
 use App\Models\AutomationRule;
 use App\Models\Project;
 use App\Support\Changes;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -46,9 +47,10 @@ final class AutomationRules
      * Create a rule.
      *
      * @param  list<string>|null  $pathGlobs
+     * @param  int|null  $position  null puts it after the project's last rule
      * @param  string|null  $actorId  raw 16 bytes, or null for the system
      *
-     * @throws AutomationRefused
+     * @throws AutomationRefused when the rule is unusable, or its position is taken
      */
     public function create(
         Project $project,
@@ -60,7 +62,7 @@ final class AutomationRules
         ?array $pathGlobs = null,
         ?string $commitMessagePattern = null,
         ?string $prLabel = null,
-        int $position = 0,
+        ?int $position = null,
         bool $enabled = true,
         bool $continueMatching = false,
         ?string $actorId = null,
@@ -73,6 +75,14 @@ final class AutomationRules
             $project, $label, $resolvedTrigger, $resolvedAction, $refKind, $refPattern,
             $pathGlobs, $commitMessagePattern, $prLabel, $position, $enabled, $continueMatching, $actorId
         ): AutomationRule {
+            /*
+             * 🛑 No position given is "after the last rule" (RM-616, §8.6.8).
+             * It was 0, which the first rule already held, so the second rule
+             * a script added without one failed with a 500 and no reason.
+             */
+            $last = AutomationRule::query()->where('project_id', $project->id)->lockForUpdate()->max('position');
+            $position ??= (is_numeric($last) ? (int) $last : -1) + 1;
+
             $rule = new AutomationRule;
 
             $rule->forceFill([
@@ -89,7 +99,8 @@ final class AutomationRules
                 'action' => $resolvedAction->value,
                 'enabled' => $enabled,
                 'continue_matching' => $continueMatching,
-            ])->save();
+            ]);
+            self::saveAt($rule, $position);
 
             Audit::record(
                 action: 'automation.rule_created',
@@ -157,7 +168,8 @@ final class AutomationRules
                 'pr_label' => Changes::nullableString($changes, 'pr_label', $rule->pr_label),
                 'enabled' => Changes::bool($changes, 'enabled', $rule->enabled),
                 'continue_matching' => Changes::bool($changes, 'continue_matching', $rule->continue_matching),
-            ])->save();
+            ]);
+            self::saveAt($rule, $rule->position);
 
             Audit::record(
                 action: 'automation.rule_updated',
@@ -265,6 +277,20 @@ final class AutomationRules
             if ($glob === '' || str_starts_with($glob, '/') || str_contains($glob, '..')) {
                 throw AutomationRefused::of(AutomationRejection::PathGlobUnusable, $glob);
             }
+        }
+    }
+
+    /**
+     * Save a rule, refusing a position another rule holds by name (RM-616).
+     *
+     * @throws AutomationRefused when the position is taken
+     */
+    private static function saveAt(AutomationRule $rule, int $position): void
+    {
+        try {
+            $rule->save();
+        } catch (UniqueConstraintViolationException) {
+            throw AutomationRefused::of(AutomationRejection::PositionTaken, 'position '.$position);
         }
     }
 }

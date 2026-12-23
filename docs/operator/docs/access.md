@@ -518,6 +518,9 @@ default), checks once and exits. A failure shows in three places:
 - **The container exits with an error.** `docker compose ps -a containment`
   shows it, and `docker compose logs containment` shows the check's output.
 - **`/_/health/self-test`** reports `private_asset_containment` with a `503`.
+  It says what failed only to a request carrying the metrics token,
+  `Authorization: Bearer $DOCUP_METRICS_TOKEN`, because the detail names the
+  private path that answered.
 - **`docup:doctor`** fails. It also fails when an installation that publishes
   private documentation has never run the check.
 

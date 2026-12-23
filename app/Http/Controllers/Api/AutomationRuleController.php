@@ -94,7 +94,7 @@ final class AutomationRuleController
                 ? (string) $validated['commit_message_pattern']
                 : null,
             prLabel: isset($validated['pr_label']) ? (string) $validated['pr_label'] : null,
-            position: (int) ($validated['position'] ?? 0),
+            position: isset($validated['position']) ? (int) $validated['position'] : null,
             enabled: (bool) ($validated['enabled'] ?? true),
             continueMatching: (bool) ($validated['continue_matching'] ?? false),
             actorId: $this->actor($request),

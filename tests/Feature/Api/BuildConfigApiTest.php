@@ -381,6 +381,29 @@ final class BuildConfigApiTest extends TestCase
     }
 
     /**
+     * 🛑 RM-616 (§8.6.8): rules added without a position go after the last,
+     * and a taken position is refused by name. Every rule after the first
+     * defaulted to position 0 and failed with a 500.
+     */
+    public function test_rules_without_a_position_line_up_and_a_taken_one_is_refused(): void
+    {
+        [, $token, , $project] = $this->componentOf();
+        $rules = '/api/v3/projects/'.$project.'/automation-rules';
+
+        $first = $this->withToken($token)->postJson($rules, ['label' => 'one', 'trigger' => 'version_created', 'action' => 'hide'])->assertCreated()->json('data');
+        $second = $this->withToken($token)->postJson($rules, ['label' => 'two', 'trigger' => 'version_created', 'action' => 'hide'])->assertCreated()->json('data');
+
+        $this->assertIsArray($first);
+        $this->assertIsArray($second);
+        $this->assertGreaterThan($first['position'], $second['position'], '🛑 the second rule did not go after the first');
+
+        $this->withToken($token)
+            ->patchJson($rules.'/'.$second['id'], ['position' => $first['position']])
+            ->assertStatus(422)
+            ->assertJsonPath('error', 'automation.position_taken');
+    }
+
+    /**
      * 🛑 §12.2 (RM-463), abuse corpus `authz-040`: a rule does nothing its author
      * could not do by hand.
      *

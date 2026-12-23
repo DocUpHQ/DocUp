@@ -50,6 +50,9 @@ enum AutomationRejection: string
     /** A path glob that is empty, absolute or escapes the repository root. */
     case PathGlobUnusable = 'automation.path_glob_unusable';
 
+    /** §8.6.8: another rule of the project holds this position (RM-616). */
+    case PositionTaken = 'automation.position_taken';
+
     /** Not a cron expression `CronSchedule` can read. */
     case CronExpressionUnusable = 'schedule.cron_expression_unusable';
 
