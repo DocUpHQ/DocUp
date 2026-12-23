@@ -29,7 +29,16 @@ use Tests\TestCase;
  */
 final class HeaderAllowlistTest extends TestCase
 {
-    /** 🛑 The two lists are the same list, in the same order. */
+    /**
+     * 🛑 The two lists are the same list, in the same order.
+     *
+     * Said plainly, because this once read as more (RM-766, B57-4): neither
+     * Caddy nor nginx reads deploy/header-allowlist.conf yet, and no response
+     * carries a stored header (`HeaderPolicies::EMITTED_AT_EDGE` is false, and
+     * the API says so). So this compares the constant with the file it will
+     * be checked against, and nothing at the proxy. Emission, and comparing
+     * with the list the proxy really uses, is RM-816.
+     */
     public function test_the_application_and_the_proxy_agree_byte_for_byte(): void
     {
         $this->assertSame(

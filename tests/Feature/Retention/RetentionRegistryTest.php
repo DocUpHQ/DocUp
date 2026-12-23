@@ -19,6 +19,7 @@ use App\Retention\RetentionUnit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Artisan;
 use Tests\TestCase;
 
 /**
@@ -226,6 +227,63 @@ final class RetentionRegistryTest extends TestCase
 
         // 🛑 The ceiling may never grow: zero, with nothing left unswept under it.
         $this->assertSame(0, Retention::UNSWEPT_CEILING);
+    }
+
+    /**
+     * 🛑 An owner is something that runs and reads the class (RM-765,
+     * B62-10). The ceiling test only checked that config names an owner, so
+     * a command that existed and swept nothing passed, as
+     * build_artifacts_retained once did.
+     *
+     * For every class a `docup:` command owns: the command is registered,
+     * and the class is read somewhere in app/ by its case or its key. Three
+     * are swept by code that needs no figure, and are named here with it.
+     */
+    public function test_every_command_that_owns_a_class_exists_and_reads_it(): void
+    {
+        $noFigure = [
+            // GarbageCollector::discardFailed(): deleted at the terminal state, no window.
+            RetentionClass::BuildArtifactsFailed->value,
+            // MetadataDocuments: expires_at is fetched_at plus CACHE_SECONDS, a fixed 24 hours.
+            RetentionClass::OAuthClientMetadata->value,
+            // AnalyticsRetention runs DailySalt::rotate(), which destroys every day's salt but today's.
+            RetentionClass::AnalyticsSalt->value,
+        ];
+
+        $commands = array_keys(Artisan::all());
+        $source = '';
+
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(base_path('app'), \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file instanceof \SplFileInfo && $file->getExtension() === 'php' && ! str_ends_with($file->getPathname(), 'RetentionClass.php')) {
+                $source .= (string) file_get_contents($file->getPathname());
+            }
+        }
+
+        $owned = 0;
+
+        foreach (RetentionClass::cases() as $class) {
+            $owner = app(Retention::class)->owner($class);
+
+            if ($owner === null || ! str_starts_with($owner, 'docup:')) {
+                continue;
+            }
+
+            $owned++;
+            $command = explode(' ', $owner)[0];
+
+            $this->assertContains($command, $commands, $class->value.' is owned by '.$command.', which is not a command');
+
+            if (in_array($class->value, $noFigure, true)) {
+                continue;
+            }
+
+            $this->assertTrue(
+                str_contains($source, 'RetentionClass::'.$class->name) || str_contains($source, "'".$class->value."'"),
+                $class->value.' names '.$command.' as its owner, and nothing in app/ reads it',
+            );
+        }
+
+        $this->assertGreaterThan(15, $owned, 'the walk found the command-owned classes');
     }
 
     /**

@@ -414,6 +414,18 @@ final class EngineContractTest extends TestCase
     {
         $this->index(['html/index.html' => $this->page('Page', 'p', 'Text.')]);
 
+        /*
+         * An engine that must not be asked: the outcome alone passed for a
+         * query that called the engine and then reported EmptyQuery
+         * (RM-765, B63-7).
+         */
+        $driver = app(SearchEngine::class)->driver();
+        $engine = \Mockery::mock(SearchEngine::class);
+        $engine->shouldReceive('driver')->andReturn($driver);
+        $engine->shouldReceive('search')->never();
+        $engine->shouldReceive('isReachable')->never();
+        $this->app->instance(SearchEngine::class, $engine);
+
         $outcome = $this->search('   ');
 
         $this->assertSame([], $outcome->results);

@@ -60,8 +60,11 @@ use Tests\TestCase;
  * provider gets in: the provider here is DocUp's own binding record, and the
  * sign-in leg is exercised against a real Keycloak in CI's own job rather than
  * here. What it proves is the half that job cannot: that the manual, composed
- * from three repositories, is served on both custom hosts to a reader the
- * policy admits, and refused to one it does not.
+ * from three repositories, is handed to the edge on both custom hosts when no
+ * policy guards it, and refused, with nothing handed over, to a reader with
+ * no session once the gated policy is in place. A signed-in reader admitted
+ * by that policy is the Keycloak job's, not this file's; this note once said
+ * otherwise (RM-766, B57-2).
  */
 final class DogfoodServedTest extends TestCase
 {
@@ -156,6 +159,17 @@ final class DogfoodServedTest extends TestCase
                 '🛑 '.$host.' did not serve the manual. A host that resolves but does not serve '
                 .'satisfies the configuration and not the criterion.',
             );
+
+            /*
+             * And the file is the manual's front page: the body is empty by
+             * design, so the handoff header is what says which file the edge
+             * will send (RM-766, B57-2).
+             */
+            $this->assertStringEndsWith(
+                'html/index.html',
+                (string) $response->headers->get('X-Accel-Redirect'),
+                '🛑 '.$host.' handed the edge something other than the manual\'s front page',
+            );
         }
     }
 
@@ -218,6 +232,13 @@ final class DogfoodServedTest extends TestCase
                 $response->getContent() === false ? '' : (string) $response->getContent(),
                 '🛑 '.$host.' refused with a status and sent the page anyway.',
             );
+
+            /*
+             * The bytes never pass through PHP, so the body above could not
+             * show a page that was sent: the edge sends it on this header
+             * (RM-766, B57-2).
+             */
+            $this->assertNull($response->headers->get('X-Accel-Redirect'), '🛑 '.$host.' refused and handed the page to the edge anyway.');
         }
     }
 
@@ -286,6 +307,7 @@ final class DogfoodServedTest extends TestCase
                 $browser->getContent() === false ? '' : (string) $browser->getContent(),
                 '🛑 a browser-shaped request must not be served the page a plain one was refused.',
             );
+            $this->assertNull($browser->headers->get('X-Accel-Redirect'), '🛑 a browser-shaped request was handed the page.');
         }
     }
 

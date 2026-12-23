@@ -400,8 +400,12 @@ final class HandoffSafetyTest extends TestCase
     public function test_the_grant_cookie_expires_within_ten_minutes(): void
     {
         $cookie = ReaderCookies::grant('token');
+        $remaining = $cookie->getExpiresTime() - time();
 
-        $this->assertLessThanOrEqual(600, $cookie->getExpiresTime() - time());
+        $this->assertLessThanOrEqual(600, $remaining);
+
+        // And it expires at all: a session cookie (0) or a negative lifetime also passed the bound above (RM-765, B68-8).
+        $this->assertGreaterThan(590, $remaining, 'the grant cookie has no ten-minute expiry');
     }
 
     // ------------------------------------------------- §9.4's abuse corpus

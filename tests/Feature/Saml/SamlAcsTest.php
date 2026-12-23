@@ -240,7 +240,7 @@ final class SamlAcsTest extends TestCase
 
     // ----------------------------------------- §17's seven, one test each
 
-    /** `saml-001`: the signature stripped altogether. */
+    /** `saml-015`: the signature stripped altogether. */
     public function test_a_stripped_signature_is_refused_with_its_own_event(): void
     {
         $this->assertRefusal(
@@ -250,7 +250,7 @@ final class SamlAcsTest extends TestCase
     }
 
     /**
-     * `saml-004`: a signature that verifies over an element DocUp is not about
+     * `saml-018`: a signature that verifies over an element DocUp is not about
      * to trust.
      *
      * 🛑 The fixture keeps the identity provider's real signature and points
@@ -267,7 +267,7 @@ final class SamlAcsTest extends TestCase
         );
     }
 
-    /** `saml-011`: the same assertion id a second time. */
+    /** `saml-024`: the same assertion id a second time. */
     public function test_a_replayed_assertion_is_refused_with_its_own_event(): void
     {
         $first = $this->open();
@@ -294,7 +294,7 @@ final class SamlAcsTest extends TestCase
         $this->assertAudited([SamlRejection::AssertionReplayed->auditAction()]);
     }
 
-    /** `saml-007`: an assertion minted for another service provider. */
+    /** `saml-021`: an assertion minted for another service provider. */
     public function test_a_wrong_audience_is_refused_with_its_own_event(): void
     {
         $this->assertRefusal(
@@ -303,7 +303,7 @@ final class SamlAcsTest extends TestCase
         );
     }
 
-    /** `saml-009`: `NotOnOrAfter` in the past, beyond the skew. */
+    /** `saml-023`: `NotOnOrAfter` in the past, beyond the skew. */
     public function test_an_expired_window_is_refused_with_its_own_event(): void
     {
         $this->assertRefusal(
@@ -313,7 +313,7 @@ final class SamlAcsTest extends TestCase
     }
 
     /**
-     * `saml-013`: CVE-2017-11427's comment truncation.
+     * `saml-025`: CVE-2017-11427's comment truncation.
      *
      * The signed value and the value a first-text-node reader sees differ,
      * because canonicalisation strips the comment and a naive read does not.
@@ -329,7 +329,7 @@ final class SamlAcsTest extends TestCase
     }
 
     /**
-     * `saml-014`: an external entity declaration.
+     * `saml-026`: an external entity declaration.
      *
      * 🛑 §17 wants the payload to "provably never reach an entity-expanding
      * parser", which is why `SafeXml` refuses on the **bytes** before any
@@ -394,6 +394,19 @@ final class SamlAcsTest extends TestCase
         $this->assertSame(404, $response->getStatusCode());
         $this->assertSame($before, DB::table('audit_events')->count(), '🛑 a made-up relay state wrote an audit row');
         $this->assertDatabaseMissing('audit_events', ['action' => SamlRejection::RelayStateUnknown->auditAction()]);
+
+        /*
+         * And with bytes that are not XML at all: a controller that parsed
+         * before consuming the RelayState would answer response_malformed,
+         * and write it. A valid document gave the same answer either way
+         * (RM-765, B63-7).
+         */
+        $this->assertSame(404, $this->acs('this is not XML <<<', 'another-relay-state-nobody-issued')->getStatusCode());
+        $this->assertSame(
+            $before,
+            DB::table('audit_events')->count(),
+            '🛑 the document was parsed before the RelayState was looked up, or the refusal was written',
+        );
     }
 
     /**

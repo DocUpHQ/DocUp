@@ -157,9 +157,13 @@ final class OneRepositoryManyProjectsTest extends TestCase
      *
      * The publishes here go through the real `Publisher`, and the reuse is
      * `publishExistingBuild()` — the same method `BuildPipeline` calls when
-     * `reusableBuildFor()` hits. Driving the full pipeline would need the
-     * sandbox; what is under test is the content key and the sharing, and
-     * `EndToEndBuildTest` exercises the pipeline for real.
+     * its reuse lookup hits. What this proves is the sharing: one row
+     * published onto three versions serves one build. The lookup that finds
+     * the row is not exercised here (RM-766, B56-5): the content key it
+     * matches on is {@see self::test_the_content_key_is_identical_across_projects()}'s,
+     * and PipelineThroughAFakeRunnerTest's
+     * test_the_same_address_in_another_project_shares_the_build drives the
+     * lookup through the pipeline itself.
      */
     public function test_three_projects_mounting_one_component_share_one_build_row(): void
     {

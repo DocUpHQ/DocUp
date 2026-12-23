@@ -7,9 +7,15 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Edge;
 
+use App\Auth\OrganisationContext;
+use App\Search\Indexer;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\AbuseCorpus;
+use Tests\Support\CommitsSearchDocuments;
 use Tests\TestCase;
 
 /**
@@ -23,6 +29,8 @@ use Tests\TestCase;
  */
 final class CorsTest extends TestCase
 {
+    use CommitsSearchDocuments;
+
     private const string FOREIGN = 'https://evil.example';
 
     /** 🛑 `header-007`: a preflight from another site is answered without an allowance. */
@@ -64,6 +72,39 @@ final class CorsTest extends TestCase
 
             $this->assertSame('none', $this->allowance($response), '🛑 §9.3.4: '.$path.' allowed another origin');
             $this->assertNull($response->headers->get('Clear-Site-Data'), '🛑 §8.14.17: '.$path);
+        }
+    }
+
+    /**
+     * 🛑 §9.3.4 on pages that are really served: a public project's page,
+     * its add-ons payload and its search answer, each 200, and none allows a
+     * foreign origin. The test above only met a host with no project behind
+     * it, so it saw refusals and nothing else (RM-766, B57-3).
+     */
+    public function test_a_served_documentation_page_carries_no_allowance(): void
+    {
+        Storage::fake('artifacts');
+        Cache::flush();
+
+        $fixture = $this->searchFixture('cors');
+        $version = $fixture->version('v1');
+        $fixture->publish($version, [
+            'html/index.html' => '<!DOCTYPE html><html><head><title>T</title></head><body><main><h1 id="i">Install</h1><p>install it</p></main></body></html>',
+        ]);
+        $fixture->channels(default: $version, stable: $version, latest: $version);
+        app(Indexer::class)->indexProject($fixture->project);
+
+        // §8.9.4: a documentation request carries no tenant context of its own.
+        app(OrganisationContext::class)->forget();
+
+        foreach (['/en/v1/', '/_/addons?path=/en/v1/', '/_/search?q=install'] as $path) {
+            // Built exactly: the test client's call() trims a trailing slash, which is a 302 of its own.
+            $response = TestResponse::fromBaseResponse($this->app->handle(
+                Request::create('https://'.$fixture->host.$path, 'GET', server: ['HTTP_ORIGIN' => self::FOREIGN, 'REMOTE_ADDR' => '127.0.0.1']),
+            ));
+
+            $this->assertSame(200, $response->getStatusCode(), 'the premise: '.$path.' is served');
+            $this->assertSame('none', $this->allowance($response), '🛑 §9.3.4: '.$path.' allowed another origin');
         }
     }
 

@@ -194,16 +194,40 @@ final class SinglePassPlanTest extends TestCase
         $version->project?->forceFill(['merge_policy' => 'single_pass'])->save();
 
         $serving = $version->refresh()->getRawOriginal('published_manifest_id');
+        $this->assertNotNull($serving, 'the premise: the composition is live');
 
-        // A fresh version of the same shape, with nothing built for it.
+        // A fresh version of the same shape, whose one build failed.
         $empty = $this->publicVersion('empty');
         $empty->project?->forceFill(['merge_policy' => 'single_pass'])->save();
         $this->mounts->attach($empty, $site['components']['glossary'], '', isPrimary: true);
 
-        $this->assertNull($empty->published_manifest_id);
+        /*
+         * The publisher is asked, with a failed build, for both versions.
+         * Before, nothing tried to publish, so the pointers could not move
+         * and the test could not fail (RM-766, B56-4).
+         */
+        foreach ([$version, $empty] as $target) {
+            $failed = new Build;
+            $failed->forceFill([
+                'id' => Uuid::v7(),
+                'organisation_id' => $target->organisation_id,
+                'project_version_id' => $target->id,
+                'component_id' => $site['components']['glossary']->id,
+                'content_key' => hash('sha256', random_bytes(16)),
+                'state' => 'failed',
+                'finished_at' => now(),
+            ])->save();
 
-        // And the composed one is unchanged by the other's failure.
-        $this->assertSame($serving, $version->refresh()->getRawOriginal('published_manifest_id'));
+            try {
+                app(Publisher::class)->publishExistingBuild($target->refresh(), $failed);
+                $this->fail('a failed build was published onto '.$target->slug);
+            } catch (\LogicException) {
+                // Refused, as §8.7.13 requires.
+            }
+        }
+
+        $this->assertNull($empty->refresh()->published_manifest_id, 'nothing new publishes');
+        $this->assertSame($serving, $version->refresh()->getRawOriginal('published_manifest_id'), 'the live composition keeps serving');
     }
 
     // ---------------------------------------------------------------- setup

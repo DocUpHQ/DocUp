@@ -10,7 +10,7 @@ namespace Tests\Feature\Addons;
 use App\Artifacts\ChromeInjector;
 use App\Artifacts\InjectionOutcome;
 use App\Http\Controllers\Serving\AddonsController;
-use App\Serving\CanonicalPath;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
 use Tests\Support\AddonsHostiles;
 use Tests\TestCase;
@@ -219,15 +219,18 @@ final class AddonsCorpusTest extends TestCase
     /**
      * Each `addons_path` case is refused or accepted as it says.
      *
-     * 🛑 Driven against {@see CanonicalPath} and the endpoint's own cap rather
-     * than through HTTP, because the claim is about the **check** rather than
-     * about one project's routing — and a corpus case that needed a published
-     * project would be a corpus case that could fail for reasons the corpus is
-     * not about. `ExitCriteriaTest` asserts the same inputs end to end.
+     * 🛑 Driven through {@see AddonsController::pathFrom()} itself, by
+     * reflection, rather than through HTTP: the claim is about the **check**,
+     * and a case that needed a published project could fail for reasons the
+     * corpus is not about. It used to run against a copy of the check, so the
+     * controller's own 2,048-byte cap could be deleted with this green
+     * (RM-766, B49-3).
      */
     public function test_every_path_case_behaves(): void
     {
         $failures = [];
+        $pathFrom = new \ReflectionMethod(AddonsController::class, 'pathFrom');
+        $controller = app(AddonsController::class);
 
         foreach (self::cases() as $case) {
             if ($case['subject'] !== 'addons_path') {
@@ -238,7 +241,8 @@ final class AddonsCorpusTest extends TestCase
                 ? AddonsHostiles::build((string) $case['builder'])
                 : (string) $case['input'];
 
-            $outcome = self::drivePath($raw);
+            $read = $pathFrom->invoke($controller, Request::create('https://docs.example/_/addons', 'GET', ['path' => $raw]));
+            $outcome = $read === null ? 'reject' : 'accepted';
 
             if ($outcome !== $case['expect']) {
                 $failures[] = $case['id'].': expected '.$case['expect'].', got '.$outcome;
@@ -246,27 +250,6 @@ final class AddonsCorpusTest extends TestCase
         }
 
         $this->assertSame([], $failures, implode("\n", $failures));
-    }
-
-    /**
-     * The endpoint's own reading of a `path` parameter, in one place.
-     *
-     * Mirrors {@see AddonsController::pathFrom()}
-     * — the cap, the path extraction, the canonical check, in that order.
-     */
-    private static function drivePath(string $raw): string
-    {
-        if (strlen($raw) > 2_048) {
-            return 'reject';
-        }
-
-        $path = parse_url($raw, PHP_URL_PATH);
-
-        if (! is_string($path) || $path === '' || ! str_starts_with($path, '/')) {
-            return 'reject';
-        }
-
-        return CanonicalPath::isCanonical($path) ? 'accepted' : 'reject';
     }
 
     /**
