@@ -19,6 +19,7 @@ use App\Console\Doctor\Checks\AuditKeyCheck;
 use App\Console\Doctor\Checks\AuditPrincipalCheck;
 use App\Console\Doctor\Checks\BuildImagePinningCheck;
 use App\Console\Doctor\Checks\BuildSandboxCheck;
+use App\Console\Doctor\Checks\CertificateChainCheck;
 use App\Console\Doctor\Checks\ClockSkewCheck;
 use App\Console\Doctor\Checks\CompiledAssetsCheck;
 use App\Console\Doctor\Checks\ContainmentCheck;
@@ -117,6 +118,7 @@ final class Doctor
         ContainmentCheck::class,
         TlsIssuanceCheck::class,
         WildcardCertificateCheck::class,
+        CertificateChainCheck::class,
         AssetHostCheck::class,
         SearchCheck::class,
         OpenApiRenderersCheck::class,

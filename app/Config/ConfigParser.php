@@ -117,10 +117,11 @@ final class ConfigParser
              * accepting one we do not understand is accepting whatever a
              * future parser decides it means.
              */
-            $parsed = Yaml::parse($yaml, Yaml::PARSE_EXCEPTION_ON_INVALID_TYPE);
+            $parsed = Yaml::parse($yaml, Yaml::PARSE_EXCEPTION_ON_INVALID_TYPE | Yaml::PARSE_EXCEPTION_ON_ALIAS);
         } catch (ParseException $e) {
+            // 🛑 §8.4.9: an alias is refused by the parser, before it is expanded (RM-594).
             throw ConfigRefused::of(
-                ConfigRejection::Unparseable,
+                str_contains($e->getMessage(), 'Aliases are disabled') ? ConfigRejection::AliasesForbidden : ConfigRejection::Unparseable,
                 'line '.$e->getParsedLine(),
             );
         }

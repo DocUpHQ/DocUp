@@ -13,6 +13,7 @@ use App\Auth\Invitations;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Bindings;
 use App\Auth\Role;
+use App\Credentials\EnvelopeCipher;
 use App\Domains\Domains;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -20,6 +21,7 @@ use App\Models\ProjectVersion;
 use App\Models\User;
 use App\Notifications\CatalogueNotification;
 use App\Support\Uuid;
+use App\Tls\Acme\AcmeAccountKey;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\DB;
@@ -140,32 +142,43 @@ final class CatalogueProducersTest extends TestCase
     {
         $domain = app(Domains::class)->add($this->organisation->id, 'tls-'.bin2hex(random_bytes(4)).'.example');
 
-        $directory = storage_path('framework/testing');
+        /*
+         * An ACME issuance that fails, because only asking an authority trips
+         * the breaker that counts it (RM-613): an upload the operator ran is
+         * answered at their terminal. The authority is not reachable from the
+         * test, which is a refusal like any other.
+         */
+        $label = 'notify-'.bin2hex(random_bytes(3));
+        $id = Uuid::v7();
+        [, $sealed] = (new AcmeAccountKey(app(EnvelopeCipher::class)))->create($id);
 
-        if (! is_dir($directory)) {
-            mkdir($directory, 0o755, true);
-        }
-
-        // Not PEM, so the upload source refuses it before anything is stored.
-        $chain = $directory.'/chain-'.bin2hex(random_bytes(4)).'.pem';
-        file_put_contents($chain, 'not a certificate');
+        DB::table('acme_accounts')->insert([
+            'id' => $id,
+            'label' => $label,
+            'kind' => 'internal',
+            'directory_url' => 'https://acme.invalid/directory',
+            'contact' => 'ops@example.test',
+            'envelope_version' => $sealed->version,
+            'kek_fingerprint' => $sealed->kekFingerprint,
+            'wrapped_key' => $sealed->wrappedKey,
+            'ciphertext' => $sealed->ciphertext,
+            'state' => 'registered',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
 
         /** @var PendingCommand $command */
         $command = $this->artisan('docup:tls:certificate', [
             'host' => $domain->host,
-            '--source' => 'upload',
-            '--chain' => $chain,
-            '--key' => $chain,
+            '--source' => 'acme',
+            '--account' => $label,
             '--force' => true,
         ]);
         $command->assertFailed();
         $command->run();
 
-        unlink($chain);
-
         $this->assertEvent('certificate.issuance_failing', [
             'host: '.$domain->host,
-            'failure_identifier: certificate.chain_unreadable',
             'count: 1',
         ]);
     }

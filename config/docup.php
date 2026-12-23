@@ -157,7 +157,7 @@ return [
              * thresholds job green (RM-780, B71-1). CorpusCoverageTest holds
              * the two equal, so adding a case means raising this with it.
              */
-            'corpus_min_cases' => 568,
+            'corpus_min_cases' => 570,
 
             /*
              * The floor under how many test files defend corpus cases

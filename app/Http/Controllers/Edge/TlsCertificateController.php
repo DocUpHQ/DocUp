@@ -10,6 +10,8 @@ namespace App\Http\Controllers\Edge;
 use App\Domains\Hostname;
 use App\Tls\CertificateRefused;
 use App\Tls\CertificateStore;
+use App\Tls\PermittedHosts;
+use App\Tls\WildcardZones;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
@@ -68,6 +70,18 @@ final class TlsCertificateController
              * remote string reaching a query. Absent, like any other name
              * we hold nothing for.
              */
+            return self::absent();
+        }
+
+        /*
+         * 🛑 Only for a host DocUp serves (RM-611, RM-603): the installation's
+         * own names, or a custom domain in the permitted set, which is cached.
+         * A released or suspended domain's certificate is not handed to the
+         * edge, and a made-up name costs no query.
+         */
+        if (! in_array($host, WildcardZones::certificateNames(), true)
+            && ! WildcardZones::covers($host)
+            && app(PermittedHosts::class)->idFor($host) === null) {
             return self::absent();
         }
 
