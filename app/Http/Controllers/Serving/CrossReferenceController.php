@@ -104,41 +104,62 @@ final class CrossReferenceController
             return $this->notFound();
         }
 
-        $mount = $snapshot->mounts[0];
-        $version = $mount->defaultVersion();
+        /*
+         * 🛑 RM-621 (§8.7.16): every project the host serves, not the first.
+         * A hostname serving project A at /a and B at /b answered every
+         * `/_/x/` link in A, so B's links resolved in A or nowhere. Each
+         * mount's default version is asked for the component, in the
+         * snapshot's fixed order; the one that has it, and that this reader
+         * may read, answers. Two that both have it are ambiguous, and a link
+         * cannot say which it meant, so that is a 404.
+         */
+        $key = strtolower($component);
+        $first = null;
+        $readable = [];
+        $refusedHere = null;
+        $rootDecision = null;
 
-        if (! $version instanceof SnapshotVersion || $version->publishedManifestId === null) {
+        foreach ($snapshot->mounts as $candidate) {
+            $candidateVersion = $candidate->defaultVersion();
+
+            if (! $candidateVersion instanceof SnapshotVersion || $candidateVersion->publishedManifestId === null) {
+                continue;
+            }
+
+            $first ??= $candidate;
+            $candidateMap = $this->manifests->crossReferences($candidateVersion->publishedManifestId);
+
+            if (! isset($candidateMap[$key]) && $candidate !== $first) {
+                continue;
+            }
+
+            $reader = $this->readers->establish($request, $snapshot->domainId, $candidate->project, AccessSurface::Proxy);
+
+            if ($reader->isDegraded()) {
+                return DegradedResponse::for((string) $reader->degradedBinding);
+            }
+
+            $entryHere = $candidateMap[$key] ?? null;
+            $decision = $this->decide($candidate, $candidateVersion, $entryHere['mount_path'] ?? '', '', $reader->context);
+
+            if ($entryHere === null) {
+                $rootDecision ??= [$decision, $candidate, $candidateVersion];
+            } elseif ($decision->allowed) {
+                $readable[] = [$candidate, $candidateVersion, $candidateMap, $reader];
+            } else {
+                $refusedHere ??= [$decision, $candidate, $candidateVersion];
+            }
+        }
+
+        if ($first === null) {
             return $this->notFound();
         }
 
-        /*
-         * 🛑 **Every answer below is decided by `EffectiveAccess` first (S1-11,
-         * CWE-862).** A host check alone says nothing about who may read: an
-         * anonymous visitor to a private project's host could download its Sphinx
-         * inventory, which lists every documented object and page title, and the
-         * map lists every composed component with its mount path and build
-         * identifier, and a build identifier opens `/_/provenance/` (S1-12).
-         * §8.12.14 allows no path that bypasses a decision.
-         *
-         * The reader is established on the `proxy` surface: these are pages of
-         * the version, and a grant minted while reading it is the right
-         * credential here.
-         */
-        $reader = $this->readers->establish(
-            $request,
-            $snapshot->domainId,
-            $mount->project,
-            AccessSurface::Proxy,
-        );
-
-        if ($reader->isDegraded()) {
-            return DegradedResponse::for((string) $reader->degradedBinding);
+        if (count($readable) > 1) {
+            return $this->notFound();
         }
 
-        $map = $this->manifests->crossReferences($version->publishedManifestId);
-        $entry = $map[strtolower($component)] ?? null;
-
-        if ($entry === null) {
+        if ($readable === []) {
             /*
              * §8.7.16 records an unresolved reference as a publish-time link
              * issue; at request time the honest answer is simply that the
@@ -152,10 +173,17 @@ final class CrossReferenceController
              * apart from a refusal and the component keys of a private project
              * cannot be enumerated one guess at a time.
              */
-            $decision = $this->decide($mount, $version, '', '', $reader->context);
+            $refusal = $refusedHere ?? $rootDecision;
 
-            return $decision->allowed ? $this->notFound() : $this->refused($decision, $mount, $version);
+            if ($refusal === null || $refusal[0]->allowed) {
+                return $this->notFound();
+            }
+
+            return $this->refused($refusal[0], $refusal[1], $refusal[2]);
         }
+
+        [$mount, $version, $map, $reader] = $readable[0];
+        $entry = $map[$key];
 
         if ($path === '_xref.json') {
             return $this->map($mount, $version, $map, $reader->context);
