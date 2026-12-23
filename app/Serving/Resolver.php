@@ -181,7 +181,8 @@ final class Resolver
      */
     private function rootRedirect(SnapshotMount $mount, string $path): ?RouteOutcome
     {
-        $version = $mount->project->defaultVersion();
+        // RM-530: the mount's own default, which a scope may change.
+        $version = $mount->defaultVersion();
 
         if ($version === null) {
             return RouteOutcome::rejected('version.no_default', RejectionReason::VersionNotFound);
@@ -329,7 +330,7 @@ final class Resolver
              * consulted rather than guessed, because §8.6.14 makes it explicit
              * and a project with no default version serves nothing.
              */
-            $version = $project->defaultVersion();
+            $version = $mount->defaultVersion();
 
             if ($version === null) {
                 return RouteOutcome::rejected('version.no_default', RejectionReason::VersionNotFound);
@@ -353,7 +354,7 @@ final class Resolver
          * keeps it.
          */
         if ($remainder === '') {
-            $version = $project->defaultVersion();
+            $version = $mount->defaultVersion();
 
             if ($version === null) {
                 return RouteOutcome::rejected('version.no_default', RejectionReason::VersionNotFound);
@@ -384,7 +385,7 @@ final class Resolver
          * is a real address rather than an alias that moves under them.
          */
         if ($segments[0] === self::PAGE_SEGMENT) {
-            $version = $project->defaultVersion();
+            $version = $mount->defaultVersion();
 
             if ($version === null) {
                 return RouteOutcome::rejected('page.no_default', RejectionReason::VersionNotFound);

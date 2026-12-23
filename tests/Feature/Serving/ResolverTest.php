@@ -410,6 +410,37 @@ final class ResolverTest extends TestCase
         $this->assertSame(FileKind::File, $this->resolveFile($mounts, $files, 'reference/')->kind);
     }
 
+    /**
+     * 🛑 RM-530 (§8.10.1, §10.5): a `single_version` mount serves the version
+     * its scope names. A pull-request preview is mounted with its own version
+     * alone in scope, and served the default, which is production; a domain
+     * scoped to `v2` served `v1`, which it was told not to show.
+     */
+    public function test_single_version_serves_the_version_its_scope_names(): void
+    {
+        $versions = [$this->version('v1', id: 'version-1'), $this->version('pr-41', id: 'version-pr')];
+
+        $preview = $this->snapshot([
+            $this->mount($this->project($versions, scheme: 'single_version'), versionScope: ['pr-41']),
+        ]);
+        $outcome = $this->resolver->resolveRoute($preview, '/guide/');
+        $this->assertSame(RouteKind::Resolved, $outcome->kind);
+        $this->assertSame('version-pr', $outcome->version?->id, '🛑 the preview served production');
+
+        $unscoped = $this->snapshot([$this->mount($this->project($versions, scheme: 'single_version'))]);
+        $this->assertSame('version-1', $this->resolver->resolveRoute($unscoped, '/guide/')->version?->id, 'no scope: the default, as before');
+
+        $nothing = $this->snapshot([
+            $this->mount($this->project($versions, scheme: 'single_version'), versionScope: ['gone']),
+        ]);
+        $this->assertNotSame(RouteKind::Resolved, $this->resolver->resolveRoute($nothing, '/guide/')->kind, 'nothing in scope serves nothing');
+
+        $rooted = $this->snapshot([$this->mount($this->project($versions), versionScope: ['pr-41'])]);
+        $outcome = $this->resolver->resolveRoute($rooted, '/');
+        $this->assertSame(RouteKind::Redirect, $outcome->kind);
+        $this->assertSame('/en/pr-41/', $outcome->redirectTo, 'a scoped root redirects into its scope');
+    }
+
     public function test_a_mount_root_without_a_default_version_is_rejected(): void
     {
         $snapshot = $this->snapshot([

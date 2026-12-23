@@ -21,6 +21,7 @@ use App\Serving\FileKind;
 use App\Serving\Hreflang;
 use App\Serving\ManifestReader;
 use App\Serving\Resolver;
+use App\Serving\SnapshotMount;
 use App\Serving\VersionUrl;
 use App\Versions\VersioningScheme;
 use Illuminate\Support\Carbon;
@@ -475,6 +476,46 @@ final readonly class GeneratedArtifacts
     }
 
     /**
+     * The version a `single_version` mount serves, by the rule
+     * {@see SnapshotMount::defaultVersion()} follows, from rows
+     * (RM-530): the project's default when the scope shows it, else the first
+     * published version the scope lists. A raw id, or null when none.
+     */
+    private function servedSingleVersion(Project $project, DomainMount $mount): ?string
+    {
+        $scope = is_string($mount->version_scope) ? json_decode($mount->version_scope, true) : null;
+        $default = $project->default_version_id;
+
+        if (! is_array($scope)) {
+            return is_string($default) ? $default : null;
+        }
+
+        $published = ProjectVersion::query()
+            ->where('project_id', $project->id)
+            ->where('active', true)
+            ->where('published', true)
+            ->whereNotNull('published_manifest_id')
+            ->whereIn('slug', array_filter($scope, is_string(...)))
+            ->get(['id', 'slug']);
+
+        foreach ($published as $version) {
+            if ($version->id === $default) {
+                return $default;
+            }
+        }
+
+        foreach ($scope as $slug) {
+            foreach ($published as $version) {
+                if ($version->slug === $slug) {
+                    return (string) $version->id;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Every version a crawler may be told about.
      *
      * 🛑 Four conditions, one per axis P10 made independent, and dropping
@@ -513,7 +554,7 @@ final readonly class GeneratedArtifacts
              */
             ->when(
                 VersioningScheme::inForce($project, $mount) === VersioningScheme::SingleVersion,
-                static fn ($versions) => $versions->where('id', $project->default_version_id),
+                fn ($versions) => $versions->where('id', $this->servedSingleVersion($project, $mount)),
             )
             ->orderBy('slug')
             ->get()

@@ -230,7 +230,8 @@ final readonly class OpenApiIngest
     {
         $openapi = $document->openapi ?? null;
 
-        if (is_string($openapi) && preg_match('/^3\.[0-2]\.\d+(-[0-9A-Za-z.-]+)?$/', $openapi) === 1) {
+        // At most 32 bytes, the column's width (RM-547): longer, the build row was refused after its files were stored.
+        if (is_string($openapi) && strlen($openapi) <= 32 && preg_match('/^3\.[0-2]\.\d+(-[0-9A-Za-z.-]+)?$/', $openapi) === 1) {
             return [$openapi, 3];
         }
 

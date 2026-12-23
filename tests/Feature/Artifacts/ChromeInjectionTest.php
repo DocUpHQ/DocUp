@@ -94,8 +94,8 @@ final class ChromeInjectionTest extends TestCase
 
         $html = $injection->bytes;
 
-        $this->assertSame(1, substr_count($html, '<script defer src="/_/addons/docup.js"></script>'));
-        $this->assertSame(1, substr_count($html, '<meta name="docup" content="b='.$build.'">'));
+        $this->assertSame(1, substr_count($html, '<script defer="defer" src="/_/addons/docup.js"></script>'));
+        $this->assertSame(1, substr_count($html, '<meta name="docup" content="b='.$build.'"/>'));
 
         // Before the close, not after it.
         $this->assertLessThan(strpos($html, '</head>'), strpos($html, '<meta name="docup"'));
@@ -199,7 +199,7 @@ final class ChromeInjectionTest extends TestCase
 
         $injection = $this->injector->inject($original, 'build-1');
 
-        $tags = '<script defer src="/_/addons/docup.js"></script><meta name="docup" content="b=build-1">';
+        $tags = '<script defer="defer" src="/_/addons/docup.js"></script><meta name="docup" content="b=build-1"/>';
 
         $this->assertSame($original, str_replace($tags, '', $injection->bytes));
     }

@@ -119,6 +119,7 @@ function local(document, node) {
 export function operations(document) {
   const list = []
   const seen = new Set()
+  const next = new Map()
   const paths =
     document && typeof document.paths === 'object' && document.paths !== null ? document.paths : {}
 
@@ -146,9 +147,15 @@ export function operations(document) {
       const base = 'op/' + (operationId ?? method + '-' + slug(path))
       let address = base
 
-      for (let suffix = 2; seen.has(address); suffix++) {
+      // RM-543: from the base's last suffix, as OperationIndex does.
+      let suffix = next.get(base) ?? 2
+
+      while (seen.has(address)) {
         address = base + '-' + suffix
+        suffix += 1
       }
+
+      next.set(base, suffix)
 
       seen.add(address)
 

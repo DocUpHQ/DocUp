@@ -93,6 +93,33 @@ final class ManifestReader
     private static ?\WeakMap $ceilings = null;
 
     /**
+     * The last build's file manifest decoded for this request (RM-535).
+     *
+     * A document request asked for it to resolve, to deliver and for the 404
+     * page, and each time fetched and unserialised the whole map from Valkey:
+     * megabytes and milliseconds per ask on a large site. Kept per request,
+     * as the ceilings are, so it goes with the request.
+     *
+     * 🛑 One build, not every build read. A console command or a queue worker
+     * keeps one request for its whole life, and a map of every manifest it
+     * ever read would be held in memory until it exits.
+     *
+     * @var \WeakMap<Request, array<string, array<string, array{sha256: string, bytes: int, content_type: string}>>>|null
+     */
+    private static ?\WeakMap $decodedFiles = null;
+
+    /** Whether {@see self::forgetDecoded()} is already registered to run when the request ends. */
+    private static bool $forgetsAtTermination = false;
+
+    /**
+     * 🛑 How long a build's file manifest stays in Valkey after it is read
+     * (RM-536): a week, not for ever. Each published build left megabytes
+     * there for good, saved and reloaded at every restart, until the host ran
+     * out of memory. A build read after a week is read from the store again.
+     */
+    private const int FILES_TTL_SECONDS = 604_800;
+
+    /**
      * @param  ArtifactStore  $store  where manifests are kept
      * @param  OrganisationContext  $context  a manifest is read across organisations
      * @param  Resolver  $resolver  the one mount matcher (§4.3/7)
@@ -336,11 +363,56 @@ final class ManifestReader
      */
     public function files(string $buildIdText): array
     {
-        /** @var array<string, array{sha256: string, bytes: int, content_type: string}> */
-        return Cache::rememberForever(
+        $request = request();
+        $held = self::decodedFiles()[$request] ?? [];
+
+        if (isset($held[$buildIdText])) {
+            return $held[$buildIdText];
+        }
+
+        /** @var array<string, array{sha256: string, bytes: int, content_type: string}> $files */
+        $files = Cache::remember(
             'manifest:files:'.$buildIdText,
+            self::FILES_TTL_SECONDS,
             fn (): array => $this->loadFiles($buildIdText),
         );
+
+        self::decodedFiles()[$request] = [$buildIdText => $files];
+
+        if (! self::$forgetsAtTermination) {
+            self::$forgetsAtTermination = true;
+            app()->terminating(static fn () => self::forgetDecoded());
+        }
+
+        return $files;
+    }
+
+    /**
+     * Forget a build's cached manifests, when its files are gone (RM-536).
+     *
+     * @param  string  $buildIdText  canonical UUID text
+     */
+    public static function forgetBuild(string $buildIdText): void
+    {
+        Cache::forget('manifest:files:'.$buildIdText);
+        Cache::forget('manifest:nav:'.$buildIdText);
+    }
+
+    /**
+     * Drop every manifest decoded in memory (RM-535). Run when the request
+     * ends, so nothing decoded for one request is read by the next one a
+     * long-lived process handles.
+     */
+    public static function forgetDecoded(): void
+    {
+        self::$decodedFiles = null;
+        self::$forgetsAtTermination = false;
+    }
+
+    /** @return \WeakMap<Request, array<string, array<string, array{sha256: string, bytes: int, content_type: string}>>> */
+    private static function decodedFiles(): \WeakMap
+    {
+        return self::$decodedFiles ??= new \WeakMap;
     }
 
     /**

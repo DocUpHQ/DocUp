@@ -312,6 +312,28 @@ final class HostileArchives
             ->toTarGz($stem.'.tar.gz');
     }
 
+    /**
+     * RM-537: a name in Latin-1. Accepted by every check before it, it was
+     * stored, then the manifest could not be encoded.
+     */
+    public static function buildNameNotUtf8(string $stem): string
+    {
+        return (new ArchiveWriter)
+            ->add('html/index.html', self::HTML)
+            ->add("html/caf\xE9.html", "<p>caf\xE9</p>\n")
+            ->toTarGz($stem.'.tar.gz');
+    }
+
+    /** RM-537: a name that is a file, and the folder of another file. */
+    public static function buildFileAndFolderOfOneName(string $stem): string
+    {
+        return (new ArchiveWriter)
+            ->add('html/index.html', self::HTML)
+            ->add('html/a', "plain\n")
+            ->add('html/a/b.html', "<p>b</p>\n")
+            ->toTarGz($stem.'.tar.gz');
+    }
+
     /** A JPEG. Must not publish as a tree of nothing. */
     public static function buildNotAnArchive(string $stem): string
     {

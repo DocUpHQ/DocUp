@@ -66,8 +66,13 @@ final class ChromeInjector
      * the fix — so a re-ingest after this upgrade republishes builds that were
      * always fine. Over-reporting is the honest direction here: the alternative
      * is an operator deciding from a number that under-reports.
+     *
+     * 🛑 **3** (RM-541): the tags changed. Version 2's `defer` had no value and
+     * its `<meta>` was not closed, which is HTML and not XML, so every `.xhtml`
+     * page, served as `application/xhtml+xml`, stopped at the injected tag
+     * with a parse error and showed the reader nothing.
      */
-    public const VERSION = 2;
+    public const VERSION = 3;
 
     /**
      * The loader path: stable, under the reserved namespace, never hashed.
@@ -320,8 +325,9 @@ final class ChromeInjector
     {
         $build = htmlspecialchars($buildIdText, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
-        return '<script defer src="'.self::LOADER_PATH.'"></script>'
-            .'<meta name="docup" content="b='.$build.'">';
+        // Valid as HTML and as XML (RM-541): an `.xhtml` page is parsed as XML.
+        return '<script defer="defer" src="'.self::LOADER_PATH.'"></script>'
+            .'<meta name="docup" content="b='.$build.'"/>';
     }
 
     /**

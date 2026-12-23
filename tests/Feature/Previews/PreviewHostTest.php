@@ -20,10 +20,12 @@ use App\Models\Repository;
 use App\Previews\PreviewHosts;
 use App\Previews\PreviewRequest;
 use App\Previews\PreviewVersions;
+use App\Serving\Resolver;
 use App\Serving\RoutingSnapshot;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -119,6 +121,38 @@ final class PreviewHostTest extends TestCase
         self::assertSame(['pr-41'], $mount->versionScope);
         self::assertTrue($mount->exposes('pr-41'));
         self::assertFalse($mount->exposes('latest'), 'the production version must not serve here');
+    }
+
+    /**
+     * 🛑 RM-530 (§8.20.1): a `single_version` project's preview host serves
+     * the preview. `single_version` took the project's default, which the
+     * scope excludes, so the reviewer read production under a "preview ready"
+     * check and the pull request's own version had no address at all.
+     */
+    public function test_a_single_version_preview_host_serves_the_preview(): void
+    {
+        $this->project->forceFill(['versioning_scheme' => 'single_version', 'default_version_id' => $this->base->id])->save();
+        $outcome = (new PreviewVersions)->openOrUpdate($this->project, $this->request(), $this->base);
+        self::assertInstanceOf(ProjectVersion::class, $outcome->version);
+        $manifest = Uuid::v7();
+        DB::table('project_version_manifests')->insert([
+            'id' => $manifest,
+            'organisation_id' => $this->organisation->id,
+            'project_version_id' => $outcome->version->id,
+            'revision' => 1,
+            'mounts_json' => json_encode([]),
+            'created_at' => now(),
+        ]);
+        $outcome->version->forceFill(['published' => true, 'published_manifest_id' => $manifest])->save();
+
+        $host = (string) PreviewHosts::hostFor($this->project->slug, $outcome->version->slug);
+        $snapshot = app(RoutingSnapshotLoader::class)->load($host);
+        $route = app(Resolver::class)->resolveRoute($snapshot, '/');
+
+        $served = $route->version;
+        self::assertNotNull($served, 'the preview host resolved no version');
+        self::assertSame($outcome->version->id, $served->id, '🛑 the preview host served another version');
+        self::assertNotSame($this->base->id, $served->id);
     }
 
     /**

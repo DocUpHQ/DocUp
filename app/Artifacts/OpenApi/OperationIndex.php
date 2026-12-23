@@ -55,6 +55,7 @@ final class OperationIndex
     {
         $operations = [];
         $seen = [];
+        $next = [];
         $paths = $document->paths ?? null;
 
         foreach ($paths instanceof \stdClass ? get_object_vars($paths) : [] as $path => $item) {
@@ -78,8 +79,16 @@ final class OperationIndex
                 $base = 'op/'.($id ?? $method.'-'.self::slug($path));
                 $address = $base;
 
-                for ($suffix = 2; isset($seen[$address]); $suffix++) {
-                    $address = $base.'-'.$suffix;
+                /*
+                 * RM-543: from the base's last suffix, not from 2 again, so
+                 * ten thousand operations sharing an id cost ten thousand
+                 * steps, not fifty million. Every suffix below it is taken, so
+                 * the addresses are the same ones (addresses.json, loader.js).
+                 */
+                $next[$base] ??= 2;
+
+                while (isset($seen[$address])) {
+                    $address = $base.'-'.$next[$base]++;
                 }
 
                 $seen[$address] = true;

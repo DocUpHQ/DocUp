@@ -14,6 +14,7 @@ use App\Search\Jobs\IndexPublishedProject;
 use App\Search\SearchQuery;
 use App\Search\SearchResult;
 use App\Search\Section;
+use App\Serving\ManifestReader;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
@@ -180,6 +181,8 @@ final class IndexAfterPublishTest extends TestCase
         chmod(Storage::disk('artifacts')->path($manifest), 0o644); // Written once, and read-only (§8.8.1).
         Storage::disk('artifacts')->put($manifest, 'not a manifest');
         Cache::flush();
+        // And the copy decoded for this request (RM-535): a stored manifest never changes, so only a test must say so.
+        ManifestReader::forgetDecoded();
 
         $this->assertSame(1, Artisan::call('docup:search-index'));
         $this->assertStringContainsString($this->fixture->project->slug.' was not indexed', Artisan::output());
