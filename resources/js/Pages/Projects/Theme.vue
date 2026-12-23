@@ -73,8 +73,20 @@ const VERDICT_TONES = { pass: 'success', warn: 'warning', refuse: 'danger' }
 // how a page ends up writing to another tenant's project after a slug rename.
 const base = () => window.location.pathname
 
+/*
+ * One request at a time. A double click on Save draft left two identical
+ * revisions; the buttons wait for the server's answer (RM-786, B40-17).
+ */
+const busy = ref(false)
+const once = {
+  preserveScroll: true,
+  onStart: () => (busy.value = true),
+  onFinish: () => (busy.value = false),
+}
+
 function saveDraft() {
-  router.post(base(), { ...draft }, { preserveScroll: true })
+  if (busy.value) return
+  router.post(base(), { ...draft }, once)
 }
 
 function previewOn(revisionId, version) {
@@ -84,23 +96,19 @@ function previewOn(revisionId, version) {
     query.set('version', version)
   }
 
-  router.get(`${base()}?${query.toString()}`, {}, { preserveScroll: true })
+  // 🛑 The page keeps its state: a preview rebuilt it, and the editor's unsaved
+  // tokens went back to the live ones without a word (RM-786, B40-13).
+  router.get(`${base()}?${query.toString()}`, {}, { preserveScroll: true, preserveState: true })
 }
 
 function publish(revisionId) {
-  router.post(
-    `${base()}/revisions/${revisionId}/publish`,
-    { ...publishing },
-    { preserveScroll: true },
-  )
+  if (busy.value) return
+  router.post(`${base()}/revisions/${revisionId}/publish`, { ...publishing }, once)
 }
 
 function sendUpload() {
-  router.post(
-    `${base()}/assets`,
-    { ...upload, file: file.value },
-    { forceFormData: true, preserveScroll: true },
-  )
+  if (busy.value) return
+  router.post(`${base()}/assets`, { ...upload, file: file.value }, { ...once, forceFormData: true })
 }
 
 // The preview's resolved tokens as rows, so an operator reads exactly what a
@@ -186,7 +194,9 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
           </details>
 
           <div>
-            <Button type="submit" data-testid="save-draft">{{ t.save_draft }}</Button>
+            <Button type="submit" :disabled="busy" data-testid="save-draft">{{
+              t.save_draft
+            }}</Button>
           </div>
         </form>
       </PagePanel>
@@ -343,7 +353,9 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
           {{ errors.publish }}
         </p>
         <div>
-          <Button type="submit" data-testid="publish-revision">{{ t.publish }}</Button>
+          <Button type="submit" :disabled="busy" data-testid="publish-revision">{{
+            t.publish
+          }}</Button>
         </div>
       </form>
     </PagePanel>
@@ -377,7 +389,7 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
         >
           <Input :id="id" type="file" class="py-2" @change="chooseFile" />
         </LabelledField>
-        <Button type="submit" data-testid="upload-asset">
+        <Button type="submit" :disabled="busy" data-testid="upload-asset">
           <Upload aria-hidden="true" />
           {{ t.upload }}
         </Button>

@@ -451,6 +451,17 @@ describe('Projects/Versions', () => {
     button.click()
     await settle()
     expect(router.post).toHaveBeenCalledWith(`${BASE}/v-1/build`, {}, expect.any(Object))
+
+    // RM-786 (B40-17): a second press before the answer sends nothing more.
+    router.post.mock.calls[0][2].onStart()
+    await settle()
+    expect(button.disabled).toBe(true)
+    button.click()
+    expect(router.post).toHaveBeenCalledTimes(1)
+
+    router.post.mock.calls[0][2].onFinish()
+    await settle()
+    expect(button.disabled).toBe(false)
   })
 
   it('shows no held changes when none is waiting', async () => {

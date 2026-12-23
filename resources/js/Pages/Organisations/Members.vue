@@ -16,9 +16,9 @@
 -->
 <script setup>
 import { Head, router, useForm } from '@inertiajs/vue3'
-import { Copy } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import ConfirmButton from '@/Components/ConfirmButton.vue'
+import CopyValue from '@/Components/CopyValue.vue'
 import FormField from '@/Components/FormField.vue'
 import HelpDialog from '@/Components/HelpDialog.vue'
 import LabelledField from '@/Components/LabelledField.vue'
@@ -85,13 +85,6 @@ function invite() {
 function withdraw(invitation) {
   router.delete(`${base.value}/invitations/${invitation.id}`, { preserveScroll: true })
 }
-
-const copied = ref(false)
-
-async function copy() {
-  await navigator.clipboard?.writeText(props.issued.url)
-  copied.value = true
-}
 </script>
 
 <template>
@@ -122,14 +115,13 @@ async function copy() {
     >
       <span class="flex flex-col gap-3">
         <span>{{ t.issued_body }}</span>
-        <span class="flex flex-wrap items-center gap-3">
-          <code class="text-foreground font-mono break-all">{{ issued.url }}</code>
-          <Button type="button" variant="outline" size="sm" data-invitation-copy @click="copy">
-            <Copy aria-hidden="true" />
-            {{ t.copy }}
-          </Button>
-          <span role="status">{{ copied ? t.copied : '' }}</span>
-        </span>
+        <CopyValue
+          :value="issued.url"
+          :copy="t.copy"
+          :copied="t.copied"
+          :by-hand="t.copy_by_hand"
+          data-invitation-copy
+        />
       </span>
     </PageNotice>
     <PageNotice v-if="!may.assign && !may.invite" role="note">{{ t.no_manage }}</PageNotice>

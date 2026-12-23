@@ -76,5 +76,9 @@ return [
         'action_old_version' => 'Aller à la version actuelle',
         'action_page_untranslated' => 'La lire dans une autre langue',
         'action_default' => 'Y aller',
+        'version_page_absent' => 'page absente de cette version',
+        'api_viewer_unavailable' => 'La visionneuse de référence d’API n’est pas disponible. Le document ci-dessus décrit chaque opération.',
+        'api_document_unavailable' => 'Le document d’API n’a pas pu être chargé.',
+        'api_try_it_out' => '« Try it out » envoie les requêtes depuis votre navigateur vers :origins. Leur succès dépend des réglages CORS de cette API. Ce que vous saisissez reste dans cette page.',
     ],
 ];

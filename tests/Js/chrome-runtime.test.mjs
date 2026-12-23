@@ -602,6 +602,17 @@ test('§9.5.3: a banner fills its placeholders and inserts them as text', async 
     context.close()
 })
 
+// RM-786 (B40-12): the version list's note was fixed in English.
+test('§9.5.3: the version list says a page is absent in the documentation\'s language', async () => {
+    const context = await run({ data: payload({ strings: { ...FRENCH, version_page_absent: 'page absente de cette version' } }) })
+    const options = Array.from(context.shadow.querySelectorAll('#docup-versions [role="option"]'))
+
+    assert.match(options[2].textContent, /page absente de cette version/)
+    assert.ok(options.every((option) => !option.textContent.includes('page not in this version')), 'no English note')
+
+    context.close()
+})
+
 test('§9.5.3: without strings in the payload the chrome is English, as before', async () => {
     const context = await run({ body: MKDOCS, data: payload({ analytics: MEASURING }) })
 

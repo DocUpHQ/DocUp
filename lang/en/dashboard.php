@@ -1651,6 +1651,7 @@ return [
         'copy_now' => 'Copy the secret for “:name” now. It is not shown again.',
         'copy' => 'Copy',
         'copied' => 'Copied.',
+        'copy_by_hand' => 'Your browser did not copy it. It is selected: copy it yourself.',
         'revoked' => 'Token revoked.',
         'refused' => [
             'token_no_capabilities' => 'Choose at least one thing the token may do.',
@@ -1832,6 +1833,7 @@ return [
         'issued_body' => 'This is the only time DocUp shows it. Lost it? Withdraw the invitation and create another.',
         'copy' => 'Copy link',
         'copied' => 'Link copied.',
+        'copy_by_hand' => 'Your browser did not copy it. It is selected: copy it yourself.',
         'no_manage' => 'You can see who is here, but not change it.',
         'status' => [
             'granted' => 'Role given.',
@@ -1913,6 +1915,7 @@ return [
         'secret_body' => 'This is the only time DocUp shows it. Give it to the receiver, which uses it to check each request. Lost it? Make a new one.',
         'copy' => 'Copy secret',
         'copied' => 'Copied.',
+        'copy_by_hand' => 'Your browser did not copy it. It is selected: copy it yourself.',
         'pause' => 'Pause',
         'resume' => 'Send again',
         'rotate' => 'Make a new secret',

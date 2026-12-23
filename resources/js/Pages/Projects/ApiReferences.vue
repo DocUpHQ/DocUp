@@ -46,8 +46,29 @@ const origins = reactive(
 const saved = ref(false)
 const page = usePage()
 
+/*
+ * "Saved" belongs to the last save alone: it goes when one starts and stays
+ * away when one is refused. It stayed beside a later refusal, so nobody could
+ * tell whether the allowlist had changed (RM-786, B40-15).
+ */
+const saving = {
+  preserveScroll: true,
+  onStart: () => (saved.value = false),
+  onError: () => (saved.value = false),
+  onSuccess: () => (saved.value = true),
+}
+
 function key(reference) {
   return reference.component + '/' + reference.name
+}
+
+/*
+ * An id from the component and the name, since two components can each have
+ * a reference called `api`: built from the name alone, a label named the
+ * other row's field (RM-786, B40-14).
+ */
+function fieldId(reference) {
+  return `try-it-out-${reference.component}-${reference.name}`.replace(/[^A-Za-z0-9_-]/g, '-')
 }
 
 function label(renderer) {
@@ -57,11 +78,7 @@ function label(renderer) {
 // The page's own path, as every settings page does: a page never rebuilds its
 // tenant's URL in JavaScript.
 function saveDefault() {
-  router.put(
-    window.location.pathname,
-    { renderer: projectRenderer.value },
-    { preserveScroll: true, onSuccess: () => (saved.value = true) },
-  )
+  router.put(window.location.pathname, { renderer: projectRenderer.value }, saving)
 }
 
 // SPEC 8.23.7: the document's own servers are offered, never applied by themselves.
@@ -85,7 +102,7 @@ function saveTryItOut(reference) {
         .map((line) => line.trim())
         .filter((line) => line !== ''),
     },
-    { preserveScroll: true, onSuccess: () => (saved.value = true) },
+    saving,
   )
 }
 
@@ -93,7 +110,7 @@ function saveReference(reference) {
   router.put(
     window.location.pathname + '/' + reference.component + '/' + reference.name,
     { renderer: overrides[key(reference)] === '' ? null : overrides[key(reference)] },
-    { preserveScroll: true, onSuccess: () => (saved.value = true) },
+    saving,
   )
 }
 </script>
@@ -188,18 +205,18 @@ function saveReference(reference) {
                 data-testid="try-it-out"
                 @submit.prevent="saveTryItOut(reference)"
               >
-                <label :for="`try-it-out-${reference.name}`" class="text-sm font-medium">
+                <label :for="fieldId(reference)" class="text-sm font-medium">
                   {{ t.try_it_out_label }}
                 </label>
                 <Textarea
-                  :id="`try-it-out-${reference.name}`"
+                  :id="fieldId(reference)"
                   v-model="origins[key(reference)]"
                   rows="2"
                   class="font-mono text-xs"
                   spellcheck="false"
-                  :aria-describedby="`try-it-out-${reference.name}-help`"
+                  :aria-describedby="`${fieldId(reference)}-help`"
                 />
-                <p :id="`try-it-out-${reference.name}-help`" class="text-muted-foreground text-xs">
+                <p :id="`${fieldId(reference)}-help`" class="text-muted-foreground text-xs">
                   {{ t.try_it_out_help }}
                 </p>
                 <p

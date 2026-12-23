@@ -16,8 +16,13 @@
   documentation apex is a crawl surface (§8.2.7 names `sitemap.xml` in the same
   sentence) and a list of links should not need JavaScript to appear.
 --}}
+{{-- RM-786 (B42-6): a fixed default scheme is written whichever it is. Only
+     `dark` was, so a `light` default still turned dark for a visitor whose
+     system is dark, with a logo made for a light page. `system` writes
+     nothing and follows the visitor. --}}
+@php($fixedScheme = in_array($branding->tokens['scheme.default']['light'] ?? null, ['light', 'dark'], true) ? $branding->tokens['scheme.default']['light'] : null)
 <!DOCTYPE html>
-<html lang="en"@if (($branding->tokens['scheme.default']['light'] ?? null) === 'dark') data-docup-scheme="dark"@endif>
+<html lang="en"@if ($fixedScheme !== null) data-docup-scheme="{{ $fixedScheme }}"@endif>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -127,10 +132,19 @@
                      its own shows DocUp's logo in place of the word. Still the
                      page's heading, and its alt text is the name it shows. --}}
                 <h1 class="docup-index__name">
-                    <picture>
-                        <source media="(prefers-color-scheme: dark)" srcset="{{ \App\Branding\DocUpMark::logoDark() }}">
+                    {{-- With a fixed scheme, the mark for that scheme: the
+                         visitor's own preference would put the ink mark on a
+                         dark page. --}}
+                    @if ($fixedScheme === 'dark')
+                        <img class="docup-index__logo" src="{{ \App\Branding\DocUpMark::logoDark() }}" alt="{{ $branding->installationName }}" data-docup-mark>
+                    @elseif ($fixedScheme === 'light')
                         <img class="docup-index__logo" src="{{ \App\Branding\DocUpMark::logo() }}" alt="{{ $branding->installationName }}" data-docup-mark>
-                    </picture>
+                    @else
+                        <picture>
+                            <source media="(prefers-color-scheme: dark)" srcset="{{ \App\Branding\DocUpMark::logoDark() }}">
+                            <img class="docup-index__logo" src="{{ \App\Branding\DocUpMark::logo() }}" alt="{{ $branding->installationName }}" data-docup-mark>
+                        </picture>
+                    @endif
                 </h1>
             @else
                 <h1 class="docup-index__name">{{ $branding->installationName }}</h1>

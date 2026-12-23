@@ -15,9 +15,10 @@
 -->
 <script setup>
 import { Head, router, useForm } from '@inertiajs/vue3'
-import { CircleCheck, CircleX, Clock, Copy, RefreshCw } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { CircleCheck, CircleX, Clock, RefreshCw } from '@lucide/vue'
+import { computed } from 'vue'
 import ConfirmButton from '@/Components/ConfirmButton.vue'
+import CopyValue from '@/Components/CopyValue.vue'
 import FormField from '@/Components/FormField.vue'
 import LabelledField from '@/Components/LabelledField.vue'
 import PageBody from '@/Components/PageBody.vue'
@@ -83,14 +84,6 @@ function revoke(token) {
   router.delete(`${base.value}/${token.id}`, { preserveScroll: true })
 }
 
-// Said in a live region, so a screen reader hears that the copy worked.
-const copied = ref(false)
-
-async function copy() {
-  await navigator.clipboard?.writeText(props.issued.secret)
-  copied.value = true
-}
-
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString() : props.t.never)
 
 /*
@@ -125,14 +118,13 @@ const expiryDay = (iso) =>
       :title="fill(t.copy_now, { name: issued.name })"
       data-testid="issued-token"
     >
-      <span class="flex flex-wrap items-center gap-3">
-        <code class="text-foreground font-mono break-all">{{ issued.secret }}</code>
-        <Button type="button" variant="outline" size="sm" data-token-copy @click="copy">
-          <Copy aria-hidden="true" />
-          {{ t.copy }}
-        </Button>
-        <span role="status">{{ copied ? t.copied : '' }}</span>
-      </span>
+      <CopyValue
+        :value="issued.secret"
+        :copy="t.copy"
+        :copied="t.copied"
+        :by-hand="t.copy_by_hand"
+        data-token-copy
+      />
     </PageNotice>
 
     <PagePanel :title="t.list" flush>

@@ -16,6 +16,7 @@ import {
   addressFromHash,
   fragment,
   operations,
+  say,
   slug,
   tags,
 } from '../../resources/js/openapi/loader.js'
@@ -92,4 +93,12 @@ test('a token value that is not plainly a colour or a font list is not taken', a
   }
 
   assert.deepEqual(redocVariables(payload), {})
+})
+
+// RM-786 (B40-12): the reference page's notices are in the documentation's language.
+test('the notices take the payload\'s strings, and fill the origins', () => {
+  const french = { strings: { api_try_it_out: 'Envoie vers :origins.' } }
+
+  assert.equal(say(french, 'api_try_it_out', { origins: 'https://api.example' }), 'Envoie vers https://api.example.')
+  assert.match(say(null, 'api_document_unavailable'), /could not be loaded/)
 })

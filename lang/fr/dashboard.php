@@ -1634,6 +1634,7 @@ return [
         'copy_now' => 'Copiez maintenant le secret de « :name ». Il ne sera plus affiché.',
         'copy' => 'Copier',
         'copied' => 'Copié.',
+        'copy_by_hand' => 'Votre navigateur ne l’a pas copié. Il est sélectionné : copiez-le vous-même.',
         'revoked' => 'Jeton révoqué.',
         'refused' => [
             'token_no_capabilities' => 'Choisissez au moins une chose que le jeton peut faire.',
@@ -1815,6 +1816,7 @@ return [
         'issued_body' => 'DocUp ne l’affiche qu’une fois. Perdu ? Retirez l’invitation et créez-en une autre.',
         'copy' => 'Copier le lien',
         'copied' => 'Lien copié.',
+        'copy_by_hand' => 'Votre navigateur ne l’a pas copié. Il est sélectionné : copiez-le vous-même.',
         'no_manage' => 'Vous pouvez voir qui est ici, mais pas le modifier.',
         'status' => [
             'granted' => 'Rôle donné.',
@@ -1896,6 +1898,7 @@ return [
         'secret_body' => 'DocUp ne le montre qu’une fois. Donnez-le au destinataire, qui s’en sert pour vérifier chaque requête. Perdu ? Créez-en un nouveau.',
         'copy' => 'Copier le secret',
         'copied' => 'Copié.',
+        'copy_by_hand' => 'Votre navigateur ne l’a pas copié. Il est sélectionné : copiez-le vous-même.',
         'pause' => 'Mettre en pause',
         'resume' => 'Reprendre l’envoi',
         'rotate' => 'Créer un nouveau secret',

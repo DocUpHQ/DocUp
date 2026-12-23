@@ -217,11 +217,21 @@ function saveReading() {
 // ── What needs no form: one press, and the server's answer above the list ───
 const refusal = ref(null)
 
-function act(method, url, data = {}) {
+/*
+ * The version a request is in flight for. A double click on Build now sent two
+ * requests, a stray build request and a needless job; its buttons wait for the
+ * answer (RM-786, B40-17).
+ */
+const busy = ref(null)
+
+function act(method, url, data = {}, busyFor = null) {
+  if (busyFor !== null && busy.value === busyFor) return
   refusal.value = null
 
   const options = {
     preserveScroll: true,
+    onStart: () => (busy.value = busyFor),
+    onFinish: () => (busy.value = null),
     onError: (errors) => (refusal.value = Object.values(errors)[0] ?? null),
     // A deleted version's row has gone, and focus must not be left on nothing.
     onSuccess: () => nextTick(focusOpener),
@@ -260,7 +270,7 @@ function rejectHeld(version) {
 
 // RM-408: "Build now", offered only where a build can start.
 function buildNow(version) {
-  act('post', `${base.value}/${version.uuid}/build`)
+  act('post', `${base.value}/${version.uuid}/build`, {}, version.uuid)
 }
 
 function destroy() {
@@ -413,6 +423,7 @@ function destroy() {
                   size="sm"
                   :aria-label="fill(t.build_now_label, { version: version.slug })"
                   :data-version-build="version.uuid"
+                  :disabled="busy === version.uuid"
                   @click="buildNow(version)"
                 >
                   <Hammer aria-hidden="true" />
