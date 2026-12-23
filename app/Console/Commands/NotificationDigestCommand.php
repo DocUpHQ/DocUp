@@ -109,15 +109,25 @@ final class NotificationDigestCommand extends Command
                 continue;   // the account went; the items are drained, not resent
             }
 
-            $organisationId = $claimed[0]->organisation_id;
+            /*
+             * 🛑 Each item against its own event and organisation (RM-638,
+             * §8.18.4). Only the first was checked: when its event was the one
+             * unsubscribed from, the whole digest was dropped with the other
+             * items already marked sent; otherwise the unsubscribed event was
+             * mailed. A digest is suppressed only when nothing is left.
+             */
+            $kept = array_values(array_filter(
+                $claimed,
+                static fn (NotificationDigestItem $item): bool => ! $notifications->isSuppressed($item->event, $user, $item->organisation_id),
+            ));
 
-            if ($notifications->isSuppressed($claimed[0]->event, $user, $organisationId)) {
+            if ($kept === []) {
                 $suppressed++;
 
                 continue;
             }
 
-            $notifications->sendDigest($user, $cadence, $claimed);
+            $notifications->sendDigest($user, $cadence, $kept);
 
             $sent++;
         }

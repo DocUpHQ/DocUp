@@ -257,6 +257,35 @@ final class HardPurgeTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 RM-643 (§8.8.9): a purged component takes its builds' files with it.
+     * Its builds went by cascade, and the collector works from build rows, so
+     * the documentation stayed in storage for ever.
+     */
+    public function test_a_purged_component_takes_its_builds_files(): void
+    {
+        Storage::fake('artifacts');
+        $store = app(ArtifactStore::class);
+        $organisation = $this->organisation();
+        $component = $this->makeComponent($organisation);
+
+        $build = $this->save(new Build, [
+            'organisation_id' => $organisation->id,
+            'component_id' => $component->id,
+            'content_key' => hash('sha256', bin2hex(random_bytes(8))),
+            'state' => 'published',
+            'finished_at' => now()->subHour(),
+        ]);
+        $store->put($store->keyFor((string) $build->getKey(), 'html/index.html'), '<!doctype html>');
+
+        $component->delete();
+        $this->context->spanAllOrganisations();
+        Carbon::setTestNow(now()->addDays(app(Retention::class)->days(RetentionClass::SoftDeletedRows) + 1));
+        $this->assertSame(0, Artisan::call('docup:purge', [], new BufferedOutput));
+
+        $this->assertSame([], $store->list($store->prefixFor((string) $build->getKey())), '🛑 a purged component left its pages in the store');
+    }
+
     /** And nothing inside the window is touched, for any of them. */
     public function test_nothing_inside_the_window_is_purged(): void
     {

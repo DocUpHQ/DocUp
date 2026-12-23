@@ -82,6 +82,8 @@ final class Doctor
      */
     public const array CHECKS = [
         ApplicationKeyCheck::class,
+        // First of the checks that read the database, so its own row says why the others failed (RM-644).
+        DatabaseCheck::class,
         OriginsCheck::class,
         DashboardDnsCheck::class,
         DashboardUrlCheck::class,
@@ -93,7 +95,6 @@ final class Doctor
         FeatureFlagsCheck::class,
         TelemetryCheck::class,
         ErrorReportingCheck::class,
-        DatabaseCheck::class,
         DatabaseTransportCheck::class,
         DatabaseCredentialsCheck::class,
         HstsCheck::class,
@@ -151,7 +152,21 @@ final class Doctor
         $report = new DoctorReport;
 
         foreach (self::CHECKS as $check) {
-            $this->container->make($check)->run($report);
+            /*
+             * 🛑 A check that throws is a FAIL row, and the rest still run
+             * (RM-644, §8.1.9). With the database down, the feature-flag check
+             * threw, and doctor, the tool every guide sends an operator to,
+             * printed a stack trace and none of its rows.
+             */
+            try {
+                $this->container->make($check)->run($report);
+            } catch (\Throwable $failure) {
+                $report->fail(
+                    class_basename($check),
+                    'the check could not run: '.$failure::class.': '.mb_substr($failure->getMessage(), 0, 300),
+                    'SPEC 8.1.9',
+                );
+            }
         }
 
         return $report;
