@@ -52,6 +52,7 @@ use App\Models\BuildStep;
 use App\Models\Component;
 use App\Models\ComponentMount;
 use App\Models\ComponentSource;
+use App\Models\ManifestBuild;
 use App\Models\ProjectVersion;
 use App\Models\Repository;
 use App\Models\VersionPreview;
@@ -973,17 +974,23 @@ final class BuildPipeline
      */
     private function isUnchanged(ProjectVersion $version, Component $component, BuildPlan $plan, BuildIdentity $identity): bool
     {
-        $published = Build::query()
-            ->where('project_version_id', $version->id)
-            // Each component of a mounted site has builds of its own (RM-455).
+        /*
+         * The build the served manifest names for this component (RM-545),
+         * never the newest `published` row: rows of shared builds are no
+         * longer re-dated by a rollback, so the newest can be the one rolled
+         * back from. Each component of a mounted site has builds of its own
+         * (RM-455).
+         */
+        $served = $version->published_manifest_id === null ? null : ManifestBuild::query()
+            ->where('manifest_id', $version->published_manifest_id)
             ->where('component_id', $component->id)
-            ->where('state', 'published')
-            ->latest('finished_at')
-            ->first();
+            ->value('build_id');
+        $published = is_string($served) ? Build::query()->whereKey($served)->first() : null;
 
         // A wiped version publishes nothing, whatever its last build's row
-        // says (§8.6.7), and building it again is how it comes back.
-        if (! $published instanceof Build || $published->plan_digest === null || $version->published_manifest_id === null) {
+        // says (§8.6.7), and building it again is how it comes back: with no
+        // served manifest there is no served build.
+        if (! $published instanceof Build || $published->plan_digest === null) {
             return false;
         }
 

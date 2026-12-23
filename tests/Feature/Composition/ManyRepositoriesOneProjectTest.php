@@ -532,7 +532,7 @@ final class ManyRepositoriesOneProjectTest extends TestCase
         );
 
         $this->buildFor($glossary, ['html/index.html'], ref: 'v1.0', commit: str_repeat('1', 40));
-        $this->buildFor($glossary, ['html/index.html'], ref: 'v2.0', commit: str_repeat('2', 40));
+        $selected = $this->buildFor($glossary, ['html/index.html'], ref: 'v2.0', commit: str_repeat('2', 40));
 
         // A later build of a HIGHER label, so "newest" and
         // "newest_semver_lte" give different answers and the test can tell
@@ -549,7 +549,12 @@ final class ManyRepositoriesOneProjectTest extends TestCase
             mirrorFallback: MirrorFallback::NewestSemverLte,
         );
 
-        app(Publisher::class)->publishExistingBuild($version, $this->latestBuildOf($glossary));
+        /*
+         * The build the selector picks: since RM-546 a build no mount selects
+         * is not published, and the newest, v3.0, is not it. The resolution
+         * row is the selector's own answer, so it tells which rule ran.
+         */
+        app(Publisher::class)->publishExistingBuild($version, $selected);
 
         /** @var MountResolution $resolution */
         $resolution = MountResolution::query()
