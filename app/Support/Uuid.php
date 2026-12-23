@@ -65,17 +65,7 @@ final class Uuid
         }
     }
 
-    /**
-     * The canonical 36-character form for 16 raw bytes. Idempotent on canonical input.
-     *
-     * 🛑 The `@psalm-taint-escape` is a claim: what comes back is hexadecimal
-     * digits and four hyphens, or nothing comes back, so no address can be
-     * carried through here to a redirect. `UuidTextTest` holds it to that.
-     *
-     * @throws \InvalidArgumentException for anything that is not one UUID
-     *
-     * @psalm-taint-escape redirect
-     */
+    /** The canonical 36-character form for 16 raw bytes. Idempotent on canonical input. */
     public static function toText(string $value): string
     {
         if (Str::isUuid($value)) {

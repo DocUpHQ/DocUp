@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Auth\Providers\Oidc;
 
 use App\Auth\Providers\BindingContext;
+use App\Support\LocalPath;
 use App\Support\Uuid;
 
 /**
@@ -38,6 +39,8 @@ use App\Support\Uuid;
  */
 final readonly class AuthorisationRequest
 {
+    private const string CALLBACK_PATH = '/_/auth/oidc/callback';
+
     /**
      * 🛑 The scopes DocUp asks for, and nothing more.
      *
@@ -199,7 +202,10 @@ final readonly class AuthorisationRequest
      */
     public static function ownCallback(string $bindingId): string
     {
-        return self::sharedCallback().'/'.Uuid::toText($bindingId);
+        $path = LocalPath::of(self::CALLBACK_PATH.'/'.Uuid::toText($bindingId))
+            ?? throw OidcRefused::of(OidcRejection::ConfigInvalid, 'the binding has no address of its own');
+
+        return 'https://'.self::dashboard().$path;
     }
 
     /**
@@ -238,7 +244,17 @@ final readonly class AuthorisationRequest
     }
 
     /**
-     * The address every binding shared until RM-439, on the dashboard origin.
+     * The address every binding shared until RM-439.
+     *
+     * @throws OidcRefused when the dashboard origin is not configured
+     */
+    private static function sharedCallback(): string
+    {
+        return 'https://'.self::dashboard().self::CALLBACK_PATH;
+    }
+
+    /**
+     * The dashboard's host, which every callback address is on.
      *
      * 🛑 Built from `docup.origins.app` rather than from the request, for the
      * reason §8.12.10 gives about return URLs: a `redirect_uri` taken from the
@@ -249,7 +265,7 @@ final readonly class AuthorisationRequest
      *
      * @throws OidcRefused
      */
-    private static function sharedCallback(): string
+    private static function dashboard(): string
     {
         $host = config('docup.origins.app');
 
@@ -262,8 +278,8 @@ final readonly class AuthorisationRequest
 
         /*
          * `docup.origins.app` is a **host**, not a URL: a schemeless `Location` header
-         * built from it is read by browsers as a path.
+         * built from it is read by browsers as a path. So both callers write the scheme.
          */
-        return 'https://'.$host.'/_/auth/oidc/callback';
+        return $host;
     }
 }

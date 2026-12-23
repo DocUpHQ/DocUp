@@ -744,6 +744,8 @@ final class PolicySimulatorTest extends TestCase
     /** @return array{0: Project, 1: User, 2: string} a project of another tenant, its administrator and their API token */
     private function anotherOrganisation(): array
     {
+        $this->withoutVite();
+
         $other = Organisation::query()->create(['name' => 'Globex', 'slug' => 'globex-'.bin2hex(random_bytes(3))]);
         $this->context->for($other->id);
 
