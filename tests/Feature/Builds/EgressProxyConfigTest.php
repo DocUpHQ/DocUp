@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Builds;
 
+use App\Egress\IpAddressClassifier;
 use Illuminate\Support\Facades\File;
 use Symfony\Component\Process\Process;
 use Tests\Support\AbuseCorpus;
@@ -116,6 +117,67 @@ final class EgressProxyConfigTest extends TestCase
 
         $this->assertLessThan(strpos($conf, $rules), strpos($conf, 'http_access deny docup_forbidden_dst'), 'a private address is refused first');
         $this->assertLessThan(strpos($conf, 'http_access deny CONNECT !TLS_port'), strpos($conf, $rules), 'and every other port is refused after');
+    }
+
+    /**
+     * 🛑 A name on no line is refused first, by name, before the address
+     * rule that makes squid resolve it: otherwise a build's query for
+     * <secret>.attacker.example reaches the attacker's name server
+     * (RM-779, B14-17).
+     */
+    public function test_an_unlisted_name_is_refused_before_anything_resolves_it(): void
+    {
+        $conf = $this->render("pypi.org\ngit.example.org:8443\n");
+
+        $this->assertMatchesRegularExpression('/^acl docup_listed dstdomain -n pypi\.org git\.example\.org$/m', $conf);
+        $this->assertMatchesRegularExpression('/^http_access deny !docup_listed$/m', $conf);
+        $this->assertLessThan(strpos($conf, 'http_access deny docup_forbidden_dst'), strpos($conf, 'http_access deny !docup_listed'));
+        $this->assertSame(0, preg_match('/^http_access.*$/m', substr($conf, 0, (int) strpos($conf, 'http_access deny !docup_listed'))), 'no rule comes before it');
+        $this->assertStringNotContainsString('dns_v4_first', $conf, 'Squid 5 removed it');
+    }
+
+    /**
+     * 🛑 The proxy refuses every address the application refuses: each of
+     * IpAddressClassifier's prefixes is inside one the configuration denies
+     * (RM-779, B44-9).
+     */
+    public function test_the_proxy_refuses_every_address_the_application_refuses(): void
+    {
+        $conf = $this->render("pypi.org\n");
+        preg_match_all('/^acl docup_forbidden_dst dst (\S+)$/m', $conf, $denied);
+
+        /** @var list<array{0: string, 1: mixed, 2: string}> $prefixes */
+        $prefixes = (new \ReflectionClassConstant(IpAddressClassifier::class, 'PREFIXES'))->getValue();
+        $this->assertNotSame([], $prefixes);
+
+        foreach ($prefixes as [$cidr]) {
+            $covered = array_filter($denied[1], static fn (string $deny): bool => self::within($cidr, $deny));
+            $this->assertNotSame([], $covered, "{$cidr} is refused by the application and not by the build proxy");
+        }
+    }
+
+    /** Whether one prefix lies inside another of the same family. */
+    private static function within(string $inner, string $outer): bool
+    {
+        [$innerNet, $innerBits] = explode('/', $inner);
+        [$outerNet, $outerBits] = explode('/', $outer);
+        $a = (string) inet_pton($innerNet);
+        $b = (string) inet_pton($outerNet);
+
+        if (strlen($a) !== strlen($b) || (int) $innerBits < (int) $outerBits) {
+            return false;
+        }
+
+        $bits = (int) $outerBits;
+        $whole = intdiv($bits, 8);
+
+        if (substr($a, 0, $whole) !== substr($b, 0, $whole)) {
+            return false;
+        }
+
+        $rest = $bits % 8;
+
+        return $rest === 0 || ((ord($a[$whole]) ^ ord($b[$whole])) & (0xFF << (8 - $rest)) & 0xFF) === 0;
     }
 
     /** A list of nothing but hosts with ports is a list, and admits nothing else. */

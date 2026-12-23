@@ -30,10 +30,15 @@
 # Usage:
 #   bash deploy/oidc-test-setup.sh
 #   docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml up -d
-#   docker compose ... exec app php artisan docup:oidc:fixture   # seeds projects
+#   docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml exec -T \
+#       -e DB_DATABASE=docup_test -e APP_ENV=testing app \
+#       php deploy/seed-oidc-fixture.php > /tmp/oidc-hosts.env     # seeds two projects
+#   export $(grep -E '^DOCUP_OIDC_HOST_' /tmp/oidc-hosts.env | xargs)
 #   bash deploy/verify-oidc.sh
 #
 # Environment:
+#   DOCUP_OIDC_HOST_ACME, DOCUP_OIDC_HOST_GLOBEX
+#                     the two documentation hosts the seed printed (required)
 #   DOCUP_OIDC_EDGE   where the DocUp edge answers (default http://127.0.0.1:8080)
 #   DOCUP_OIDC_KC     where Keycloak answers on the host (default 127.0.0.1:8444)
 
@@ -41,8 +46,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# The edge's published TLS address. HTTPS, because §12.4's cookies are
-# `Secure` and curl keeps a `Secure` cookie only for an https URL.
+# The edge's published address. Plain HTTP: the development edge serves no
+# usable TLS on the host, which is why the cookie jar below is this script's
+# own (RM-779, B44-12).
 EDGE="${DOCUP_OIDC_EDGE:-http://127.0.0.1:8080}"
 KC_HOST_PORT="${DOCUP_OIDC_KC:-127.0.0.1:8444}"
 CA="deploy/keycloak-tls/keycloak.crt"

@@ -374,15 +374,29 @@ else
     # 🛑 And a member's 200 is still private on both axes. SPEC 9.3.2 is about
     # the response, not about the reader: a document served to one member must
     # not enter a shared cache where the next reader could be served it.
+    #
+    # 🛑 Present, private and no-store, once each, and Vary naming Cookie: the
+    # 304's assertions. "Not public" alone passed an edge that dropped
+    # CDN-Cache-Control altogether, which is the failure deploy/nginx.conf
+    # records as measured (RM-779, B44-6).
     for axis in Cache-Control CDN-Cache-Control; do
         v="$(header_values "$axis" /tmp/edge-private-auth.h | tr '[:upper:]' '[:lower:]')"
 
-        if printf '%s' "$v" | grep -q 'public'; then
-            fail "${axis} must not be public on a member's private 200, got: ${v}"
+        if [ "$(header_count "$axis" /tmp/edge-private-auth.h)" -eq 1 ] \
+            && printf '%s' "$v" | grep -q 'private' \
+            && printf '%s' "$v" | grep -q 'no-store' \
+            && ! printf '%s' "$v" | grep -q 'public'; then
+            pass "${axis} is private and no-store, once, on a member's private 200"
         else
-            pass "${axis} is not public on a member's private 200"
+            fail "🛑 ${axis} must be private and no-store, once, on a member's private 200, got: ${v:-nothing}"
         fi
     done
+
+    if header_values Vary /tmp/edge-private-auth.h | grep -qi 'cookie'; then
+        pass "Vary names Cookie on a member's private 200"
+    else
+        fail "🛑 Vary must name Cookie on a member's private 200 (got: $(header_values Vary /tmp/edge-private-auth.h))"
+    fi
 
     if [ "$(header_count Cache-Tag /tmp/edge-private-auth.h)" -eq 0 ]; then
         pass "a member's private 200 carries no cache tag"

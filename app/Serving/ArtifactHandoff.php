@@ -55,6 +55,13 @@ interface ArtifactHandoff
     public const NOTFOUND_PREFIX = '/_notfound';
 
     /**
+     * nginx's handoff location for a precompressed sidecar, which is
+     * `INTERNAL_PREFIX`'s twin with gzip off: compressing an encoded file
+     * again sent two Content-Encoding headers (RM-779, B44-5). Internal too.
+     */
+    public const ENCODED_PREFIX = '/_encoded';
+
+    /**
      * 🛑 Every header that must survive the handoff (§8.9.8, §18.18).
      *
      * This list is the compensating control for `nginx-accel`. nginx re-emits

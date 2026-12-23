@@ -66,7 +66,10 @@ final class NginxAccelHandoff implements ArtifactHandoff
     {
         $response = new Response('', Response::HTTP_OK);
 
-        $response->headers->set('X-Accel-Redirect', HeaderValue::of(self::INTERNAL_PREFIX.'/'.CanonicalPath::encode(ltrim($storageKey, '/'))));
+        // An encoded sidecar goes to the location that does not compress
+        // again (RM-779, B44-5).
+        $prefix = trim((string) ($headers['Content-Encoding'] ?? '')) === '' ? self::INTERNAL_PREFIX : self::ENCODED_PREFIX;
+        $response->headers->set('X-Accel-Redirect', HeaderValue::of($prefix.'/'.CanonicalPath::encode(ltrim($storageKey, '/'))));
 
         /*
          * 🛑 Buffering off, and this is not a performance tweak.

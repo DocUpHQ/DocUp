@@ -116,7 +116,8 @@ final class HandoffHeaderParityTest extends TestCase
     #[DataProvider('drivers')]
     public function test_the_handoff_points_into_the_internal_prefix(ArtifactHandoff $handoff): void
     {
-        $response = $handoff->respond('builds/abc/html/index.html', $this->privateHeaders());
+        // A file with no sidecar: an encoded one has a location of its own on nginx.
+        $response = $handoff->respond('builds/abc/html/index.html', array_diff_key($this->privateHeaders(), ['Content-Encoding' => true]));
 
         $this->assertSame(
             '/_internal/builds/abc/html/index.html',
@@ -274,19 +275,44 @@ final class HandoffHeaderParityTest extends TestCase
     }
 
     /**
-     * The text of the `location /_internal/` block.
+     * The text of the `location ^~ /_internal/` block, or of another handoff
+     * location's.
      */
-    private function internalLocation(): string
+    private function internalLocation(string $prefix = '/_internal/'): string
     {
         $config = (string) file_get_contents(base_path('deploy/nginx.conf'));
 
-        $start = strpos($config, 'location /_internal/');
-        $this->assertNotFalse($start, 'deploy/nginx.conf must declare the internal handoff location');
+        // `^~`, so no regex location (the dotfile rule, the upload routes) can
+        // take a handoff path from it (RM-779, B44-7).
+        $start = strpos($config, 'location ^~ '.$prefix.' {');
+        $this->assertNotFalse($start, "deploy/nginx.conf must declare the handoff location {$prefix} with ^~");
 
         $block = substr($config, $start);
-        $end = strpos($block, "\n    location ");
+        $end = strpos($block, "\n    }\n");
 
         return $end === false ? $block : substr($block, 0, $end);
+    }
+
+    /**
+     * 🛑 A precompressed sidecar is handed to its own location, with gzip
+     * off: in the shared one nginx compressed it again and sent two
+     * Content-Encoding headers (RM-779, B44-5). The two blocks are the same
+     * otherwise, so a header added to one is added to both.
+     */
+    public function test_an_encoded_sidecar_has_its_own_location_with_gzip_off(): void
+    {
+        $plain = $this->internalLocation('/_internal/');
+        $encoded = $this->internalLocation('/_encoded/');
+
+        $this->assertMatchesRegularExpression('/^\s*gzip\s+off\s*;/m', $encoded);
+        $this->assertDoesNotMatchRegularExpression('/^\s*gzip\s+off\s*;/m', $plain, 'on-the-fly compression stays on for a file with no sidecar (SPEC 8.9.13)');
+        $this->assertMatchesRegularExpression('/^\s*internal\s*;/m', $encoded);
+
+        $body = static fn (string $block): string => (string) preg_replace(['/^.*\{\n/', '/^\s*gzip\s+off\s*;\n/m'], '', $block, 1);
+        $this->assertSame($body($plain), $body($encoded));
+
+        $response = (new NginxAccelHandoff)->respond('builds/abc/html/sitemap.xml.gz', ['Content-Encoding' => 'gzip'] + $this->privateHeaders());
+        $this->assertSame('/_encoded/builds/abc/html/sitemap.xml.gz', $response->headers->get('X-Accel-Redirect'));
     }
 
     /**
@@ -420,13 +446,14 @@ final class HandoffHeaderParityTest extends TestCase
     /** 🛑 §9.3.8 and §8.9.8: nginx defaults `disable_symlinks` to off. */
     public function test_the_nginx_config_disables_symlink_resolution(): void
     {
-        $config = (string) file_get_contents(base_path('deploy/nginx.conf'));
-
-        $this->assertMatchesRegularExpression(
-            '/location \/_internal\/.*?disable_symlinks\s+on\s*;/s',
-            $config,
-            'the internal handoff location must set disable_symlinks on',
-        );
+        // Both handoff locations: the sidecar's is the same tree (RM-779, B44-5).
+        foreach (['/_internal/', '/_encoded/'] as $prefix) {
+            $this->assertMatchesRegularExpression(
+                '/^\s*disable_symlinks\s+on\s*;/m',
+                $this->internalLocation($prefix),
+                "the handoff location {$prefix} must set disable_symlinks on",
+            );
+        }
     }
 
     /**

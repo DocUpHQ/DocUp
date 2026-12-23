@@ -100,9 +100,11 @@ fi
 # One rule per named port, so that a port opened for one host is opened for
 # no other.
 NAMES=""
+LISTED=""
 PORT_RULES=""
 for entry in $HOSTS; do
     port="${entry##*:}"
+    LISTED="$LISTED ${entry%:*}"
 
     if [ "$port" = "$entry" ]; then
         NAMES="$NAMES $entry"
@@ -131,8 +133,16 @@ http_port $PORT
 # "-n" an IP literal can only match an IP literal on the list, and the list
 # holds names.
 ${NAMES:+acl docup_allowed dstdomain -n$NAMES}
+acl docup_listed dstdomain -n$LISTED
 acl CONNECT method CONNECT
 acl TLS_port port 443
+
+# 🛑 A name on no line of the list is refused before anything else, and by
+# name: the address rule below makes squid resolve the destination, so a
+# build that asked for <secret>.attacker.example had its query answered by
+# the attacker's name server before the refusal, and the secret had left by
+# DNS (RM-779, B14-17). "-n" again, so this rule resolves nothing.
+http_access deny !docup_listed
 
 # 🛑 Destinations that are never legitimate, denied FIRST and by address
 # rather than by name. An allowlisted hostname whose DNS answer is a private
@@ -140,16 +150,56 @@ acl TLS_port port 443
 # the application's own egress; squid resolves the name itself, so the same
 # refusal has to exist here or the allowlist becomes a way to reach the host
 # network through a name somebody else controls.
+#
+# 🛑 The same list as the application's IpAddressClassifier, which
+# EgressProxyConfigTest holds it to: it was shorter, so a listed name that
+# resolved into 198.18.0.0/15 or 240.0.0.0/4 was reachable from a build and
+# refused to the application (RM-779, B44-9). squid cannot read an address
+# embedded in another, so the transition prefixes that carry a private
+# IPv4 address (NAT64 and 6to4) are refused for those embedded ranges, and
+# Teredo, whose embedded address is obscured, is refused whole.
 acl docup_forbidden_dst dst 0.0.0.0/8
 acl docup_forbidden_dst dst 10.0.0.0/8
 acl docup_forbidden_dst dst 100.64.0.0/10
 acl docup_forbidden_dst dst 127.0.0.0/8
 acl docup_forbidden_dst dst 169.254.0.0/16
 acl docup_forbidden_dst dst 172.16.0.0/12
+acl docup_forbidden_dst dst 192.0.0.0/24
+acl docup_forbidden_dst dst 192.0.2.0/24
+acl docup_forbidden_dst dst 192.88.99.0/24
 acl docup_forbidden_dst dst 192.168.0.0/16
+acl docup_forbidden_dst dst 198.18.0.0/15
+acl docup_forbidden_dst dst 198.51.100.0/24
+acl docup_forbidden_dst dst 203.0.113.0/24
+acl docup_forbidden_dst dst 224.0.0.0/4
+acl docup_forbidden_dst dst 240.0.0.0/4
+acl docup_forbidden_dst dst ::/128
 acl docup_forbidden_dst dst ::1/128
+acl docup_forbidden_dst dst 64:ff9b:1::/48
+acl docup_forbidden_dst dst 100::/64
+acl docup_forbidden_dst dst 2001:db8::/32
+acl docup_forbidden_dst dst 3fff::/20
+acl docup_forbidden_dst dst 2001:10::/28
+acl docup_forbidden_dst dst 2001:20::/28
 acl docup_forbidden_dst dst fc00::/7
 acl docup_forbidden_dst dst fe80::/10
+acl docup_forbidden_dst dst fec0::/10
+acl docup_forbidden_dst dst ff00::/8
+acl docup_forbidden_dst dst 2001::/32
+acl docup_forbidden_dst dst 64:ff9b::/104
+acl docup_forbidden_dst dst 64:ff9b::a00:0/104
+acl docup_forbidden_dst dst 64:ff9b::6440:0/106
+acl docup_forbidden_dst dst 64:ff9b::7f00:0/104
+acl docup_forbidden_dst dst 64:ff9b::a9fe:0/112
+acl docup_forbidden_dst dst 64:ff9b::ac10:0/108
+acl docup_forbidden_dst dst 64:ff9b::c0a8:0/112
+acl docup_forbidden_dst dst 2002::/24
+acl docup_forbidden_dst dst 2002:a00::/24
+acl docup_forbidden_dst dst 2002:6440::/26
+acl docup_forbidden_dst dst 2002:7f00::/24
+acl docup_forbidden_dst dst 2002:a9fe::/32
+acl docup_forbidden_dst dst 2002:ac10::/28
+acl docup_forbidden_dst dst 2002:c0a8::/32
 http_access deny docup_forbidden_dst
 
 # --- a host listed with a port of its own ------------------------------------
@@ -192,7 +242,8 @@ via off
 forwarded_for delete
 httpd_suppress_version_string on
 
-dns_v4_first on
+# No `dns_v4_first`: Squid 5 made it obsolete, so it logged an error at each
+# start and set nothing (RM-779, B44-10).
 shutdown_lifetime 3 seconds
 CONF
 
