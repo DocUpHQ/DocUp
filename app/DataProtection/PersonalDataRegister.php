@@ -72,8 +72,10 @@ use App\Models\DocsSession;
  * outside the namespaces that own them — "a second reader of the provider
  * tables is a second place a secret can escape". §8.22.7 requires erasure to
  * reach their personal columns anyway, so the two requirements would collide
- * if this file named the tables itself. It does not: the name keeps one source
- * and both rules hold. Nothing was exempted to make this file pass.
+ * if this file named the tables itself. It does not: the name keeps one source.
+ * The sole-reader tests now see a `TABLE` constant too (RM-735), so this file
+ * is listed in both, with the reason: it names columns for erasure to clear,
+ * and reads neither a secret nor a session's liveness.
  *
  * `page_views.visitor_hash`, `page_feedback.visitor_hash` and
  * `search_queries.visitor_hash` are classified `not_applicable` for erasure,

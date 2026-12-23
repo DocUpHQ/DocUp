@@ -10,6 +10,7 @@ namespace Tests\Feature\Access;
 use App\Access\AccessLeaf;
 use App\Access\AccessReason;
 use App\Access\AccessSurface;
+use App\Access\BreakGlass;
 use App\Access\ComponentCeiling;
 use App\Access\PolicyRefused;
 use App\Access\ReaderContext;
@@ -23,6 +24,7 @@ use App\Auth\OrganisationContext;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
 use App\Auth\Role;
+use App\Auth\SessionStamps;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -41,6 +43,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -643,6 +646,97 @@ final class ReaderAuthorisationTest extends TestCase
         // 🛑 S2-08: an anonymous 404 refusal carries no decision header on
         // any surface that renders one through ReaderGate::headers().
         $response->assertHeaderMissing(ReaderGate::DECISION_HEADER);
+    }
+
+    /**
+     * 🛑 RM-737 (§8.12.20): an open break-glass window reaches a real
+     * request, and a closed one stops reaching it. Every decision-side test
+     * built the reader context with the window already in it, so
+     * ReaderResolver could stop looking for one and the override would
+     * silently stop working in serving with the suite green.
+     */
+    public function test_an_open_break_glass_window_admits_a_real_request_and_a_closed_one_does_not(): void
+    {
+        $this->version->forceFill(['visibility' => 'restricted'])->save();
+
+        $owner = User::query()->create([
+            'name' => 'Owner',
+            'email' => 'owner-'.bin2hex(random_bytes(5)).'@example.test',
+            'password' => 'x',
+        ]);
+        $owner->forceFill(['two_factor_confirmed_at' => now()])->save();
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => null,
+            'subject_type' => 'user',
+            'subject_id' => $owner->id,
+            'scope_type' => 'installation',
+            'scope_id' => null,
+            'role' => Role::InstallationOwner->value,
+            'source' => 'manual',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $cookies = $this->readerCookiesFor($owner);
+        $page = fn (): TestResponse => $this->fromAddress('203.0.113.9', $cookies);
+
+        // The control: a restricted version refuses the owner without a window.
+        $this->assertSame(404, $page()->getStatusCode(), 'the owner reads the restricted version without a window');
+
+        Session::put(SessionStamps::CONFIRMED_AT, time());
+        Session::put(SessionStamps::SECOND_FACTOR_AT, time());
+        $this->context->for($this->organisation->id);
+        $grant = app(BreakGlass::class)->open($owner, Project::query()->findOrFail($this->project->id), 'Investigating incident SEC-4120 reported by the platform team today.');
+        $this->context->forget();
+        Cache::flush();
+
+        $open = $page();
+        $this->assertSame(200, $open->getStatusCode(), '🛑 an open window did not reach the request');
+        $this->assertSame('allow:break_glass', $open->headers->get(ReaderGate::DECISION_HEADER));
+        $this->assertStringContainsString('no-store', (string) $open->headers->get('Cache-Control'));
+        $this->assertStringContainsString('private', (string) $open->headers->get('CDN-Cache-Control'));
+        $this->assertTrue(
+            DB::table('access_decisions')->where('project_id', $this->project->id)->where('break_glass_grant_id', $grant->id)->exists(),
+            'the read is not joined to the window that admitted it',
+        );
+
+        $this->context->for($this->organisation->id);
+        app(BreakGlass::class)->close($grant, $owner);
+        $this->context->forget();
+        Cache::flush();
+
+        $this->assertSame(404, $page()->getStatusCode(), '🛑 a closed window still admits');
+    }
+
+    /**
+     * A reader session for a dashboard user, minted at the project's current
+     * epochs, as the documentation host's handoff leaves it.
+     *
+     * @return array<string, string>
+     */
+    private function readerCookiesFor(User $user): array
+    {
+        $this->context->for($this->organisation->id);
+        $project = Project::query()->findOrFail($this->project->id);
+        $domainId = DB::table('domains')->where('host', $this->host)->value('id');
+        $this->assertIsString($domainId);
+
+        $session = app(ReaderSessions::class)->establish(
+            project: $project,
+            domainId: $domainId,
+            subject: $user,
+            combinedEpoch: Grant::combinedEpoch(
+                (int) $project->authz_epoch,
+                (int) $project->identity_epoch,
+                (int) $project->permission_epoch,
+            ),
+        );
+
+        $this->context->forget();
+        Cache::flush();
+
+        return [ReaderCookies::SESSION => (string) $session['handle']];
     }
 
     /**
