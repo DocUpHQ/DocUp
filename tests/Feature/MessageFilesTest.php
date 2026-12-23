@@ -114,6 +114,11 @@ final class MessageFilesTest extends TestCase
             ...(glob(base_path('vendor/laravel/fortify/src/*/*.php')) ?: []),
             ...(glob(base_path('vendor/laravel/fortify/src/Http/*/*.php')) ?: []),
             ...(glob(base_path('vendor/laravel/framework/src/Illuminate/Foundation/Exceptions/views/*.php')) ?: []),
+            // RM-784 (B38-8): DocUp's own sentences, the reset e-mail and the
+            // mail template, which reached French readers in English.
+            ...$this->appSources(),
+            base_path('vendor/laravel/framework/src/Illuminate/Auth/Notifications/ResetPassword.php'),
+            base_path('vendor/laravel/framework/src/Illuminate/Notifications/resources/views/email.blade.php'),
         ];
         $sentences = [];
 
@@ -123,19 +128,74 @@ final class MessageFilesTest extends TestCase
                 continue;
             }
 
-            preg_match_all("/\\b__\\('([A-Z][^']+)'/", (string) file_get_contents($source), $found);
+            preg_match_all("/(?:\\b__|Lang::get|@lang)\\('([A-Z][^']+)'/", (string) file_get_contents($source), $found);
             $sentences = [...$sentences, ...$found[1]];
         }
 
         $sentences = array_values(array_unique($sentences));
         $this->assertContains('The provided two factor authentication code was invalid.', $sentences);
         $this->assertContains('Page Expired', $sentences);
+        $this->assertContains('Reset Password', $sentences);
+        $this->assertContains('Hello!', $sentences);
+        $this->assertContains('The provided password does not match your current password.', $sentences);
+
+        // The mail template's last sentence is two concatenated strings, which the pattern cannot see.
+        $sentences[] = "If you're having trouble clicking the \":actionText\" button, copy and paste the URL below\ninto your web browser:";
 
         foreach ($this->otherLocales() as $locale) {
             foreach ($sentences as $sentence) {
                 $this->assertNotSame($sentence, __($sentence, [], $locale), $locale.'.json has no '.$sentence);
             }
         }
+    }
+
+    /**
+     * 🛑 Every field a dashboard form validates has a name in each locale's
+     * `attributes`, so a refusal does not read "Le champ slug est
+     * obligatoire" (RM-784, B38-8).
+     */
+    public function test_every_dashboard_field_has_a_name_in_every_locale(): void
+    {
+        $fields = [];
+
+        foreach ($this->appSources('app/Http/Controllers') as $source) {
+            if (str_contains($source, DIRECTORY_SEPARATOR.'Api'.DIRECTORY_SEPARATOR) || str_contains($source, '/Api/')) {
+                continue;
+            }
+
+            preg_match_all('/->validate\(\[(.*?)\n\s*\]\)/s', (string) file_get_contents($source), $calls);
+
+            foreach ($calls[1] as $rules) {
+                preg_match_all("/^\\s*'([a-z_]+)(?:\\.\\*)?'\\s*=>/m", $rules, $keys);
+                $fields = [...$fields, ...$keys[1]];
+            }
+        }
+
+        $fields = array_values(array_unique($fields));
+        $this->assertContains('slug', $fields, 'the controllers were read');
+
+        foreach ($this->otherLocales() as $locale) {
+            /** @var array{attributes: array<string, string>} $validation */
+            $validation = require lang_path($locale.'/validation.php');
+
+            $this->assertSame([], array_values(array_diff($fields, array_keys($validation['attributes']))), $locale.'/validation.php names no field for these');
+        }
+    }
+
+    /**
+     * Sentences with a count take its plural form, in each language's rule:
+     * "used by 1 repositories" and "1 publics" were the singular cases
+     * (RM-784, B38-10).
+     */
+    public function test_a_counted_sentence_agrees_with_its_count(): void
+    {
+        $this->assertSame('This account is still used by 1 repository. Give it another one first.', trans_choice('dashboard.repositories.connection_in_use', 1, ['count' => 1], 'en'));
+        $this->assertStringContainsString('used by 3 repositories', trans_choice('dashboard.repositories.connection_in_use', 3, ['count' => 3], 'en'));
+        $this->assertSame('1 public', trans_choice('dashboard.overview.public_projects', 1, ['count' => 1], 'fr'));
+        $this->assertSame('0 public', trans_choice('dashboard.overview.public_projects', 0, ['count' => 0], 'fr'));
+        $this->assertSame('2 publics', trans_choice('dashboard.overview.public_projects', 2, ['count' => 2], 'fr'));
+        $this->assertStringStartsWith('1 écarté,', trans_choice('dashboard.repositories.left_out', 1, ['count' => 1], 'fr'));
+        $this->assertStringNotContainsString(' à les ', __('dashboard.project.locked_open', ['name' => 'Guide', 'level' => 'les membres'], 'fr'));
     }
 
     /** A refused form names its field in the page's language too. */
@@ -210,6 +270,20 @@ final class MessageFilesTest extends TestCase
         sort($placeholders);
 
         return $placeholders;
+    }
+
+    /** @return list<string> every PHP file under a directory, absolute */
+    private function appSources(string $directory = 'app'): array
+    {
+        $found = [];
+
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(base_path($directory), \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file instanceof \SplFileInfo && $file->getExtension() === 'php') {
+                $found[] = $file->getPathname();
+            }
+        }
+
+        return $found;
     }
 
     /** @return list<string> every Vue file under resources/js, repository-relative and sorted */

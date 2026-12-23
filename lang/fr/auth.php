@@ -101,7 +101,7 @@ return [
         'expires' => 'Le lien ne fonctionne qu\'une fois, pendant :minutes minutes, et seulement si vous êtes connecté. Si vous n\'êtes pas à l\'origine de cette demande, ignorez ce message : rien ne change.',
         'requested' => 'Consultez votre nouvelle adresse : votre adresse e-mail changera lorsque vous suivrez le lien envoyé.',
         'done' => 'Votre adresse e-mail a été modifiée.',
-        'invalid' => 'Ce lien n\'est pas valide. Refaites la demande depuis votre profil.',
+        'invalid' => 'Ce lien n\'est pas valide ou a expiré : votre adresse e-mail n\'a pas changé.',
     ],
 
     'email_changed' => [

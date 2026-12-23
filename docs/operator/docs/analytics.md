@@ -102,6 +102,11 @@ site. Page scripts cannot set or remove that header.
   sent it since version 76, Firefox since 90 and Safari since 16.4, all older
   than the browsers DocUp supports.
 
+🛑 **Page views and feedback follow the same rule.** DocUp records one only
+when `Sec-Fetch-Site` says the page's own site sent it, and only for a page the
+published build holds. Another site cannot make your readers' browsers record
+views, and a script cannot fill the tables with pages that do not exist.
+
 A consent signal forged by hand still gets through, because it can only ever be
 something the browser claims. A forged "no" costs you a number. A forged "yes"
 records one count on one row for one day, from which nothing about a reader can

@@ -79,6 +79,7 @@ describe('Project page: break-glass', () => {
       break_glass_open_by: 'Open, by :who, until :until: :reason',
       you: 'you',
       queue_position: 'position :position, :running running; starts in :wait',
+      queue_position_unknown: 'position :position, :running running; the wait is not known',
       wait_minutes: 'about :minutes minutes',
       wait_one_minute: 'about a minute',
       levels: { public: 'everyone', members: 'members' },
@@ -302,7 +303,8 @@ describe('Project page: break-glass', () => {
     expect(cell('b-1')).toBe('position 2, 1 running; starts in about 3 minutes')
     expect(cell('b-2')).toBe('position 2, 1 running; starts in about a minute')
     expect(cell('b-3')).toBe('position 2, 1 running; starts in [wait_under_minute]')
-    expect(cell('b-4')).toBe('position 2, 1 running; starts in [wait_unknown]')
+    // RM-784 (B38-10): an unknown wait is its own sentence, not "starts in unknown…".
+    expect(cell('b-4')).toBe('position 2, 1 running; the wait is not known')
   })
 
   // RM-319: each recent build leads to its own page, and the panel to all of

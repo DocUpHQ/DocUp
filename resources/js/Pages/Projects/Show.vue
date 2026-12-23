@@ -52,6 +52,10 @@ const props = defineProps({
   // error with its identifier, so nothing here second-guesses the service.
   breakGlass: { type: Object, default: null },
 
+  // The shared session status: the result of opening or closing emergency
+  // access, which this page did not show (RM-784, B38-9).
+  status: { type: String, default: null },
+
   // 🛑 SPEC 8.24.9: live pages whose hidden text was removed, counted only for
   // the project's administrators (zero for anyone else).
   hiddenText: { type: Number, default: 0 },
@@ -130,7 +134,6 @@ function when(iso) {
 }
 
 function wait(seconds) {
-  if (seconds === null || seconds === undefined) return props.t.wait_unknown
   if (seconds < 60) return props.t.wait_under_minute
   const minutes = Math.round(seconds / 60)
   return minutes === 1 ? props.t.wait_one_minute : fill(props.t.wait_minutes, { minutes })
@@ -163,6 +166,14 @@ function wait(seconds) {
       >
         {{ t.hidden_notice_link }}
       </Link>
+    </PageNotice>
+
+    <PageNotice
+      v-if="status === 'break-glass-opened' || status === 'break-glass-closed'"
+      tone="success"
+      data-testid="break-glass-status"
+    >
+      {{ status === 'break-glass-opened' ? t.break_glass_opened : t.break_glass_closed }}
     </PageNotice>
 
     <PageNotice v-if="opened" tone="success" data-testid="component-opened">
@@ -275,11 +286,17 @@ function wait(seconds) {
               <td :data-testid="`queue-${build.id}`">
                 <template v-if="build.queue_position !== null">
                   {{
-                    fill(t.queue_position, {
-                      position: build.queue_position,
-                      running: build.running,
-                      wait: wait(build.estimated_wait_seconds),
-                    })
+                    build.estimated_wait_seconds === null ||
+                    build.estimated_wait_seconds === undefined
+                      ? fill(t.queue_position_unknown, {
+                          position: build.queue_position,
+                          running: build.running,
+                        })
+                      : fill(t.queue_position, {
+                          position: build.queue_position,
+                          running: build.running,
+                          wait: wait(build.estimated_wait_seconds),
+                        })
                   }}
                 </template>
                 <template v-else>-</template>

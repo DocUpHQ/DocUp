@@ -16,6 +16,7 @@ import { ChevronRight } from '@lucide/vue'
 import NameMonogram from '@/Components/NameMonogram.vue'
 import PageBody from '@/Components/PageBody.vue'
 import PageHeader from '@/Components/PageHeader.vue'
+import PageNotice from '@/Components/PageNotice.vue'
 import PagePanel from '@/Components/PagePanel.vue'
 import { Button } from '@/Components/ui/button'
 import { Card } from '@/Components/ui/card'
@@ -24,6 +25,9 @@ defineProps({
   organisations: { type: Array, required: true },
   can_export_audit: { type: Boolean, default: false },
   can_create_organisation: { type: Boolean, default: false },
+  // The shared session status. The only one that lands here is the result of
+  // an e-mail change, already a sentence, which no page showed (RM-784, B38-9).
+  status: { type: String, default: null },
   t: { type: Object, required: true },
 })
 
@@ -44,6 +48,8 @@ function openRow(event, organisation) {
   <Head :title="t.title" />
   <PageBody width="narrow">
     <PageHeader :title="t.title" :intro="organisations.length ? t.intro : undefined" />
+
+    <PageNotice v-if="status" tone="info" data-testid="home-status">{{ status }}</PageNotice>
 
     <!--
       RM-316: the installation owner of a new installation used to read "an

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Auth\OrganisationContext;
+use App\Console\Concerns\ResolvesCliSubjects;
 use App\Models\Project;
 use App\Operations\OperatorAudit;
 use App\Portability\BundleExporter;
@@ -40,8 +41,10 @@ use Illuminate\Console\Command;
  */
 final class ExportCommand extends Command
 {
+    use ResolvesCliSubjects;
+
     protected $signature = 'docup:export
-        {--project=* : Project slug. Repeatable. Omitted with --static means every project}
+        {--project=* : organisation/project, a project UUID, or a slug only one organisation uses. Repeatable with --static, where omitting it means every project}
         {--to= : The destination directory, which must exist and be empty or hold a previous bundle}
         {--static : Write a browsable HTML tree that works with no DocUp present}
         {--no-artifacts : Bundle the metadata only, for a staging rehearsal}
@@ -66,10 +69,21 @@ final class ExportCommand extends Command
 
         $context->spanAllOrganisations();
 
-        $projects = $this->projects();
+        $projects = $this->projects($context);
+
+        if ($projects === null) {
+            return self::FAILURE;
+        }
 
         if ($projects === []) {
             $this->error('No matching projects.');
+
+            return self::FAILURE;
+        }
+
+        // 🛑 A bundle is one project, refused rather than trimmed (RM-636).
+        if ($this->option('static') !== true && count($projects) !== 1) {
+            $this->error('A bundle holds one project; name one --project, or use --static for several.');
 
             return self::FAILURE;
         }
@@ -119,22 +133,28 @@ final class ExportCommand extends Command
      */
     private function exportBundles(BundleExporter $bundles, array $projects, string $to): array
     {
-        if (count($projects) !== 1) {
-            $this->warn('A bundle holds one project. Exporting '.$projects[0]->slug.' and ignoring the rest; '
-                .'use --static for every project at once.');
-        }
-
         return $bundles->export($projects[0], $to, $this->option('no-artifacts') !== true);
     }
 
-    /** @return list<Project> */
-    private function projects(): array
+    /**
+     * The projects named, each resolved to exactly one; every project for a
+     * static export that names none; null when a name is refused, the reason
+     * already printed.
+     *
+     * 🛑 By `organisation/project`, UUID, or a slug only one organisation uses
+     * (RM-636, §8.21.3). Slugs are unique per organisation only, and a bare
+     * slug matched every organisation's project of that name: the database
+     * chose which one a customer was handed, private versions and all.
+     *
+     * @return list<Project>|null
+     */
+    private function projects(OrganisationContext $context): ?array
     {
         /*
          * A repeated option is always an array, so no `is_array` guard here:
          * Larastan calls that check already-narrowed, and it is right.
          */
-        $slugs = array_values(array_filter(
+        $references = array_values(array_filter(
             array_map(
                 static fn (?string $value): string => $value === null ? '' : trim($value),
                 $this->option('project'),
@@ -142,22 +162,37 @@ final class ExportCommand extends Command
             static fn (string $value): bool => $value !== '',
         ));
 
-        $query = Project::query()->orderBy('slug');
+        if ($references === []) {
+            if ($this->option('static') !== true) {
+                /*
+                 * 🛑 A bundle needs a named project; only the static tree has a
+                 * meaningful "all". Defaulting a bundle to the first project
+                 * would write somebody else's data to the operator's directory.
+                 */
+                $this->error('--project=<organisation/project> is required unless --static is given.');
 
-        if ($slugs !== []) {
-            $query->whereIn('slug', $slugs);
-        } elseif ($this->option('static') !== true) {
-            /*
-             * 🛑 A bundle needs a named project; only the static tree has a
-             * meaningful "all". Defaulting a bundle to the first project
-             * would write somebody else's data to the operator's directory.
-             */
-            $this->error('--project=<slug> is required unless --static is given.');
+                return null;
+            }
 
-            return [];
+            /** @var list<Project> */
+            return array_values(Project::query()->orderBy('slug')->get()->all());
         }
 
-        /** @var list<Project> */
-        return array_values($query->get()->all());
+        $projects = [];
+
+        foreach ($references as $reference) {
+            $project = $this->resolveProject($context, $reference);
+
+            // resolveProject() declares the project's organisation; an export spans them all.
+            $context->spanAllOrganisations();
+
+            if (! $project instanceof Project) {
+                return null;
+            }
+
+            $projects[$project->getKey()] = $project;
+        }
+
+        return array_values($projects);
     }
 }

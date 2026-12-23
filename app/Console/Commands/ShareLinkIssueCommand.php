@@ -63,8 +63,29 @@ final class ShareLinkIssueCommand extends Command
         }
 
         $expires = $this->option('expires');
-        $maxUses = $this->option('max-uses');
+        $maxUses = $this->wholeNumberOption('max-uses');
         $readerToken = (bool) $this->option('reader-token');
+
+        if ($maxUses === false) {
+            return self::INVALID;
+        }
+
+        /*
+         * 🛑 A password asked for and not read refuses the link (RM-640). An
+         * empty read meant no password, and the command printed a working
+         * link to private documentation that the operator meant to protect.
+         */
+        $password = null;
+
+        if ($this->option('password')) {
+            $password = $this->readSecret('password');
+
+            if ($password === '') {
+                $this->components->error('--password was given and no password was read; no link was issued');
+
+                return self::INVALID;
+            }
+        }
 
         try {
             $issued = $credentials->issue(
@@ -75,8 +96,8 @@ final class ShareLinkIssueCommand extends Command
                 versionSlugs: $this->listOption('only-version'),
                 pathPrefixes: $this->listOption('path'),
                 expiresAt: is_string($expires) && $expires !== '' ? CarbonImmutable::parse($expires, 'UTC')->getTimestamp() : null,
-                maxUses: is_numeric($maxUses) ? (int) $maxUses : null,
-                password: $this->option('password') ? $this->readSecret('password') : null,
+                maxUses: $maxUses,
+                password: $password,
                 actorId: $actor,
                 forAgents: (bool) $this->option('for-agents'),
             );

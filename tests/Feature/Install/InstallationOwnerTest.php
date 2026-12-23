@@ -202,7 +202,11 @@ final class InstallationOwnerTest extends TestCase
         }
 
         try {
-            $this->artisan('docup:install', ['--skip-migrations' => true, '--no-interaction' => true, ...$flags]);
+            // 🛑 RM-635 (§8.1.8): and the command fails, so a provisioning script stops.
+            /** @var PendingCommand $command */
+            $command = $this->artisan('docup:install', ['--skip-migrations' => true, '--no-interaction' => true, ...$flags]);
+            $command->assertFailed();
+            $command->run();
         } finally {
             if ($file !== null) {
                 @unlink($file);

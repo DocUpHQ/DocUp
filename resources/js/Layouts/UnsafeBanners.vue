@@ -11,9 +11,11 @@
   page with no shell a banner is the first thing on it; inside the shell it is
   the first thing in the page column, beside the sidebar.
 
-  The text is the server's, unchanged: `UnsafeMode::banner()` names the
-  variable that turned the mode on and how to turn it off. They are in English
-  on every page, so they are marked as English (WCAG 3.1.2).
+  The text is the server's, unchanged: `UnsafeMode::banner()` says what is
+  true of the installation while the mode is on. It does not name the
+  variable or how to turn it off; `docup:doctor` does, for the operator
+  (`UnsafeMode::doctorDetail()`). They are in English on every page, so they
+  are marked as English (WCAG 3.1.2).
 -->
 <script setup>
 import { usePage } from '@inertiajs/vue3'

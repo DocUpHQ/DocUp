@@ -10,10 +10,12 @@ namespace Tests\Feature\Auth;
 use App\Auth\SessionStamps;
 use App\Http\Middleware\EnforceSessionLifetime;
 use App\Http\Middleware\ThrottlePasswordResets;
+use App\Listeners\StampAuthenticatedSession;
 use App\Models\User;
 use App\Notifications\ConfirmNewEmailAddress;
 use App\Notifications\EmailAddressChanged;
 use App\Providers\FortifyServiceProvider;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Config;
@@ -54,7 +56,8 @@ final class AccountSecurityTest extends TestCase
 
         // The test cache is Valkey (phpunit.xml says why), so limiter state
         // outlives a test: each test asks from an address no other uses.
-        $this->address = '2001:db8::'.dechex(random_int(1, 0xFFFF)).':'.dechex(random_int(1, 0xFFFF));
+        // A /64 of its own, because the limiters count a /64 as one address (RM-626).
+        $this->address = '2001:db8:'.dechex(random_int(1, 0xFFFF)).':'.dechex(random_int(1, 0xFFFF)).'::1';
         $this->withServerVariables(['REMOTE_ADDR' => $this->address]);
     }
 
@@ -66,6 +69,47 @@ final class AccountSecurityTest extends TestCase
     private function staleConfirmation(): array
     {
         return [SessionStamps::CONFIRMED_AT => now()->subHour()->getTimestamp()];
+    }
+
+    // ---------------------------------------------------------- RM-623
+
+    /**
+     * 🛑 RM-623 (§8.13.3): `remember=1` on the sign-in form issues no
+     * remember-me cookie. The form has no box for it, and the cookie
+     * restarted the twelve-hour limit each time the session was dropped.
+     */
+    public function test_a_sign_in_asking_to_be_remembered_gets_no_remember_cookie(): void
+    {
+        $person = User::factory()->create();
+
+        $response = $this->post('/login', ['email' => $person->email, 'password' => 'password', 'remember' => '1'])
+            ->assertRedirect('/start');
+
+        foreach ($response->headers->getCookies() as $cookie) {
+            $this->assertStringStartsNotWith('remember_', $cookie->getName(), '🛑 a remember-me cookie was issued');
+        }
+
+        $this->assertAuthenticatedAs($person);
+    }
+
+    /**
+     * 🛑 And a session restored from a remember-me cookie issued before this
+     * is not stamped as a sign-in, so the session-lifetime check ends it. It
+     * was stamped as if the password had just been typed.
+     */
+    public function test_a_session_restored_from_a_remember_cookie_is_not_a_sign_in(): void
+    {
+        $person = User::factory()->create();
+        $this->startSession();
+
+        app(StampAuthenticatedSession::class)->handle(new Login('web', $person, true));
+
+        $this->assertNull(session(SessionStamps::AUTHENTICATED_AT), '🛑 a cookie restore was stamped as a sign-in');
+        $this->assertNull(session(SessionStamps::CONFIRMED_AT));
+
+        // The control: a sign-in proper is stamped.
+        app(StampAuthenticatedSession::class)->handle(new Login('web', $person, false));
+        $this->assertIsInt(session(SessionStamps::AUTHENTICATED_AT));
     }
 
     // ---------------------------------------------------------- RM-105

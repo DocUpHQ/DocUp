@@ -326,6 +326,21 @@ final class GeneratedFileResponseTest extends TestCase
     }
 
     /**
+     * 🛑 RM-624 (§8.9.11): the build's own copy is labelled with its type.
+     * With none named, the framework labelled a sitemap text/html, and
+     * nosniff told the crawler not to look further.
+     */
+    public function test_a_build_shipped_file_names_its_media_type(): void
+    {
+        [$host] = $this->mount();
+        $this->publish(shipped: ['sitemap.xml', 'robots.txt', 'llms.txt']);
+
+        $this->assertSame('application/xml; charset=utf-8', $this->fetch('https://'.$host.'/sitemap.xml')->headers->get('Content-Type'));
+        $this->assertSame('text/plain; charset=utf-8', $this->fetch('https://'.$host.'/robots.txt')->headers->get('Content-Type'));
+        $this->assertSame('text/plain; charset=utf-8', $this->fetch('https://'.$host.'/llms.txt')->headers->get('Content-Type'));
+    }
+
+    /**
      * 🛑 A documentation path that ends in one of the four names is the build's
      * file at its own URL, served by the document path. The route pattern
      * cannot tell the two apart, so the controller must hand it on.

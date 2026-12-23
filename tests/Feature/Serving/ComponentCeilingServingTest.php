@@ -1304,7 +1304,7 @@ final class ComponentCeilingServingTest extends TestCase
             ],
             $cookies,
             [],
-            ['REMOTE_ADDR' => '127.0.0.1'],
+            ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_SEC_FETCH_SITE' => 'same-origin'],
         );
 
         /** @var TestResponse<Response> */

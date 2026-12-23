@@ -54,6 +54,8 @@ export function pagesFor(person) {
 
   return {
     guest: [
+      // RM-625: the signed-out front page, under the dashboard's own policy.
+      '/',
       '/login',
       '/forgot-password',
       '/reset-password/not-a-token',

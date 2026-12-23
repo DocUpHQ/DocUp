@@ -26,7 +26,8 @@ return [
     'overview' => [
         'title' => 'Overview',
         'projects' => 'Projects',
-        'public_projects' => ':count public',
+        // RM-784 (B38-10): plural forms are chosen on the server with trans_choice.
+        'public_projects' => '{0} none public|{1} 1 public|[2,*] :count public',
         'versions' => 'Active versions',
         'builds' => 'Builds, last :days days',
         'published' => 'Published, last :days days',
@@ -489,7 +490,7 @@ return [
         'shareable' => 'Shareable across the organisation',
         'create_binding' => 'Create binding',
         'reader_policy' => 'Reader policy',
-        'no_policy' => 'No reader policy: the project\'s visibility (:visibility) alone decides who reads it.',
+        'no_policy' => 'No reader policy: the project\'s visibility (:visibility) and each version\'s own setting decide who reads it.',
         'network_only_warning' => 'Weak: this policy may admit a reader by network alone. An address is a fact about a network, not about a person, so anyone on an allowed network reads what these rules allow.',
         'create_policy' => 'Create a policy',
         'zero_rules' => 'This policy has no rules, so it refuses every reader. Add a rule to let anyone in.',
@@ -544,8 +545,6 @@ return [
             'rule-added' => 'Rule added.',
             'rule-removed' => 'Rule removed.',
             'share-link-revoked' => 'Revoked. The link stops working on its next use.',
-            'break-glass-opened' => 'Break-glass access opened. It is audited and expires on its own.',
-            'break-glass-closed' => 'Break-glass access closed.',
         ],
     ],
 
@@ -1055,7 +1054,8 @@ return [
         'col_queue' => 'Queue',
         'col_started' => 'Started',
         'queue_position' => 'position :position, :running running; starts in :wait',
-        'wait_unknown' => 'unknown until a build of this version has finished',
+        // RM-784 (B38-10): its own sentence, since "starts in unknown until…" was not one.
+        'queue_position_unknown' => 'position :position, :running running; the wait is not known until a build of this version has finished',
         'wait_under_minute' => 'under a minute',
         'wait_one_minute' => 'about a minute',
         'wait_minutes' => 'about :minutes minutes',
@@ -1096,6 +1096,9 @@ return [
         'reason' => 'Reason',
         'reason_help' => 'At least :min characters. Say what is wrong, and why you need to read this project to fix it.',
         'open_window' => 'Open emergency access',
+        // RM-784 (B38-9): the result of opening or closing it, which no page showed.
+        'break_glass_opened' => 'Emergency read access is open. It is logged, and it closes by itself.',
+        'break_glass_closed' => 'Emergency read access is closed.',
     ],
 
     /*
@@ -1232,7 +1235,7 @@ return [
         'choose_owner' => 'Choose one',
         'show' => 'Show',
         'none_listed' => 'This account can reach no repository here.',
-        'left_out' => ':count left out, because the provider described them in a way DocUp does not trust.',
+        'left_out' => '{1} 1 left out, because the provider described it in a way DocUp does not trust.|[2,*] :count left out, because the provider described them in a way DocUp does not trust.',
         'private' => 'Private',
         'public' => 'Public',
         'archived' => 'Archived',
@@ -1276,7 +1279,7 @@ return [
             'webhook_provisioned' => 'The webhook is set up.',
         ],
         'address_refused' => 'DocUp refused this address: :code',
-        'connection_in_use' => 'This account is still used by :count repositories. Give them another one first.',
+        'connection_in_use' => '{1} This account is still used by 1 repository. Give it another one first.|[2,*] This account is still used by :count repositories. Give them another one first.',
         'reasons' => [
             'provider_unsupported' => 'DocUp cannot list this provider\'s repositories or set up its webhooks. Connect the repository by its address, and add the webhook by hand.',
             'no_api_token' => 'There is no access token for this repository\'s provider, so DocUp cannot ask it.',
@@ -1334,7 +1337,7 @@ return [
             'project_slug_taken' => 'Another project in this organisation already has that short name.',
             'project_quota_exceeded' => 'This organisation already has as many projects as this installation allows.',
             'domain_host_reserved' => 'That short name would give the project an address this installation keeps for itself.',
-            'domain_tombstoned' => 'Another organisation gave up the address that short name would take less than 90 days ago, and may still take it back.',
+            'domain_tombstoned' => 'Another organisation gave up the address that short name would take less than :days days ago, and may still take it back.',
             'other' => 'DocUp refused this: :code',
         ],
     ],
@@ -1570,7 +1573,7 @@ return [
             'domain_host_reserved' => 'That hostname is one this installation keeps for itself.',
             'domain_host_claimed' => 'Another organisation has already proved that hostname is theirs.',
             'domain_parent_claimed' => 'Another organisation has proved the domain above that hostname is theirs.',
-            'domain_tombstoned' => 'Another organisation gave up that hostname less than 90 days ago, and may still take it back.',
+            'domain_tombstoned' => 'Another organisation gave up that hostname less than :days days ago, and may still take it back.',
             'domain_proof_missing' => 'DocUp did not find the DNS record. A change to DNS can take a while to spread, so try again in a few minutes.',
             'domain_resolvers_disagreed' => 'The DNS servers DocUp asked gave different answers. Try again in a few minutes.',
             'domain_answer_not_public' => 'The hostname points at a private address, which DocUp does not accept as proof.',
@@ -1664,7 +1667,7 @@ return [
     ],
     'audit_log' => [
         'title' => 'Audit log',
-        'intro' => 'Everything that changed in :organisation, and who changed it, newest first. Nothing here can be edited or removed.',
+        'intro' => 'Everything that changed in :organisation, and who changed it, newest first. Nobody can change an entry. Entries are kept for :days days.',
         'filters' => 'Show only',
         'from' => 'From',
         'to' => 'To',
@@ -1787,11 +1790,11 @@ return [
             'project' => 'On one project only',
             'close' => 'Close',
             'describe' => [
-                'org_admin' => 'Runs the organisation: invites and removes people, gives roles, manages projects, repositories, domains, teams, webhooks and API tokens, and reads the audit log.',
+                'org_admin' => 'Runs the organisation: invites and removes people, gives roles, manages and deletes projects, manages repositories, domains, teams, webhooks and API tokens, and reads the audit log.',
                 'org_member' => 'Sees the organisation and its projects, and can create new projects.',
                 'org_auditor' => 'Can look but not change: sees every project, reads the audit log and can test who may read what.',
-                'project_admin' => 'Runs one project: changes its settings and who may read it, gives roles on it, publishes and rolls back versions, and manages its API tokens.',
-                'project_maintainer' => 'Looks after one project: changes its settings, publishes versions and rolls them back.',
+                'project_admin' => 'Runs one project: changes its settings and who may read it, gives roles on it, publishes and rolls back versions, manages its API tokens, can test who may read what, and can delete it.',
+                'project_maintainer' => 'Looks after one project: changes its settings, publishes versions and rolls them back, and can test who may read what.',
                 'project_writer' => 'Publishes new versions of one project.',
                 'project_reader' => 'Sees one project in the dashboard, and reads it when it is private.',
             ],

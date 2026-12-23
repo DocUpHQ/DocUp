@@ -51,16 +51,20 @@ final class OrganisationOverviewController
         $since = now()->subDays(self::WINDOW_DAYS);
         $builds = Build::query()->where('created_at', '>=', $since);
 
+        $public = Project::query()->where('visibility', AccessLevel::Public->value)->count();
+
         return Inertia::render('Organisations/Overview', [
             'organisation' => ['slug' => (string) $organisation->slug, 'name' => (string) $organisation->name],
             'stats' => [
                 'projects' => Project::query()->count(),
-                'public_projects' => Project::query()->where('visibility', AccessLevel::Public->value)->count(),
+                'public_projects' => $public,
                 'versions' => ProjectVersion::query()->where('active', true)->count(),
                 'builds' => (clone $builds)->count(),
                 'published' => (clone $builds)->where('state', 'published')->count(),
                 'failed' => (clone $builds)->where('state', 'failed')->count(),
             ],
+            // RM-784 (B38-10): the plural form is chosen here; French has one for 0 and 1.
+            'public_projects_note' => trans_choice('dashboard.overview.public_projects', $public, ['count' => $public]),
             'window_days' => self::WINDOW_DAYS,
             'recent_builds' => $this->recentBuilds($user),
             't' => __('dashboard.overview'),

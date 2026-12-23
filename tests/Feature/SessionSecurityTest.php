@@ -179,6 +179,24 @@ final class SessionSecurityTest extends TestCase
             ->assertJsonPath('reason', 'step_up_required');
     }
 
+    /**
+     * 🛑 RM-618 (§8.13.5): turning on visitor measurement, a project setting,
+     * is refused from a session whose password is older than the routine
+     * window. It had no step-up at all.
+     */
+    public function test_a_project_setting_needs_a_recent_password(): void
+    {
+        $this->withSession([
+            SessionStamps::AUTHENTICATED_AT => now()->getTimestamp(),
+            SessionStamps::LAST_ACTIVITY_AT => now()->getTimestamp(),
+            SessionStamps::CONFIRMED_AT => now()->subMinutes(RequireRecentAuthentication::ROUTINE_MINUTES + 5)->getTimestamp(),
+        ])->actingAsWithoutStamps();
+
+        $this->patchJson($this->url('/analytics'), ['analytics_enabled' => true])
+            ->assertStatus(403)
+            ->assertJsonPath('reason', 'step_up_required');
+    }
+
     public function test_a_sensitive_mutation_is_allowed_when_just_confirmed(): void
     {
         $this->actingAs($this->user)
@@ -260,13 +278,13 @@ final class SessionSecurityTest extends TestCase
     }
 
     /**
-     * 🛑 Every mutating dashboard route in one of §8.13.5's areas carries the
-     * middleware.
+     * 🛑 Every mutating dashboard route carries the step-up middleware, unless
+     * it is on the short list below with its reason (RM-618, RM-633, §8.13.5).
      *
-     * The list above is necessary and not sufficient: a capability on the
-     * 5-minute list protects nothing if no route asks. This reads the real
-     * route table and checks the pairing, which is the assertion that would
-     * have caught a mutation route shipped without `stepup`.
+     * This walks the real route table. It used to key on `can:` middleware,
+     * which no dashboard route has, because controllers authorise in their
+     * own bodies: it matched nothing and could not fail, while nine project
+     * settings went out with no step-up.
      *
      * 🛑 The API is deliberately out of scope and that is not an omission:
      * every `/api/v3` route is behind `api.token`, and a bearer token has no
@@ -276,74 +294,56 @@ final class SessionSecurityTest extends TestCase
      */
     public function test_every_sensitive_dashboard_mutation_requires_a_recent_login(): void
     {
-        $sensitive = [
-            Capability::InstallationIdpManage->value,
-            Capability::OrganisationDomainManage->value,
-            Capability::ProjectVisibilityUpdate->value,
-            Capability::OrganisationComponentManage->value,
-            Capability::TokenMint->value,
-            Capability::InstallationAuditExport->value,
+        /*
+         * Revocations narrow access. A password prompt in front of one slows
+         * down the person containing an incident, and a stolen session gains
+         * nothing from taking access away.
+         */
+        $exempt = [
+            'account.agents.destroy' => 'revokes one of your own agent connections',
+            'organisations.agents.clients.destroy' => 'revokes an agent client',
+            'organisations.agents.connections.destroy' => 'revokes an agent connection',
+            'organisations.tokens.destroy' => 'revokes an API token',
+            'organisations.projects.access.share-links.destroy' => 'revokes a share link',
+            'organisations.break-glass.destroy' => 'closes a break-glass window early',
         ];
 
         $checked = 0;
+        $seen = [];
 
-        /*
-         * `getRoutes()` is typed as the interface, which is iterable at
-         * runtime and not declared as such. `->getRoutes()` on the collection
-         * gives the array, which is what both this loop and the floor below
-         * need.
-         *
-         * @var list<\Illuminate\Routing\Route> $routes
-         */
+        /** @var list<\Illuminate\Routing\Route> $routes */
         $routes = Route::getRoutes()->getRoutes();
 
         foreach ($routes as $route) {
-            $methods = $route->methods();
-
-            if (array_intersect($methods, ['POST', 'PUT', 'PATCH', 'DELETE']) === []) {
+            if (array_intersect($route->methods(), ['POST', 'PUT', 'PATCH', 'DELETE']) === []) {
                 continue;
             }
 
             $middleware = $route->gatherMiddleware();
 
-            // Token-authenticated routes are out of scope; see the docblock.
-            if (in_array('api.token', $middleware, true)) {
+            // Session routes only; token routes are out of scope (see the docblock).
+            if (! in_array('auth', $middleware, true) || in_array('api.token', $middleware, true)) {
                 continue;
             }
 
-            foreach ($middleware as $layer) {
-                if (! is_string($layer) || ! str_starts_with($layer, 'can:')) {
-                    continue;
-                }
+            $name = (string) $route->getName();
 
-                $capability = explode(',', substr($layer, 4))[0];
+            if (array_key_exists($name, $exempt)) {
+                $seen[] = $name;
 
-                if (! in_array($capability, $sensitive, true)) {
-                    continue;
-                }
-
-                $checked++;
-
-                $this->assertTrue(
-                    in_array('stepup:'.$capability, $middleware, true)
-                        || in_array('stepup:5', $middleware, true),
-                    "[{$route->uri()}] mutates one of §8.13.5's areas behind [{$capability}] "
-                    .'but carries no stepup middleware'
-                );
+                continue;
             }
+
+            $checked++;
+
+            $this->assertNotEmpty(
+                array_filter($middleware, static fn (mixed $layer): bool => is_string($layer) && str_starts_with($layer, 'stepup')),
+                "[{$route->uri()}] ({$name}) changes something from a session but carries no stepup middleware",
+            );
         }
 
-        /*
-         * 🛑 Not asserted as a count, because the dashboard's mutation surface
-         * is genuinely small today and a floor would break on the next route
-         * added. What IS recorded is that the check ran over the real route
-         * table rather than an empty one.
-         */
-        $this->assertGreaterThan(
-            0,
-            count($routes),
-            'the route table is empty, so this test measured nothing'
-        );
+        $this->assertGreaterThan(50, $checked, '🛑 the walk found almost no session mutations, so it measured nothing');
+        $this->assertEqualsCanonicalizing(array_keys($exempt), $seen, 'an exemption names a route that no longer exists');
     }
 
     /**

@@ -40,11 +40,11 @@ The other seven apply to an organisation or a project:
 
 | Role | What it is for |
 |---|---|
-| Administrator | Runs the organisation: invites and removes people, gives roles, and manages projects, repositories, domains, teams, webhooks and API tokens. Reads the audit log. |
+| Administrator | Runs the organisation: invites and removes people, gives roles, manages and deletes projects, and manages repositories, domains, teams, webhooks and API tokens. Reads the audit log. |
 | Member | Sees the organisation and its projects, and can create new projects. |
 | Auditor | Looks without changing: sees every project, reads the audit log, and can test who can read what. |
-| Project administrator | Runs one project: its settings, who can read it, roles on it, publishing and rolling back versions, and its API tokens. |
-| Maintainer | Looks after one project: changes its settings, publishes versions and rolls them back. |
+| Project administrator | Runs one project: its settings, who can read it, roles on it, publishing and rolling back versions, and its API tokens. Can test who can read what, and can delete the project. |
+| Maintainer | Looks after one project: changes its settings, publishes versions and rolls them back. Can test who can read what. |
 | Writer | Publishes new versions of one project. |
 | Reader | Sees one project in the dashboard, and reads it when it is private. |
 

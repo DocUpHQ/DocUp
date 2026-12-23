@@ -113,7 +113,7 @@ return [
         'expires' => 'The link works once, for :minutes minutes, and only while you are signed in. If you did not ask for this, ignore it: nothing changes.',
         'requested' => 'Check your new address: your e-mail address changes when you follow the link we sent there.',
         'done' => 'Your e-mail address has changed.',
-        'invalid' => 'That link is not valid. Ask for the change again from your profile.',
+        'invalid' => 'That link is not valid or has expired, so your e-mail address has not changed.',
     ],
 
     // RM-66: sent to the OLD address when an account's e-mail address changes.

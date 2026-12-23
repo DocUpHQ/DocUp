@@ -163,6 +163,32 @@ trait ResolvesCliSubjects
     }
 
     /**
+     * A whole-number option: null when it was not given, false, with the
+     * reason printed, when it was given and is not one.
+     *
+     * 🛑 Refused, never read as "not given" (RM-640, §8.12.16). `is_numeric()`
+     * passed `--max-uses=5x` over as no limit and `--position=first` as last,
+     * so a command asked for a protection did its work without it and
+     * exited 0.
+     */
+    protected function wholeNumberOption(string $name, int $minimum = 1): int|false|null
+    {
+        $value = $this->option($name);
+
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if (! is_string($value) || ! ctype_digit($value) || (int) $value < $minimum) {
+            $this->components->error('--'.$name.' must be a whole number of at least '.$minimum.'; nothing was changed');
+
+            return false;
+        }
+
+        return (int) $value;
+    }
+
+    /**
      * Strings from a repeatable option, without empties.
      *
      * @return list<string>
