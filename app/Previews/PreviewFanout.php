@@ -198,10 +198,7 @@ final readonly class PreviewFanout
     {
         /** @var list<VersionPreview> $open */
         $open = array_values(
-            VersionPreview::query()
-                ->where('provider', $repository->provider->value)
-                ->where('repository_full_name', $event->repositoryFullName)
-                ->where('number', $event->number)
+            VersionPreview::ofPullRequest($repository->id, $repository->provider->value, $event->repositoryFullName, $event->number)
                 ->orderBy('id')
                 ->get()
                 ->all(),

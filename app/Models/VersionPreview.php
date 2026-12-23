@@ -13,6 +13,7 @@ use App\Concerns\BelongsToOrganisation;
 use App\Concerns\HasUuidKey;
 use App\Previews\PreviewVersions;
 use App\Source\Provider;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -37,6 +38,7 @@ use Illuminate\Support\Carbon;
  * @property string $project_version_id the ephemeral version this preview is
  * @property string $base_version_id the version whose mounts were cloned
  * @property string|null $integration_id
+ * @property string|null $repository_id 🛑 §8.20.4: what the preview is found by (RM-587)
  * @property string|null $component_mount_id the first mount re-pinned to the head commit (§8.20.1)
  * @property string $provider
  * @property string $repository_full_name the provider's own owner/name, unparsed
@@ -84,6 +86,30 @@ final class VersionPreview extends Model
             'artifacts_purge_after' => 'datetime',
             'artifacts_purged_at' => 'datetime',
         ];
+    }
+
+    /**
+     * One pull request's previews, found by the repository it is in (RM-587).
+     *
+     * 🛑 By the repository, not its name. Found by provider and `owner/name`,
+     * a renamed repository's previews were never closed, a namesake on
+     * another host closed them, and a generic sender, whose name is free
+     * text, could close any. A row from before the repository was recorded,
+     * whose integration has since gone, is still found by its name.
+     *
+     * @param  string  $repositoryId  raw 16 bytes
+     * @return Builder<self>
+     */
+    public static function ofPullRequest(string $repositoryId, string $provider, string $fullName, int $number): Builder
+    {
+        return self::query()
+            ->where('number', $number)
+            ->where(static fn (Builder $query): Builder => $query
+                ->where('repository_id', $repositoryId)
+                ->orWhere(static fn (Builder $legacy): Builder => $legacy
+                    ->whereNull('repository_id')
+                    ->where('provider', $provider)
+                    ->where('repository_full_name', $fullName)));
     }
 
     /**
