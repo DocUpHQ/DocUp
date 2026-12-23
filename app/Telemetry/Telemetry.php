@@ -13,6 +13,8 @@ use App\Egress\EgressRefused;
 use App\Egress\HardenedEgressClient;
 use App\Features\Feature;
 use App\Features\Features;
+use App\Operations\ReleaseLine;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * §8.22.12's telemetry and its separately toggleable advisory check.
@@ -50,6 +52,9 @@ use App\Features\Features;
  */
 final class Telemetry
 {
+    /** Where the last advisory check's result is kept for `docup:doctor` (RM-641). */
+    public const string LAST_ADVISORY_CHECK = 'docup:advisories:last';
+
     /**
      * @param  Features  $features  the feature-flag registry (§8.22.10)
      * @param  TelemetryPayload  $payload  the one documented payload (§8.22.12)
@@ -139,14 +144,37 @@ final class Telemetry
      * The security-advisory check (§8.22.12), which sends no payload.
      *
      * 🛑 Its privacy cost, stated here as plainly as the clause asks: this
-     * request reveals this installation's IP address and the version in the
-     * query to whoever serves the feed. Nothing else leaves — no project
-     * counts, no drivers, no identifier — and it is a GET, so there is no body
-     * to inspect or to get wrong.
+     * request reveals this installation's IP address and its release, as the
+     * `release` query parameter, to whoever serves the feed. Nothing else
+     * leaves — no project counts, no drivers, no identifier — and it is a GET,
+     * so there is no body to inspect or to get wrong.
+     *
+     * Each result is kept for `docup:doctor` (RM-641): what the check found
+     * was printed by the scheduled command, where nobody read it.
      *
      * @return array{outcome: TelemetryOutcome, endpoint: string|null, advisories: list<array<string, mixed>>, detail: string|null}
      */
     public function advisories(): array
+    {
+        $result = $this->checkAdvisories();
+
+        Cache::forever(self::LAST_ADVISORY_CHECK, [
+            'outcome' => $result['outcome']->value,
+            'advisories' => array_map(
+                static fn (array $advisory): string => is_string($advisory['id'] ?? null) ? $advisory['id'] : '?',
+                $result['advisories'],
+            ),
+            'detail' => $result['detail'],
+            'at' => now()->toIso8601String(),
+        ]);
+
+        return $result;
+    }
+
+    /**
+     * @return array{outcome: TelemetryOutcome, endpoint: string|null, advisories: list<array<string, mixed>>, detail: string|null}
+     */
+    private function checkAdvisories(): array
     {
         if (! $this->features->enabled(Feature::AdvisoryCheck)) {
             return [
@@ -168,6 +196,25 @@ final class Telemetry
             ];
         }
 
+        /*
+         * 🛑 RM-641: the release goes in the query, as the privacy statement
+         * says, or the feed cannot tell which advisories apply. A tree that
+         * names no release cannot be matched to any, and says so rather than
+         * reporting that none apply.
+         */
+        $release = ReleaseLine::current();
+
+        if ($release === null) {
+            return [
+                'outcome' => TelemetryOutcome::Rejected,
+                'endpoint' => $endpoint,
+                'advisories' => [],
+                'detail' => 'this tree names no release, so no advisory can be matched to it',
+            ];
+        }
+
+        $endpoint .= (str_contains($endpoint, '?') ? '&' : '?').http_build_query(['release' => (string) $release]);
+
         try {
             $response = $this->egress->get($endpoint, ['accept' => 'application/json']);
         } catch (EgressRefused $refused) {
@@ -188,12 +235,25 @@ final class Telemetry
             ];
         }
 
-        /** @var array<string, mixed>|null $decoded */
         $decoded = json_decode($response->body, true);
+
+        /*
+         * 🛑 RM-641: only a JSON object with an `advisories` list is an answer.
+         * A parked domain's HTML page, or JSON of another shape, decoded to
+         * nothing and was reported as "no advisories affect this installation".
+         */
+        if (! is_array($decoded) || ! is_array($decoded['advisories'] ?? null) || ! array_is_list($decoded['advisories'])) {
+            return [
+                'outcome' => TelemetryOutcome::Rejected,
+                'endpoint' => $endpoint,
+                'advisories' => [],
+                'detail' => 'the feed answered, but not with a JSON object holding an advisories list',
+            ];
+        }
 
         $advisories = [];
 
-        foreach (is_array($decoded['advisories'] ?? null) ? $decoded['advisories'] : [] as $advisory) {
+        foreach ($decoded['advisories'] as $advisory) {
             if (is_array($advisory)) {
                 /** @var array<string, mixed> $advisory */
                 $advisories[] = $advisory;

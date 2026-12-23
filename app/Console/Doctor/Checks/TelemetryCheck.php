@@ -12,6 +12,9 @@ use App\Console\Doctor\DoctorReport;
 use App\Features\Exceptions\FeatureRegistryInvalid;
 use App\Features\Feature;
 use App\Features\Features;
+use App\Telemetry\Telemetry;
+use App\Telemetry\TelemetryOutcome;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * §8.22.12's two switches, and the one that is worth recommending.
@@ -71,11 +74,32 @@ final class TelemetryCheck implements DoctorCheck
         }
 
         if ($features->enabled(Feature::AdvisoryCheck)) {
-            $report->pass(
-                'Security advisory check',
-                'on: this installation will learn about advisories affecting its version',
-                'SPEC 8.22.12',
-            );
+            /*
+             * 🛑 RM-641: what the check last found, not only that it is on. An
+             * advisory found by the weekly run was printed where nobody read it.
+             */
+            $last = Cache::get(Telemetry::LAST_ADVISORY_CHECK);
+
+            if (is_array($last) && ($last['advisories'] ?? []) !== []) {
+                $report->fail(
+                    'Security advisory check',
+                    'advisories affect this release: '.implode(', ', array_map('strval', (array) $last['advisories']))
+                    .'. Read them and upgrade.',
+                    'SPEC 8.22.12',
+                );
+            } elseif (is_array($last) && ($last['outcome'] ?? null) !== TelemetryOutcome::Sent->value) {
+                $report->warn(
+                    'Security advisory check',
+                    'on, but the last check did not complete: '.(is_string($last['detail'] ?? null) ? $last['detail'] : 'no reason given'),
+                    'SPEC 8.22.12',
+                );
+            } else {
+                $report->pass(
+                    'Security advisory check',
+                    is_array($last) ? 'on: the last check found no advisory for this release' : 'on: not run yet',
+                    'SPEC 8.22.12',
+                );
+            }
 
             return;
         }
