@@ -158,6 +158,9 @@ final readonly class PreviewAnnouncer
             url: $this->urlFor($preview),
             mountPaths: $this->mountPathsOf($preview),
             commentRef: $preview->comment_external_ref,
+            projectSlug: VersionPreview::ofPullRequest($repository->id, $repository->provider->value, $preview->repository_full_name, $preview->number)->count() > 1
+                ? $preview->project?->slug
+                : null,
         );
 
         $authorisation = $dialect->authorise($token->reveal());

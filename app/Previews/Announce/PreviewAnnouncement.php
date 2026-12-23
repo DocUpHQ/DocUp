@@ -40,6 +40,8 @@ final readonly class PreviewAnnouncement
         public ?string $url = null,
         public array $mountPaths = [],
         public ?string $commentRef = null,
+        /** The project's slug, when this pull request previews in more than one project (RM-605). */
+        public ?string $projectSlug = null,
     ) {}
 
     /**
@@ -116,9 +118,17 @@ final readonly class PreviewAnnouncement
         return substr($this->headSha, 0, 7);
     }
 
-    /** The status-check identifier, stable across pushes so it replaces. */
+    /**
+     * The status-check identifier, stable across pushes so it replaces.
+     *
+     * 🛑 One per project when the pull request previews in several (RM-605,
+     * §8.20.3). Providers keep one status per key, so two projects' previews
+     * of one pull request overwrote each other: a failed preview went green
+     * when the other passed. `docup/preview` stays for the usual single
+     * project, so a required check of that name keeps working.
+     */
     public function context(): string
     {
-        return 'docup/preview';
+        return $this->projectSlug === null ? 'docup/preview' : 'docup/preview/'.$this->projectSlug;
     }
 }

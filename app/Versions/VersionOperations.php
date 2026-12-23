@@ -25,6 +25,7 @@ use App\Domains\SharedOrigin;
 use App\Models\Build;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\VersionPreview;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
@@ -551,6 +552,23 @@ final readonly class VersionOperations
 
                 if ($project instanceof Project && $project->has_ever_been_guarded !== true) {
                     $project->forceFill(['has_ever_been_guarded' => true])->save();
+                }
+            }
+
+            /*
+             * 🛑 Its open previews narrow with it, never widen (RM-606,
+             * §8.20.1). A preview composes the same mounts as its base, and
+             * was left at the old level until a push re-pointed it: a version
+             * made members-only stayed readable to anybody at its preview's
+             * guessable address.
+             */
+            if ($level->stricter($previous)) {
+                $previews = VersionPreview::query()->where('base_version_id', $version->id)->where('state', 'open')->pluck('project_version_id');
+
+                foreach (ProjectVersion::query()->whereIn('id', $previews)->get() as $preview) {
+                    if ($level->stricter($preview->visibility)) {
+                        $preview->forceFill(['visibility' => $level->value])->save();
+                    }
                 }
             }
 

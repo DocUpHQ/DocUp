@@ -2488,6 +2488,9 @@ final class BuildPipeline
             return $this->pinned($component, $repository, $value, 'the mount\'s '.$selector->value, $login);
         }
 
+        // 🛑 A preview's other mounts follow its base, not the pull request's branch (RM-604).
+        $own = $version->kind === 'preview' ? VersionPreview::baseRefOf($version) ?? $own : $own;
+
         if ($own !== null && $primary) {
             return $this->pinned($component, $repository, $own, 'the version\'s own '.($version->ref_kind ?? 'ref'), $login);
         }

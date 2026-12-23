@@ -56,12 +56,23 @@ final readonly class WildcardExpiry
             $validTo = $result['certificate']['validTo_time_t'] ?? null;
             $printed = $result['certificate']['docup_fingerprint'] ?? null;
             $read = is_numeric($validTo) && is_string($printed);
+            $error = $result['trusted'] ? null : ($result['error'] ?? 'the handshake failed');
+
+            /*
+             * 🛑 Nothing read: the certificate DocUp holds for the zone, if it
+             * holds one (RM-608). An imported certificate that expired is
+             * withheld, the edge asks to issue, issuance is refused in DocUp's
+             * own zone, and the handshake has no certificate to read, so the
+             * daily warning stopped on the day every project went offline and
+             * doctor fell from a failure to a warning.
+             */
+            $stored = $read ? null : app(CertificateStore::class)->activeFor($host);
 
             $served[] = new ServedCertificate(
                 zone: $zone,
-                notAfter: $read ? Carbon::createFromTimestampUTC((int) $validTo) : null,
-                fingerprint: $read ? $printed : null,
-                error: $result['trusted'] ? null : ($result['error'] ?? 'the handshake failed'),
+                notAfter: $read ? Carbon::createFromTimestampUTC((int) $validTo) : $stored?->not_after,
+                fingerprint: $read ? $printed : $stored?->fingerprint,
+                error: $error,
             );
         }
 
