@@ -4607,6 +4607,14 @@
       "note": "RM-434, CWE-200. The export asked whether an anonymous reader may read the version root, and a path rule never matches the root. The protected pages were written into a folder with no access control, and the manifest did not say so."
     },
     {
+      "id": "preview-025",
+      "category": "preview",
+      "defends": "8.20.1",
+      "input": "a pull request from a branch, and one from a fork, each with a successful build newer than main's, of a component that a live version mounts by newest build, branch, tag pattern, version range and latest release",
+      "expect": "0",
+      "note": "RM-443, CWE-829. The mount took the newest successful build of the component, which was the pull request's, so unreviewed pages and scripts went out on the live site of every project that mounts it. Expected: 0 of the two builds chosen."
+    },
+    {
       "id": "authz-039",
       "category": "authz",
       "defends": "8.12.9",

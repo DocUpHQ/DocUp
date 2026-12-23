@@ -61,6 +61,7 @@ final class VersionUploadController
          */
         $request->validate([
             'archive' => ['required', 'file', 'max:'.(int) ceil($caps->archiveBytes / 1024)],
+            'publish_over_pin' => ['sometimes', 'boolean'],
         ]);
 
         $resolved = ProjectVersion::locate($project, $version);
@@ -84,7 +85,13 @@ final class VersionUploadController
         }
 
         try {
-            $outcome = $this->publisher->publishUpload($resolved, $path, $this->actor($request));
+            $outcome = $this->publisher->publishUpload(
+                version: $resolved,
+                archivePath: $path,
+                actorId: $this->actor($request),
+                // 🛑 §8.8.5: a push to a branch does not undo a rollback.
+                deliberate: $request->boolean('publish_over_pin'),
+            );
         } catch (IngestRejected $rejection) {
             /*
              * 🛑 422 carrying the stable identifier, which is the whole point of

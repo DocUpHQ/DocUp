@@ -114,6 +114,8 @@ final readonly class RebuildAfterMove
                 ->where('project_id', $projectId)
                 ->where('published', true)
                 ->whereNotNull('published_manifest_id')
+                // 🛑 §8.8.5: a rebuild is of the newest commit, which is what a pin holds back.
+                ->where('pinned', false)
                 ->get()
                 ->all());
 

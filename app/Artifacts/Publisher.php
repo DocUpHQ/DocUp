@@ -10,10 +10,13 @@ namespace App\Artifacts;
 use App\Artifacts\Exceptions\IngestRejected;
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Builds\BuildFailure;
 use App\Builds\BuildPlan;
+use App\Builds\FailureClass;
 use App\Builds\Provenance;
 use App\Builds\PublishSource;
 use App\Builds\RunnerArtifact;
+use App\Builds\Stage;
 use App\Composition\Components;
 use App\Composition\CompositionPlan;
 use App\Composition\CompositionPlanner;
@@ -105,7 +108,15 @@ final class Publisher
      * Ingest an uploaded tree and attempt to publish it.
      *
      * @param  string  $archivePath  a local file; a zip, tar or gzipped tar
+     *                               🛑 A publication refused by the composition keeps the tree. Uploading the
+     *                               parts of a composed version one after another means that every one but
+     *                               the last is refused, and the last publishes them all.
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     * @param  bool|null  $deliberate  🛑 whether a person chose to publish now, which
+     *                                 is what may publish over a pin (§8.8.5). A CI
+     *                                 token carries its owner's id and decides
+     *                                 nothing, so its caller says false. Null is
+     *                                 "there is an actor".
      *
      * @throws IngestRejected when the tree or the quota refuses it
      * @throws CompositionRefused when the version cannot be composed, the
@@ -119,8 +130,13 @@ final class Publisher
         string $archivePath,
         ?string $actorId = null,
         ?string $buildId = null,
+        ?bool $deliberate = null,
     ): PublishOutcome {
-        return $this->publishTree($version, $archivePath, $actorId, $buildId, fromComponentSource: false);
+        return $this->publishTree(
+            $version, $archivePath, $actorId, $buildId,
+            fromComponentSource: false,
+            deliberate: $deliberate ?? $actorId !== null,
+        );
     }
 
     /**
@@ -131,6 +147,8 @@ final class Publisher
      *                                     component's own source; see
      *                                     {@see self::assertMayWrite()}
      *                                     (RM-211)
+     * @param  bool  $deliberate  see {@see self::publishUpload()}
+     * @param  PublishSource|null  $source  what to write the build's provenance from
      *
      * @throws IngestRejected
      * @throws CompositionRefused
@@ -141,6 +159,8 @@ final class Publisher
         ?string $actorId,
         ?string $buildId,
         bool $fromComponentSource,
+        bool $deliberate,
+        ?PublishSource $source = null,
     ): PublishOutcome {
         /*
          * The component is resolved here, not supplied by the caller. §17 gives
@@ -179,6 +199,8 @@ final class Publisher
          * 06 added the parameter rather than a second method, so that the two
          * callers differ by one argument instead of by a code path (§8.19.6).
          */
+        $wasPublished = $version->published === true;
+        $ownsBuild = $buildId === null;
         $buildId ??= Uuid::v7();
         $result = $this->ingestor->ingest($buildId, $archivePath);
 
@@ -218,34 +240,89 @@ final class Publisher
             throw $rejection;
         }
 
-        $build = $this->recordBuild($version, $component, $buildId, $result, $chromeMode);
+        try {
+            $build = $this->recordBuild($version, $component, $buildId, $result, $chromeMode);
+        } catch (\Throwable $failure) {
+            // No row names these files, so nothing would ever collect them.
+            $this->store->deletePrefix($this->store->prefixFor($buildId));
 
-        /*
-         * 🛑 §8.7.3's half that no index can enforce, checked here because
-         * the requirement says here: "the two halves the index cannot
-         * enforce — that **at least one** exists, and that it sits at
-         * `mount_path=''` — MUST be enforced at publish time, which fails
-         * closed when either does not hold."
-         *
-         * After `recordBuild()`, so the degenerate mount created
-         * for an uncomposed version exists by now and a first publish is
-         * not refused for lacking a mount it was about to be given. Before
-         * `flip()`, so a version that genuinely cannot be composed never
-         * becomes the published one.
-         *
-         * It also re-runs §8.7.7's ceiling over every mount, which is the
-         * backstop for a project loosened or a component tightened since
-         * the mount was made.
-         */
-        $this->mounts->assertPublishable($version);
+            throw $failure;
+        }
 
-        return $this->flip(
-            version: $version,
-            build: $build,
-            expectedManifestId: $expectedManifestId,
-            reason: 'publish',
-            actorId: $actorId,
-        );
+        try {
+            /*
+             * 🛑 RM-445: before the flip. Once readers are on the build, a
+             * failure to write its provenance looked like a failed build, and
+             * a failed build's files are deleted.
+             */
+            if ($source instanceof PublishSource) {
+                $this->recordProvenance($build, $source);
+            }
+
+            /*
+             * 🛑 §8.7.3's half that no index can enforce, checked here because
+             * the requirement says here: "the two halves the index cannot
+             * enforce — that **at least one** exists, and that it sits at
+             * `mount_path=''` — MUST be enforced at publish time, which fails
+             * closed when either does not hold."
+             *
+             * After `recordBuild()`, so the degenerate mount created
+             * for an uncomposed version exists by now and a first publish is
+             * not refused for lacking a mount it was about to be given. Before
+             * `flip()`, so a version that genuinely cannot be composed never
+             * becomes the published one.
+             *
+             * It also re-runs §8.7.7's ceiling over every mount, which is the
+             * backstop for a project loosened or a component tightened since
+             * the mount was made.
+             */
+            $this->mounts->assertPublishable($version);
+
+            return $this->flip(
+                version: $version,
+                build: $build,
+                expectedManifestId: $expectedManifestId,
+                reason: 'publish',
+                actorId: $actorId,
+                deliberate: $deliberate,
+                wasPublished: $wasPublished,
+            );
+        } catch (\Throwable $failure) {
+            if ($ownsBuild) {
+                $this->settle($build, $failure);
+            }
+
+            throw $failure;
+        }
+    }
+
+    /**
+     * End an upload's build when its publication was refused or failed (RM-444).
+     *
+     * 🛑 Nothing else would. A pipeline build has a pipeline to fail it; this row
+     * would stay `running`, and one running build per version is the limit, so
+     * it blocked every later upload and build of the version for good.
+     *
+     * Only while it is running: once the pointer has moved, the flip settled it.
+     */
+    private function settle(Build $build, \Throwable $failure): void
+    {
+        $refused = $failure instanceof CompositionRefused;
+
+        try {
+            $settled = Build::withoutGlobalScopes()->whereKey($build->id)->where('state', 'running')->update([
+                ...$refused ? [] : BuildFailure::of(FailureClass::Infra, 'unexpected_error', Stage::Publish)->columns(),
+                'state' => $refused ? 'success_unpublished' : 'failed',
+                'finished_at' => now(),
+            ]);
+
+            if ($settled === 1 && ! $refused) {
+                (new ArtifactReaper($this->store))->discard($build);
+            }
+        } catch (\Throwable $second) {
+            // The first failure is the one to report to whoever is waiting.
+            report($second);
+        }
     }
 
     /**
@@ -278,7 +355,7 @@ final class Publisher
      */
     public function publishFrom(PublishSource $source, ?Build $existing = null): PublishOutcome
     {
-        $outcome = $this->publishTree(
+        return $this->publishTree(
             version: $source->version(),
             archivePath: $source->archivePath(),
             actorId: $source->actorId(),
@@ -286,17 +363,9 @@ final class Publisher
             // 🛑 RM-211: the runner builds the component's own registered
             // source; any other source is an upload by another name.
             fromComponentSource: $source instanceof RunnerArtifact,
+            deliberate: $source instanceof RunnerArtifact ? $source->deliberate() : $source->actorId() !== null,
+            source: $source,
         );
-
-        if ($outcome->build instanceof Build) {
-            // Null only on a path that publishes an existing build's manifest
-            // rather than a new tree; there is nothing new to describe then,
-            // and inventing a provenance document for it would be a record of
-            // a build that did not happen here.
-            $this->recordProvenance($outcome->build, $source);
-        }
-
-        return $outcome;
     }
 
     /**
@@ -390,6 +459,8 @@ final class Publisher
             expectedManifestId: $version->published_manifest_id,
             reason: 'publish',
             actorId: $actorId,
+            deliberate: $actorId !== null,
+            wasPublished: $version->published,
         );
     }
 
@@ -423,7 +494,7 @@ final class Publisher
         $target = $this->revisionBefore($version, $current);
 
         if ($target === null) {
-            throw new \RuntimeException('Cannot roll back: this version has only one published revision.');
+            throw new \RuntimeException('Cannot roll back: this version has no earlier revision whose files are still stored.');
         }
 
         return $this->flip(
@@ -432,6 +503,8 @@ final class Publisher
             expectedManifestId: $current,
             reason: 'rollback',
             actorId: $actorId,
+            deliberate: true,
+            wasPublished: $version->published,
             manifest: $target,
             pinReason: $reason,
         );
@@ -882,6 +955,7 @@ final class Publisher
                 // build either way: §8.7.9's cross-project content key needs
                 // the fragment digests of §8.5.19, which an upload does not carry.
                 'content_key' => $build->content_key ?? $this->contentKeyForUpload($buildId),
+                'kind' => $build->kind ?? ($version->kind === 'preview' ? 'preview' : 'full'),
                 'state' => 'running',
                 'file_count' => $result->fileCount,
                 'total_bytes' => $result->totalBytes,
@@ -1025,6 +1099,10 @@ final class Publisher
      * @param  Build|null  $build  the build being published, or the one behind a
      *                             rollback target; null only when a rollback
      *                             target's build row has gone
+     * @param  bool  $deliberate  whether a person chose this publication; see
+     *                            {@see self::publishUpload()}
+     * @param  bool  $wasPublished  whether the version was being served when the
+     *                              work that led here began
      * @param  ProjectVersionManifest|null  $manifest  an existing revision to
      *                                                 return to, or null to mint a new one
      * @param  string|null  $pinReason  set by a rollback; null leaves the pin alone
@@ -1035,6 +1113,8 @@ final class Publisher
         ?string $expectedManifestId,
         string $reason,
         ?string $actorId,
+        bool $deliberate,
+        bool $wasPublished,
         ?ProjectVersionManifest $manifest = null,
         ?string $pinReason = null,
     ): PublishOutcome {
@@ -1044,6 +1124,8 @@ final class Publisher
             $expectedManifestId,
             $reason,
             $actorId,
+            $deliberate,
+            $wasPublished,
             $manifest,
             $pinReason,
         ): PublishOutcome {
@@ -1071,19 +1153,27 @@ final class Publisher
              * the very thing a rollback had just withdrawn. It is also what
              * holds §8.7.7's withdrawal ({@see self::unpublish()}) in place.
              *
-             * Automatic means no actor: the pipeline acting on a webhook, a
-             * reuse, a chrome re-ingest. A person publishing deliberately is
-             * not blocked — the pin records a decision, it is not a lock — and
-             * a rollback, which supplies its target, is the human act the
-             * pin exists to protect. `pinned` alone, and not `pinned` or
-             * `manual`, because a `manual` version is §8.8.7's gate's
-             * business below, and that gate stops only a change in
+             * Automatic means that nobody chose to publish now: a webhook, a
+             * schedule, a reuse, a chrome re-ingest, and 🛑 an upload or a
+             * build asked for with a token, which carries its owner's id and
+             * is still a push to a branch (RM-446). A person publishing
+             * deliberately is not blocked — the pin records a decision, it is
+             * not a lock — and a rollback, which supplies its target, is the
+             * human act the pin exists to protect. `pinned` alone, and not
+             * `pinned` or `manual`, because a `manual` version is §8.8.7's
+             * gate's business below, and that gate stops only a change in
              * composition.
+             *
+             * 🛑 And nobody's work outlives a withdrawal (§8.7.7). It leaves
+             * the pointer where it was, so the compare-and-swap below cannot
+             * see that it happened while this build ran.
              *
              * Not a flip, so nothing is minted and nothing moves; the build
              * settles as `success_unpublished`, as it does at the gate.
              */
-            if (! $manifest instanceof ProjectVersionManifest && $actorId === null && $locked->pinned) {
+            $withdrawn = $wasPublished && ! $locked->published;
+
+            if (! $manifest instanceof ProjectVersionManifest && ($withdrawn || ($locked->pinned && ! $deliberate))) {
                 $build?->forceFill(['state' => 'success_unpublished', 'finished_at' => now()])->save();
 
                 return new PublishOutcome(
@@ -1621,6 +1711,13 @@ final class Publisher
             ->where('revision', '<', function (Builder $current) use ($manifestId): void {
                 $current->select('revision')->from('project_version_manifests')->where('id', $manifestId);
             })
+            // §8.8.9: a revision whose files have gone cannot be returned to.
+            ->whereNotExists(static fn (Builder $gone): Builder => $gone
+                ->selectRaw('1')
+                ->from('manifest_builds')
+                ->join('builds', 'builds.id', '=', 'manifest_builds.build_id')
+                ->whereColumn('manifest_builds.manifest_id', 'project_version_manifests.id')
+                ->whereNotNull('builds.artifacts_removed_at'))
             ->orderByDesc('revision')
             ->first();
     }

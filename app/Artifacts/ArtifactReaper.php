@@ -45,7 +45,23 @@ final readonly class ArtifactReaper
      */
     public function discard(Build $build): void
     {
+        // First, so that nothing chooses the build while its files are going.
+        self::recordRemoval($build->id);
         $this->store->deletePrefix($this->store->prefixFor($build->id));
+    }
+
+    /**
+     * Record that a build's files are gone, or are about to be.
+     *
+     * 🛑 The row goes on saying the build succeeded, which it did. This is what
+     * stops a mount choosing it (§8.7.5), a rollback returning to it, and the
+     * collector looking at it again every night (§8.8.9).
+     *
+     * @param  string  $buildId  raw 16 bytes
+     */
+    public static function recordRemoval(string $buildId): void
+    {
+        Build::withoutGlobalScopes()->whereKey($buildId)->whereNull('artifacts_removed_at')->update(['artifacts_removed_at' => now()]);
     }
 
     /**
@@ -97,6 +113,15 @@ final readonly class ArtifactReaper
     public function discardIfFailed(Build $build): int
     {
         if (! $build->isSweepableImmediately()) {
+            return 0;
+        }
+
+        /*
+         * 🛑 RM-445: `failed` alone is not proof that it was never published. A
+         * build that was marked failed after the pointer moved to it was
+         * deleted from under its readers. Whatever a version serves is kept.
+         */
+        if (isset(LiveBuilds::ids()[$build->id])) {
             return 0;
         }
 

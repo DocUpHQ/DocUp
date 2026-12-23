@@ -194,8 +194,15 @@ final readonly class AuditRetention
 
         foreach ($rows as $row) {
             /** @var object{hash: string}|null $event */
+            // Where two events share that place, the one the next event links to.
             $event = DB::selectOne(
-                'SELECT `hash` FROM `audit_events` WHERE `chain_key` = ? AND `sequence` = ?',
+                'SELECT `e`.`hash` FROM `audit_events` AS `e`
+                  WHERE `e`.`chain_key` = ? AND `e`.`sequence` = ?
+                  ORDER BY EXISTS (SELECT 1 FROM `audit_events` AS `n`
+                                    WHERE `n`.`chain_key` = `e`.`chain_key`
+                                      AND `n`.`sequence` = `e`.`sequence` + 1
+                                      AND `n`.`prev_hash` = `e`.`hash`) DESC
+                  LIMIT 1',
                 [$row->chain_key, $row->sequence],
             );
 

@@ -78,7 +78,7 @@ curl --fail-with-body -sS -X POST "$DOCUP/api/v3/projects/handbook/versions/late
 
 🛑 Docusaurus, VitePress and Astro Starlight write the site's address into every page. Build them for the version's address, `/en/latest/`, or readers get pages with no styles. Set `baseUrl` in Docusaurus, and `base` in the other two.
 
-An upload to `latest` is published at once. DocUp refuses an archive that holds a symbolic link, two entries with one name, HTML that is already compressed, or more than 50,000 files. The error's name starts with `contract.` and says which rule.
+An upload to `latest` is published at once, unless somebody has rolled the version back. Then the answer is `202` with `"refusal": "pinned"`. Do not work round it: tell the person, who decides whether to unpin it with `DELETE /api/v3/projects/<project>/versions/<version>/pin` and a token that has `project.version.rollback`. DocUp refuses an archive that holds a symbolic link, two entries with one name, HTML that is already compressed, or more than 50,000 files. The error's name starts with `contract.` and says which rule.
 
 To publish API references as well, put each OpenAPI file in a directory called `openapi` beside `html` in the archive, as `<name>.yaml` or `<name>.json`.
 
