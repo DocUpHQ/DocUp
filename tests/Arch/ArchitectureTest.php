@@ -524,16 +524,35 @@ final class ArchitectureTest extends TestCase
      */
     public function test_tokens_are_not_generated_from_uuid_v7(): void
     {
-        foreach ($this->sourceFiles() as $file) {
-            $source = $this->code($file);
+        /*
+         * Any variable, property or array key whose name says token, secret
+         * or nonce, assigned from any UUID helper, cast or not (RM-760, B47-6).
+         * The first version matched only `$token = uuid7(`, so `$apiToken`,
+         * `(string) Str::uuid7()` and `'token_hash' => Uuid::v7()` all passed.
+         */
+        $rule = '/\w*(?:token|secret|nonce)\w*[\'"]?\s*(?:=>|=)\s*(?:\(string\)\s*)?'
+            .'(?:[\w\\\\]*(?:Str|Uuid)::)?(?:uuid7?|v7|orderedUuid)\s*\(/i';
 
-            foreach (['token', 'secret', 'nonce'] as $hint) {
-                if (preg_match('/\$'.$hint.'[A-Za-z]*\s*=\s*(?:Str::)?uuid7?\s*\(/i', $source)) {
-                    $this->fail(
-                        'a security token is derived from a UUID (SPEC 9.1.4) in '.basename($file)
-                        .'. Use random_bytes().',
-                    );
-                }
+        foreach ([
+            '$token = Str::uuid7();',
+            '$apiToken = Str::uuid();',
+            '$token = (string) Str::uuid7();',
+            "['token_hash' => Str::uuid7()]",
+            '$secret = Uuid::v7();',
+            '$this->nonce = Str::orderedUuid();',
+            '$resetToken = \\Ramsey\\Uuid\\Uuid::uuid7();',
+        ] as $planted) {
+            $this->assertMatchesRegularExpression($rule, $planted, 'the rule must catch: '.$planted);
+        }
+
+        $this->assertDoesNotMatchRegularExpression($rule, '$id = Uuid::v7();', 'an ordinary key is not a token');
+
+        foreach ($this->sourceFiles() as $file) {
+            if (preg_match($rule, $this->code($file), $hit) === 1) {
+                $this->fail(
+                    'a security token is derived from a UUID (SPEC 9.1.4) in '.basename($file)
+                    .': '.$hit[0].' Use random_bytes().',
+                );
             }
         }
 
@@ -685,9 +704,12 @@ final class ArchitectureTest extends TestCase
              * with `test_only_the_log_archive_writes_the_logs_prefix`
              * below, so the exemption buys exactly one file the ability to
              * write exactly one prefix.
+             *
+             * `movePrefix` is a write too: it relocates a published tree,
+             * which is a 404 for its readers (RM-760, B47-4).
              */
             if ($namesAStore && $relative !== 'app/Builds/Log/BuildLogArchive.php') {
-                foreach (['->put(', '->deletePrefix('] as $call) {
+                foreach (['->put(', '->deletePrefix(', '->movePrefix('] as $call) {
                     if (str_contains($source, $call)) {
                         $offenders[] = $relative.' names a store and calls '.$call;
                     }
@@ -1070,6 +1092,33 @@ final class ArchitectureTest extends TestCase
                     $offenders[] = $relative.' uses '.$reader;
                 }
             }
+
+            /*
+             * Laravel's and Symfony's file responses, the File facade and a
+             * store's own read all move bytes through PHP too (RM-760, B47-5).
+             * Four files read something that is not a documentation page, by
+             * exact path: the manifest and navigation the resolver needs, a
+             * build's provenance.json, the generated-files store (sitemaps,
+             * llms.txt), and DocUp's own bundled OpenAPI renderer.
+             */
+            if (in_array($relative, [
+                'app/Serving/ManifestReader.php',
+                'app/Http/Controllers/Serving/ProvenanceController.php',
+                'app/Http/Controllers/Serving/GeneratedFileController.php',
+                'app/Http/Controllers/Serving/OpenApiRendererController.php',
+            ], true)) {
+                continue;
+            }
+
+            foreach (['BinaryFileResponse', 'response()->file(', 'response()->download(', 'streamDownload(', 'File::get('] as $reader) {
+                if (str_contains($source, $reader)) {
+                    $offenders[] = $relative.' uses '.$reader;
+                }
+            }
+
+            if (preg_match('/\$(?:this->)?\w*store\w*->get\(/i', $source) === 1) {
+                $offenders[] = $relative.' reads from a store';
+            }
         }
 
         $this->assertSame(
@@ -1306,8 +1355,15 @@ final class ArchitectureTest extends TestCase
                     'constructs '.$model => '/\bnew\s+\\\\?(?:App\\\\Models\\\\)?'.$class.'\b/',
                     'creates through '.$model => '/\b'.$class.'::\s*(?:create\w*|forceCreate\w*|firstOrCreate|updateOrCreate'
                         .'|insert\w*|upsert|destroy|truncate)\s*\(/',
-                    'writes through a '.$model.' query' => '/\b'.$class.'::\s*(?:query|where\w*|on|whereKey|withTrashed)\s*\([^;]*?->\s*'
-                        .'(?:update\w*|upsert|insert\w*|delete|forceDelete|increment\w*|decrement\w*|truncate)\s*\(/s',
+                    /*
+                     * Any static chain on the model that ends in a write, not
+                     * only one that starts with a query or a where: a
+                     * `findOrFail($id)->delete()` removed a role with
+                     * permission_epoch unmoved (RM-760, B47-3).
+                     */
+                    'writes through a '.$model.' query' => '/\b'.$class.'::\s*\w+\s*\([^;]*?->\s*'
+                        .'(?:update\w*|upsert|insert\w*|delete\w*|forceDelete\w*|increment\w*|decrement\w*|truncate'
+                        .'|save\w*|restore|touch|push)\s*\(/s',
                     'writes '.$table.' through the query builder' => '/DB::table\(\s*[\'"]'.$name.'[\'"]\s*\)[^;]*?->\s*'
                         .'(?:update\w*|upsert|insert\w*|delete|increment\w*|decrement\w*|truncate)\s*\(/s',
                     'writes '.$table.' in SQL' => '/\b(?:INSERT\s+(?:IGNORE\s+)?INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+`?'.$name.'\b/i',
@@ -1527,6 +1583,14 @@ final class ArchitectureTest extends TestCase
             'Http::post(' => 'uses the Http facade',
             'Http::withHeaders(' => 'uses the Http facade',
             'fsockopen(' => 'opens a socket',
+            'pfsockopen(' => 'opens a socket',
+            // The other sockets and transfers PHP offers (RM-760, B47-7).
+            'curl_multi_init(' => 'calls curl directly',
+            'curl_multi_exec(' => 'calls curl directly',
+            'socket_create(' => 'opens a socket',
+            'socket_connect(' => 'opens a socket',
+            'ftp_connect(' => 'opens an FTP connection',
+            'ftp_ssl_connect(' => 'opens an FTP connection',
             'stream_context_create(' => 'builds a stream context, which is how a URL fetch is configured',
             'new PinnedCurlTransport' => 'constructs the egress transport',
             'new HardenedEgressClient' => 'constructs a second egress client',
@@ -2118,11 +2182,20 @@ final class ArchitectureTest extends TestCase
         foreach ($this->sourceFiles() as $file) {
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
 
+            $code = $this->code($file);
+
+            /*
+             * Outside app/Webhooks, an HMAC over a request body is a webhook
+             * check written somewhere this test was not looking (RM-760,
+             * B47-7). Other HMACs (tokens, outgoing signatures) touch no body.
+             */
             if (! str_starts_with($relative, 'app/Webhooks/')) {
+                if (str_contains($code, 'hash_hmac') && preg_match('/getContent\(|php:\/\/input|->content\(\)/', $code) === 1) {
+                    $computing[] = $relative.' (an HMAC beside a request body)';
+                }
+
                 continue;
             }
-
-            $code = $this->code($file);
 
             if (str_contains($code, 'hash_equals') && ! in_array($relative, $mayCompare, true)) {
                 $comparing[] = $relative;
@@ -4029,13 +4102,28 @@ final class ArchitectureTest extends TestCase
 
             $source = $this->code($file);
 
+            /*
+             * Every way to reach the request, not only the two imports: the
+             * helper, the facade, a fully qualified name, and the superglobal
+             * a header lands in (RM-760, B47-7).
+             */
             foreach ([
                 'use Illuminate\Http\Request;',
                 'use Symfony\Component\HttpFoundation\Request;',
-            ] as $import) {
-                if (str_contains($source, $import)) {
-                    $offenders[] = $relative;
+                'Illuminate\Http\Request',
+                'Symfony\Component\HttpFoundation\Request',
+                'Illuminate\Support\Facades\Request',
+                'request()',
+                '$_SERVER',
+            ] as $reach) {
+                if (str_contains($source, $reach)) {
+                    $offenders[] = $relative.' ('.$reach.')';
                 }
+            }
+
+            // The facade by its alias; `AuthnRequest::` and the like are other classes.
+            if (preg_match('/(?<!\w)Request::/', $source) === 1) {
+                $offenders[] = $relative.' (Request::)';
             }
         }
 

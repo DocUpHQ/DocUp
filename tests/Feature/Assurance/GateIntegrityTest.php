@@ -564,6 +564,17 @@ final class GateIntegrityTest extends TestCase
         ], $suites);
 
         $this->assertSame(0, $phpunit->getElementsByTagName('groups')->length, 'phpunit.xml selects or excludes groups');
+
+        /*
+         * 🛑 A test that asserts nothing, or one that raises a PHP warning,
+         * fails the run (RM-760, B46-2). Without these PHPUnit only calls it
+         * risky and exits 0: a loop over a list that became empty guards
+         * nothing and every job stays green.
+         */
+        $root = $phpunit->documentElement;
+        $this->assertInstanceOf(\DOMElement::class, $root);
+        $this->assertSame('true', $root->getAttribute('failOnRisky'), 'phpunit.xml must fail on a test that asserts nothing');
+        $this->assertSame('true', $root->getAttribute('failOnWarning'), 'phpunit.xml must fail on a warning');
     }
 
     /**

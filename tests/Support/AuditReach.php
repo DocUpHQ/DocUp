@@ -31,7 +31,8 @@ use PhpParser\ParserFactory;
  * - `Class::method()`;
  * - the same calls inside closures, such as `DB::transaction(fn () => …)`.
  * It stops at the first `Audit::record()`. A call on an interface or an
- * abstract class follows every implementation the parsed code declares.
+ * abstract class follows every implementation the parsed code declares, and
+ * counts only when every one of them reaches the log.
  *
  * Both limits make it report too little audit, never too much:
  * - A call whose target it cannot name is not followed. A method that audits
@@ -231,10 +232,17 @@ final class AuditReach
         }
 
         foreach ($this->calls($node, $self, $method, $deferred) as [$target, $callee]) {
-            foreach ($this->concrete($target, $callee) as $implementation) {
-                if ($this->reaches($implementation, $callee)) {
-                    return $implementation.'::'.$callee;
-                }
+            /*
+             * Every implementation, not any one (RM-760, B47-8): which one
+             * the container binds is decided at run time, so one that audits
+             * beside one that does not is a path to the log that may never be
+             * taken. Counting it would be reporting too much audit.
+             */
+            $implementations = $this->concrete($target, $callee);
+            $silent = array_filter($implementations, fn (string $implementation): bool => ! $this->reaches($implementation, $callee));
+
+            if ($implementations !== [] && $silent === []) {
+                return $implementations[0].'::'.$callee;
             }
         }
 

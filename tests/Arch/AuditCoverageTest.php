@@ -42,6 +42,9 @@ use App\Console\Commands\RunnerCommand;
 use App\Console\Commands\SearchIndexCommand;
 use App\Console\Commands\SearchRetentionCommand;
 use App\Console\Commands\ShareLinkListCommand;
+use App\Http\Controllers\ConfirmEmailChangeController;
+use App\Http\Controllers\Readers\AuthCallbackController;
+use App\Http\Controllers\Readers\OidcCallbackController;
 use App\Listeners\RecordAccountEvent;
 use App\Search\Jobs\IndexPublishedProject;
 use App\Seo\Jobs\RegenerateGeneratedFiles;
@@ -103,6 +106,18 @@ final class AuditCoverageTest extends TestCase
 {
     /** The verbs that change state; GET and HEAD are safe by HTTP's own definition. */
     private const array STATE_CHANGING = ['POST', 'PUT', 'PATCH', 'DELETE'];
+
+    /**
+     * The GET routes that change state anyway, because a link in an email or
+     * a provider's redirect can only be a GET (RM-760, B47-8): confirming a
+     * new email address, and the two sign-in callbacks that open a session.
+     * Listed by hand, because nothing in a route says it writes.
+     */
+    private const array STATE_CHANGING_GETS = [
+        ConfirmEmailChangeController::class,
+        OidcCallbackController::class,
+        AuthCallbackController::class,
+    ];
 
     /**
      * Vendor routes, and the DocUp code that records their audit event.
@@ -396,7 +411,10 @@ final class AuditCoverageTest extends TestCase
         $routes = [];
 
         foreach ($this->app->make(Router::class)->getRoutes()->getRoutes() as $route) {
-            if (array_intersect($route->methods(), self::STATE_CHANGING) !== []) {
+            $changing = array_intersect($route->methods(), self::STATE_CHANGING) !== []
+                || in_array(self::split(ltrim($route->getActionName(), '\\'))[0], self::STATE_CHANGING_GETS, true);
+
+            if ($changing) {
                 $routes[ltrim($route->getActionName(), '\\')] ??= implode('|', array_diff($route->methods(), ['HEAD'])).' '.$route->uri();
             }
         }

@@ -542,13 +542,43 @@ final class SearchArchitectureTest extends TestCase
      */
     public function test_no_application_code_truncates_the_audit_trail(): void
     {
+        /*
+         * `TABLE` is optional in MySQL, and the query builder and a model
+         * truncate too (RM-760, B48-4): SQL naming an audit_ table, a
+         * builder on one, or any truncate() in a file that names an audit
+         * model.
+         */
+        $rules = [
+            '/TRUNCATE\\s+(?:TABLE\\s+)?[`"\']?audit_/i',
+            '/table\\(\\s*[\'"]audit_\\w*[\'"]\\s*\\)[^;]*->\\s*truncate\\s*\\(/is',
+            '/\\bAudit\\w*::\\s*(?:query\\s*\\(\\s*\\)\\s*->\\s*)?truncate\\s*\\(/i',
+        ];
+
+        foreach ([
+            "DB::statement('TRUNCATE TABLE audit_events')",
+            "DB::statement('TRUNCATE audit_events')",
+            'DB::statement("TRUNCATE `audit_events`")',
+            "DB::table('audit_events')->truncate()",
+            'AuditEvent::query()->truncate()',
+            'AuditEvent::truncate()',
+        ] as $planted) {
+            $this->assertTrue(
+                array_filter($rules, static fn (string $rule): bool => preg_match($rule, $planted) === 1) !== [],
+                'the scan must catch: '.$planted,
+            );
+        }
+
         $offenders = [];
 
         foreach ($this->appFiles() as $file) {
             $source = $this->code($file);
 
-            if (preg_match('/TRUNCATE\\s+TABLE\\s+.?audit_/i', $source) === 1) {
-                $offenders[] = $this->relative($file);
+            foreach ($rules as $rule) {
+                if (preg_match($rule, $source) === 1) {
+                    $offenders[] = $this->relative($file);
+
+                    break;
+                }
             }
         }
 
