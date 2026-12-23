@@ -287,6 +287,37 @@ final class WebhookDeliveryTest extends TestCase
     }
 
     /**
+     * 🛑 A forged delivery with a stray byte in its headers is still refused
+     * with 401 and audited. The audit's JSON threw on the invalid UTF-8, so
+     * the forgery answered 500 and left no record (RM-793, B16-12).
+     */
+    public function test_a_forged_delivery_with_a_stray_byte_in_a_header_is_audited(): void
+    {
+        $body = $this->pushBody('refs/heads/main', 'deadbeef'.str_repeat('0', 32));
+
+        $headers = $this->githubHeaders($body, "delivery-\xFF-forged");
+        $headers['X-GitHub-Event'] = "push\xFF";
+        $headers['X-Hub-Signature-256'] = 'sha256='.hash_hmac('sha256', $body, 'not-the-secret');
+
+        $this->call('POST', $this->url(), [], [], [], $this->serverHeaders($headers) + ['CONTENT_TYPE' => 'application/json'], $body)
+            ->assertStatus(401);
+
+        $this->assertAudited('webhook.signature_invalid');
+    }
+
+    /** A signed delivery whose event name is longer than its column is taken, not a 500 (RM-793, B16-12). */
+    public function test_a_long_event_name_does_not_fail_the_ledger(): void
+    {
+        $body = $this->pushBody('refs/heads/main', 'deadbeef'.str_repeat('1', 32));
+        $headers = $this->githubHeaders($body, 'delivery-long-event');
+        $headers['X-GitHub-Event'] = str_repeat('e', 200);
+
+        $status = $this->call('POST', $this->url(), [], [], [], $this->serverHeaders($headers) + ['CONTENT_TYPE' => 'application/json'], $body)->getStatusCode();
+
+        $this->assertLessThan(500, $status);
+    }
+
+    /**
      * 🛑 "a valid signature replayed outside the window ... returns 401 and
      * is audited."
      *

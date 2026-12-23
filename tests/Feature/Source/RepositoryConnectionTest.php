@@ -24,7 +24,9 @@ use App\Source\Provider;
 use App\Source\RepositoryConnector;
 use App\Source\SourceRefused;
 use App\Source\SourceRejection;
+use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\FakeDnsResolver;
 use Tests\TestCase;
@@ -243,13 +245,41 @@ final class RepositoryConnectionTest extends TestCase
             providerRepoId: '1296269',
         );
 
-        $this->expectException(SourceRefused::class);
+        // 🛑 Its own identifier, not `git_url.malformed`, which means an address that will not parse (RM-793, B15-8).
+        try {
+            $this->connector->connect(
+                organisationId: $this->organisation->id,
+                url: 'https://github.com/acme/docs.git',
+                providerRepoId: '9999999',
+            );
+            $this->fail('a reused address was linked to the old repository');
+        } catch (SourceRefused $refused) {
+            $this->assertSame(SourceRejection::AddressReused, $refused->rejection);
+            $this->assertSame('source.address_reused', $refused->identifier());
+        }
+    }
 
-        $this->connector->connect(
-            organisationId: $this->organisation->id,
-            url: 'https://github.com/acme/docs.git',
-            providerRepoId: '9999999',
-        );
+    /**
+     * 🛑 Connecting a repository again with another account is the person's
+     * act, with the old and new account named. It was the system's, naming
+     * nobody (RM-793, B15-6).
+     */
+    public function test_reconnecting_with_another_account_names_who_did_it(): void
+    {
+        $first = $this->credentialFor(Provider::GitHub, 'github.com');
+        $second = $this->credentialFor(Provider::GitHub, 'github.com');
+        $person = Uuid::v7();
+
+        $repository = $this->connector->connect($this->organisation->id, 'https://github.com/acme/handbook', credential: $first);
+        $this->connector->connect($this->organisation->id, 'https://github.com/acme/handbook', credential: $second, actorId: $person);
+
+        $audit = DB::table('audit_events')->where('action', 'repository.reconciled')->where('subject_id', $repository->id)->sole();
+        $payload = json_decode((string) $audit->payload, true);
+
+        $this->assertSame('user', $audit->actor_type);
+        $this->assertSame($person, $audit->actor_id);
+        $this->assertSame(Uuid::toText($first->id), $payload['credential_from'] ?? null);
+        $this->assertSame(Uuid::toText($second->id), $payload['credential_to'] ?? null);
     }
 
     /**

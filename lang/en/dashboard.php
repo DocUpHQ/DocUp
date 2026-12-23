@@ -1280,6 +1280,7 @@ return [
             'webhook_provisioned' => 'The webhook is set up.',
         ],
         'address_refused' => 'DocUp refused this address: :code',
+        'address_reused' => 'A different repository now has this address: the one DocUp knows was deleted at the provider and a new one made with its name. Disconnect the old repository here first, which needs its components to stop reading from it, then connect this one. (:code)',
         'connection_in_use' => '{1} This account is still used by 1 repository. Give it another one first.|[2,*] This account is still used by :count repositories. Give them another one first.',
         'reasons' => [
             'provider_unsupported' => 'DocUp cannot list this provider\'s repositories or set up its webhooks. Connect the repository by its address, and add the webhook by hand.',
@@ -1891,6 +1892,7 @@ return [
             'installation_idp_binding_created' => 'A sign-in provider was connected',
             'access_break_glass_opened' => 'Emergency access was opened',
             'agents_client_requested' => 'An AI application is waiting for approval',
+            'webhook_endpoint_disabled' => 'A webhook endpoint was paused',
             'policy_reachability_changed' => 'Who can reach a project changed',
         ],
         'open' => 'Open',

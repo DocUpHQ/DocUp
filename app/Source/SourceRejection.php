@@ -85,6 +85,15 @@ enum SourceRejection: string
      */
     case CredentialForAnotherHost = 'source.credential_for_another_host';
 
+    /**
+     * Another repository now has this address: the old one was deleted at
+     * the provider and a new one made with its name. It was refused as
+     * `git_url.malformed`, whose meaning is an address that will not parse,
+     * so nobody was told the cause or that disconnecting the old one is the
+     * way on (RM-793, B15-8).
+     */
+    case AddressReused = 'source.address_reused';
+
     // ----------------------------------------------------- address controls
 
     case HostNotResolvable = 'git_url.host_not_resolvable';
@@ -102,13 +111,17 @@ enum SourceRejection: string
     /** 🛑 A TTL-0 name that answers publicly once and privately the next time. */
     case DnsRebindDetected = 'git_url.dns_rebind_detected';
 
-    /** 🛑 A 3xx during the reachability probe. §8.3.4: redirects are disabled. */
+    /**
+     * 🛑 A 3xx from the origin. §8.3.4: redirects are disabled. These three
+     * are how {@see self::fromEgress()} names the egress client's refusals for
+     * a repository address; a build's plan names its own (RM-793, B15-5).
+     */
     case RedirectRefused = 'git_url.redirect_refused';
 
-    /** The probe timed out, the TLS handshake failed, or the host refused the connection. */
+    /** The request timed out, the TLS handshake failed, or the host refused the connection. */
     case Unreachable = 'git_url.unreachable';
 
-    /** The probe's answer exceeded the §8.3.9 cap. */
+    /** The answer exceeded the §8.3.9 cap. */
     case ResponseTooLarge = 'git_url.response_too_large';
 
     // -------------------------------------------------------- git behaviour

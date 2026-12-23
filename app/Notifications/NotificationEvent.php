@@ -90,6 +90,17 @@ enum NotificationEvent: string
     /** §8.24.11: a reader tried an AI application that awaits an administrator. */
     case AgentClientRequested = 'agents.client_requested';
 
+    // ------------------------------------------------- outgoing webhooks
+    /**
+     * §8.19.4: an endpoint was paused after its deliveries kept failing.
+     *
+     * 🛑 From then on no event reaches it and none is kept for a replay, so
+     * an endpoint paused on a Friday was found on Monday, if at all, by the
+     * absence of something. Nobody was told and nothing was audited (RM-793,
+     * B16-10).
+     */
+    case WebhookEndpointDisabled = 'webhook.endpoint_disabled';
+
     /**
      * 🛑 Whether this event may leave the installation over a webhook
      * (§8.18.3, §8.19.4).
@@ -143,6 +154,7 @@ enum NotificationEvent: string
              */
             self::BreakGlassOpened,
             self::AgentClientRequested,
+            self::WebhookEndpointDisabled,
             self::PolicyReachabilityChanged => true,
         };
     }
@@ -184,6 +196,7 @@ enum NotificationEvent: string
             self::IdpBindingCreated,
             self::AuditExportReady,
             self::ErasureCompleted,
+            self::WebhookEndpointDisabled,
             self::AgentClientRequested => false,
 
             /*
@@ -219,6 +232,7 @@ enum NotificationEvent: string
             self::BreakGlassOpened => 'Somebody opened a break-glass grant on a project (§8.12.20).',
             self::PolicyReachabilityChanged => 'A reader policy changed what it admits (§8.12.9).',
             self::AgentClientRequested => 'A reader asked to connect an AI application that is waiting for approval (§8.24.11).',
+            self::WebhookEndpointDisabled => 'A webhook endpoint was paused after its deliveries kept failing (§8.19.4).',
         };
     }
 
@@ -256,6 +270,7 @@ enum NotificationEvent: string
             self::CertificateIssuanceFailing,
             self::MemberInvited,
             self::IdpBindingCreated,
+            self::WebhookEndpointDisabled,
             self::AgentClientRequested => NotificationAudience::OrganisationOwners,
 
             /*

@@ -19,6 +19,7 @@ use App\Source\Hosting\ProviderHosting;
 use App\Source\Provider;
 use App\Source\RepositoryConnector;
 use App\Source\SourceRefused;
+use App\Source\SourceRejection;
 use App\Webhooks\WebhookProvisioner;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -111,7 +112,12 @@ final class RepositoriesController
                 actorId: $actor->id,
             );
         } catch (SourceRefused $refused) {
-            return back()->withErrors(['url' => __('dashboard.repositories.address_refused', ['code' => $refused->identifier()])]);
+            // RM-793 (B15-8): the reused address says what happened and what to do, not only its code.
+            $message = $refused->rejection === SourceRejection::AddressReused
+                ? __('dashboard.repositories.address_reused', ['code' => $refused->identifier()])
+                : __('dashboard.repositories.address_refused', ['code' => $refused->identifier()]);
+
+            return back()->withErrors(['url' => $message]);
         }
 
         return $this->showing($repository, $this->webhooks->afterConnecting($repository, $actor->id), 'repository_connected');

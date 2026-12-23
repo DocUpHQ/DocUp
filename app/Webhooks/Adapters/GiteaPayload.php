@@ -105,7 +105,8 @@ final readonly class GiteaPayload implements PayloadParser
             refName: $name,
             refKind: $kind,
             commitSha: $after,
-            changedPaths: array_keys($paths),
+            // As strings: PHP makes the key `404` an int, which no path filter can take (RM-793, B16-13).
+            changedPaths: array_map(strval(...), array_keys($paths)),
             commitMessages: $messages,
             payloadTruncated: $truncated,
             refDeleted: Untrusted::isNullSha($after),

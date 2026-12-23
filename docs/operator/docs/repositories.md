@@ -137,6 +137,13 @@ it. **Connected repositories** then shows the webhook's state:
 | **Could not be set up** | The provider refused or did not answer. Select **Set up the webhook** to try again. |
 | **Not set up** | Nobody has tried yet. |
 
+If DocUp answers `source.address_reused`, the repository DocUp knows was
+deleted at the provider and a new one made with the same name. Disconnect the
+old repository first, which needs its components to stop reading from it,
+then connect the new one. A repository that was renamed or moved answers its
+old address with a redirect, which DocUp does not follow: its builds fail with
+`source.remote_redirected` until you connect it again at its new address.
+
 In every state but **Set up**, DocUp checks the repository for changes every
 15 minutes instead, so a push is still built, only later.
 `DOCUP_POLL_INTERVAL_MINUTES` sets the interval. A repository whose webhook is
