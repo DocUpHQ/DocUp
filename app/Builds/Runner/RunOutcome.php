@@ -44,6 +44,20 @@ final readonly class RunOutcome
         public bool $oomKilled = false,
     ) {}
 
+    /** The configuration file's bytes as the fetcher carried them, or null. */
+    public function configBytes(): ?string
+    {
+        $encoded = $this->facts['config_b64'] ?? null;
+
+        if (! is_string($encoded) || $encoded === '') {
+            return null;
+        }
+
+        $decoded = base64_decode($encoded, true);
+
+        return $decoded === false ? null : $decoded;
+    }
+
     /** Whether the container exited 0 and nothing classified the run as a failure. */
     public function succeeded(): bool
     {

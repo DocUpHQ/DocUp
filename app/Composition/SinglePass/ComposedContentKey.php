@@ -41,7 +41,7 @@ use App\Builds\ContentKey;
  */
 final readonly class ComposedContentKey
 {
-    private const SCHEMA = 'docup.content-key/single-pass/2';
+    private const SCHEMA = 'docup.content-key/single-pass/3';
 
     /**
      * @param  string  $organisationId  raw 16 bytes
@@ -61,6 +61,10 @@ final readonly class ComposedContentKey
              * one composition and build it three times.
              */
             'sources' => $plan->orderedSources(),
+
+            // 🛑 Each source's ref, for the reason ContentKey gives (RM-566):
+            // the build is told its refs, and a commit does not decide one.
+            'refs' => self::refsOf($plan),
             'config_digest' => $plan->configDigest,
             'env_digest' => $plan->envDigest,
             'pipeline_version' => $plan->pipelineVersion,
@@ -74,5 +78,22 @@ final readonly class ComposedContentKey
              */
             'untrusted_source' => $untrustedSource,
         ]));
+    }
+
+    /**
+     * Every source's ref, in an order the trigger does not decide.
+     *
+     * @return list<string> `source_id:ref`, sorted
+     */
+    private static function refsOf(BuildPlan $plan): array
+    {
+        $refs = array_map(
+            static fn (array $source): string => $source['source_id'].':'.$source['ref'],
+            $plan->sources,
+        );
+
+        sort($refs);
+
+        return $refs;
     }
 }

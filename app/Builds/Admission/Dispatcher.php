@@ -8,6 +8,9 @@ declare(strict_types=1);
 namespace App\Builds\Admission;
 
 use App\Builds\BuildConfig;
+use App\Builds\BuildFailure;
+use App\Builds\FailureClass;
+use App\Builds\Stage;
 use App\Models\Build;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -61,6 +64,58 @@ final class Dispatcher
     public function profile(): AdmissionProfile
     {
         return $this->profile;
+    }
+
+    /**
+     * Wait until a queued build is admitted, then make it `running` (RM-565).
+     *
+     * 🛑 A build is created `queued` and is `running` only from here. Created
+     * running, it was never in the order this class makes, so the slot limits
+     * and the fair profile changed nothing. While it waits it keeps its
+     * step's lease and listens for a cancel; a slot frees at least once in the
+     * longest build, so a build that waits longer than that is told so.
+     *
+     * @param  \Closure(): void  $between  runs between two tries: renews the step's lease and pauses
+     * @param  \Closure(string): void  $narrate  writes a line to the build log
+     *
+     * @throws BuildFailure when it was cancelled while it waited, or waited longer than any build runs
+     */
+    public function await(Build $build, \Closure $between, \Closure $narrate): void
+    {
+        $deadline = microtime(true) + Stage::longestBuildSeconds();
+        $told = false;
+
+        while (true) {
+            $decision = $this->admit($build);
+
+            if ($decision->admitted || $decision->reason === 'admission.not_queued') {
+                break;
+            }
+
+            if (DB::table('builds')->where('id', $build->id)->value('cancel_requested_at') !== null) {
+                throw BuildFailure::of(FailureClass::Cancelled, 'cancelled_by_request', Stage::Admit);
+            }
+
+            if (microtime(true) >= $deadline) {
+                // `conflict`, not `rejected`: the build is legitimate and
+                // could run, which is what makes it safe to retrigger (§8.5.15).
+                throw BuildFailure::of(FailureClass::Conflict, 'queued_behind_capacity', Stage::Admit);
+            }
+
+            if (! $told) {
+                $narrate('admit: waiting for a build slot ('.$decision->reason.', position '.$decision->position.')');
+                $told = true;
+            }
+
+            $between();
+        }
+
+        DB::table('builds')
+            ->where('id', $build->id)
+            ->where('state', 'queued')
+            ->update(['state' => 'running', 'started_at' => now()]);
+
+        $build->refresh();
     }
 
     /**

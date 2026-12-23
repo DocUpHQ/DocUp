@@ -41,6 +41,7 @@ use App\Source\RepositoryConnector;
 use App\Support\Uuid;
 use App\Versions\VersionOperations;
 use App\Webhooks\IntegrationSecrets;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -387,6 +388,66 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->assertSame('failed', $build->state);
         $this->assertSame('contract.multiple_pdf_files', $build->failure_identifier, $this->explain($build));
         $this->assertStringContainsString('contract.multiple_pdf_files', $this->log($build));
+    }
+
+    /**
+     * 🛑 RM-565 (§8.5.5): a build with no slot waits `queued`, and a cancel
+     * pressed while it waits ends it before it reaches the runner.
+     *
+     * Builds were created `running`, and the dispatcher orders `queued`, so it
+     * found nothing to order and admitted everything: the slot limits and the
+     * fair profile changed nothing.
+     */
+    public function test_a_build_with_no_slot_waits_queued_and_can_be_cancelled(): void
+    {
+        config()->set('builds.admission.installation_slots', 1);
+
+        $occupying = new Build;
+        $occupying->forceFill([
+            'organisation_id' => $this->version->organisation_id,
+            'project_version_id' => $this->version->id,
+            'component_id' => $this->component->id,
+            'content_key' => bin2hex(random_bytes(32)),
+            'state' => 'running',
+            'kind' => 'preview',
+            'started_at' => now(),
+        ])->save();
+
+        // A person presses cancel while the build waits: the first time the
+        // dispatcher orders the queue, the waiting build is in it.
+        $seen = [];
+        DB::listen(function (QueryExecuted $query) use (&$seen): void {
+            if ($seen === [] && str_contains($query->sql, '`state` = ?') && in_array('queued', $query->bindings, true) && str_contains($query->sql, 'order by `queued_at`')) {
+                $seen = DB::table('builds')->where('project_version_id', $this->version->id)->where('state', 'queued')->pluck('id')->all();
+                DB::table('builds')->whereIn('id', $seen)->update(['cancel_requested_at' => now()]);
+            }
+        });
+
+        $request = app(BuildTrigger::class)->record(version: $this->version, trigger: 'manual', componentId: $this->component->id);
+        app(BuildPipeline::class)->run($request, waitSeconds: 20);
+        $build = Build::query()->where('project_version_id', $this->version->id)->where('kind', 'full')->latest('id')->firstOrFail();
+
+        $this->assertSame([$build->id], $seen, '🛑 the build was not queued while it waited for a slot');
+        $this->assertSame('cancelled.cancelled_by_request', $build->failure_identifier, $this->explain($build));
+        $this->assertSame([], $this->runner->jobs(), 'a build with no slot reached the runner');
+    }
+
+    /**
+     * 🛑 RM-564 (§8.5.18): a build that stops before the build stage still
+     * asks the runner to remove its workspace. Only the build stage did, so
+     * the checkout of a build that failed earlier stayed on the host.
+     */
+    public function test_a_build_that_stops_at_the_fetch_still_releases_its_workspace(): void
+    {
+        $this->runner->reportsNoCommit();
+
+        $request = app(BuildTrigger::class)->record(version: $this->version, trigger: 'manual', componentId: $this->component->id);
+        app(BuildPipeline::class)->run($request, waitSeconds: 20);
+        $build = Build::query()->where('project_version_id', $this->version->id)->latest('id')->firstOrFail();
+
+        $this->assertSame('failed', $build->state, $this->explain($build));
+        $this->assertNotContains('build', array_column($this->runner->jobs(), 'stage'), 'the build stage ran');
+        $this->assertContains(bin2hex($build->id), $this->runner->spool->releasesRequested(), '🛑 the workspace of a build that failed early was never released');
     }
 
     /**

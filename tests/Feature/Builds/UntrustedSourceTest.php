@@ -283,6 +283,7 @@ final class UntrustedSourceTest extends TestCase
             organisationId: $this->organisation->id,
             componentId: $this->component->id,
             commitSha: $commit,
+            ref: 'main',
             configDigest: 'cfg',
             envDigest: 'env',
             pipelineVersion: 1,

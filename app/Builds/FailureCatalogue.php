@@ -118,6 +118,7 @@ final class FailureCatalogue
         // ------------------------------------------------- ours, never theirs
         'infra.runtime_refused_the_container' => 'The container runtime refused to start this build. This is a fault on our side; it does not count against your project and the build can be triggered again.',
         'infra.runner_did_not_answer' => 'The build runner did not answer in time. This is a fault on our side; it does not count against your project.',
+        'conflict.queued_behind_capacity' => 'This build waited for a build slot longer than any build can run, and stopped waiting (§8.5.5). Nothing about your project caused it and it does not count against it; start it again, or ask your administrator whether this installation has room for its builds.',
         'conflict.composition_refused' => 'The components of this site cannot be published together. The line above this one in the build log says which of them, and why. Correct that, then build again.',
         'infra.runner_lost' => 'The build runner stopped while this build was running. This is a fault on our side; the build can be triggered again.',
         'infra.fetch_result_unreadable' => 'The repository was fetched, but the record of which commit was checked out could not be read, so the build stopped rather than build a commit it could not confirm (§8.5.1). This is a fault on our side; it does not count against your project, and the build can be triggered again.',

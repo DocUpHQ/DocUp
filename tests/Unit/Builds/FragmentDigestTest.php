@@ -22,18 +22,21 @@ use PHPUnit\Framework\TestCase;
  */
 final class FragmentDigestTest extends TestCase
 {
-    /** The source half reads the commit and the path, without its slashes. */
+    /** The source half reads the commit, the path without its slashes, and the ref. */
     public function test_the_source_half_reads_the_commit_and_the_path_without_its_slashes(): void
     {
         $sha = str_repeat('a', 40);
 
         $this->assertSame(
-            hash('sha256', CanonicalJson::encode(['commit_sha' => $sha, 'source_path' => 'docs'])),
-            FragmentDigest::sourceDigestFor($sha, '/docs/'),
+            hash('sha256', CanonicalJson::encode(['commit_sha' => $sha, 'source_path' => 'docs', 'ref' => 'main'])),
+            FragmentDigest::sourceDigestFor($sha, '/docs/', 'main'),
         );
-        $this->assertSame(FragmentDigest::sourceDigestFor($sha, 'docs'), FragmentDigest::sourceDigestFor($sha, '/docs/'));
-        $this->assertNotSame(FragmentDigest::sourceDigestFor($sha, 'docs'), FragmentDigest::sourceDigestFor($sha, 'sdk'));
-        $this->assertNotSame(FragmentDigest::sourceDigestFor($sha, 'docs'), FragmentDigest::sourceDigestFor(str_repeat('b', 40), 'docs'));
+
+        // 🛑 RM-566: main and the tag v1.0 at one commit are two fragments.
+        $this->assertNotSame(FragmentDigest::sourceDigestFor($sha, 'docs', 'main'), FragmentDigest::sourceDigestFor($sha, 'docs', 'v1.0'));
+        $this->assertSame(FragmentDigest::sourceDigestFor($sha, 'docs', 'main'), FragmentDigest::sourceDigestFor($sha, '/docs/', 'main'));
+        $this->assertNotSame(FragmentDigest::sourceDigestFor($sha, 'docs', 'main'), FragmentDigest::sourceDigestFor($sha, 'sdk', 'main'));
+        $this->assertNotSame(FragmentDigest::sourceDigestFor($sha, 'docs', 'main'), FragmentDigest::sourceDigestFor(str_repeat('b', 40), 'docs', 'main'));
     }
 
     /**

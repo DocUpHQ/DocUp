@@ -279,6 +279,7 @@ final readonly class BuildIdentity
             organisationId: $this->version->organisation_id,
             componentId: $this->component->id,
             commitSha: $commit,
+            ref: $this->plan->sources[0]['ref'],
             configDigest: $this->plan->configDigest,
             envDigest: $this->plan->envDigest,
             pipelineVersion: $this->plan->pipelineVersion,
