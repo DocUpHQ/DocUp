@@ -110,6 +110,34 @@ final class SelectableBuildsTest extends TestCase
         $this->assertNull($this->chosen('pinned_build', $this->text($this->reviewed)));
     }
 
+    /**
+     * 🛑 A selector that names a ref matches it in the query, before the
+     * candidate limit. The limit took the newest thousand builds on every
+     * branch first, so a mount pinned to an old release stopped resolving on
+     * a busy component (RM-794, B12-22).
+     */
+    public function test_a_pinned_ref_is_matched_before_the_candidate_limit(): void
+    {
+        $newer = $this->aBuild('published', $this->now->copy()->subHour());
+        $this->madeFrom($newer, 'main');
+
+        $queries = [];
+        DB::listen(static function ($query) use (&$queries): void {
+            $queries[] = strtolower($query->sql);
+        });
+
+        foreach (['pinned_ref', 'track_branch'] as $selector) {
+            $this->assertSame($this->reviewed->id, $this->chosen($selector, 'v1.0.0')?->id, $selector);
+        }
+
+        $candidates = array_values(array_filter($queries, static fn (string $sql): bool => str_contains($sql, 'from `builds`') && str_contains($sql, 'limit')));
+        $this->assertNotSame([], $candidates);
+
+        foreach ($candidates as $sql) {
+            $this->assertStringContainsString('`build_sources`.`ref`', $sql, 'the ref was matched after the limit');
+        }
+    }
+
     private function chosen(string $selector, ?string $value, ?ProjectVersion $for = null): ?Build
     {
         $mount = new ComponentMount;

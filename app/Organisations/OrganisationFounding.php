@@ -18,10 +18,12 @@ use Illuminate\Support\Facades\DB;
  * 🛑 An organisation and its first administrator, together or not at all
  * (§8.2.1, §12.1; RM-22, RM-321).
  *
- * {@see Organisations::create()} grants nobody anything, and the installation
- * roles of the person creating it do not reach inside a tenant (§12.1). An
- * organisation created on its own is one that nobody can open, invite into or
- * administer. `docup:organisations:create` always seated an administrator
+ * {@see Organisations::create()} grants nobody anything. An installation
+ * owner's role reaches every organisation (§12.1: `Role` gives it the
+ * organisation administrator's capabilities everywhere), but nobody else's
+ * does, so an organisation created on its own is one that its own people
+ * cannot open, invite into or administer (RM-794, B07-17: this said the
+ * owner's role did not reach inside it). `docup:organisations:create` always seated an administrator
  * after creating it; the session API's `POST /api/v3/organisations` did not,
  * so an owner who used it was left with an organisation they could not enter.
  * The dashboard's create form would have inherited that.

@@ -60,9 +60,9 @@ use Illuminate\Support\Facades\DB;
  *
  * ## 🛑 Every statement that changes a layout runs as the maintenance principal
  *
- * §8.22.1 holds the application's database user to INSERT and SELECT on
- * `audit_events`, and every definition-changing privilege is taken away
- * from it (D2-03). So `REORGANIZE` and `DROP PARTITION` go through
+ * §8.22.1, as amended, takes every definition-changing privilege away from
+ * the application's database user, and triggers refuse its changes to the
+ * audit tables (D2-03; the struck "INSERT and SELECT only", RM-794 B07-17). So `REORGANIZE` and `DROP PARTITION` go through
  * {@see MaintenancePrincipal}, whose grants cover these two tables and
  * nothing else. The reads that decide what to run stay on the default
  * connection, because `doctor` surveys the layout from a container that has

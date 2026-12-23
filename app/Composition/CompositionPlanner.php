@@ -305,6 +305,13 @@ final readonly class CompositionPlanner
                 );
             }
 
+            /*
+             * 🛑 The winner decides only whether the publish may go on; it is
+             * not kept, and serving takes the longest mount path whatever the
+             * policy says. Nothing can set `first_wins` or `priority_wins`
+             * yet. Whether to finish them or strike them from §8.7.14 is the
+             * maintainer's call, RM-832 (RM-794, B12-19).
+             */
             if (! $collision->winner($policy) instanceof ResolvedMount) {
                 throw CompositionRefused::of(
                     CompositionRejection::CollisionPriorityTie,

@@ -205,7 +205,12 @@ final readonly class NavFragment
             return null;
         }
 
-        if (str_contains($href, '\\') || str_contains($href, "\0")) {
+        /*
+         * 🛑 Any control byte, not only NUL. A browser drops a leading control
+         * and a tab inside a scheme, so `\x01javascript:` and `java\tscript:`
+         * passed the scheme test below and ran as script (RM-794, B68-5).
+         */
+        if (str_contains($href, '\\') || preg_match('/[\x00-\x1F\x7F]/', $href) === 1) {
             return null;
         }
 
@@ -221,7 +226,10 @@ final readonly class NavFragment
         }
 
         foreach (explode('/', $href) as $segment) {
-            if ($segment === '..') {
+            // Decoded first: a browser reads `%2e%2e` as `..` (RM-794, B68-5).
+            $decoded = rawurldecode($segment);
+
+            if ($decoded === '..' || $decoded === '.' || str_contains($decoded, '/') || str_contains($decoded, '\\')) {
                 return null;
             }
         }

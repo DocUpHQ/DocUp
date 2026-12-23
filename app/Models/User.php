@@ -10,6 +10,7 @@ namespace App\Models;
 use App\Auth\Tenancy;
 use App\Auth\TenancyPosture;
 use App\Concerns\HasUuidKey;
+use App\Support\Uuid;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -17,6 +18,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Laravel\Fortify\Actions\RedirectIfTwoFactorAuthenticatable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 
@@ -72,6 +74,43 @@ final class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, HasUuidKey, Notifiable, TwoFactorAuthenticatable;
+
+    /**
+     * Keep the account's audit label in `actor_labels` (§8.22.5).
+     *
+     * 🛑 The audit log hashes an opaque actor id, and the readable label lives
+     * beside it, mutable, so that erasure can overwrite it without breaking
+     * the chain. Nothing wrote a label, so the guide's "its display label is
+     * replaced" described a table that was always empty (RM-794, B07-17).
+     * Written on creation and on a rename; never over a tombstone, so an
+     * erased account's label stays erased.
+     *
+     * Protected because Eloquent declares this extension point protected.
+     */
+    protected static function booted(): void
+    {
+        self::saved(static function (self $user): void {
+            if (! $user->wasRecentlyCreated && ! $user->wasChanged('name')) {
+                return;
+            }
+
+            $label = mb_substr((string) $user->name, 0, 255);
+            $updated = DB::table('actor_labels')
+                ->where('actor_id', $user->id)
+                ->whereNull('tombstoned_at')
+                ->update(['label' => $label, 'updated_at' => now()]);
+
+            if ($updated === 0 && ! DB::table('actor_labels')->where('actor_id', $user->id)->exists()) {
+                DB::table('actor_labels')->insert([
+                    'id' => Uuid::v7(),
+                    'actor_id' => $user->id,
+                    'label' => $label,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+        });
+    }
 
     /**
      * The attributes that should be cast.

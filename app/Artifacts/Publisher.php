@@ -1182,6 +1182,29 @@ final class Publisher
             }
 
             /*
+             * 🛑 Not a build whose files were taken, nor a running one somebody
+             * asked to stop. A wipe during a version's first build deleted part
+             * of it, and the build still went live (RM-794, B11-22). The wipe
+             * now asks a running build to stop, and this is where it stops.
+             */
+            if ($build instanceof Build && $reason !== 'rollback') {
+                $now = Build::withoutGlobalScopes()->whereKey($build->id)->first(['state', 'cancel_requested_at', 'artifacts_removed_at']);
+
+                if ($now instanceof Build && ($now->artifacts_removed_at !== null || ($now->state === 'running' && $now->cancel_requested_at !== null))) {
+                    if ($now->state === 'running') {
+                        Build::withoutGlobalScopes()->whereKey($build->id)->update(['state' => 'cancelled', 'finished_at' => now()]);
+                    }
+
+                    return new PublishOutcome(
+                        published: false,
+                        build: $build,
+                        manifest: null,
+                        previousManifestId: $expectedManifestId,
+                    );
+                }
+            }
+
+            /*
              * 🛑 §8.7.3's half that no index can enforce: "that **at least
              * one** exists, and that it sits at `mount_path=''` — MUST be
              * enforced at publish time, which fails closed when either does

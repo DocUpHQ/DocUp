@@ -45,7 +45,7 @@ final class Retention
      *
      * The alternative was making `retention:report` exit non-zero whenever any
      * class is unswept, which was the first implementation and was wrong: it
-     * is permanently red for two classes that were deliberately deferred, and
+     * was permanently red while two classes were deliberately deferred, and
      * a report that is always red is a report nobody reads. The ceiling keeps
      * the pressure without the noise — the state is printed every run as a
      * finding, and one unswept class more than the ceiling fails the command.
@@ -331,10 +331,11 @@ final class Retention
      * - **null** — nothing sweeps it, stated rather than implied, with the
      *   reason in the comment beside it.
      *
-     * A null owner is the honest answer for two classes today and it is
+     * A null owner is the honest answer for a class nothing sweeps, and it is
      * reported as a finding by `retention:report`, because §20.3 claiming a
      * period that nothing enforces is precisely the quietly-false compliance
-     * claim §8.22.8 exists to prevent. A class with no `owner` key at all is a
+     * claim §8.22.8 exists to prevent. No class has one today:
+     * `UNSWEPT_CEILING` is zero (RM-794, B07-17). A class with no `owner` key at all is a
      * different thing — a programming error — and {@see owner()} cannot tell
      * them apart, so {@see ownerIsDeclared()} is what the test asks.
      */

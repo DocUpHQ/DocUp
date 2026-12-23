@@ -53,10 +53,10 @@ final readonly class LayoutTree
      * Splice a layout against the fragments the composition resolved.
      *
      * @param  mixed  $layout  `project_versions.layout_json`, or null for none
-     * @param  array<string, NavFragment>  $fragments  component key => its fragment,
-     *                                                 already prefixed with that mount's path
-     * @param  array<string, bool>  $required  component key => whether the mount is required
-     * @param  array<string, string>  $roots  component key => its mount path, '' at the version root
+     * @param  array<array-key, NavFragment>  $fragments  component key => its fragment,
+     *                                                    already prefixed with that mount's path
+     * @param  array<array-key, bool>  $required  component key => whether the mount is required
+     * @param  array<array-key, string>  $roots  component key => its mount path, '' at the version root
      * @return list<NavNode>
      *
      * @throws CompositionRefused when an include names no mounted component, or the layout leaves a required mount out
@@ -238,7 +238,9 @@ final readonly class LayoutTree
         $nodes = [];
 
         foreach ($fragments as $key => $fragment) {
-            $nodes[] = self::section($key, $key, $fragment, $roots);
+            // A key of digits is an int as an array key, and section() takes a
+            // string: every publish of such a version failed (RM-794, B12-21).
+            $nodes[] = self::section((string) $key, (string) $key, $fragment, $roots);
         }
 
         return $nodes;

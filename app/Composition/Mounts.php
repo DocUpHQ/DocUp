@@ -132,6 +132,15 @@ final readonly class Mounts
         array $confirmedPathRules,
     ): ComponentMount {
         /*
+         * 🛑 The version first, because its other mounts are what decide
+         * §8.7.15's overlap. Only the component was locked, so two mounts
+         * attached at once, `guide` and `guide/api`, each saw no other and
+         * one hid part of the other with no override asked for (RM-794,
+         * B12-23). Version, then component, the order everywhere.
+         */
+        ProjectVersion::query()->whereKey($version->id)->lockForUpdate()->first();
+
+        /*
          * 🛑 The row as it is NOW, not as the caller loaded it. The owner
          * decides §8.7.8 and the ceiling decides §8.7.7 and the snapshot, so
          * deciding either from a model read before the lock would put the

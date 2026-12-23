@@ -14,10 +14,15 @@ use Illuminate\Support\Facades\DB;
 /**
  * 🛑 §8.22.1's separate, scheduled maintenance principal (D2-03).
  *
- * > "the application's database user holds INSERT and SELECT on
- * > `audit_events` and nothing else, so partition management and retention
- * > purging MUST run as a **separate, scheduled maintenance principal**
- * > holding the table-scoped privileges those operations need"
+ * > "the application's database user can neither change nor remove a row
+ * > of `audit_events` or `audit_anchors`, nor change any table's definition
+ * > (amended below), so partition management and retention purging MUST run
+ * > as a **separate, scheduled maintenance principal** holding the
+ * > table-scoped privileges those operations need"
+ *
+ * As amended in §8.22.1: the original "INSERT and SELECT on `audit_events`
+ * and nothing else" cannot be expressed in MySQL, and is struck (RM-794,
+ * B07-17).
  *
  * Run as the application, a partition statement would need ALL on the
  * schema, and that same grant would let the application drop the triggers
