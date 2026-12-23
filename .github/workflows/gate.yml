@@ -2737,14 +2737,26 @@ jobs:
             INSERT INTO docup_restored.audit_events_before_restore (${columns})
               SELECT ${columns} FROM docup_restored.audit_events WHERE action <> 'installation.restored';"
 
+          # `audit_chain_heads` names each chain's last event, so that event
+          # moved one head on. It is moved back only where it is exactly that
+          # event: a head naming anything else stays as it is, and differs.
+          mysql -h 127.0.0.1 -u root -pdocup-root -e "
+            CREATE TABLE docup_restored.audit_chain_heads_before_restore LIKE docup_restored.audit_chain_heads;
+            INSERT INTO docup_restored.audit_chain_heads_before_restore (chain_key, sequence, hash)
+              SELECT h.chain_key, IF(e.id IS NULL, h.sequence, e.sequence - 1), IF(e.id IS NULL, h.hash, e.prev_hash)
+                FROM docup_restored.audit_chain_heads AS h
+                LEFT JOIN docup_restored.audit_events AS e
+                  ON e.action = 'installation.restored' AND e.chain_key = h.chain_key
+                 AND e.sequence = h.sequence AND e.hash = h.hash;"
+
           mismatched=0
           for t in $(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e \
             "SELECT TABLE_NAME FROM information_schema.TABLES
              WHERE TABLE_SCHEMA='docup_test' AND TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME"); do
             restored="$t"
-            if [ "$t" = audit_events ]; then
-              restored=audit_events_before_restore
-            fi
+            case "$t" in
+              audit_events | audit_chain_heads) restored="${t}_before_restore" ;;
+            esac
             a="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e "CHECKSUM TABLE docup_test.$t" | cut -f2)"
             b="$(mysql -h 127.0.0.1 -u root -pdocup-root -N -B -e "CHECKSUM TABLE docup_restored.$restored" | cut -f2)"
             if [ "$a" != "$b" ]; then
