@@ -55,17 +55,10 @@ enum HandoffRejection: string
      */
     case DomainNotServable = 'domain_not_servable';
 
-    /** The reader may not read this project at all (§12.3). */
-    case NotPermitted = 'not_permitted';
-
-    /**
-     * 🛑 The handoff has already been attempted and produced no session.
-     *
-     * The loop breaker. Without it, a browser that silently refuses the
-     * session cookie — §18.10's unverified assumption, or a reader with
-     * cookies blocked for the origin — bounces between the two origins
-     * forever, with a 302 at each end and nothing in any log that looks like
-     * an error.
+    /*
+     * `not_permitted` and `loop_detected` are gone: nothing raised them
+     * (RM-789, B03-13). Whether a reader may read the project is decided on
+     * the documentation host, after the handoff, and the callback's own
+     * answer to a lost cookie is `no_state`.
      */
-    case LoopDetected = 'loop_detected';
 }

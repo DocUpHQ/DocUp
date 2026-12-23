@@ -340,6 +340,76 @@ final class EffectiveAccessTest extends TestCase
     }
 
     /**
+     * 🛑 On a public project, a refusal no sign-in can lift keeps its reason
+     * and the deny status: a deny rule, an empty policy, no rule matched. They
+     * were all a 401 challenge recorded as `authentication_required`
+     * (RM-789, B01-11).
+     */
+    public function test_a_refusal_no_sign_in_lifts_is_not_a_challenge(): void
+    {
+        $cases = [
+            'a deny rule' => [ReaderPolicy::of([new PolicyRule(
+                id: null,
+                position: 1,
+                label: 'deny everybody',
+                allow: false,
+                requirement: Requirement::parse(['leaf' => 'public'], false),
+                versionSlugs: [],
+                pathPrefixes: [],
+            )]), AccessReason::RuleDenied],
+            'an empty policy' => [ReaderPolicy::of([]), AccessReason::PolicyEmpty],
+        ];
+
+        foreach ($cases as $what => [$policy, $reason]) {
+            $decision = EffectiveAccess::decide($this->request(policy: $policy, existencePublic: true));
+
+            $this->assertFalse($decision->allowed, $what);
+            $this->assertSame($reason, $decision->reason, $what);
+            $this->assertSame(404, $decision->status, $what);
+        }
+
+        // And a refusal a sign-in can lift is still challenged.
+        $members = EffectiveAccess::decide($this->request(versionVisibility: AccessLevel::Members, existencePublic: true));
+        $this->assertSame(401, $members->status);
+        $this->assertSame(AccessReason::AuthenticationRequired, $members->reason);
+    }
+
+    /**
+     * 🛑 A scoped credential is refused for another project, and for another
+     * version only. Every scope in the decision table matched the request's
+     * project and differed only by path, so deleting the project comparison
+     * from CredentialScope::covers() passed the suite (RM-789, B67-3).
+     */
+    public function test_a_scope_for_another_project_or_version_is_refused(): void
+    {
+        $project = str_repeat("\x22", 16);
+        $policy = ReaderPolicy::of([$this->rule(['any' => [['leaf' => 'share', 'driver' => 'shared_link']]])]);
+        $holder = static fn (CredentialScope $scope): ReaderContext => new ReaderContext(
+            level: AccessLevel::Authenticated,
+            satisfiedLeaves: [AccessLeaf::Public, AccessLeaf::Share],
+            credentialPresented: true,
+            subject: 'holder',
+            scopes: [AccessLeaf::Share->value => $scope],
+        );
+        $decide = fn (CredentialScope $scope) => EffectiveAccess::decide($this->request(
+            projectVisibility: AccessLevel::Authenticated,
+            versionVisibility: AccessLevel::Authenticated,
+            policy: $policy,
+            reader: $holder($scope),
+        ));
+
+        $this->assertTrue($decide(new CredentialScope(projectId: $project, versionSlugs: ['v2']))->allowed, 'the control: a scope that covers it');
+
+        $elsewhere = $decide(new CredentialScope(projectId: str_repeat("\x33", 16), versionSlugs: ['v2']));
+        $this->assertFalse($elsewhere->allowed, 'a link for another project opened this one');
+        $this->assertSame(AccessReason::ScopeMismatch, $elsewhere->reason);
+
+        $otherVersion = $decide(new CredentialScope(projectId: $project, versionSlugs: ['v9']));
+        $this->assertFalse($otherVersion->allowed, 'a link for another version opened this one');
+        $this->assertSame(AccessReason::ScopeMismatch, $otherVersion->reason);
+    }
+
+    /**
      * 🛑 §8.10.1's `mount_exposure` narrows one domain and widens none.
      *
      * §17's exit criterion: "A per-domain override that would widen access is

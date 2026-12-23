@@ -164,6 +164,78 @@ final class PolicyLinterTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 A rule two earlier rules cover between them is unreachable, and so is
+     * one behind a rule for `/`. One earlier rule at a time missed both
+     * (RM-789, B02-15).
+     */
+    public function test_a_rule_covered_by_two_earlier_rules_or_by_root_is_shadowed(): void
+    {
+        $this->rule('v1', allow: true, versions: ['v1']);
+        $this->rule('v2', allow: true, versions: ['v2']);
+        $this->rule('deny both', allow: false, versions: ['v1', 'v2']);
+
+        $together = $this->lint();
+        $this->assertFalse($together[2]->reachable);
+        $this->assertContains(PolicyFinding::Shadowed, $together[2]->findings);
+        $this->assertSame($together[1]->position, $together[2]->shadowedBy, 'the last of the rules that cover it');
+
+        DB::table('reader_policy_rules')->delete();
+        Cache::flush();
+
+        $this->rule('the root', allow: true, paths: ['/']);
+        $this->rule('every path', allow: false);
+
+        $root = $this->lint();
+        $this->assertFalse($root[1]->reachable, 'a rule for / selects every path');
+    }
+
+    /**
+     * 🛑 A rule with more sign-in methods than the probe ceiling is not
+     * reported broken because one of them is disabled (RM-789, B02-14).
+     */
+    public function test_a_rule_over_the_probe_ceiling_is_not_reported_unsatisfiable(): void
+    {
+        $leaves = [];
+
+        for ($n = 1; $n <= 11; $n++) {
+            $leaves[] = ['leaf' => AccessLeaf::Binding->value, 'binding_id' => Uuid::toText($this->bind('method '.$n))];
+        }
+
+        $this->policies->addRule(
+            project: $this->project,
+            label: 'any of eleven',
+            allow: true,
+            requirement: ['any' => $leaves],
+            versionSlugs: [],
+            pathPatterns: [],
+            shadow: false,
+            actorId: $this->owner->id,
+        );
+
+        app(Bindings::class)->transition(Uuid::toBytes($leaves[0]['binding_id']), BindingState::Disabled, $this->owner->id);
+        Cache::flush();
+
+        $observation = $this->lint()[0];
+        $this->assertNotContains(PolicyFinding::RequirementUnsatisfiable, $observation->findings, 'ten live methods still satisfy it');
+    }
+
+    /**
+     * The no-rules warning lists a live project whose only rule is a shadow
+     * rule, which denies every reader as surely as none, and leaves out a
+     * deleted project (RM-789, B02-16).
+     */
+    public function test_the_no_rules_warning_counts_rules_in_force_on_live_projects(): void
+    {
+        $this->rule('watching only', allow: true, shadow: true);
+
+        $this->assertContains($this->project->slug, $this->policies->projectsWithNoRules(), 'a shadow rule alone admits nobody');
+
+        $this->project->delete();
+
+        $this->assertNotContains($this->project->slug, $this->policies->projectsWithNoRules(), 'a deleted project is not warned about');
+    }
+
     /** And a rule an earlier one does not fully cover stays reachable. */
     public function test_a_partially_overlapping_rule_is_not_shadowed(): void
     {

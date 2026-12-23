@@ -35,8 +35,11 @@ use Illuminate\Support\Facades\DB;
  * 1. The documentation origin starts it: a PKCE pair, the verifier into a
  *    `__Host-` cookie on **that** origin, and a redirect to the dashboard
  *    carrying the challenge and a domain **identifier**.
- * 2. The dashboard mints a code here — {@see self::mint()} — after checking the
- *    signed-in user may read the project and that the domain row is servable.
+ * 2. The dashboard mints a code here — {@see self::mint()} — after checking
+ *    that the domain row is servable and belongs to the project's
+ *    organisation. Whether the person may read the project is decided on the
+ *    documentation host once they arrive, not here (RM-789, B03-13). A refusal
+ *    here is audited as `reader.handoff.refused`.
  *    The redirect back is built from `domains.host`, so the only hosts this
  *    endpoint can send a reader to are hosts the installation has verified.
  * 3. The documentation origin redeems it — {@see self::redeem()} — against the
@@ -97,7 +100,7 @@ final readonly class ReaderHandoff
              * truncated or padded by the database rather than refused. Checked
              * here, where the reason can be stated.
              */
-            throw HandoffRefused::of(HandoffRejection::VerifierMismatch, 'malformed challenge');
+            throw self::refusedAtMint(HandoffRejection::VerifierMismatch, 'malformed challenge', $project, $domain);
         }
 
         /*
@@ -109,7 +112,7 @@ final readonly class ReaderHandoff
          * another.
          */
         if (! RoutingSnapshotLoader::canServe($domain->kind, $domain->state, $domain->verified_at?->toDateTimeString())) {
-            throw HandoffRefused::of(HandoffRejection::DomainNotServable, Uuid::toText($domain->id));
+            throw self::refusedAtMint(HandoffRejection::DomainNotServable, Uuid::toText($domain->id), $project, $domain);
         }
 
         if (! hash_equals((string) $domain->organisation_id, (string) $project->organisation_id)) {
@@ -119,7 +122,7 @@ final readonly class ReaderHandoff
              * is what ties a domain to a project and it is checked by the
              * caller; this is the tenancy boundary beneath it.
              */
-            throw HandoffRefused::of(HandoffRejection::WrongAudience, 'cross-organisation handoff');
+            throw self::refusedAtMint(HandoffRejection::WrongAudience, 'cross-organisation handoff', $project, $domain);
         }
 
         $isMember = $subject instanceof User;
@@ -205,6 +208,31 @@ final readonly class ReaderHandoff
                 return;
             }
         }
+    }
+
+    /**
+     * Record a refused mint, and return the refusal to throw.
+     *
+     * One place, for all four callers, each of which drops the exception and
+     * answers §8.12.23's default: the comments said the reason was in the
+     * audit chain and it was not, so a reader who could not sign in left
+     * nothing for an operator to find (RM-789, B03-13). The dashboard host
+     * mints only for a signed-in person, so this is not a chain an anonymous
+     * caller can fill.
+     */
+    private static function refusedAtMint(HandoffRejection $reason, string $detail, Project $project, Domain $domain): HandoffRefused
+    {
+        Audit::record(
+            action: 'reader.handoff.refused',
+            actorType: ActorType::System,
+            organisationId: $project->organisation_id,
+            subjectType: 'domain',
+            subjectId: $domain->id,
+            reasonCode: $reason->value,
+            payload: ['stage' => 'mint', 'project' => Uuid::toText($project->id)],
+        );
+
+        return HandoffRefused::of($reason, $detail);
     }
 
     /**

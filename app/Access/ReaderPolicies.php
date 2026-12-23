@@ -615,23 +615,33 @@ final readonly class ReaderPolicies
     }
 
     /**
-     * Every project whose policy has no rules at all, for `doctor`.
+     * Every live project whose policy has no rule in force, for `doctor`.
      *
      * 🛑 §8.12.19's zero-rule policy denies everybody rather than falling back
      * to public, so this is a configuration state an operator has to be told
      * about by name — a project nobody can read looks identical to a project
      * nobody has published.
      *
+     * A rule in force is enforced, not shadow, and not past its `not_after`:
+     * a policy whose only rules are shadow or expired denies everybody just
+     * as completely, and was not listed, while a deleted project's empty
+     * policy was (RM-789, B02-16).
+     *
      * @return list<string> project slugs
      */
     public function projectsWithNoRules(): array
     {
         $slugs = [];
+        $now = now()->format('Y-m-d H:i:s.v');
 
         $rows = DB::table('reader_policies')
-            ->leftJoin('reader_policy_rules', 'reader_policy_rules.policy_id', '=', 'reader_policies.id')
-            ->leftJoin('projects', 'projects.id', '=', 'reader_policies.project_id')
-            ->whereNull('reader_policy_rules.id')
+            ->join('projects', 'projects.id', '=', 'reader_policies.project_id')
+            ->whereNull('projects.deleted_at')
+            ->whereNotExists(static fn ($inForce) => $inForce
+                ->from('reader_policy_rules')
+                ->whereColumn('reader_policy_rules.policy_id', 'reader_policies.id')
+                ->where('reader_policy_rules.shadow', false)
+                ->where(static fn ($live) => $live->whereNull('reader_policy_rules.not_after')->orWhere('reader_policy_rules.not_after', '>', $now)))
             ->orderBy('projects.slug')
             ->get(['projects.slug']);
 
