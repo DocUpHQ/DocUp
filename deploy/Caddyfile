@@ -90,7 +90,11 @@
 	# from 127.0.0.1.
 	# -----------------------------------------------------------------------
 	on_demand_tls {
-		ask http://127.0.0.1/_/edge/tls-permission
+		# Read from the environment, so the setting the boot check validates
+		# is the one the edge uses: both were literals here, so changing
+		# DOCUP_TLS_PERMISSION_ENDPOINT changed nothing, and an edit made
+		# here was never checked (RM-780, B37-4).
+		ask {$DOCUP_TLS_PERMISSION_ENDPOINT:http://127.0.0.1/_/edge/tls-permission}
 	}
 
 	# -----------------------------------------------------------------------
@@ -255,7 +259,7 @@
 		# running Caddy actually did. If it had failed instead, the pre-decided
 		# consequence was two host-list-selected TLS policies and a debounced
 		# config update for BYO hosts — which would have cost SPEC 8.10.16.
-		get_certificate http http://127.0.0.1/_/edge/certificate
+		get_certificate http {$DOCUP_TLS_CERTIFICATE_ENDPOINT:http://127.0.0.1/_/edge/certificate}
 
 		# `get_certificate` implies on_demand, but it is stated because the two
 		# halves are separate decisions: one says where a stored certificate

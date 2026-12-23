@@ -133,8 +133,14 @@ enum UnsafeMode: string
             self::AllowRawHtmlBranding => [
                 'permits installation-scope raw head HTML, which is code execution',
             ],
+            /*
+             * What it does, not what its name promises: an image not pinned
+             * by digest runs whether or not this is set, and doctor warns
+             * either way. The flag records that the operator accepts it
+             * (RM-780, B37-8).
+             */
             self::AllowUnverifiedBuildImages => [
-                'permits build images outside the digest-pinned allowlist',
+                'acknowledges build images that are not pinned by digest, which run whether or not it is set',
             ],
         };
     }

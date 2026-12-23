@@ -218,6 +218,27 @@ final class RepositoryPollTest extends TestCase
     }
 
     /**
+     * 🛑 DOCUP_POLL_INTERVAL_MINUTES is the interval: a repository checked
+     * five minutes ago is skipped at 15 and polled at 5. Nothing read the
+     * setting, so every tick polled it (RM-780, B38-3).
+     */
+    public function test_a_repository_is_polled_again_only_after_the_interval(): void
+    {
+        $this->repository->forceFill(['webhook_state' => 'manual_required', 'webhook_checked_at' => now()->subMinutes(5)])->save();
+
+        config(['webhooks.polling.interval_minutes' => 15]);
+        $this->assertSame(0, Artisan::call('docup:repositories:poll --json'));
+        $this->assertSame(0, json_decode(Artisan::output(), true)['polled'] ?? null, 'checked five minutes ago, and the interval is 15');
+
+        config(['webhooks.polling.interval_minutes' => 5]);
+        Artisan::call('docup:repositories:poll --json');
+        // The poll itself fails (`git.internal` is refused by the egress
+        // client), and says so on a line before the JSON.
+        $lines = array_values(array_filter(explode("\n", trim(Artisan::output()))));
+        $this->assertSame(1, json_decode((string) end($lines), true)['polled'] ?? null, 'five minutes is the interval now');
+    }
+
+    /**
      * And it does poll one that needs it: the repository's advertisement is
      * read, the moved branch is built, and nothing failed (RM-762, B55-7).
      * The stamp alone was set after a failed poll too, so a command whose

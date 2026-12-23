@@ -9,6 +9,7 @@ namespace App\Auth;
 
 use App\Models\Organisation;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 
 /**
  * 🛑 §8.13.4, as one function.
@@ -177,6 +178,16 @@ final readonly class MfaEnforcement
     public static function setForOrganisation(Organisation $organisation, bool $required): void
     {
         $organisation->forceFill(['mfa_required' => $required])->save();
+    }
+
+    /**
+     * How many live organisations leave two-step sign-in optional, ignoring
+     * the installation's switch: doctor's recommendation reads it here, so
+     * the switch still has one reader (RM-780, B37-6).
+     */
+    public static function organisationsNotRequiring(): int
+    {
+        return DB::table('organisations')->whereNull('deleted_at')->where('mfa_required', false)->count();
     }
 
     /**

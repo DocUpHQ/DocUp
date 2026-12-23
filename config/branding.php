@@ -57,11 +57,13 @@ return [
 
         /*
          * 🛑 The total pixel count, read from the image header before decoding.
-         * Four megapixels is a 2048 × 2048 logo, which is already far larger
-         * than any chrome renders — and is two orders of magnitude below where
-         * GD's allocation becomes a problem.
+         * A 2048 × 2048 logo, a size design tools export by default, and
+         * already far larger than any chrome renders — two orders of magnitude
+         * below where GD's allocation becomes a problem. Written as the
+         * product: "four megapixels" was 4,000,000, which refused the 2048 ×
+         * 2048 logo this comment promised (RM-780, B29-17).
          */
-        'max_pixels' => 4_000_000,
+        'max_pixels' => 2048 * 2048,
 
         /*
          * The longest edge DocUp will emit, per kind. Re-encoding downscales to

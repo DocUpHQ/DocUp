@@ -89,9 +89,9 @@ return [
     |
     | 🛑 There is no passkey switch here. §8.13.4 says "with passkeys where the
     | library proves production-ready (§18)" and §18 carries **no passkey row**
-    | — not an unverified one, none. `config/fortify.php` records the same gap
-    | beside the commented-out `Features::passkeys()`. Adding the assumption is
-    | a §1.1 amendment, not a verdict to invent here.
+    | — not an unverified one, none. `config/fortify.php` says the same beside
+    | the commented-out `Features::passkeys()`. Adding the assumption is a §1.1
+    | amendment, not a verdict to invent here.
     */
     'mfa' => [
         'required' => env('DOCUP_MFA_REQUIRED', false),
@@ -139,8 +139,14 @@ return [
              * corpus is append-only evidence: a case deleted to make a phase
              * pass is precisely what that rule exists to catch. Raise this
              * only in the commit that adds the cases.
+             *
+             * 🛑 EQUAL to the corpus, not merely below it: 31 cases under the
+             * count, the floor let cases that only a data provider reads be
+             * removed from the end of a family with the suite and the
+             * thresholds job green (RM-780, B71-1). CorpusCoverageTest holds
+             * the two equal, so adding a case means raising this with it.
              */
-            'corpus_min_cases' => 532,
+            'corpus_min_cases' => 567,
 
             /*
              * The floor under how many test files defend corpus cases
@@ -149,7 +155,9 @@ return [
              * 45 this number was written in the workflow, where the decrease
              * check could not see it.
              */
-            'corpus_min_drivers' => 20,
+            // 114 files defend cases as of RM-780; at 20, 94 could stop
+            // matching unnoticed (B71-1).
+            'corpus_min_drivers' => 110,
 
             /*
              * 🛑 SPEC 9.4's mutation gate, and what it covers (Q-02).
@@ -734,7 +742,7 @@ return [
     |
     | `text` exists for exactly one case, and it is in the exit criteria: the
     | first fifteen minutes, when somebody who has just run `git clone` is
-    | reading `storage/logs/laravel.log` with `tail -f` and a wall of JSON tells
+    | reading `docker compose logs -f app` and a wall of JSON tells
     | them less than a wall of text. It changes the FORMATTER only - the
     | correlation identifier is on the record either way, because SPEC 15.1
     | requires it and a format knob must not be able to turn a requirement off.

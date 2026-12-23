@@ -164,6 +164,20 @@ final class AssetPipelineTest extends TestCase
         }
     }
 
+    /**
+     * The shipped cap takes a 2048 × 2048 logo, the size its comment names,
+     * and the logo is downscaled to the kind's edge. It was 4,000,000 pixels,
+     * which refused it (RM-780, B29-17).
+     */
+    public function test_a_2048_square_logo_is_accepted_under_the_shipped_cap(): void
+    {
+        $this->assertSame(2048 * 2048, config('branding.assets.max_pixels'));
+
+        $logo = $this->accept(self::gif(2048, 2048), AssetKind::Logo, 'Square');
+
+        $this->assertSame((int) config('branding.assets.max_edge.logo'), $logo->asset->width);
+    }
+
     /** 🛑 "content-sniffed": the bytes decide, never a claimed type. */
     public function test_bytes_that_are_not_an_image_are_refused_however_they_are_labelled(): void
     {
