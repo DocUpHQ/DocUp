@@ -13,7 +13,6 @@ use App\Concerns\BelongsToOrganisation;
 use App\Concerns\HasUuidKey;
 use App\Source\Provider;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -130,11 +129,5 @@ final class Repository extends Model
         $byUrl = self::query()->where('normalised_url', $normalisedUrl)->first();
 
         return $byUrl instanceof self ? $byUrl : null;
-    }
-
-    /** @param  Builder<self>  $query */
-    public function scopeAttachable(Builder $query): void
-    {
-        $query->where('state', 'active');
     }
 }

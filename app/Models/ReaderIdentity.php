@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Access\DecisionLog;
 use App\Auth\Providers\Federation\ReaderProvisioning;
 use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Auth\Providers\Ldap\LdapAuthenticator;
@@ -123,24 +122,12 @@ final class ReaderIdentity extends Model
         ];
     }
 
-    /**
-     * 🛑 §8.12.1's key, as the one function that computes it.
-     *
-     * Keyed with `APP_KEY` rather than a bare digest, so the stored value is
-     * useless to anybody who obtains the table without the key — the same
-     * construction {@see DecisionLog::subjectHash()} uses, and for
-     * the same reason: a plain SHA-256 of an email address or a short numeric
-     * subject is a dictionary away from being the identifier itself.
-     *
-     * @param  string  $subject  the provider's own subject identifier
-     * @return string raw 32 bytes
+    /*
+     * §8.12.1's subject key is App\Readers\ReaderSubject::hash(), which keys
+     * the digest with the binding as well. A `hashSubject()` here computed a
+     * different value under a comment calling it the one function, so a tool
+     * that trusted it never found a stored reader (RM-781, B34-8).
      */
-    public static function hashSubject(string $subject): string
-    {
-        $key = config('app.key');
-
-        return hash_hmac('sha256', $subject, is_string($key) ? $key : '', binary: true);
-    }
 
     /** Whether this identity may still establish a session (§10.8). */
     public function isUsable(): bool

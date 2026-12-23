@@ -128,18 +128,6 @@ final class ProjectVersion extends Model
         return $this->belongsTo(Project::class);
     }
 
-    /** @return BelongsTo<ProjectVersionManifest, $this> */
-    public function publishedManifest(): BelongsTo
-    {
-        return $this->belongsTo(ProjectVersionManifest::class, 'published_manifest_id');
-    }
-
-    /** @return BelongsTo<ProjectVersionManifest, $this> */
-    public function previousManifest(): BelongsTo
-    {
-        return $this->belongsTo(ProjectVersionManifest::class, 'previous_manifest_id');
-    }
-
     /** @return HasMany<ComponentMount, $this> */
     public function mounts(): HasMany
     {
@@ -150,12 +138,6 @@ final class ProjectVersion extends Model
     public function manifests(): HasMany
     {
         return $this->hasMany(ProjectVersionManifest::class);
-    }
-
-    /** @return HasMany<VersionPointerEvent, $this> */
-    public function pointerEvents(): HasMany
-    {
-        return $this->hasMany(VersionPointerEvent::class);
     }
 
     /**
@@ -217,23 +199,6 @@ final class ProjectVersion extends Model
     public static function defaultPublishModeFor(string $kind): string
     {
         return $kind === 'release' ? 'manual' : 'auto';
-    }
-
-    /**
-     * Whether the previous manifest is still inside its soft-landing window
-     * (§8.8.6).
-     *
-     * 🛑 The window is what stops every publish breaking every page currently
-     * open. A page delivered a second before the flip holds relative asset URLs
-     * that resolve against the old build's prefix, and without this the next
-     * request for one of them is a 404 in a reader's browser — a self-inflicted
-     * outage on every successful publish.
-     */
-    public function isWithinSoftLanding(): bool
-    {
-        return $this->previous_manifest_id !== null
-            && $this->soft_landing_until !== null
-            && $this->soft_landing_until->isFuture();
     }
 
     /**

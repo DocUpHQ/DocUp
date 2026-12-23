@@ -44,8 +44,14 @@ final class DomainEvent extends Model
     use BelongsToOrganisation;
     use HasUuidKey;
 
-    /** @var list<string> */
-    protected $guarded = ['id'];
+    /**
+     * Every column, not only the key: with an empty Fillable list a guard of
+     * ['id'] still opened every other column to mass assignment, hash-chain
+     * fields included. Rows are written with forceFill() (RM-781, B34-6).
+     *
+     * @var list<string>
+     */
+    protected $guarded = ['*'];
 
     /** @return array<string, string> */
     protected function casts(): array

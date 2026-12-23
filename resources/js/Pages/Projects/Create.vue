@@ -135,7 +135,7 @@ function submit() {
               v-model="form.description"
               name="description"
               rows="3"
-              maxlength="2000"
+              maxlength="500"
             />
           </LabelledField>
         </div>

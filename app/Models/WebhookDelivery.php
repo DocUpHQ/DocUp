@@ -75,12 +75,6 @@ final class WebhookDelivery extends Model
         return $this->belongsTo(WebhookEndpoint::class, 'endpoint_id');
     }
 
-    /** @return BelongsTo<WebhookDelivery, $this> the delivery this one repeats */
-    public function replayOf(): BelongsTo
-    {
-        return $this->belongsTo(self::class, 'replay_of_id');
-    }
-
     /** Nothing further will be attempted: delivered, or dead-lettered. */
     public function isTerminal(): bool
     {

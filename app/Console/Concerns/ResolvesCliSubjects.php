@@ -11,6 +11,7 @@ use App\Auth\OrganisationContext;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
+use App\Support\EmailAddress;
 use App\Support\Uuid;
 
 /**
@@ -110,6 +111,12 @@ trait ResolvesCliSubjects
     protected function resolveUser(string $email): ?User
     {
         $user = User::query()->where('email', mb_strtolower(trim($email)))->first();
+
+        // The collation ignores accents; an address that differs by one is
+        // another person's (RM-781, B35-9).
+        if ($user instanceof User && ! EmailAddress::same($email, $user->email)) {
+            $user = null;
+        }
 
         if (! $user instanceof User) {
             $this->components->error('no account for "'.$email.'"');

@@ -13,7 +13,6 @@ use App\Concerns\BelongsToOrganisation;
 use App\Concerns\HasUuidKey;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * The immutable composition a version serves (§8.8.3, §10.4).
@@ -110,43 +109,5 @@ final class ProjectVersionManifest extends Model
     public function projectVersion(): BelongsTo
     {
         return $this->belongsTo(ProjectVersion::class);
-    }
-
-    /** @return HasMany<ManifestBuild, $this> */
-    public function manifestBuilds(): HasMany
-    {
-        return $this->hasMany(ManifestBuild::class, 'manifest_id');
-    }
-
-    /**
-     * The build serving a given mount path, from the stored composition.
-     *
-     * Read from `mounts_json` rather than by joining `manifest_builds`, because
-     * §8.7.18 requires the serving path to answer without a query per request.
-     * §18.8 is the assumption that this column is fast enough for it, and it is
-     * **verified** (P04): 100 mounts decoded and scanned at p99 75.9 µs against
-     * a 1 ms budget, measured on the php-fpm shape that pays the decode on every
-     * request.
-     */
-    public function buildIdForMount(string $mountPath): ?string
-    {
-        /** @var array<array-key, mixed> $mounts */
-        $mounts = $this->mounts_json['mounts'] ?? [];
-
-        foreach ($mounts as $mount) {
-            if (! is_array($mount)) {
-                continue;
-            }
-
-            if (($mount['mount_path'] ?? null) !== $mountPath) {
-                continue;
-            }
-
-            $buildId = $mount['build_id'] ?? null;
-
-            return is_string($buildId) ? $buildId : null;
-        }
-
-        return null;
     }
 }

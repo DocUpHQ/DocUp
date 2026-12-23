@@ -47,9 +47,11 @@ final class Organisation extends Model
     /**
      * 🛑 §8.22.13: UTC `DATETIME(3)`, never `TIMESTAMP`.
      *
-     * Declared because Laravel's default `datetime` cast drops the
-     * milliseconds the column stores, and an audit trail that rounds its own
-     * timestamps cannot order two events in the same second.
+     * The column stores milliseconds, but a time saved through a model does
+     * not keep them: Laravel's query grammar formats a date as `Y-m-d H:i:s`
+     * whatever the cast says, so it is written as `.000` (RM-781, B34-7).
+     * Code that orders by a model-written time therefore breaks ties by id,
+     * as SelectorResolver does.
      *
      * @return array<string, string>
      */
