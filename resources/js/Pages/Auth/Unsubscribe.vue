@@ -22,7 +22,9 @@ defineProps({
 </script>
 
 <template>
-  <Head :title="t.title" />
+  <Head>
+    <title>{{ t.title }}</title>
+  </Head>
 
   <CredentialFrame :title="t.title" :installation-name="installationName" :branding="branding">
     <PageNotice v-if="done" tone="success" role="status" data-testid="unsubscribed">{{
