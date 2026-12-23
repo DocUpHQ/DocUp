@@ -223,9 +223,15 @@ final readonly class ResponseValidator
              * text somebody else wrote; the status URI is a fixed vocabulary
              * and says enough.
              */
+            /*
+             * The status named only when it is one of SAML's own, a fixed
+             * vocabulary; any other text is the sender's, and a refusal's
+             * detail is logged (RM-788, B06-9).
+             */
             throw SamlRefused::of(
                 SamlRejection::StatusNotSuccess,
-                'the identity provider refused with status `'.($value === '' ? 'absent' : $value).'`',
+                'the identity provider refused with status '
+                .(preg_match('/\Aurn:oasis:names:tc:SAML:2\.0:status:[A-Za-z]{1,40}\z/', $value) === 1 ? '`'.$value.'`' : 'another status'),
             );
         }
     }

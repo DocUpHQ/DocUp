@@ -23,7 +23,6 @@ namespace App\Auth\Providers\Mtls;
  * | Caddy | `{http.request.tls.client.certificate_der_base64}` | {@see self::DerBase64} |
  * | Caddy | `{http.request.tls.client.certificate_pem}` | {@see self::Pem} |
  * | HAProxy | `ssl_c_der,base64` | {@see self::DerBase64} |
- * | Envoy | XFCC `Cert=` | {@see self::EscapedPem} |
  *
  * 🛑 **An enum rather than a guess.** The three spellings are distinguishable
  * by inspection — PEM armour, `%`-escapes, bare base64 — so sniffing would

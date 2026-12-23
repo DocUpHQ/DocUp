@@ -144,6 +144,8 @@ final class LdapConnection
          */
         if (! str_starts_with($uri, 'ldaps://')) {
             if (@ldap_start_tls($handle) !== true) {
+                self::refuseIfUnreachable($handle);
+
                 throw LdapRefused::of(
                     LdapRejection::TlsUnavailable,
                     'StartTLS was refused or the certificate did not verify',
@@ -152,6 +154,9 @@ final class LdapConnection
         }
 
         if (@ldap_bind($handle, $bindDn, $password) !== true) {
+            // A server that did not answer is not a wrong password (RM-788, B05-17).
+            self::refuseIfUnreachable($handle);
+
             /*
              * 🛑 The service account's own failure, which is a configuration
              * fault and not a reader's. Kept apart from
@@ -316,6 +321,16 @@ final class LdapConnection
             throw LdapRefused::of(LdapRejection::CredentialsRejected);
         }
 
+        /*
+         * 🛑 A zero byte too, before connecting. `ldap_bind()` throws on one,
+         * and `@` does not silence a thrown error: the reader got a 500 that
+         * no throttle or audit row counted, after a service-account bind and
+         * a search (RM-788, B05-14).
+         */
+        if (str_contains($password, "\0")) {
+            throw LdapRefused::of(LdapRejection::CredentialsRejected);
+        }
+
         try {
             self::open($uri, $dn, $password);
 
@@ -375,6 +390,37 @@ final class LdapConnection
         }
 
         return $attributes;
+    }
+
+    /**
+     * 🛑 Refuse as unreachable, or as a TLS fault, when nothing answered.
+     *
+     * `ldap_connect()` opens no connection, so a server that is down, behind
+     * a firewall or presenting an untrusted certificate fails at StartTLS or
+     * the bind. Reported as those, the operator reset a correct service
+     * password, and a reader's correct password was recorded as wrong when
+     * the server went down between the search and their bind (RM-788,
+     * B05-17).
+     *
+     * @throws LdapRefused when the connection itself failed
+     */
+    private static function refuseIfUnreachable(Connection $handle): void
+    {
+        // OpenLDAP's client codes: server down, timeout, connect error.
+        if (! in_array(@ldap_errno($handle), [-1, -5, -11], true)) {
+            return;
+        }
+
+        $diagnostic = self::diagnostic($handle);
+
+        @ldap_get_option($handle, LDAP_OPT_DIAGNOSTIC_MESSAGE, $detail);
+        $detail = is_string($detail) ? $detail : '';
+
+        if (stripos($detail.' '.$diagnostic, 'certificate') !== false || stripos($detail, 'TLS') !== false) {
+            throw LdapRefused::of(LdapRejection::TlsUnavailable, 'the directory\'s certificate did not verify: '.$detail);
+        }
+
+        throw LdapRefused::of(LdapRejection::Unreachable, 'nothing answered at that address: '.$diagnostic);
     }
 
     /**

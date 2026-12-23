@@ -98,7 +98,7 @@ final class SecurityEvents
      * recorded from one would blame the loopback interface. A caller outside a
      * request needs this writer to take the address as an argument first.
      */
-    private static function address(): ?string
+    public static function address(): ?string
     {
         $address = request()->ip();
 

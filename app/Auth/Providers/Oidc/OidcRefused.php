@@ -7,13 +7,15 @@ declare(strict_types=1);
 
 namespace App\Auth\Providers\Oidc;
 
+use App\Auth\Providers\RefusalDetail;
 use App\Support\Refusal;
 
 /**
  * An OIDC exchange refused, carrying the reason as a stable identifier.
  *
- * 🛑 **The `detail` is for the audit chain and the operator, never for the
- * reader.** §8.12.23 makes a failed login the project's `deny_status` with no
+ * 🛑 **The `detail` is for the operator, never for the reader.** It goes to
+ * the application log beside the audit event ({@see RefusalDetail}); the
+ * chain holds only the identifier (RM-788, B06-9). §8.12.23 makes a failed login the project's `deny_status` with no
  * body, so nothing here reaches a browser — which is what lets the detail be
  * specific enough to be useful. A message that had to be safe to show a
  * stranger would have to say nothing.

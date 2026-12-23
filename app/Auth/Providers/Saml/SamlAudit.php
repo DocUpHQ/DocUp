@@ -9,8 +9,12 @@ namespace App\Auth\Providers\Saml;
 
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Audit\SecurityEvent;
+use App\Audit\SecurityEvents;
 use App\Auth\Providers\BindingContext;
+use App\Auth\Providers\RefusalDetail;
 use App\Support\Uuid;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * 🛑 §17's "each rejected with **distinct audit events**", for SAML.
@@ -44,6 +48,9 @@ use App\Support\Uuid;
  */
 final readonly class SamlAudit
 {
+    /** Security events of one kind recorded from one address in an hour. */
+    public const int EVENTS_PER_HOUR = 60;
+
     /**
      * Record a refusal.
      *
@@ -56,7 +63,7 @@ final readonly class SamlAudit
         ?BindingContext $binding,
         ?string $organisationId,
     ): void {
-        Audit::record(
+        $eventId = Audit::record(
             /* 🛑 One action per cause. §17's "distinct" lives here. */
             action: $refused->rejection->auditAction(),
             /*
@@ -78,6 +85,47 @@ final readonly class SamlAudit
                 'driver' => 'saml',
                 'binding' => $binding === null ? 'unresolved' : Uuid::toText($binding->id),
             ],
+        );
+
+        RefusalDetail::log('saml', $refused->rejection->value, $refused->getMessage(), $eventId);
+
+        /*
+         * 🛑 The refusals that are attacks keep their source, as OIDC's
+         * replays do: saml.md tells an operator to find out where they came
+         * from, and the chain may hold no address (§8.22.2, §8.22.5). They
+         * recorded none (RM-788, B06-14).
+         */
+        $attack = match ($refused->rejection) {
+            SamlRejection::SignatureWrapped => SecurityEvent::SamlSignatureWrapped,
+            SamlRejection::EntityDeclarationRefused => SecurityEvent::SamlEntityDeclarationRefused,
+            SamlRejection::CommentInValueRefused => SecurityEvent::SamlCommentInValueRefused,
+            SamlRejection::AssertionReplayed => SecurityEvent::SamlAssertionReplayed,
+            default => null,
+        };
+
+        if ($attack === null) {
+            return;
+        }
+
+        /*
+         * A limit per address and kind, so somebody sending the same attack
+         * all day cannot fill the table: the first sixty an hour say what
+         * an investigation needs.
+         */
+        $limit = 'security-event:'.$attack->value.':'.(SecurityEvents::address() ?? 'none');
+
+        if (RateLimiter::tooManyAttempts($limit, self::EVENTS_PER_HOUR)) {
+            return;
+        }
+
+        RateLimiter::hit($limit, 3600);
+
+        SecurityEvents::record(
+            $attack,
+            organisationId: $organisationId,
+            subjectType: $binding === null ? 'saml_exchange' : 'auth_provider_binding',
+            subjectId: $binding?->id,
+            auditEventId: $eventId,
         );
     }
 

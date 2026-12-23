@@ -96,6 +96,26 @@ final class ReaderThrottleTest extends TestCase
         $this->assertTrue($this->throttle->permitsAddress('another-'.$scope, $scope.'|user21', '192.0.2.20'), 'another method is untouched');
     }
 
+    /**
+     * 🛑 Two attempts at once with four failures behind them: only one may be
+     * compared. Both read four and were compared, so as many guesses as
+     * there were workers got through (RM-788, B06-8).
+     */
+    public function test_attempts_in_flight_are_counted_before_they_are_compared(): void
+    {
+        for ($attempt = 1; $attempt <= 4; $attempt++) {
+            $this->assertTrue($this->throttle->permits($this->credential, '192.0.2.30'));
+            $this->throttle->fail($this->credential, '192.0.2.30');
+        }
+
+        // Two requests in flight, neither finished.
+        $first = $this->throttle->permits($this->credential, '192.0.2.30');
+        $second = $this->throttle->permits($this->credential, '192.0.2.30');
+
+        $this->assertTrue($first);
+        $this->assertFalse($second, 'a second attempt in flight reached the comparison');
+    }
+
     public function test_below_the_credential_limit_everybody_may_try(): void
     {
         $this->spray(19);
@@ -154,6 +174,8 @@ final class ReaderThrottleTest extends TestCase
     private function spray(int $failures): void
     {
         for ($client = 1; $client <= $failures; $client++) {
+            // As every caller does: reserve the attempt, then keep it as a failure.
+            $this->throttle->permits($this->credential, '198.51.100.'.$client);
             $this->throttle->fail($this->credential, '198.51.100.'.$client);
         }
     }

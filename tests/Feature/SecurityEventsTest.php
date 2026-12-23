@@ -9,6 +9,12 @@ namespace Tests\Feature;
 
 use App\Audit\SecurityEvent;
 use App\Audit\SecurityEvents;
+use App\Auth\Providers\Oidc\OidcAudit;
+use App\Auth\Providers\Oidc\OidcRefused;
+use App\Auth\Providers\Oidc\OidcRejection;
+use App\Auth\Providers\Saml\SamlAudit;
+use App\Auth\Providers\Saml\SamlRefused;
+use App\Auth\Providers\Saml\SamlRejection;
 use App\Logging\RequestId;
 use App\Metrics\SwallowedErrors;
 use App\Metrics\SwallowSite;
@@ -20,6 +26,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 /**
@@ -73,6 +80,42 @@ final class SecurityEventsTest extends TestCase
             $row->request_id,
             '§8.22.3: the row answers to the identifier the response carried',
         );
+    }
+
+    /**
+     * 🛑 A replayed SAML assertion writes one security event, with its source
+     * address, linked to its audit event: saml.md tells an operator to find
+     * where an attack came from, and there was nothing to find (RM-788,
+     * B06-14).
+     */
+    public function test_a_saml_attack_keeps_its_source(): void
+    {
+        $this->asRequestFrom('198.51.100.9');
+
+        SamlAudit::refused(SamlRefused::of(SamlRejection::AssertionReplayed, 'replayed'), null, null);
+
+        $row = DB::table('security_events')->where('event', 'saml.assertion_replayed')->where('ip_address', '198.51.100.9')->first();
+
+        $this->assertNotNull($row);
+        $this->assertTrue(DB::table('audit_events')->where('id', $row->audit_event_id)->where('action', SamlRejection::AssertionReplayed->auditAction())->exists());
+    }
+
+    /**
+     * A refused sign-in's detail is logged beside its audit event, where an
+     * operator can read the status the token endpoint answered with. It was
+     * dropped (RM-788, B06-9).
+     */
+    public function test_a_refusals_detail_reaches_the_log(): void
+    {
+        $log = Log::spy();
+
+        OidcAudit::refused(OidcRefused::of(OidcRejection::TokenEndpointFailed, 'the token endpoint answered 401'), null, null);
+
+        $log->shouldHaveReceived('info')
+            ->withArgs(static fn (string $message, array $context): bool => str_contains($message, 'oidc.token_endpoint_failed')
+                && ($context['detail'] ?? null) === 'the token endpoint answered 401'
+                && is_string($context['audit_event'] ?? null))
+            ->once();
     }
 
     /** A value that is not an address is not stored as one. */

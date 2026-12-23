@@ -70,6 +70,24 @@ gave them at once. DocUp refuses to remove an organisation's last
 administrator, or the installation's last owner: give the role to someone else
 first.
 
+## Require a second approver for project inheritance
+
+A project inherits its organisation's roles unless an administrator opts it
+out. To make that change wait for a second, different administrator, turn on
+the rule:
+
+```bash
+docker compose exec app php artisan docup:organisations:inheritance-approval acme on --as admin@example.com
+```
+
+🛑 One administrator can turn the rule off again, at once, without a second
+person. The rule stops one administrator changing a project alone by mistake;
+it does not stop one who means to. Each step, turning it off, the change and
+turning it back on, is in the audit log under
+`organisation.inheritance_approval.changed` and
+`project.role_inheritance.changed`. Review those entries if your organisation
+relies on the rule.
+
 ## The security administrator
 
 Two capabilities are kept out of the installation owner's role:

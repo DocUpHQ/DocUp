@@ -9,6 +9,7 @@ namespace Tests\Feature\Providers;
 
 use App\Access\ReaderPolicies;
 use App\Artifacts\Publisher;
+use App\Audit\Exceptions\AuditKeyMissing;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\BindingRejection;
@@ -781,6 +782,65 @@ final class ReaderProviderTest extends TestCase
     }
 
     // ------------------------------------------- lifecycle and referential rules
+
+    /**
+     * Expired and used-up links do not count towards a project's limit of
+     * live credentials. Kept thirty days by the sweep, they filled it and
+     * refused a new link (RM-788, B06-12).
+     */
+    public function test_expired_links_leave_room_for_a_new_one(): void
+    {
+        $binding = $this->activeBinding('shared_link', 'the busy pipeline', shareable: true);
+        $this->issueLink($binding, expiresIn: 3600);
+
+        DB::table('reader_credentials')->where('binding_id', $binding)->update(['expires_at' => now()->subDay()->format('Y-m-d H:i:s.v')]);
+        $template = (array) DB::table('reader_credentials')->where('binding_id', $binding)->first();
+
+        $rows = [];
+
+        for ($i = 0; $i < ReaderCredentials::MAX_PER_PROJECT; $i++) {
+            $rows[] = ['id' => Uuid::toBytes(Uuid::v7()), 'secret_hash' => hash('sha256', 'expired-'.$i), 'secret_hash_prefix' => substr(hash('sha256', 'expired-'.$i), 0, 12)] + $template;
+        }
+
+        DB::table('reader_credentials')->insert(array_map(static fn (array $row): array => array_diff_key($row, ['id_text' => true]), $rows));
+
+        $this->issueLink($binding, expiresIn: 3600);
+
+        $this->assertSame(
+            1,
+            DB::table('reader_credentials')->where('binding_id', $binding)->where('expires_at', '>', now()->format('Y-m-d H:i:s.v'))->count(),
+            'a new link was issued despite 201 expired ones',
+        );
+    }
+
+    /**
+     * 🛑 Issuing and revoking commit with their audit row or not at all. With
+     * the audit key unset, both throw and the table is as it was (§8.22.4;
+     * RM-788, B06-11).
+     */
+    public function test_a_credential_change_commits_with_its_audit_row_or_not_at_all(): void
+    {
+        $binding = $this->activeBinding('shared_link', 'the audited link', shareable: true);
+        $this->issueLink($binding, expiresIn: 3600);
+        $id = (string) DB::table('reader_credentials')->where('binding_id', $binding)->value('id');
+        $before = DB::table('reader_credentials')->count();
+
+        config(['docup.audit.key' => '']);
+
+        try {
+            $this->issueLink($binding, expiresIn: 3600);
+            $this->fail('a link was issued without its audit row');
+        } catch (AuditKeyMissing) {
+            $this->assertSame($before, DB::table('reader_credentials')->count(), 'the credential stayed without its audit row');
+        }
+
+        try {
+            app(ReaderCredentials::class)->revoke($id, 'operator');
+            $this->fail('a link was revoked without its audit row');
+        } catch (AuditKeyMissing) {
+            $this->assertNull(DB::table('reader_credentials')->where('id', $id)->value('revoked_at'), 'the revocation stayed without its audit row');
+        }
+    }
 
     /** 🛑 §17: "A referenced binding cannot be deleted." */
     public function test_a_referenced_binding_cannot_be_deleted(): void

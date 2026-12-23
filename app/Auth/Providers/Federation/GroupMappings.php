@@ -420,7 +420,7 @@ final readonly class GroupMappings
         foreach ($value as $group) {
             if (is_string($group) && $group !== '' && ! in_array($group, $groups, true)) {
                 /*
-                 * 🛑 Capped in length as well as in count. A provider asserting
+                 * 🛑 Capped in length; their number is not capped. A provider asserting
                  * a 10 KB group name is either broken or probing, and the
                  * column is 255 characters, so a longer name can never match a
                  * stored mapping anyway.

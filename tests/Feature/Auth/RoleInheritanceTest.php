@@ -8,8 +8,10 @@ declare(strict_types=1);
 namespace Tests\Feature\Auth;
 
 use App\Auth\Capability;
+use App\Auth\Exceptions\InheritanceChangeRefused;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Auth\RoleInheritance;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
@@ -128,6 +130,24 @@ final class RoleInheritanceTest extends TestCase
 
         // Single use: the same request cannot be approved twice.
         $this->command(['--approve' => $hex, '--as' => $this->second->email])->assertFailed()->run();
+    }
+
+    /**
+     * Turning the rule off is one administrator's decision, immediate and
+     * audited, as roles.md says; somebody without `organisation.update`
+     * cannot turn it either way (RM-788, B06-13).
+     */
+    public function test_one_administrator_turns_the_rule_off_and_it_is_audited(): void
+    {
+        $inheritance = app(RoleInheritance::class);
+        $inheritance->requireApproval($this->first, $this->organisation, true);
+        $inheritance->requireApproval($this->first, $this->organisation->fresh() ?? $this->organisation, false);
+
+        $this->assertFalse((bool) DB::table('organisations')->where('id', $this->organisation->id)->value('inheritance_change_approval'));
+        $this->assertSame(2, DB::table('audit_events')->where('action', 'organisation.inheritance_approval.changed')->where('organisation_id', $this->organisation->id)->count());
+
+        $this->expectException(InheritanceChangeRefused::class);
+        $inheritance->requireApproval($this->member(), $this->organisation, true);
     }
 
     public function test_a_lapsed_request_cannot_be_approved(): void

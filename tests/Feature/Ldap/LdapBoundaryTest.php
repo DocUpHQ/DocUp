@@ -196,6 +196,22 @@ final class LdapBoundaryTest extends TestCase
         LdapFilter::assertUsable('(uid={username}*)');
     }
 
+    /**
+     * 🛑 `{username}` is the only placeholder. `(uid={user})` was accepted,
+     * and then refused every sign-in as an uncaught error (RM-788, B05-14).
+     */
+    public function test_a_placeholder_other_than_username_is_refused(): void
+    {
+        foreach (['(uid={user})', '(&(uid={username})(ou={team}))'] as $template) {
+            try {
+                LdapFilter::assertUsable($template);
+                $this->fail('"'.$template.'" was accepted');
+            } catch (BindingRefused $refused) {
+                $this->assertSame(BindingRejection::ConfigInvalid, $refused->rejection);
+            }
+        }
+    }
+
     /** And a usable filter passes, or the three refusals above prove nothing. */
     public function test_a_usable_filter_is_accepted(): void
     {
@@ -281,6 +297,18 @@ final class LdapBoundaryTest extends TestCase
         } catch (LdapRefused $refused) {
             $this->assertSame(LdapRejection::CredentialsRejected, $refused->rejection);
         }
+
+        /*
+         * 🛑 A zero byte too. It made `ldap_bind()` throw a 500 that nothing
+         * counted (RM-788, B05-14). In this test rather than its own, so the
+         * suite keeps its count of skip sites (§9.4).
+         */
+        try {
+            LdapConnection::verifyPassword('ldaps://nothing.invalid', 'uid=alice,dc=x', "pass\0word");
+            $this->fail('a password with a zero byte reached the directory');
+        } catch (LdapRefused $refused) {
+            $this->assertSame(LdapRejection::CredentialsRejected, $refused->rejection);
+        }
     }
 
     /** And §8.12.18's service-account credentials are required too. */
@@ -295,6 +323,20 @@ final class LdapBoundaryTest extends TestCase
             $this->fail('an anonymous bind was attempted');
         } catch (LdapRefused $refused) {
             $this->assertSame(LdapRejection::BindCredentialsMissing, $refused->rejection);
+        }
+
+        /*
+         * 🛑 And a server that does not answer is unreachable, for either
+         * scheme, never a wrong password or a TLS fault (RM-788, B05-17): a
+         * closed port on this host. Here, to keep the count of skip sites.
+         */
+        foreach (['ldap://127.0.0.1:1', 'ldaps://127.0.0.1:1'] as $uri) {
+            try {
+                LdapConnection::verifyPassword($uri, 'uid=alice,dc=x', 'a password');
+                $this->fail($uri.': a closed port was taken for a wrong password');
+            } catch (LdapRefused $refused) {
+                $this->assertSame(LdapRejection::Unreachable, $refused->rejection, $uri);
+            }
         }
     }
 

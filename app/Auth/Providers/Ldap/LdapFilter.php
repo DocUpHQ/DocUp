@@ -159,11 +159,27 @@ final class LdapFilter
             );
         }
 
-        if (preg_match(self::PLACEHOLDER, $template) !== 1) {
+        preg_match_all(self::PLACEHOLDER, $template, $named);
+
+        if (! in_array('username', $named[1], true)) {
             throw BindingRefused::of(
                 BindingRejection::ConfigInvalid,
                 '🛑 the LDAP `user_filter` names no `{username}` placeholder, so it would match '
                 .'the same entry for every reader',
+            );
+        }
+
+        /*
+         * `{username}` and nothing else. `(uid={user})` passed this check and
+         * the probe, which builds no filter, and then refused every sign-in as
+         * an uncaught error (RM-788, B05-14).
+         */
+        $others = array_values(array_diff(array_unique($named[1]), ['username']));
+
+        if ($others !== []) {
+            throw BindingRefused::of(
+                BindingRejection::ConfigInvalid,
+                'the LDAP `user_filter` names {'.implode('}, {', $others).'}; the only placeholder is {username}',
             );
         }
 

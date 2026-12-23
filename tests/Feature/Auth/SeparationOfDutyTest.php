@@ -10,6 +10,7 @@ namespace Tests\Feature\Auth;
 use App\Auth\InstallationOwners;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Auth\RoleGrants;
 use App\Auth\SeparationOfDuty;
 use App\Models\Organisation;
 use App\Models\User;
@@ -195,6 +196,49 @@ final class SeparationOfDutyTest extends TestCase
         ])->expectsOutputToContain('last owner')->assertFailed()->run();
 
         $this->assertSame(1, app(InstallationOwners::class)->count());
+    }
+
+    /**
+     * 🛑 With two owners one may go, and the count and the removal are one
+     * locked step, so two owners revoking each other at once cannot both
+     * succeed (RM-788, B06-16).
+     */
+    public function test_the_owner_count_and_the_removal_are_one_locked_step(): void
+    {
+        $second = User::factory()->create();
+        app(InstallationOwners::class)->grant($second, 'test');
+
+        DB::enableQueryLog();
+        app(RoleGrants::class)->revoke($this->owner, $second, Role::InstallationOwner);
+        $locked = array_filter(
+            DB::getQueryLog(),
+            static fn (array $query): bool => preg_match('/from `role_assignments`.*for update/i', $query['query']) === 1,
+        );
+        DB::disableQueryLog();
+
+        $this->assertNotEmpty($locked, 'the owners were not locked while counting');
+        $this->assertSame(1, app(InstallationOwners::class)->count());
+    }
+
+    /**
+     * What an installation owner may do inside an organisation they do not
+     * belong to: give and remove any role, administrators included, as
+     * often as they like. A comment said they could seat one administrator
+     * and never a second (RM-788, B06-15).
+     */
+    public function test_an_owner_grants_any_role_in_any_organisation(): void
+    {
+        $organisation = Organisation::query()->create(['slug' => 'tenant-'.bin2hex(random_bytes(3)), 'name' => 'Tenant']);
+        [$first, $second] = [$this->account('first'), $this->account('second')];
+        $grants = app(RoleGrants::class);
+
+        $grants->assign($this->owner, $first, Role::OrgAdmin, $organisation);
+        $grants->assign($this->owner, $second, Role::OrgAdmin, $organisation);
+
+        $this->assertSame(2, $grants->administratorCount($organisation->id));
+
+        $grants->revoke($this->owner, $first, Role::OrgAdmin, $organisation);
+        $this->assertSame(1, $grants->administratorCount($organisation->id));
     }
 
     public function test_the_listing_shows_every_grant_and_the_combination(): void

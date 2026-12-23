@@ -12,6 +12,7 @@ use App\Audit\Audit;
 use App\Audit\SecurityEvent;
 use App\Audit\SecurityEvents;
 use App\Auth\Providers\BindingContext;
+use App\Auth\Providers\RefusalDetail;
 use App\Support\Uuid;
 
 /**
@@ -88,6 +89,8 @@ final readonly class OidcAudit
                 'binding' => $bindingId === null ? 'unresolved' : Uuid::toText($bindingId),
             ] + $also,
         );
+
+        RefusalDetail::log('oidc', $refused->rejection->value, $refused->getMessage(), $eventId);
 
         /*
          * 🛑 A replay is the refusal whose source matters: the same redeemed

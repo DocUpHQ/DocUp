@@ -94,12 +94,24 @@ final readonly class ReaderThrottle
      */
     public function permits(string $credentialKey, ?string $address): bool
     {
-        // The hard stop: one client has no legitimate reason to fail five times.
-        if ($address !== null && RateLimiter::tooManyAttempts($this->clientKey($credentialKey, $address), self::CLIENT_ATTEMPTS)) {
-            return false;
+        /*
+         * 🛑 The attempt is reserved before it is checked: both buckets are
+         * counted up first, atomically, and the attempt is refused when the
+         * new count is over the limit. Read first and counted after the
+         * comparison, as many guesses as there are workers all read the same
+         * count and were all compared (RM-788, B06-8). {@see self::succeed()}
+         * gives the reservation back; {@see self::fail()} keeps it.
+         */
+        $credentialCount = RateLimiter::hit($this->credentialKey($credentialKey), self::CREDENTIAL_WINDOW);
+
+        if ($address !== null) {
+            // The hard stop: one client has no legitimate reason to fail five times.
+            if (RateLimiter::hit($this->clientKey($credentialKey, $address), self::CLIENT_WINDOW) > self::CLIENT_ATTEMPTS) {
+                return false;
+            }
         }
 
-        if (! RateLimiter::tooManyAttempts($this->credentialKey($credentialKey), self::CREDENTIAL_ATTEMPTS)) {
+        if ($credentialCount <= self::CREDENTIAL_ATTEMPTS) {
             return true;
         }
 
@@ -117,15 +129,19 @@ final readonly class ReaderThrottle
     }
 
     /**
-     * Record a failure against both limiters.
+     * Keep a failed attempt's reservation against both limiters.
      *
-     * 🛑 **Only failures are counted.** A limiter that counted successes would
-     * throttle a popular share link — which is the one thing a share link is
-     * for — and the operator's fix would be to turn the limiter off.
+     * 🛑 **Only failures stay counted.** {@see self::permits()} counts every
+     * attempt as it is reserved, and {@see self::succeed()} gives a success's
+     * back. A limiter that kept successes would throttle a popular share link
+     * — which is the one thing a share link is for — and the operator's fix
+     * would be to turn the limiter off.
      */
     public function fail(string $credentialKey, ?string $address): void
     {
-        $failures = RateLimiter::hit($this->credentialKey($credentialKey), self::CREDENTIAL_WINDOW);
+        // A number as the cache returns it: Redis answers with a string.
+        $stored = RateLimiter::attempts($this->credentialKey($credentialKey));
+        $failures = is_numeric($stored) ? (int) $stored : 0;
 
         /*
          * RM-172: the moment the bucket fills is the moment an operator should
@@ -138,9 +154,6 @@ final readonly class ReaderThrottle
             ]);
         }
 
-        if ($address !== null) {
-            RateLimiter::hit($this->clientKey($credentialKey, $address), self::CLIENT_WINDOW);
-        }
     }
 
     /**

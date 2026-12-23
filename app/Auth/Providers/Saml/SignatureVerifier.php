@@ -269,7 +269,8 @@ final readonly class SignatureVerifier
         if (! hash_equals('#'.$id, $uri)) {
             throw SamlRefused::of(
                 SamlRejection::SignatureWrapped,
-                'the signature references `'.$uri.'`, not this <'.$element->localName.'>',
+                // Not the reference itself: it is the sender's text (RM-788, B06-9).
+                'the signature references another element, not this <'.$element->localName.'>',
             );
         }
 
@@ -290,7 +291,7 @@ final readonly class SignatureVerifier
         if ($named !== 1) {
             throw SamlRefused::of(
                 SamlRejection::SignatureWrapped,
-                'the reference `'.$uri.'` names '.$named.' elements',
+                'the signature\'s reference names '.$named.' elements',
             );
         }
     }
@@ -348,7 +349,7 @@ final readonly class SignatureVerifier
         if (! in_array($algorithm, self::SIGNATURE_ALGORITHMS, true)) {
             throw SamlRefused::of(
                 SamlRejection::AlgorithmNotAllowed,
-                'the signature declares `'.$algorithm.'`',
+                'the signature declares an algorithm DocUp does not accept',
             );
         }
 
@@ -383,7 +384,7 @@ final readonly class SignatureVerifier
             if (! in_array($digestAlgorithm, self::DIGEST_ALGORITHMS, true)) {
                 throw SamlRefused::of(
                     SamlRejection::AlgorithmNotAllowed,
-                    'the signature digests with `'.$digestAlgorithm.'`',
+                    'the signature digests with an algorithm DocUp does not accept',
                 );
             }
         }
