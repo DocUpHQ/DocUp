@@ -23,15 +23,13 @@ use Tests\TestCase;
  */
 final class AccessStatusMessagesTest extends TestCase
 {
-    /** The files that send a status to the access screen. */
-    private const array SENDERS = [
+    /**
+     * The files outside Projects/Access*.php that send a status to the
+     * access screen. Every Access*.php controller is read as well, found
+     * by name (RM-763, B49-4: two of them were missing from a hand list).
+     */
+    private const array OTHER_SENDERS = [
         'app/Http/Controllers/BreakGlassController.php',
-        'app/Http/Controllers/Projects/AccessBindingController.php',
-        'app/Http/Controllers/Projects/AccessBindingProbeController.php',
-        'app/Http/Controllers/Projects/AccessBindingTestLoginController.php',
-        'app/Http/Controllers/Projects/AccessPolicyController.php',
-        'app/Http/Controllers/Projects/AccessPolicyRuleController.php',
-        'app/Http/Controllers/Projects/AccessShareLinkController.php',
         'app/Http/Controllers/Readers/OidcCallbackController.php',
     ];
 
@@ -45,6 +43,8 @@ final class AccessStatusMessagesTest extends TestCase
         $this->assertContains('binding-test-login-failed', $codes);
         $this->assertContains('binding-probe-failed', $codes);
         $this->assertContains('binding-disabled', $codes);
+        $this->assertContains('readers-signed-out', $codes);
+        $this->assertContains('binding-password-changed', $codes);
 
         foreach (['en', 'fr'] as $locale) {
             foreach ($codes as $code) {
@@ -66,10 +66,22 @@ final class AccessStatusMessagesTest extends TestCase
     {
         $codes = [];
 
-        foreach (self::SENDERS as $path) {
-            $source = (string) file_get_contents(base_path($path));
+        $senders = [...glob(base_path('app/Http/Controllers/Projects/Access*.php')) ?: [], ...array_map(base_path(...), self::OTHER_SENDERS)];
+
+        foreach ($senders as $path) {
+            $source = (string) file_get_contents($path);
+
+            // The codes named in the area's own prefixes, wherever they appear.
             preg_match_all("/'((?:binding|policy|rule|share-link|break-glass)-[a-z-]+)'/", $source, $found);
             array_push($codes, ...$found[1]);
+
+            // And every literal handed to ->with('status', ...), whatever it begins with.
+            preg_match_all("/->with\\(\\s*'status'\\s*,([^;]*?)\\)\\s*;/s", $source, $statuses);
+
+            foreach ($statuses[1] as $argument) {
+                preg_match_all("/'([a-z]+(?:-[a-z]+)+)'/", $argument, $literals);
+                array_push($codes, ...$literals[1]);
+            }
         }
 
         foreach (BindingState::cases() as $state) {

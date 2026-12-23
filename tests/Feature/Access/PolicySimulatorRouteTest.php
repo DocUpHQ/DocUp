@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -131,7 +132,7 @@ final class PolicySimulatorRouteTest extends TestCase
     {
         $this->actingAs($this->member(Role::ProjectReader, project: true))
             ->get($this->url())
-            ->assertNotFound();
+            ->assertStatus((int) AbuseCorpus::expect('policy-003'));
     }
 
     /** And neither may a writer, who can publish but not audit the readership. */

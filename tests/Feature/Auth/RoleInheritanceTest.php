@@ -157,6 +157,35 @@ final class RoleInheritanceTest extends TestCase
         $this->assertTrue($this->inherits());
     }
 
+    /**
+     * 🛑 §8.2.9: the second approval needs the capability too (RM-763,
+     * B53-5). Only the request path was tried with a member, so dropping the
+     * check in RoleInheritance::approve() let any other account approve.
+     */
+    public function test_a_member_without_the_capability_cannot_be_the_second_approver(): void
+    {
+        $switch = $this->artisan('docup:organisations:inheritance-approval', [
+            'organisation' => $this->organisation->slug,
+            'state' => 'on',
+            '--as' => $this->first->email,
+        ]);
+        $this->assertInstanceOf(PendingCommand::class, $switch);
+        $switch->assertSuccessful()->run();
+
+        $this->command(['state' => 'off', '--as' => $this->first->email])->assertSuccessful()->run();
+
+        $request = DB::table('role_inheritance_requests')->where('project_id', $this->project->id)->value('id');
+        $this->assertIsString($request);
+
+        $this->command(['--approve' => bin2hex($request), '--as' => $this->member()->email])
+            ->expectsOutputToContain('project.inheritance.override')
+            ->assertFailed()
+            ->run();
+
+        $this->assertTrue($this->inherits(), 'a member supplied the second approval');
+        $this->assertSame('pending', DB::table('role_inheritance_requests')->where('id', $request)->value('state'), 'and the request is still waiting for a real approver');
+    }
+
     /** The flag as stored, read past any model cache. */
     private function inherits(): bool
     {

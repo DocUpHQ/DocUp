@@ -31,7 +31,8 @@ use Illuminate\Testing\PendingCommand;
 use Tests\TestCase;
 
 /**
- * 🛑 §8.2.8's deletion semantics, all of them (RM-77 A-13).
+ * 🛑 §8.2.8's deletion semantics at the moment of deletion (RM-77 A-13), for
+ * a project and for an organisation.
  *
  * > "domains released into quarantine (§8.10.9), certificates revoked,
  * > artifacts garbage-collected, search documents purged, audit events
@@ -41,6 +42,12 @@ use Tests\TestCase;
  * The test that matters most is the tombstone: before this, a deleted
  * project's hostname stayed mounted until the hard purge and was then freed
  * with no quarantine — the cross-tenant takeover §8.10.9 describes.
+ *
+ * What this asserts is what happens at deletion: mounts removed, hostnames
+ * tombstoned, certificates revoked, search scopes removed, the slug reserved
+ * and the audit events written. Artifact collection and the purge of search
+ * documents happen later, in the sweeps that own them, and their own tests
+ * cover those (RM-763, B53-7).
  */
 final class ProjectDeletionTest extends TestCase
 {
@@ -105,6 +112,46 @@ final class ProjectDeletionTest extends TestCase
         $this->assertDatabaseHas('audit_events', ['action' => 'deletion.withdrawn']);
         $this->assertDatabaseHas('audit_events', ['action' => 'project.deleted']);
         $this->assertDatabaseHas('project_slug_reservations', ['slug' => $this->project->slug]);
+    }
+
+    /**
+     * 🛑 The same withdrawal for an organisation, every project at once
+     * (RM-763, B53-7): no test called deleteOrganisation(), so it could have
+     * left every hostname mounted and been freed by the purge unquarantined.
+     */
+    public function test_deleting_an_organisation_withdraws_every_project(): void
+    {
+        $second = Project::query()->create(['slug' => 'also-'.bin2hex(random_bytes(3)), 'name' => 'Also', 'visibility' => 'public']);
+
+        $hosts = [];
+        $certificates = [];
+
+        foreach ([$this->project, $second] as $project) {
+            $host = 'org.'.bin2hex(random_bytes(4)).'.example';
+            $domain = $this->activeDomain($host);
+            app(Domains::class)->mount($domain, $project);
+            $certificates[] = $this->certificate($host, $domain);
+            $hosts[] = $host;
+        }
+
+        $this->search();
+
+        app(Deletions::class)->deleteOrganisation($this->organisation, $this->admin);
+
+        foreach ($hosts as $host) {
+            $tombstone = DomainTombstone::query()->where('host', $host)->first();
+            $this->assertInstanceOf(DomainTombstone::class, $tombstone, '🛑 SPEC 8.10.9: '.$host.' released into quarantine, not left mounted');
+            $this->assertSame($this->organisation->id, $tombstone->organisation_id);
+        }
+
+        foreach ($certificates as $certificate) {
+            $this->assertSame('revoked', $certificate->fresh()?->state);
+        }
+
+        $this->assertSame(0, DB::table('domain_mounts')->whereIn('project_id', [$this->project->id, $second->id])->count());
+        $this->assertSame(0, DB::table('search_mount_scopes')->where('project_id', $this->project->id)->count());
+        $this->assertSoftDeleted('organisations', ['id' => $this->organisation->id]);
+        $this->assertDatabaseHas('audit_events', ['action' => 'organisation.deleted']);
     }
 
     /** A host still serving another project stays; only this project's mount goes. */

@@ -619,12 +619,26 @@ final class ReaderAuthorisationTest extends TestCase
     /** 🛑 The download surface takes the same decision (§8.12.21). */
     public function test_a_private_version_download_is_refused(): void
     {
+        /*
+         * The control: while the version is public the PDF is served, so
+         * the 404 below is the decision and not a missing file. Before, the
+         * build had no PDF and the request 404'd with or without the gate
+         * (RM-763, B49-1).
+         */
+        $this->version->forceFill(['visibility' => 'public'])->save();
+        Cache::flush();
+
+        $served = $this->getExactly("http://{$this->host}/_/downloads/en/latest/pdf");
+        $served->assertOk();
+        $this->assertNotNull($served->headers->get('X-Accel-Redirect'), 'the public PDF is handed to the edge');
+
         $this->version->forceFill(['visibility' => 'members'])->save();
         Cache::flush();
 
         $response = $this->getExactly("http://{$this->host}/_/downloads/en/latest/pdf");
 
         $response->assertNotFound();
+        $response->assertHeaderMissing('X-Accel-Redirect');
 
         // 🛑 S2-08: an anonymous 404 refusal carries no decision header on
         // any surface that renders one through ReaderGate::headers().
@@ -1224,6 +1238,8 @@ final class ReaderAuthorisationTest extends TestCase
     {
         $archive = (new ArchiveWriter)
             ->add('html/index.html', "<!doctype html><html><head></head><body>guarded</body></html>\n")
+            // A download that exists, so a refusal of it is a refusal and not a missing file (RM-763, B49-1).
+            ->add('pdf/document.pdf', "%PDF-1.7\n")
             ->toTarGz($this->fixtures.'/tree.tar.gz');
 
         $this->context->for($this->organisation->id);
