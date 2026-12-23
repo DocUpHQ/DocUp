@@ -9,6 +9,8 @@ const post = vi.fn()
 const formPost = vi.fn()
 const destroy = vi.fn()
 let forms
+// The shared validation errors the page reads, which a test may fill.
+const pageErrors = reactive({})
 
 vi.mock('@inertiajs/vue3', () => ({
   Link: {
@@ -20,7 +22,7 @@ vi.mock('@inertiajs/vue3', () => ({
   },
   Head: { render: () => null },
   router: { post: (...args) => post(...args), delete: (...args) => destroy(...args) },
-  usePage: () => ({ props: { errors: {} } }),
+  usePage: () => ({ props: { errors: pageErrors } }),
   useForm: (fields) => {
     const form = reactive({
       ...fields,
@@ -85,6 +87,7 @@ describe('Repositories page', () => {
       connect_named: 'Connect :name',
       set_up_named: 'Set up the webhook of :name',
       new_secret_named: 'New secret for :name',
+      new_secret_question: 'Replace the secret of :name?',
       remove_named: 'Remove :name',
       remove_question: 'Remove “:name”?',
       left_out: ':count left out.',
@@ -212,6 +215,24 @@ describe('Repositories page', () => {
     )
   })
 
+  // RM-785 (B39-11): the refusal is in the row that was connected, not under the address form.
+  it('shows a refused connection in its own row', async () => {
+    page = await render({ browse: listing() })
+
+    labelled('Connect acme/handbook').click()
+    pageErrors.url = 'That address is not a repository.'
+    await settle()
+
+    try {
+      const row = page.el.querySelector('[data-testid="row-refusal"]')
+      expect(row.closest('tr').textContent).toContain('acme/handbook')
+      expect(row.getAttribute('role')).toBe('alert')
+      expect(page.el.textContent.match(/That address is not a repository\./g)).toHaveLength(1)
+    } finally {
+      delete pageErrors.url
+    }
+  })
+
   it("shows a provider's words as text", async () => {
     page = await render({ browse: listing() })
 
@@ -254,7 +275,15 @@ describe('Repositories page', () => {
 
     expect(labelled('Set up the webhook of github.com/acme/docs')).toBeNull()
     labelled('Set up the webhook of github.com/acme/site').click()
+
+    // RM-785 (B39-12): one press replaces nothing, since the old secret stops at once.
     labelled('New secret for github.com/acme/docs').click()
+    await settle()
+    const dialog = alertDialog()
+    expect(dialog.textContent).toContain('Replace the secret of github.com/acme/docs?')
+    expect(post.mock.calls).toHaveLength(1)
+    dialog.querySelector('[data-testid="confirm"]').click()
+    await settle()
 
     expect(post.mock.calls.map(([url, sent]) => [url, sent])).toEqual([
       ['/o/acme/repositories/r-2/webhook', { new_secret: false }],

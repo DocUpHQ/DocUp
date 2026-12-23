@@ -120,7 +120,7 @@ final class ApiTokensController
             $capability = Capability::tryFrom((string) $value);
 
             if ($capability === null) {
-                return back()->withErrors(['token' => RefusalWording::token('token.capability_unknown')])->withInput();
+                return back()->withErrors(['capabilities' => RefusalWording::token('token.capability_unknown')])->withInput();
             }
 
             $capabilities[] = $capability;
@@ -151,7 +151,7 @@ final class ApiTokensController
                 cidrAllowlist: is_string($validated['cidr_allowlist'] ?? null) ? $validated['cidr_allowlist'] : null,
             );
         } catch (TokenRejected $refused) {
-            return back()->withErrors(['token' => RefusalWording::token($refused->identifier())])->withInput();
+            return back()->withErrors([self::fieldFor($refused->identifier()) => RefusalWording::token($refused->identifier())])->withInput();
         }
 
         return $this->issued($token, $plaintext);
@@ -199,5 +199,21 @@ final class ApiTokensController
             'last_used_at' => $token->last_used_at?->toJSON(),
             'created_at' => $token->created_at?->toJSON(),
         ];
+    }
+
+    /**
+     * The form field a refusal is about, so it is shown at that field and not
+     * in a notice at the top of a long page (RM-785, B39-11). `token` is the
+     * form as a whole.
+     */
+    private static function fieldFor(string $identifier): string
+    {
+        return match (true) {
+            str_starts_with($identifier, 'token.expiry_') => 'expires_on',
+            str_starts_with($identifier, 'token.cidr_') => 'cidr_allowlist',
+            in_array($identifier, ['token.no_capabilities', 'token.capability_unknown'], true) => 'capabilities',
+            $identifier === 'token.scope_unknown' => 'project',
+            default => 'token',
+        };
     }
 }

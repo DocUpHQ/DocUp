@@ -14,7 +14,7 @@
 -->
 <script setup>
 import { Head, router, useForm, usePage } from '@inertiajs/vue3'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import CodedText from '@/Components/CodedText.vue'
 import ConfirmButton from '@/Components/ConfirmButton.vue'
 import FormField from '@/Components/FormField.vue'
@@ -98,11 +98,18 @@ function connectByAddress() {
     .post(page.value, { preserveScroll: true, onSuccess: () => addressForm.reset() })
 }
 
+/*
+ * The row a Connect was pressed in, so its refusal is shown there and not
+ * under the address form further down, which nobody used (RM-785, B39-11).
+ */
+const connecting = ref(null)
+
 function connectListed(repository) {
+  connecting.value = repository.id
   router.post(
     page.value,
     { url: repository.url, provider_repo_id: repository.id, account: props.browse.account },
-    { preserveScroll: true },
+    { preserveScroll: true, onSuccess: () => (connecting.value = null) },
   )
 }
 
@@ -202,15 +209,15 @@ function setUpWebhook(repository, newSecret) {
                 >
                   {{ t.set_up }}
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
+                <!-- RM-785 (B39-12): the old secret stops working at once, so it asks first. -->
+                <ConfirmButton
+                  :label="t.new_secret"
+                  :question="fill(t.new_secret_question, { name: repository.name })"
+                  :cancel="t.cancel"
                   :aria-label="fill(t.new_secret_named, { name: repository.name })"
-                  @click="setUpWebhook(repository, true)"
-                >
-                  {{ t.new_secret }}
-                </Button>
+                  data-testid="new-secret"
+                  @confirm="setUpWebhook(repository, true)"
+                />
               </span>
             </td>
           </tr>
@@ -290,6 +297,14 @@ function setUpWebhook(repository, newSecret) {
                 >
                   {{ t.connect }}
                 </Button>
+                <p
+                  v-if="connecting === repository.id && errors.url"
+                  role="alert"
+                  class="text-destructive mt-2 text-left text-sm"
+                  data-testid="row-refusal"
+                >
+                  {{ errors.url }}
+                </p>
               </td>
             </tr>
           </tbody>
@@ -431,7 +446,7 @@ function setUpWebhook(repository, newSecret) {
             :label="t.address"
             name="url"
             required
-            :error="addressForm.errors.url || errors.url"
+            :error="addressForm.errors.url"
           />
           <p class="text-muted-foreground text-sm [&_code]:font-mono">
             <CodedText :text="t.address_help" />

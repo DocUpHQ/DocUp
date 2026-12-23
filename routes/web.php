@@ -20,6 +20,7 @@ use App\Http\Controllers\DashboardHomeController;
 use App\Http\Controllers\DashboardLandingController;
 use App\Http\Controllers\Installation\AllOrganisationsController;
 use App\Http\Controllers\Installation\AuditExportController;
+use App\Http\Controllers\Installation\AuditExportStateController;
 use App\Http\Controllers\Installation\DisallowCrawlingController;
 use App\Http\Controllers\Installation\HealthController;
 use App\Http\Controllers\Installation\IndexController as InstallationIndexController;
@@ -169,6 +170,12 @@ Route::get('start', DashboardLandingController::class)->middleware('auth')->name
 | five-minute step-up; the controller answers 404 to anyone without
 | `installation.audit.export`.
 */
+// RM-785 (B39-13): the state the page polls, outside the step-up. Before the
+// group, whose `{export}` would otherwise take `state` for an export id.
+Route::middleware('auth')
+    ->get('installation/audit-export/state', AuditExportStateController::class)
+    ->name('dashboard.audit-export.state');
+
 Route::middleware(['auth', 'stepup:'.Capability::InstallationAuditExport->value])
     ->prefix('installation/audit-export')
     ->group(function (): void {

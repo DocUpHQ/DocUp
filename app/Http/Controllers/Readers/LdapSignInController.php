@@ -191,6 +191,8 @@ final readonly class LdapSignInController
              * every page.
              */
             'csrfToken' => $request->session()->token(),
+            // 🛑 No §8.22.11 banners for a reader (RM-785, B39-15); see PasswordSignInController.
+            'unsafeBanners' => [],
             't' => __('auth.reader_sign_in'),
         ]);
     }

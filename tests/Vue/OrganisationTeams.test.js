@@ -68,6 +68,33 @@ describe('Organisations/Teams', () => {
     view.el.querySelector('[data-testid="team-form"]').dispatchEvent(new Event('submit'))
     expect(forms[0].post).toHaveBeenCalledWith('/o/acme/teams', expect.any(Object))
   })
+
+  /*
+   * RM-785 (B39-9): the address field's pattern compiles with the `v` flag,
+   * as browsers compile it, and answers as the server's rule does
+   * (App\Composition\CollectionAlias::PATTERN, at most 64 characters).
+   */
+  it('checks the address as the server does, with a pattern browsers accept', async () => {
+    view = await mount(Teams, { organisation, teams: [], may: { manage: true }, t })
+
+    const field = view.el.querySelector('input[name="slug"]')
+    const browser = new RegExp(`^(?:${field.getAttribute('pattern')})$`, 'v')
+    const server = /^[a-z0-9]([a-z0-9_-]*[a-z0-9])?$/
+
+    for (const slug of [
+      'docs',
+      'docs-writers',
+      'docs_writers',
+      'a',
+      'Docs Team',
+      '-docs',
+      'docs_',
+      'docs--a',
+    ]) {
+      expect(browser.test(slug), slug).toBe(server.test(slug))
+    }
+    expect(field.getAttribute('maxlength')).toBe('64')
+  })
 })
 
 describe('Organisations/Team', () => {

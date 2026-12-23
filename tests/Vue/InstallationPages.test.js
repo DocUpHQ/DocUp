@@ -3,7 +3,7 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { forms, messages, poll, resetInertia, router } from './inertia-stub.js'
-import { h, nextTick, reactive } from 'vue'
+import { nextTick } from 'vue'
 import { kitEnvironment, mount, settle } from './mount.js'
 
 vi.mock('@inertiajs/vue3', async () => (await import('./inertia-stub.js')).stub)
@@ -286,9 +286,24 @@ describe('Installation/Health', () => {
   it('checks again without leaving the page', async () => {
     view = await mount(Health, { checks, counts: { fail: 1, warn: 1, pass: 1 }, t })
 
-    view.el.querySelector('[data-health-again]').click()
+    const button = view.el.querySelector('[data-health-again]')
+    button.click()
+    await nextTick()
 
-    expect(router.reload).toHaveBeenCalledWith({ only: ['checks', 'counts', 'checked_at'] })
+    expect(router.reload).toHaveBeenCalledTimes(1)
+    expect(router.reload.mock.calls[0][0].only).toEqual(['checks', 'counts', 'checked_at'])
+
+    // RM-785 (B39-14): working, and no second run, until the reload finishes.
+    expect(button.disabled).toBe(true)
+    button.click()
+    expect(router.reload).toHaveBeenCalledTimes(1)
+    expect(view.el.querySelector('[data-testid="health-checked-at"]').getAttribute('role')).toBe(
+      'status',
+    )
+
+    router.reload.mock.calls[0][0].onFinish()
+    await nextTick()
+    expect(button.disabled).toBe(false)
   })
 })
 
@@ -307,25 +322,51 @@ describe('Installation/AuditExport', () => {
   const pending = { id: 'a', state: 'pending', at: 'now' }
   const ready = { id: 'b', state: 'ready', at: 'now', bytes: 10, expires: 'later' }
 
-  it('asks again for the list alone while an export is being written', async () => {
-    // A parent that passes reactive props down, as Inertia does, so the
-    // reload can be seen landing. createApp's own root props are not reactive.
-    const props = reactive({ exports: [pending], t })
-    view = await mount({ render: () => h(AuditExport, props) })
+  /*
+   * RM-785 (B39-13): it asks the state address, outside the step-up, and
+   * never reloads the page, which is behind it.
+   */
+  it('asks the state address for the list while an export is being written', async () => {
+    vi.useFakeTimers()
+    const fetched = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        fetched.push(url)
+        return new Response(JSON.stringify({ exports: [ready] }), { status: 200 })
+      }),
+    )
 
-    expect(poll.options).toEqual({ only: ['exports'] })
-    expect(poll.start).toHaveBeenCalledTimes(1)
+    try {
+      view = await mount(AuditExport, { exports: [pending], t })
+      await vi.advanceTimersByTimeAsync(5000)
+      await nextTick()
 
-    props.exports = [ready]
-    await nextTick()
-    expect(poll.stop).toHaveBeenCalled()
-    expect(view.el.querySelector('[data-export-state]').dataset.exportState).toBe('ready')
+      expect(fetched).toEqual(['/installation/audit-export/state'])
+      expect(poll.start).not.toHaveBeenCalled()
+      expect(view.el.querySelector('[data-export-state]').dataset.exportState).toBe('ready')
+
+      await vi.advanceTimersByTimeAsync(15000)
+      expect(fetched).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('does not ask again when nothing is pending', async () => {
-    view = await mount(AuditExport, { exports: [ready], t })
+    const asked = vi.fn()
+    vi.stubGlobal('fetch', asked)
+    vi.useFakeTimers()
 
-    expect(poll.start).not.toHaveBeenCalled()
+    try {
+      view = await mount(AuditExport, { exports: [ready], t })
+      await vi.advanceTimersByTimeAsync(20000)
+      expect(asked).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('promises an email only where mail leaves', async () => {

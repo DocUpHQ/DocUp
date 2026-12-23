@@ -147,6 +147,33 @@ final class AuditExportsTest extends TestCase
         $this->assertSame(1, DB::table('audit_events')->where('action', 'audit.exported')->where('subject_id', Uuid::toBytes($id))->count());
     }
 
+    /**
+     * 🛑 The state the page polls answers after the five minutes, so a page
+     * left open is not turned into the password prompt. It is still 404 to
+     * anyone without the capability, and asking and downloading keep the
+     * step-up (RM-785, B39-13).
+     */
+    public function test_the_polled_state_outlives_the_step_up_and_nothing_else_does(): void
+    {
+        $this->signedIn()->post(self::PAGE)->assertRedirect(self::PAGE);
+        $id = $this->onlyExport('ready');
+
+        $stale = now()->subMinutes(10)->getTimestamp();
+        $session = [
+            SessionStamps::AUTHENTICATED_AT => $stale,
+            SessionStamps::LAST_ACTIVITY_AT => now()->getTimestamp(),
+            SessionStamps::CONFIRMED_AT => $stale,
+        ];
+
+        $state = $this->actingAs($this->admin)->withSession($session)->getJson(self::PAGE.'/state')->assertOk();
+        $this->assertSame($id, $state->json('exports.0.id'));
+        $this->assertStringContainsString('no-store', (string) $state->headers->get('Cache-Control'));
+
+        $owner = $this->account('stateowner');
+        app(InstallationOwners::class)->grant($owner, 'test');
+        $this->signedIn($owner)->getJson(self::PAGE.'/state')->assertNotFound();
+    }
+
     /** §8.13.5: audit export is on the five-minute list, and the file is the export. */
     public function test_every_route_needs_a_recent_confirmation(): void
     {
