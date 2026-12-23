@@ -65,6 +65,35 @@ final class ReleaseWorkflowTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 RM-732: both SBOMs come from one cataloguer over one tree, and each
+     * must name a package from each lock file. The CycloneDX document was
+     * made from composer.lock alone, so every npm package compiled into the
+     * shipped assets was missing from a signed inventory.
+     */
+    public function test_both_sboms_inventory_both_lock_files(): void
+    {
+        /** @var list<array{uses?: string, with?: array<string, string>, run?: string}> $steps */
+        $steps = self::jobs()['build']['steps'];
+        $formats = [];
+
+        foreach ($steps as $step) {
+            if (str_starts_with($step['uses'] ?? '', 'anchore/sbom-action@')) {
+                $formats[] = $step['with']['format'] ?? '';
+                $this->assertSame('.', $step['with']['path'] ?? null, 'an SBOM is read from another tree');
+            }
+
+            $this->assertStringNotContainsString('CycloneDX:make-sbom', $step['run'] ?? '', 'the composer-only generator is back');
+        }
+
+        sort($formats);
+        $this->assertSame(['cyclonedx-json', 'spdx-json'], $formats);
+
+        $check = self::script('build');
+        $this->assertStringContainsString("'pkg:composer/laravel/framework@'", $check);
+        $this->assertStringContainsString("'pkg:npm/vue@'", $check);
+    }
+
     /** 🛑 CI-07, CI-09: only the publishing job can write or sign. */
     public function test_only_the_publishing_job_holds_write_or_signing_permission(): void
     {
