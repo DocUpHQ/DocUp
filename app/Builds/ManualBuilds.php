@@ -8,8 +8,6 @@ declare(strict_types=1);
 namespace App\Builds;
 
 use App\Models\BuildRequest;
-use App\Models\ComponentMount;
-use App\Models\ComponentSource;
 use App\Models\ProjectVersion;
 
 /**
@@ -37,8 +35,8 @@ final readonly class ManualBuilds
     /** Nothing behind the version's components to build from (§8.3.2). */
     public const string NO_SOURCE = 'build.no_source';
 
-    /** @param  BuildTrigger  $trigger  the one row every trigger becomes */
-    public function __construct(private BuildTrigger $trigger) {}
+    /** @param  VersionBuildRequests  $requests  one request for each component, and its job */
+    public function __construct(private VersionBuildRequests $requests) {}
 
     /**
      * Why a build of this version would be refused, or null when it would not.
@@ -55,7 +53,7 @@ final readonly class ManualBuilds
             return self::DISABLED;
         }
 
-        return $this->hasSource($version) ? null : self::NO_SOURCE;
+        return BuildTargets::hasAny($version) ? null : self::NO_SOURCE;
     }
 
     /**
@@ -63,6 +61,7 @@ final readonly class ManualBuilds
      *
      * @param  'manual'|'api'  $trigger  `manual` from the dashboard, `api` from a token
      * @param  string|null  $actorId  raw 16 bytes; the person, or the token's holder
+     * @return BuildRequest the primary component's; every other component has its own
      *
      * @throws ManualBuildRefused when {@see self::refusal()} names a reason
      */
@@ -74,32 +73,6 @@ final readonly class ManualBuilds
             throw new ManualBuildRefused($refusal);
         }
 
-        $request = $this->trigger->record(version: $version, trigger: $trigger, actorId: $actorId);
-
-        if (! $request->isTerminal()) {
-            Jobs\RunBuild::dispatch($request->id);
-        }
-
-        return $request;
-    }
-
-    /**
-     * Whether the component the pipeline would build has a repository.
-     *
-     * The same question {@see BuildPipeline} asks: in `single_pass` any mount
-     * contributes, otherwise the primary mount is what is built.
-     */
-    private function hasSource(ProjectVersion $version): bool
-    {
-        $mounts = ComponentMount::query()->where('project_version_id', $version->id);
-
-        if ($version->project?->merge_policy !== 'single_pass') {
-            $mounts->where('is_primary', true);
-        }
-
-        return ComponentSource::query()
-            ->whereIn('component_id', $mounts->select('component_id'))
-            ->where('state', 'active')
-            ->exists();
+        return $this->requests->requestAll($version, $trigger, $actorId)[0];
     }
 }

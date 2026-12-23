@@ -326,6 +326,30 @@ curl -s https://docup.example.com/api/v3/projects/handbook/automation-rules \
   -H "Authorization: Bearer $DOCUP_TOKEN"
 ```
 
+## Check your builds after an upgrade
+
+This applies only with building on. Releases after 0.0.1 change which builds
+start, so expect a few that you did not ask for:
+
+- **A version that could not be built can be built again.** If a build was cut off
+  by a restart, every later one answered `superseded.build_already_in_flight`. A
+  few minutes after the upgrade, DocUp marks the old build failed. Then select
+  **Build now**.
+- **Every repository of a site is built.** Only the one at the root was. The first
+  check after the upgrade can start a build for each of the others.
+- **Annotated and signed tags are built.** They failed with
+  `source.ref_moved_during_fetch`. Select **Build now** on each version that has
+  no pages because of it.
+- **Pull requests from forks are no longer built.** They were, although DocUp said
+  that they were not. 🛑 If your repositories are public, look through the
+  project's **Builds** page for pull requests you do not recognise. Each one ran
+  its commands in a build container, without your credentials or variables.
+  [Pull requests from forks](repositories.md#pull-requests-from-forks) explains the
+  rule.
+
+`docker compose up -d` can now take up to 10 minutes, because the worker finishes
+the build it is on first.
+
 ## From an installation that ran its own checkout
 
 Before DocUp published images, its containers ran the code in the directory you

@@ -115,6 +115,10 @@ final class Warden
             'run', '--detach',
             // RM-70: the warden image is local too, for ArgvTemplate's reason.
             '--pull', 'never',
+
+            // Its log is read, for the dropped packets, so it is kept and bounded.
+            '--log-driver', 'json-file', '--log-opt', 'max-size=1m',
+
             '--name', $name,
             '--label', ArgvTemplate::OWNER_LABEL,
             '--label', 'docup.build='.$buildId,

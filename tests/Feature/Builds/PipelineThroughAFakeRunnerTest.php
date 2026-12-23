@@ -11,7 +11,9 @@ use App\Artifacts\ArtifactReaper;
 use App\Auth\OrganisationContext;
 use App\Builds\BuildPipeline;
 use App\Builds\BuildTrigger;
+use App\Builds\FailureCatalogue;
 use App\Builds\Log\BuildLogArchive;
+use App\Builds\ManualBuilds;
 use App\Builds\Runner\Spool;
 use App\Builds\Stage;
 use App\Composition\Components;
@@ -32,6 +34,7 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\Repository;
 use App\Models\VersionPreview;
+use App\Serving\ManifestReader;
 use App\Source\Provider;
 use App\Source\RepositoryConnector;
 use App\Support\Uuid;
@@ -40,9 +43,12 @@ use App\Webhooks\IntegrationSecrets;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\FakeDnsResolver;
 use Tests\Support\FakeRunner;
 use Tests\Support\FakeTransport;
@@ -63,6 +69,8 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
     use DatabaseTransactions;
 
     private const CLONE_URL = 'https://github.com/acme/handbook';
+
+    private const string REFERENCE_URL = 'https://github.com/acme/reference';
 
     private const COMMIT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9001122334';
 
@@ -690,6 +698,7 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
     {
         $this->makePrivate();
         $this->version->forceFill(['kind' => 'preview'])->save();
+        $this->previewRow('github', fromFork: false);
         $this->repository->credential?->forceFill(['last_used_at' => null])->save();
 
         $request = app(BuildTrigger::class)->record(
@@ -778,6 +787,177 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->assertNull(app(BuildPipeline::class)->run($request, waitSeconds: 20));
         $this->assertSame('source.pinned_commit_not_at_ref', $request->refresh()->outcome_identifier);
         $this->assertSame([], $this->runner->jobs(), 'nothing was fetched');
+    }
+
+    /**
+     * 🛑 RM-452, §8.5.10: a stranger's pull request is not built until somebody
+     * says that strangers' pull requests may be. By the webhook, as it arrives.
+     */
+    public function test_a_pull_request_from_a_fork_is_refused_by_default(): void
+    {
+        config(['queue.default' => 'sync']);
+        Http::fake();
+        $this->version->forceFill(['active' => true, 'ref_name' => 'main', 'ref_kind' => 'branch'])->save();
+        [$integration, $secret] = IntegrationSecrets::make()->provision($this->repository);
+
+        $body = json_encode([
+            'action' => 'opened',
+            'number' => 7,
+            'repository' => ['id' => 424242, 'full_name' => 'acme/handbook'],
+            'pull_request' => [
+                'title' => 'Improve the docs',
+                'head' => ['ref' => 'main', 'sha' => self::OTHER_COMMIT, 'repo' => ['id' => 999, 'fork' => true]],
+                'base' => ['ref' => 'main'],
+            ],
+        ], JSON_THROW_ON_ERROR);
+
+        $this->call('POST', '/_/webhook/'.Uuid::toText($integration->id), server: [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_HUB_SIGNATURE_256' => 'sha256='.hash_hmac('sha256', $body, $secret->reveal()),
+            'HTTP_X_GITHUB_DELIVERY' => 'fork-opened',
+            'HTTP_X_GITHUB_EVENT' => 'pull_request',
+        ], content: $body)->assertStatus(202);
+
+        app(OrganisationContext::class)->spanAllOrganisations();
+        $preview = VersionPreview::query()->where('project_id', $this->version->project_id)->sole();
+        $this->assertTrue($preview->from_fork, 'the premise: the delivery says so');
+
+        $request = BuildRequest::query()->where('project_version_id', $preview->project_version_id)->sole();
+        $this->assertSame(AbuseCorpus::expect('preview-026'), $request->outcome_identifier);
+        $this->assertSame([], $this->runner->jobs(), '🛑 nothing of theirs was fetched');
+
+        // "Build now" on the same preview asks the same question.
+        $version = ProjectVersion::query()->findOrFail($preview->project_version_id);
+        $again = app(ManualBuilds::class)->start($version, 'manual', null);
+        $this->assertSame('rejected.fork_builds_disabled', $again->refresh()->outcome_identifier);
+    }
+
+    /**
+     * 🛑 RM-460: a signed or annotated tag is an object of its own, which points at
+     * the commit. The fetch checks out the commit, so a build pinned to the object
+     * always failed as if the tag had moved.
+     */
+    public function test_an_annotated_tag_is_built_from_the_commit_it_points_at(): void
+    {
+        $this->advertise([
+            'refs/heads/main' => self::COMMIT,
+            'refs/tags/v2.0' => str_repeat('7', 40),
+            'refs/tags/v2.0^{}' => self::OTHER_COMMIT,
+        ]);
+        $this->fetchesCommit(self::OTHER_COMMIT);
+        $this->version->forceFill(['ref_name' => 'v2.0', 'ref_kind' => 'tag'])->save();
+
+        [, $build] = $this->build();
+
+        $this->assertSame('published', $build->state, $this->explain($build));
+        $this->assertSame(self::OTHER_COMMIT, BuildSource::query()->where('build_id', $build->id)->sole()->commit_sha);
+    }
+
+    /**
+     * 🛑 RM-453: an error between two stages ended the job and left the build
+     * running, and a version may have one running build.
+     */
+    public function test_an_error_outside_every_stage_ends_the_build_and_the_next_one_runs(): void
+    {
+        $broken = true;
+        Event::listen('eloquent.updated: '.BuildStep::class, static function (BuildStep $step) use (&$broken): void {
+            if ($broken && $step->stage === Stage::Compose) {
+                $broken = false;
+
+                throw new \RuntimeException('the database went away');
+            }
+        });
+
+        [$request, $build] = $this->build();
+
+        $this->assertSame('failed', $build->state, $this->explain($build));
+        $this->assertSame('infra.unexpected_error', $request->refresh()->outcome_identifier);
+
+        [, $next] = $this->build();
+        $this->assertSame('published', $next->state, '🛑 the version could not be built again');
+    }
+
+    /** 🛑 RM-453: the hold on a step is renewed for as long as the runner works on it. */
+    public function test_a_step_that_outlives_its_lease_keeps_it(): void
+    {
+        config(['builds.lease_seconds' => 2, 'builds.lease_renew_seconds' => 1]);
+        $this->runner->takes(2600);
+
+        [, $build] = $this->build();
+        $this->assertSame('published', $build->state, $this->explain($build));
+
+        $renewals = DB::table('build_steps')->where('build_id', $build->id)->where('stage', Stage::Build->value)->value('lease_renewals');
+        $this->assertGreaterThanOrEqual(2, $renewals);
+    }
+
+    /**
+     * 🛑 RM-455: a site of two repositories, from nothing. Both are built, the
+     * first to end waits for the other, and one publish shows both. Then a push to
+     * the second repository builds that one and changes nothing else.
+     */
+    public function test_every_component_of_a_site_is_built_and_published(): void
+    {
+        $reference = $this->mountASecondRepository();
+
+        $first = $this->build();
+        $this->assertSame('success_unpublished', $first[1]->state, $this->explain($first[1]));
+        $this->assertSame('completed', $first[0]->refresh()->state);
+        $this->assertStringContainsString('another component of this site has no build', $this->log($first[1]));
+        $this->assertNull($this->version->refresh()->published_manifest_id);
+
+        [, $second] = $this->build($this->version, $reference);
+        $this->assertSame('published', $second->state, $this->explain($second));
+        $this->assertSame($reference->id, $second->component_id, '🛑 recorded as the primary component\'s');
+        $this->assertSame(['' => $first[1]->uuid, 'reference' => $second->uuid], $this->served());
+
+        // Nothing has changed in the first, so asking for it runs no container.
+        $before = count($this->runner->jobs());
+        $this->assertSame($first[1]->id, $this->buildAgain()?->id);
+        $this->assertCount($before, $this->runner->jobs());
+
+        $this->advertiseAt(self::REFERENCE_URL, ['refs/heads/main' => self::OTHER_COMMIT]);
+        $this->runner->hasCommit(self::REFERENCE_URL, self::OTHER_COMMIT);
+        [, $third] = $this->build($this->version, $reference);
+        $this->assertSame(['' => $first[1]->uuid, 'reference' => $third->uuid], $this->served());
+    }
+
+    /**
+     * 🛑 §8.8.4: two components of one site that finish at the same time. The
+     * second read the pointer before the first moved it, and was left out.
+     */
+    public function test_two_components_that_finish_together_are_both_published(): void
+    {
+        $reference = $this->mountASecondRepository(required: false);
+        $stale = ProjectVersion::query()->findOrFail($this->version->id);
+
+        [, $first] = $this->build();
+        $this->assertSame('published', $first->state, $this->explain($first));
+
+        $second = $this->buildAsItWas($stale, $reference);
+        $this->assertSame('published', $second->state, $this->explain($second));
+        $this->assertSame(['' => $first->uuid, 'reference' => $second->uuid], $this->served());
+
+        // The same component twice is a race with an older and a newer side, and is still refused.
+        $this->advertiseAt(self::REFERENCE_URL, ['refs/heads/main' => self::OTHER_COMMIT]);
+        $this->runner->hasCommit(self::REFERENCE_URL, self::OTHER_COMMIT);
+        $late = $this->buildAsItWas($stale, $reference);
+        $this->assertSame('success_unpublished', $late->state, $this->explain($late));
+    }
+
+    /** §8.7.14: two components that write one path fail the build, and the log names them. */
+    public function test_a_site_whose_parts_collide_says_so_in_the_log(): void
+    {
+        $reference = $this->mountASecondRepository();
+        $this->runner->pages(['html/index.html' => '<!doctype html><title>A</title>', 'html/reference/index.html' => '<!doctype html><title>B</title>']);
+        ComponentMount::query()->where('component_id', $reference->id)->update(['shadowing_override' => true]);
+
+        $this->build();
+        [$request, $build] = $this->build($this->version, $reference);
+
+        $this->assertSame('failed', $build->state);
+        $this->assertSame('conflict.composition_refused', $request->refresh()->outcome_identifier);
+        $this->assertStringContainsString('reference/index.html', $this->log($build));
+        $this->assertStringNotContainsString('No description is recorded', FailureCatalogue::message('conflict.composition_refused'));
     }
 
     /**
@@ -878,6 +1058,57 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         );
     }
 
+    /** A second repository, whose component the version serves under `reference`. */
+    private function mountASecondRepository(bool $required = true): Component
+    {
+        $component = Component::query()->create(['key' => 'reference-'.bin2hex(random_bytes(3)), 'name' => 'Reference', 'min_access' => 'public']);
+
+        (new ComponentMount)->forceFill([
+            'organisation_id' => $this->version->organisation_id,
+            'project_version_id' => $this->version->id,
+            'component_id' => $component->id,
+            'mount_path' => 'reference',
+            'is_required' => $required,
+            'is_primary' => false,
+            'min_access_snapshot' => 'public',
+        ])->save();
+
+        $connector = app(RepositoryConnector::class);
+        $repository = $connector->connect(
+            organisationId: $this->version->organisation_id,
+            url: self::REFERENCE_URL,
+            provider: Provider::GitHub,
+            providerRepoId: '434343',
+        );
+        $repository->forceFill(['default_branch' => 'main'])->save();
+        $connector->attach($repository, $component, '');
+
+        $this->advertiseAt(self::REFERENCE_URL, ['refs/heads/main' => self::COMMIT]);
+
+        return $component;
+    }
+
+    /** @param  array<string, string>  $refs */
+    private function advertiseAt(string $url, array $refs): void
+    {
+        $this->transport->raw(
+            $url.'/info/refs?service=git-upload-pack',
+            self::advertisementOf($refs),
+            200,
+            ['content-type' => ['application/x-git-upload-pack-advertisement']],
+        );
+    }
+
+    /** @return array<string, string|null> which build the version serves at each mount path */
+    private function served(): array
+    {
+        $mounts = app(ManifestReader::class)->mounts((string) $this->version->refresh()->published_manifest_id);
+        $served = array_column($mounts, 'build_id', 'mount_path');
+        ksort($served);
+
+        return $served;
+    }
+
     /** The stand-in runner, reporting that the fetch checked out this commit. */
     private function fetchesCommit(string $sha): void
     {
@@ -913,6 +1144,9 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         ComponentMount::query()
             ->where('project_version_id', $this->version->id)
             ->update(['selector_kind' => 'pinned_commit', 'selector_value' => $commit]);
+
+        // One from a fork is built only where the project said so (§8.5.10).
+        $this->version->project?->forceFill(['fork_builds_enabled' => true])->save();
     }
 
     /**
@@ -994,6 +1228,16 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->assertInstanceOf(Build::class, $build, 'refused before a build: '.$request->refresh()->outcome_identifier.' '.$this->runner->errors());
 
         return [$request, $build];
+    }
+
+    /** Build with the version as it was read before something else changed it. */
+    private function buildAsItWas(ProjectVersion $stale, Component $component): Build
+    {
+        $request = app(BuildTrigger::class)->record(version: $stale, trigger: 'manual', componentId: $component->id);
+        $build = app(BuildPipeline::class)->run($request->setRelation('version', $stale), waitSeconds: 20);
+        $this->assertInstanceOf(Build::class, $build);
+
+        return $build;
     }
 
     /** Trigger another build of the same version, or null when it was not needed. */

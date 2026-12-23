@@ -9,8 +9,7 @@ namespace App\Console\Commands;
 
 use App\Auth\OrganisationContext;
 use App\Automation\CronSchedule;
-use App\Builds\BuildTrigger;
-use App\Builds\Jobs\RunBuild;
+use App\Builds\VersionBuildRequests;
 use App\Models\BuildSchedule;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -42,7 +41,7 @@ final class RunSchedulesCommand extends Command
     protected $description = 'Fire the build schedules that are due';
 
     /** Fire the §8.5.3 build schedules that are due. */
-    public function handle(OrganisationContext $context, BuildTrigger $trigger): int
+    public function handle(OrganisationContext $context, VersionBuildRequests $requests): int
     {
         $dryRun = $this->option('dry-run') === true;
         $now = CarbonImmutable::now();
@@ -93,10 +92,8 @@ final class RunSchedulesCommand extends Command
                 continue;
             }
 
-            $request = $trigger->record(version: $version, trigger: 'schedule');
-
-            if (! $request->isTerminal()) {
-                RunBuild::dispatch($request->id);
+            // The governor stops webhooks only, so the components of one version are all queued or none is.
+            if (! $requests->requestBuild($version, 'schedule')->isTerminal()) {
                 $fired++;
             } else {
                 $skipped++;

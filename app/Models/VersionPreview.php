@@ -131,4 +131,17 @@ final class VersionPreview extends Model
 
         return $preview instanceof self ? Provider::tryFrom($preview->provider)?->pullRequestRef($preview->number) : null;
     }
+
+    /**
+     * Whether a preview version shows a pull request from a fork.
+     *
+     * A preview whose row is missing counts as one: what it would build is
+     * somebody's unreviewed code, and nobody can say whose.
+     */
+    public static function isFromAFork(ProjectVersion $version): bool
+    {
+        $preview = self::query()->where('project_version_id', $version->id)->first();
+
+        return ! $preview instanceof self || $preview->from_fork === true;
+    }
 }

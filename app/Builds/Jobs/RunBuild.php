@@ -9,6 +9,7 @@ namespace App\Builds\Jobs;
 
 use App\Auth\OrganisationContext;
 use App\Builds\BuildPipeline;
+use App\Builds\LostBuilds;
 use App\Builds\Stage;
 use App\Models\BuildRequest;
 use App\Previews\PreviewProgress;
@@ -134,6 +135,33 @@ final class RunBuild implements ShouldQueue
          * post; for an ordinary build it is one attribute read.
          */
         $previews->announce($request->refresh());
+    }
+
+    /**
+     * Settle what a job that failed had begun (RM-453).
+     *
+     * 🛑 The queue calls this for an exception the pipeline did not expect, for a
+     * job that outlived every limit, and for one it hands out again because its
+     * first worker was killed. Without it the build stayed `running`, and its
+     * version could not be built again.
+     */
+    public function failed(?\Throwable $failure = null): void
+    {
+        $context = app(OrganisationContext::class);
+
+        /** @var BuildRequest|null $request */
+        $request = $context->acrossAllOrganisations(
+            fn (): ?BuildRequest => BuildRequest::query()->find($this->requestId()),
+        );
+
+        if (! $request instanceof BuildRequest || $request->isTerminal()) {
+            return;
+        }
+
+        $context->withinOrganisation($request->organisation_id, static function () use ($request): void {
+            app(LostBuilds::class)->settleRequest($request);
+            app(PreviewProgress::class)->announce($request->refresh());
+        });
     }
 
     /**

@@ -31,6 +31,7 @@ use App\Composition\Navigation\NavFragment;
 use App\Composition\SelectorKind;
 use App\Composition\SinglePass\Composer;
 use App\Composition\SinglePass\SourceSlot;
+use App\Composition\SinglePass\SourceSlots;
 use App\Config\ConfigDiscovery;
 use App\Config\ConfigParser;
 use App\Config\ConfigRefused;
@@ -172,6 +173,9 @@ final class BuildPipeline
      */
     private ?BuildLog $log = null;
 
+    /** The hold on the step being run, renewed while the runner works on it. */
+    private ?StepLease $lease = null;
+
     /** The build being run, so the cancel check knows which row to read. */
     private ?Build $running = null;
 
@@ -266,7 +270,7 @@ final class BuildPipeline
 
         $identity = BuildIdentity::of($request, $version, $component, $plan, composed: $slots !== []);
 
-        if ($this->isUnchanged($version, $plan, $identity)) {
+        if ($this->isUnchanged($version, $component, $plan, $identity)) {
             /*
              * 🛑 §8.5.2's short-circuit: "a terminal `unchanged` state in
              * under a second, with no container started". Nothing below this
@@ -476,6 +480,16 @@ final class BuildPipeline
             $this->failBuild($build, $request, $failure, $recorder, $steps);
 
             return $build->refresh();
+        } catch (\Throwable $unexpected) {
+            /*
+             * 🛑 Outside any stage, and the build must still end (RM-453). A
+             * build left `running` holds its version's one place, so nothing
+             * would build that version again.
+             */
+            report($unexpected);
+            $this->failBuild($build, $request, BuildFailure::of(FailureClass::Infra, 'unexpected_error'), $recorder, $steps);
+
+            return $build->refresh();
         } finally {
             /*
              * 🛑 The log is sealed in the `finally`, so it happens on every
@@ -509,8 +523,8 @@ final class BuildPipeline
              */
             $this->durations->record($build->refresh());
 
-            $this->spool->discard($buildHex.'-fetch');
-            $this->spool->discard($buildHex.'-build');
+            $this->spool->discardBuild($buildHex);
+            $this->lease = null;
         }
     }
 
@@ -578,7 +592,7 @@ final class BuildPipeline
             ])->save();
         });
 
-        $this->narrate(self::publishNarration($outcome));
+        $this->narrate($outcome->narration());
 
         $request->forceFill(['state' => 'completed', 'build_id' => $build->id])->save();
     }
@@ -695,7 +709,7 @@ final class BuildPipeline
          * `$slots` is empty in `mount` mode, and every difference in `run()` is
          * guarded on it being non-empty. One branch, named once.
          */
-        $slots = $this->isSinglePass($version) ? $this->slotsFor($version) : [];
+        $slots = $this->isSinglePass($version) ? SourceSlots::of($version) : [];
 
         if ($slots !== []) {
             $primary = $slots[0];
@@ -955,10 +969,12 @@ final class BuildPipeline
      *
      * @see resolvePlan() for why the config digest is borrowed rather than computed
      */
-    private function isUnchanged(ProjectVersion $version, BuildPlan $plan, BuildIdentity $identity): bool
+    private function isUnchanged(ProjectVersion $version, Component $component, BuildPlan $plan, BuildIdentity $identity): bool
     {
         $published = Build::query()
             ->where('project_version_id', $version->id)
+            // Each component of a mounted site has builds of its own (RM-455).
+            ->where('component_id', $component->id)
             ->where('state', 'published')
             ->latest('finished_at')
             ->first();
@@ -1040,7 +1056,7 @@ final class BuildPipeline
             'build_id' => $reused->id,
         ])->save();
 
-        $this->narrate('reused build '.Uuid::toText($reused->id).': '.self::publishNarration($outcome));
+        $this->narrate('reused build '.Uuid::toText($reused->id).': '.$outcome->narration());
 
         Audit::record(
             action: 'build.reused',
@@ -1059,10 +1075,6 @@ final class BuildPipeline
         return $reused;
     }
 
-    /**
-     * What a publish did, in the words an operator reading the build log
-     * needs: each refusal by its own reason and remedy (RM-228).
-     */
     /**
      * §8.23.2: each API reference the build carries, and the advisory
      * check's findings, which "go to the ingest report and the build log and
@@ -1085,16 +1097,6 @@ final class BuildPipeline
                 $this->narrate('openapi: '.$reference->name.': advisory — '.$finding);
             }
         }
-    }
-
-    private static function publishNarration(PublishOutcome $outcome): string
-    {
-        return match ($outcome->refusal()) {
-            null => 'published — the version now serves this build',
-            'awaiting_approval' => 'succeeded, but not published: the composition changed and needs approval (§8.8.7)',
-            'pinned' => 'succeeded, but not published: the version is pinned (§8.8.5)',
-            'lost_race' => 'succeeded, but another build won the pointer (§8.8.4)',
-        };
     }
 
     /** Create the build row, or null when §10.3's `inflight` index refuses. */
@@ -1211,12 +1213,13 @@ final class BuildPipeline
         string $ref,
         ?int $waitSeconds,
         string $target = BuildEnvironment::REPOSITORY_PATH,
+        string $slot = '',
     ): RunOutcome {
-        $probe = $this->fetchPass($build, $repository, $source, $ref, 'probe', [], $waitSeconds, $target);
+        $probe = $this->fetchPass($build, $repository, $source, $ref, 'probe', [], $waitSeconds, $target, $slot);
 
         $sparse = $this->sparsePatternsFrom($probe);
 
-        $outcome = $this->fetchPass($build, $repository, $source, $ref, 'checkout', $sparse, $waitSeconds, $target);
+        $outcome = $this->fetchPass($build, $repository, $source, $ref, 'checkout', $sparse, $waitSeconds, $target, $slot);
 
         if ($sparse !== []) {
             $this->narrate('sparse checkout: '.implode(' ', $sparse).' (§8.4.11)');
@@ -1323,6 +1326,7 @@ final class BuildPipeline
                 $entry['ref'],
                 $waitSeconds,
                 $slot->path(),
+                '_'.$index,
             );
 
             $primary ??= $outcome;
@@ -1387,6 +1391,7 @@ final class BuildPipeline
         array $sparse,
         ?int $waitSeconds,
         string $target = BuildEnvironment::REPOSITORY_PATH,
+        string $slot = '',
     ): RunOutcome {
         $buildId = bin2hex($build->id);
 
@@ -1452,7 +1457,9 @@ final class BuildPipeline
              * exactly like the author's mistake. See
              * {@see RunSpecification::$pass}.
              */
-            pass: $mode,
+            // 🛑 One name for each source too (RM-454): under one name the second
+            // repository read the first one's answer as its own.
+            pass: $mode.$slot,
         );
 
         $outcome = $this->dispatch($spec, $this->credentialFor($repository, $build), $waitSeconds);
@@ -2152,7 +2159,30 @@ final class BuildPipeline
             deliberate: $request->trigger === 'manual' && is_string($request->requested_by),
         );
 
-        return $this->publisher->publishFrom($source, $build);
+        try {
+            return $this->publisher->publishFrom($source, $build);
+        } catch (CompositionRefused $refused) {
+            // In the log because it names the components and the path, which no identifier can.
+            $this->narrate('publish: '.$refused->getMessage());
+
+            if ($refused->rejection === CompositionRejection::RequiredMountUnresolved) {
+                /*
+                 * 🛑 Kept, not failed (RM-455). A site of two components is two
+                 * builds, and whichever ends first finds the other missing.
+                 * Failing it threw its files away, so the second then found the
+                 * first one missing, and the site was never published at all.
+                 */
+                return new PublishOutcome(
+                    published: false,
+                    build: $build,
+                    manifest: null,
+                    previousManifestId: $version->published_manifest_id,
+                    awaitingComponent: true,
+                );
+            }
+
+            throw BuildFailure::of(FailureClass::Conflict, 'composition_refused', Stage::Store);
+        }
     }
 
     /**
@@ -2202,6 +2232,13 @@ final class BuildPipeline
                 $ingested = $this->ingestLiveLog($jobId, $ingested);
 
                 $this->relayCancellation($jobId);
+
+                if ($this->lease?->keep() === false) {
+                    // Given up for lost, and perhaps being built again. Two of us must not go on (§10.3).
+                    $this->spool->requestCancel($jobId);
+
+                    throw BuildFailure::of(FailureClass::Infra, 'runner_lost', $spec->stage);
+                }
 
                 $result = $this->spool->readResult($jobId);
 
@@ -2538,66 +2575,6 @@ final class BuildPipeline
     }
 
     /**
-     * Every contributing source of a composed version, primary first.
-     *
-     * 🛑 **Primary first, then by mount path.** The order decides two
-     * things that must not wobble between builds: which component's
-     * `.docup.yaml` is the project's configuration (§8.7.3 gives the root
-     * to the primary) and the order sources appear in the generated
-     * playbook. Sorting the rest by mount path rather than by insertion
-     * means adding a component does not reorder the others.
-     *
-     * A mount whose component has no active source is **skipped** rather
-     * than fatal, for §8.7.20's reason: a component can become orphaned
-     * while a composition keeps serving. Whether the result is publishable
-     * is the required-mount question, and it is asked where it belongs.
-     *
-     * @return list<SourceSlot>
-     */
-    private function slotsFor(ProjectVersion $version): array
-    {
-        /** @var list<ComponentMount> $mounts */
-        $mounts = array_values(
-            ComponentMount::query()
-                ->where('project_version_id', $version->id)
-                ->orderByDesc('is_primary')
-                ->orderBy('mount_path')
-                ->get()
-                ->all(),
-        );
-
-        $slots = [];
-
-        foreach ($mounts as $mount) {
-            $component = $mount->component;
-
-            if (! $component instanceof Component) {
-                continue;
-            }
-
-            $source = ComponentSource::query()
-                ->where('component_id', $component->id)
-                ->where('state', 'active')
-                ->orderBy('id')
-                ->first();
-
-            if (! $source instanceof ComponentSource) {
-                continue;
-            }
-
-            $repository = $source->repository;
-
-            if (! $repository instanceof Repository) {
-                continue;
-            }
-
-            $slots[] = SourceSlot::for($component, $source, $repository, $mount->is_primary);
-        }
-
-        return $slots;
-    }
-
-    /**
      * §8.5.1's pin, for every contributing source at once.
      *
      * 🛑 **Every ref is pinned before any repository code executes**, which
@@ -2667,6 +2644,7 @@ final class BuildPipeline
             throw BuildFailure::of(FailureClass::Conflict, 'step_claimed_elsewhere', $stage);
         }
 
+        $this->lease = new StepLease($recorder, $step);
         $this->narrate($stage->value.': started');
 
         try {

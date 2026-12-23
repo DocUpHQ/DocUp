@@ -23,6 +23,7 @@ use App\Versions\RefKind;
 use App\Versions\RefSync;
 use App\Webhooks\DeliveryLedger;
 use App\Webhooks\PushEvent;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * §8.5.3's `repository_fanout` and `poll`: one repository change, every
@@ -59,6 +60,7 @@ final readonly class RepositoryFanout
      * @param  SkipRuleEvaluator  $skipRules  the project's rules for skipping a build
      * @param  BuildTrigger  $trigger  where each build request is recorded
      * @param  SourceDirtiness  $dirtiness  whether the push touched a component's source
+     * @param  FollowedRefs  $followed  the refs a version takes through its mounts
      */
     public function __construct(
         private RefSync $sync,
@@ -68,6 +70,7 @@ final readonly class RepositoryFanout
         private SourceDirtiness $dirtiness = new SourceDirtiness,
         private ProjectRefs $known = new ProjectRefs,
         private VersionBuildRequests $requests = new VersionBuildRequests,
+        private FollowedRefs $followed = new FollowedRefs,
     ) {}
 
     /**
@@ -106,7 +109,7 @@ final readonly class RepositoryFanout
             $refs,
             $triggerKind,
             $integrationId,
-            fn (Project $project, array $snapshot): array => $this->versionsForPush($project, $event),
+            fn (Project $project, array $snapshot): array => $this->versionsForPush($project, $repository, $event),
             complete: $event->refDeleted,
         );
     }
@@ -156,17 +159,21 @@ final readonly class RepositoryFanout
             $refs,
             'poll',
             null,
-            fn (Project $project, array $snapshot): array => $this->movedVersions($project, $refs, $snapshot),
+            fn (Project $project, array $snapshot): array => $this->movedVersions($project, $repository, $refs, $snapshot),
             // Snapshotted before the sync overwrites `ref_commit_sha`.
             complete: true,
             beforeSync: fn (Project $project): array => $this->shaSnapshot($project, $repository),
         );
     }
 
-    /** Record a request for one version and queue it, for a preview (§8.20.3). */
-    public function requestBuild(ProjectVersion $version, string $trigger): BuildRequest
+    /**
+     * Record a request for one version and queue it, for a preview (§8.20.3).
+     *
+     * @param  list<string>|null  $changed  the components to build, raw 16 bytes; null for all
+     */
+    public function requestBuild(ProjectVersion $version, string $trigger, ?array $changed = null): BuildRequest
     {
-        return $this->requests->requestBuild($version, $trigger);
+        return $this->requests->requestAll($version, $trigger, changed: $changed)[0];
     }
 
     /**
@@ -198,24 +205,7 @@ final readonly class RepositoryFanout
      */
     public function consumingProjects(Repository $repository, ?PushEvent $event = null): array
     {
-        /** @var list<ComponentSource> $sources */
-        $sources = array_values(
-            ComponentSource::query()
-                ->where('repository_id', $repository->id)
-                ->where('state', 'active')
-                ->get()
-                ->all(),
-        );
-
-        $componentIds = [];
-
-        foreach ($sources as $source) {
-            if ($this->dirtiness->isDirty($source, $event)) {
-                $componentIds[] = $source->component_id;
-            }
-        }
-
-        $componentIds = collect(array_values(array_unique($componentIds)));
+        $componentIds = collect($this->changedComponents($repository, $event));
 
         if ($componentIds->isEmpty()) {
             return [];
@@ -240,6 +230,26 @@ final readonly class RepositoryFanout
         );
 
         return $projects;
+    }
+
+    /**
+     * The components this push could have changed, or every one the repository feeds.
+     *
+     * @return list<string> raw 16 bytes
+     */
+    private function changedComponents(Repository $repository, ?PushEvent $event): array
+    {
+        $changed = [];
+
+        $sources = ComponentSource::query()->where('repository_id', $repository->id)->where('state', 'active')->get();
+
+        foreach ($sources as $source) {
+            if ($this->dirtiness->isDirty($source, $event)) {
+                $changed[] = $source->component_id;
+            }
+        }
+
+        return array_values(array_unique($changed));
     }
 
     /**
@@ -271,6 +281,7 @@ final readonly class RepositoryFanout
         $skipped = [];
         $syncs = [];
         $failure = null;
+        $changed = $this->changedComponents($repository, $event);
 
         foreach ($this->consumingProjects($repository, $event) as $project) {
             try {
@@ -285,7 +296,7 @@ final readonly class RepositoryFanout
 
                 $picked = $this->withoutThoseARuleBuilt($pick($project, $snapshot), $fired);
 
-                [$queued, $settled] = $this->requestBuilds($project, $picked, $event, $triggerKind, $integrationId);
+                [$queued, $settled] = $this->requestBuilds($project, $picked, $changed, $event, $triggerKind, $integrationId);
 
                 $enqueued = [...$enqueued, ...$queued];
                 $skipped = [...$skipped, ...$settled];
@@ -332,14 +343,16 @@ final readonly class RepositoryFanout
     }
 
     /**
-     * Record a request for each version, and queue those nothing refuses.
+     * Record a request for each changed component of each version, and queue those nothing refuses.
      *
      * @param  list<ProjectVersion>  $versions
+     * @param  list<string>  $changed  the components the push touched, raw 16 bytes (RM-455)
      * @return array{0: list<BuildRequest>, 1: list<BuildRequest>} queued, and settled without a build
      */
     private function requestBuilds(
         Project $project,
         array $versions,
+        array $changed,
         PushEvent $event,
         string $triggerKind,
         ?string $integrationId,
@@ -350,55 +363,62 @@ final readonly class RepositoryFanout
         $decision = $this->skipRules->decide($project, $event);
         $cap = $this->capFor($project);
 
+        // The cap is on versions; the components of one version are one site.
+        $building = [];
+
         foreach ($versions as $version) {
-            $request = $this->trigger->record(
-                version: $version,
-                trigger: $triggerKind,
-                integrationId: $integrationId,
-                deliveryId: $this->deliveryKeyFor($event, $version),
-                payloadTruncated: $event->payloadTruncated,
-            );
+            foreach (BuildTargets::of($version, $changed) as $componentId) {
+                $request = $this->trigger->record(
+                    version: $version,
+                    trigger: $triggerKind,
+                    componentId: $componentId,
+                    integrationId: $integrationId,
+                    deliveryId: $this->deliveryKeyFor($event, $version, $componentId),
+                    payloadTruncated: $event->payloadTruncated,
+                );
 
-            if ($request->isTerminal()) {
-                /*
-                 * §8.5.17's governor refused, or this is a redelivery
-                 * whose first attempt already settled. Either way
-                 * there is nothing to enqueue.
-                 */
-                $skipped[] = $request;
+                if ($request->isTerminal()) {
+                    /*
+                     * §8.5.17's governor refused, or this is a redelivery
+                     * whose first attempt already settled. Either way
+                     * there is nothing to enqueue.
+                     */
+                    $skipped[] = $request;
 
-                continue;
+                    continue;
+                }
+
+                if ($decision->skips()) {
+                    /*
+                     * 🛑 §8.5.4: "resolving to `skipped` and never
+                     * `failed`". The request is still RECORDED — the first
+                     * question anybody asks about a project that stopped
+                     * building is "did the webhook arrive?", and a skip
+                     * that left no row answers it wrong.
+                     */
+                    $request->settle('skipped', $decision->identifier());
+                    $skipped[] = $request;
+
+                    continue;
+                }
+
+                if (! isset($building[$version->id]) && count($building) >= $cap) {
+                    /*
+                     * Over the cap. Not an error and not a rule's doing, so
+                     * it gets its own identifier: an operator looking at a
+                     * version that did not build needs to tell "my rule
+                     * said no" from "the cap was reached".
+                     */
+                    $request->settle('skipped', 'skipped.fanout_cap_reached');
+                    $skipped[] = $request;
+
+                    continue;
+                }
+
+                Jobs\RunBuild::dispatch($request->id);
+                $building[$version->id] = true;
+                $enqueued[] = $request;
             }
-
-            if ($decision->skips()) {
-                /*
-                 * 🛑 §8.5.4: "resolving to `skipped` and never
-                 * `failed`". The request is still RECORDED — the first
-                 * question anybody asks about a project that stopped
-                 * building is "did the webhook arrive?", and a skip
-                 * that left no row answers it wrong.
-                 */
-                $request->settle('skipped', $decision->identifier());
-                $skipped[] = $request;
-
-                continue;
-            }
-
-            if (count($enqueued) >= $cap) {
-                /*
-                 * Over the cap. Not an error and not a rule's doing, so
-                 * it gets its own identifier: an operator looking at a
-                 * version that did not build needs to tell "my rule
-                 * said no" from "the cap was reached".
-                 */
-                $request->settle('skipped', 'skipped.fanout_cap_reached');
-                $skipped[] = $request;
-
-                continue;
-            }
-
-            Jobs\RunBuild::dispatch($request->id);
-            $enqueued[] = $request;
         }
 
         return [$enqueued, $skipped];
@@ -419,7 +439,7 @@ final readonly class RepositoryFanout
      *
      * @return list<ProjectVersion>
      */
-    private function versionsForPush(Project $project, PushEvent $event): array
+    private function versionsForPush(Project $project, Repository $repository, PushEvent $event): array
     {
         if ($project->preview_policy === 'none') {
             return [];
@@ -445,7 +465,8 @@ final readonly class RepositoryFanout
             ->where('ref_name', $event->refName)
             ->where('ref_kind', $event->refKind->value)
             ->orderBy('id')
-            ->get();
+            ->get()
+            ->concat($this->followersOf($project, $repository, $event));
 
         if ($project->preview_policy === 'default_version_only') {
             /** @var list<ProjectVersion> $matching */
@@ -465,6 +486,35 @@ final readonly class RepositoryFanout
     }
 
     /**
+     * The versions with another name that take this ref through a mount (RM-455).
+     *
+     * @return list<ProjectVersion>
+     */
+    private function followersOf(Project $project, Repository $repository, PushEvent $event): array
+    {
+        $ref = $event->refKind->value.':'.$event->refName;
+
+        /** @var list<ProjectVersion> $others */
+        $others = array_values(ProjectVersion::query()
+            ->where('project_id', $project->id)
+            ->where('kind', '!=', 'preview')
+            ->where(static fn (Builder $named): Builder => $named
+                ->whereNull('ref_name')
+                ->orWhere('ref_name', '!=', $event->refName)
+                ->orWhere('ref_kind', '!=', $event->refKind->value))
+            ->orderBy('id')
+            ->get()
+            ->all());
+
+        $followed = $this->followed->of($project, $repository, $others);
+
+        return array_values(array_filter(
+            $others,
+            static fn (ProjectVersion $version): bool => in_array($ref, $followed[$version->id] ?? [], true),
+        ));
+    }
+
+    /**
      * Which of a project's versions a poll should build: the ones whose
      * commit changed, and the ones the sync has just created.
      *
@@ -479,7 +529,7 @@ final readonly class RepositoryFanout
      * @param  array<string, string>  $snapshot  commit SHAs as they were before the sync
      * @return list<ProjectVersion>
      */
-    private function movedVersions(Project $project, array $refs, array $snapshot): array
+    private function movedVersions(Project $project, Repository $repository, array $refs, array $snapshot): array
     {
         if ($project->preview_policy === 'none') {
             return [];
@@ -493,25 +543,28 @@ final readonly class RepositoryFanout
 
         $moved = [];
 
-        $versions = ProjectVersion::query()
+        /** @var list<ProjectVersion> $versions */
+        $versions = array_values(ProjectVersion::query()
             ->where('project_id', $project->id)
             ->where('kind', '!=', 'preview')
             ->whereNotNull('ref_name')
             ->orderBy('id')
-            ->get();
+            ->get()
+            ->all());
+
+        $followed = $this->followed->of($project, $repository, $versions);
 
         foreach ($versions as $version) {
-            $key = (string) $version->ref_kind.':'.(string) $version->ref_name;
-
-            if (! array_key_exists($key, $advertised)) {
-                continue;
-            }
+            $refs = [(string) $version->ref_kind.':'.(string) $version->ref_name, ...$followed[$version->id] ?? []];
 
             // Absent from the snapshot means the sync created it on this
             // tick, which is a change by definition.
-            $before = $snapshot[$key] ?? null;
+            $changed = array_filter(
+                $refs,
+                static fn (string $ref): bool => isset($advertised[$ref]) && ($snapshot[$ref] ?? null) !== $advertised[$ref],
+            );
 
-            if ($before === $advertised[$key]) {
+            if ($changed === []) {
                 continue;
             }
 
@@ -541,18 +594,22 @@ final readonly class RepositoryFanout
     {
         $snapshot = [];
 
-        $versions = ProjectVersion::query()
+        /** @var list<ProjectVersion> $versions */
+        $versions = array_values(ProjectVersion::query()
             ->where('project_id', $project->id)
             ->where('kind', '!=', 'preview')
             ->whereNotNull('ref_name')
-            ->get();
+            ->get()
+            ->all());
 
         foreach ($versions as $version) {
             $snapshot[(string) $version->ref_kind.':'.(string) $version->ref_name] = (string) $version->ref_commit_sha;
         }
 
         // Only for versions there are: one this sync creates has no "before".
-        return [...$snapshot, ...array_intersect_key($this->known->commits($project, $repository), $snapshot)];
+        $wanted = $snapshot + array_fill_keys(array_merge(...array_values($this->followed->of($project, $repository, $versions))), true);
+
+        return [...$snapshot, ...array_intersect_key($this->known->commits($project, $repository), $wanted)];
     }
 
     /**
@@ -599,12 +656,12 @@ final readonly class RepositoryFanout
      * characters, so any provider id over 158 used to overflow
      * `build_requests.delivery_id` and fail the whole delivery with a 500.
      */
-    private function deliveryKeyFor(PushEvent $event, ProjectVersion $version): ?string
+    private function deliveryKeyFor(PushEvent $event, ProjectVersion $version, ?string $componentId): ?string
     {
         if ($event->deliveryId === null) {
             return null;
         }
 
-        return DeliveryLedger::key($event->deliveryId.':'.bin2hex($version->id));
+        return DeliveryLedger::key($event->deliveryId.':'.bin2hex($version->id).($componentId === null ? '' : ':'.bin2hex($componentId)));
     }
 }

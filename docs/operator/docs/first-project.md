@@ -165,9 +165,9 @@ and `organisation.component.manage`. Then:
 4. `POST /api/v3/projects/{project}/versions/{version}/mounts` places the
    component in the version.
 
-There is no "build now" button or endpoint. A build starts when the
-repository's push webhook arrives, or on a schedule that you create with
-`POST /api/v3/projects/{project}/schedules`.
+A build starts when the repository's push webhook arrives, or on a schedule that
+you create with `POST /api/v3/projects/{project}/schedules`. To start the first
+one yourself, select **Build now** on the project's **Versions** page.
 
 ## Next steps
 

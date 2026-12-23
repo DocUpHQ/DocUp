@@ -87,7 +87,8 @@ final class BuildGovernor
     {
         $version = $build->projectVersion;
 
-        if (! $version instanceof ProjectVersion) {
+        // One that has not ended has no failure class, which would read as a success (RM-453).
+        if (! $version instanceof ProjectVersion || in_array($build->state, ['queued', 'running'], true)) {
             return;
         }
 

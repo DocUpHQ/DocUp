@@ -39,6 +39,8 @@ use App\Builds\RunSpecification;
  */
 final readonly class Spool
 {
+    private const array DIRECTORIES = ['tmp', 'inbox', 'claimed', 'outbox', 'cred', 'live', 'cancel'];
+
     /** @param  string  $root  the spool directory */
     public function __construct(private string $root) {}
 
@@ -57,7 +59,7 @@ final readonly class Spool
     /** Create the four directories, idempotently. */
     public function ensure(): void
     {
-        foreach (['tmp', 'inbox', 'claimed', 'outbox', 'cred', 'live', 'cancel'] as $directory) {
+        foreach (self::DIRECTORIES as $directory) {
             $path = $this->root.'/'.$directory;
 
             if (! is_dir($path)) {
@@ -234,6 +236,16 @@ final readonly class Spool
         $this->ensure();
 
         $jobId = $this->jobId($spec);
+
+        /*
+         * 🛑 RM-454: an answer already lying under this name is somebody else's.
+         * The caller reads the first result it finds, so it would take that one
+         * for its own while its job was still waiting to be claimed.
+         */
+        foreach ([$this->result($jobId), $this->output($jobId), $this->liveLog($jobId)] as $stale) {
+            @unlink($stale);
+        }
+
         $temporary = $this->root.'/tmp/'.$jobId.'.json';
 
         file_put_contents($temporary, json_encode($spec->toArray(), JSON_THROW_ON_ERROR));
@@ -309,7 +321,15 @@ final readonly class Spool
         $this->ensure();
 
         $temporary = $this->root.'/tmp/'.$jobId.'.result.json';
-        file_put_contents($temporary, json_encode($result, JSON_THROW_ON_ERROR));
+        $document = json_encode($result, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        // A full disk writes part of it. Half a result is worse than none.
+        if (@file_put_contents($temporary, $document) !== strlen($document)) {
+            @unlink($temporary);
+
+            throw new \RuntimeException("could not write the result of {$jobId} to the runner spool");
+        }
+
         rename($temporary, $this->result($jobId));
 
         @unlink($this->claimed($jobId));
@@ -350,5 +370,41 @@ final readonly class Spool
         ] as $path) {
             @unlink($path);
         }
+    }
+
+    /** Remove everything belonging to a finished build, whatever its jobs were called. */
+    public function discardBuild(string $buildHex): void
+    {
+        foreach (self::DIRECTORIES as $directory) {
+            foreach (glob($this->root.'/'.$directory.'/'.$buildHex.'-*') ?: [] as $path) {
+                @unlink($path);
+            }
+        }
+    }
+
+    /**
+     * Remove what nobody came back for (RM-453).
+     *
+     * A worker that is killed leaves the answers to its jobs here, and a built
+     * site can be gigabytes. Nothing waits longer than the longest build.
+     *
+     * @param  int  $seconds  how old is abandoned
+     * @return int how many files
+     */
+    public function sweep(int $seconds): int
+    {
+        $removed = 0;
+
+        foreach (self::DIRECTORIES as $directory) {
+            foreach (glob($this->root.'/'.$directory.'/*-*') ?: [] as $path) {
+                $changed = @filemtime($path);
+
+                if ($changed !== false && $changed < time() - $seconds && @unlink($path)) {
+                    $removed++;
+                }
+            }
+        }
+
+        return $removed;
     }
 }

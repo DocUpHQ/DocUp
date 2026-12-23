@@ -78,6 +78,7 @@ list of commands, so it cannot miss one.
 | `docup:backup` | Write a backup: artifacts, then the database, with a manifest | yes |
 | `docup:branding-reference` | Generate the api_only reference payload and its rendered chrome | gate — exit code |
 | `docup:branding-sync` | Record the theme token registry in token_definitions | gate — exit code |
+| `docup:builds:settle-lost` | Fail the builds whose worker is gone, so that their versions can be built again. | no — writes |
 | `docup:classify` | Check that every database column carries a data classification | yes |
 | `docup:containment` | Plan and record the private-asset containment self-test | yes |
 | `docup:development-services` | Look for MailPit and phpMyAdmin, which production refuses to serve beside | no — writes |

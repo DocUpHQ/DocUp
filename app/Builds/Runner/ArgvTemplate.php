@@ -103,6 +103,15 @@ final readonly class ArgvTemplate
             '--pull', 'never',
 
             /*
+             * 🛑 §8.5.18, RM-458: the daemon keeps no copy of what this prints.
+             * Its default driver writes every byte to a file on the host with no
+             * limit, beside the database, so a build that printed for half an
+             * hour could fill the disk past every cap here. The runner reads the
+             * attached streams and never asks the daemon for this log.
+             */
+            '--log-driver', 'none',
+
+            /*
              * 🛑 **No `--rm`, deliberately.** §8.5.15 requires OOM to be read
              * "authoritatively from cgroup `memory.events:oom_kill`" rather
              * than guessed from an exit code — and a container removed the

@@ -170,7 +170,10 @@ final class Publisher
          * §8.19.6 wants the runner to arrive as another caller of this method,
          * not as a second place that knows how components are arranged.
          */
-        $component = $this->degenerateComponentFor($version, $actorId, $fromComponentSource);
+        // A build the pipeline made says whose it is, which may be any component of the site (RM-455).
+        $built = $fromComponentSource && $buildId !== null ? Build::query()->find($buildId)?->component : null;
+        $mounted = $built !== null && $version->mounts()->where('component_id', $built->id)->exists();
+        $component = $mounted ? $built : $this->degenerateComponentFor($version, $actorId, $fromComponentSource);
 
         /*
          * Through projectOf(), which degenerateComponentFor() has already
@@ -1183,6 +1186,8 @@ final class Publisher
                     previousManifestId: $expectedManifestId,
                 );
             }
+
+            $expectedManifestId = ConcurrentPublish::expected($locked, $build, $expectedManifestId);
 
             /*
              * 🛑 §8.8.7's approval gate, before the compare-and-swap.

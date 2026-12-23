@@ -87,7 +87,7 @@ final class ManualBuildTest extends TestCase
         $this->assertSame('api', $request->trigger, '§8.5.3: a token is the `api` trigger');
         $this->assertSame('queued', $request->state);
         $this->assertSame($holder->id, $request->requested_by, 'the token\'s holder asked');
-        $this->assertNull($request->component_id, 'every component the version builds');
+        $this->assertNotNull($request->component_id, 'the one component this version has');
         Queue::assertPushed(RunBuild::class, 1);
 
         $response->assertExactJson(['data' => [
@@ -169,24 +169,36 @@ final class ManualBuildTest extends TestCase
     }
 
     /**
-     * What is built is what the pipeline would build: the primary mount, or
-     * in `single_pass` any mount (§8.7.12).
+     * 🛑 RM-455: every component with a repository is built, each by a request of
+     * its own. Only the primary one was, whatever the site was made of.
      */
-    public function test_only_the_component_the_pipeline_builds_counts(): void
+    public function test_every_component_with_a_repository_is_built(): void
     {
         $project = $this->project();
         $version = $this->version($project);
         $mounts = new Mounts;
+        $api = $this->componentWithARepository();
+        $guide = $this->componentWithARepository();
         $mounts->attach($version, $this->bareComponent());
-        $mounts->attach($version, $this->componentWithARepository(), mountPath: 'api', isPrimary: false);
 
         $builds = app(ManualBuilds::class);
+        $this->assertSame(ManualBuilds::NO_SOURCE, $builds->refusal($version), 'the one component is uploaded');
 
-        $this->assertSame(ManualBuilds::NO_SOURCE, $builds->refusal($version), 'the primary mount has no repository');
+        $mounts->attach($version, $guide, mountPath: 'guide', isPrimary: false);
+        $mounts->attach($version, $api, mountPath: 'api', isPrimary: false);
+        $this->assertNull($builds->refusal($version));
 
+        $first = $builds->start($version, 'manual', null);
+        $asked = BuildRequest::query()->where('project_version_id', $version->id)->orderBy('id')->pluck('component_id')->all();
+
+        $this->assertSame([$api->id, $guide->id], $asked, 'and not the uploaded one');
+        $this->assertSame($api->id, $first->component_id);
+        Queue::assertPushed(RunBuild::class, 2);
+
+        // One build of the whole version, which names none of them (§8.7.12).
         $project->forceFill(['merge_policy' => 'single_pass'])->save();
-
-        $this->assertNull($builds->refusal($version->refresh()), 'in single_pass the second mount contributes');
+        $this->assertNull($builds->start($version->refresh(), 'manual', null)->component_id);
+        Queue::assertPushed(RunBuild::class, 3);
     }
 
     /** The Versions page offers "Build now" to somebody who may publish, and the press starts a build. */

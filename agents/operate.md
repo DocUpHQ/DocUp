@@ -167,8 +167,12 @@ docker compose exec -T app php artisan docup:doctor </dev/null
 
 Then the repository needs a `.docup.yaml`, which the documentation skills cover, and the person connects it in the dashboard under **Repositories**.
 
+A pull request from a fork is refused with `rejected.fork_builds_disabled`, and no setting changes that. Releases up to 0.0.1 did build them. After an upgrade from one, ask the person to look through **Builds** for pull requests they do not recognise.
+
+A build that a restart cut off is marked `infra.runner_lost` within a few minutes. Start it again with [the builds request](publish.md#build-from-the-repository-instead).
+
 ## Stop it
 
-`docker compose stop` stops DocUp and keeps everything. `docker compose down` also removes the containers, and still keeps the data.
+`docker compose stop` stops DocUp and keeps everything. It can take 10 minutes, because the worker finishes the build it is on. `docker compose down` also removes the containers, and still keeps the data.
 
 🛑 `docker compose down -v` deletes every document, account and backup in the installation, and cannot be undone. Run it only when the person has asked for exactly that, and confirm it with them first.

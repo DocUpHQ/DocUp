@@ -23,6 +23,7 @@ use App\Models\ComponentSource;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\ProjectVersionManifest;
 use App\Models\Repository;
 use App\Versions\DiscoveredRef;
 use App\Versions\RefKind;
@@ -157,7 +158,7 @@ final class RefListTest extends TestCase
         $this->assertSame(0, $this->requestsFor($this->main), '🛑 nothing moved in either repository');
 
         $this->poll($this->reference, ['main'], '3');
-        $this->assertSame(1, $this->requestsFor($this->main));
+        $this->assertSame(2, $this->requestsFor($this->main), 'nothing is published yet, so both of its parts are built');
     }
 
     // ------------------------------------------------------------ a return
@@ -375,7 +376,71 @@ final class RefListTest extends TestCase
         BuildRequest::query()->where('project_version_id', $this->main->id)->delete();
         $this->push($this->handbook, 'main', RefKind::Branch);
         $this->assertSame(0, $this->requestsFor($preview), 'a push to our main is not a push to theirs');
-        $this->assertSame(1, $this->requestsFor($this->main));
+        $this->assertSame(2, $this->requestsFor($this->main), 'one for each of its parts');
+    }
+
+    // ------------------------------------------------- the parts of a site
+
+    /**
+     * 🛑 RM-455: the second repository calls its branch `master`. The build has
+     * always taken that one; no push to it ever asked for the build.
+     */
+    public function test_a_push_to_the_second_repository_builds_its_part_and_no_other(): void
+    {
+        $this->reference->forceFill(['default_branch' => 'master'])->save();
+        $part = $this->componentFrom($this->reference);
+        ComponentMount::query()->where('component_id', $part->id)->update(['selector_kind' => 'latest_success', 'selector_value' => null]);
+        $this->publishSomething($this->main);
+
+        $this->push($this->reference, 'master', RefKind::Branch);
+        $this->assertSame([$part->id], $this->componentsAskedFor($this->main), '🛑 the wrong part was built, or none');
+
+        $this->push($this->reference, 'a-topic', RefKind::Branch);
+        $this->assertSame([], $this->componentsAskedFor($this->main), 'a branch this site does not use');
+
+        $this->push($this->handbook, 'main', RefKind::Branch);
+        $this->assertSame([$this->componentFrom($this->handbook)->id], $this->componentsAskedFor($this->main));
+
+        // The poll reads it the same way, and once.
+        $this->poll($this->reference, ['master'], '4');
+        $this->componentsAskedFor($this->main);
+        $this->poll($this->reference, ['master'], '4');
+        $this->assertSame([], $this->componentsAskedFor($this->main), 'nothing moved');
+        $this->poll($this->reference, ['master'], '5');
+        $this->assertSame([$part->id], $this->componentsAskedFor($this->main));
+    }
+
+    /** A mount that names its branch is built by a push to that branch, in whichever version it is. */
+    public function test_a_push_builds_the_versions_whose_mount_names_the_branch(): void
+    {
+        $this->project->forceFill(['preview_policy' => 'all_dependent_versions'])->save();
+        $part = $this->componentFrom($this->reference);
+        $this->publishSomething($this->main);
+        ComponentMount::query()->where('component_id', $part->id)->update(['selector_kind' => 'track_branch', 'selector_value' => 'stable-docs']);
+
+        $this->push($this->reference, 'stable-docs', RefKind::Branch);
+        $this->assertSame([$part->id], $this->componentsAskedFor($this->main));
+
+        ComponentMount::query()->where('component_id', $part->id)->update(['selector_kind' => 'pinned_commit', 'selector_value' => str_repeat('a', 40)]);
+        $this->push($this->reference, 'stable-docs', RefKind::Branch);
+        $this->assertSame([], $this->componentsAskedFor($this->main), 'a pinned commit does not move');
+    }
+
+    /** One push to a shared repository does not rebuild every release that falls back to its default branch. */
+    public function test_only_the_default_version_follows_the_default_branch(): void
+    {
+        $this->project->forceFill(['preview_policy' => 'all_dependent_versions'])->save();
+        $this->reference->forceFill(['default_branch' => 'master'])->save();
+        $this->push($this->handbook, 'v1.0.0', RefKind::Tag);
+        $release = $this->version('v1.0.0');
+        $this->assertInstanceOf(ProjectVersion::class, $release);
+        $this->componentsAskedFor($release);
+        ComponentMount::query()->where('component_id', $this->componentFrom($this->reference)->id)->update(['selector_kind' => 'latest_success', 'selector_value' => null]);
+
+        $this->push($this->reference, 'master', RefKind::Branch);
+
+        $this->assertSame([], $this->componentsAskedFor($release));
+        $this->assertNotSame([], $this->componentsAskedFor($this->main));
     }
 
     // ------------------------------------------------------- a build action
@@ -461,6 +526,33 @@ final class RefListTest extends TestCase
     private function requestsFor(ProjectVersion $version): int
     {
         return BuildRequest::query()->where('project_version_id', $version->id)->count();
+    }
+
+    /**
+     * The components asked for since the last time this was read.
+     *
+     * @return list<string|null>
+     */
+    private function componentsAskedFor(ProjectVersion $version): array
+    {
+        $requests = BuildRequest::query()->where('project_version_id', $version->id);
+        $asked = array_values((clone $requests)->orderBy('id')->pluck('component_id')->all());
+        $requests->delete();
+
+        return $asked;
+    }
+
+    /** A version that serves something builds only what changed. */
+    private function publishSomething(ProjectVersion $version): void
+    {
+        $manifest = new ProjectVersionManifest;
+        $manifest->forceFill([
+            'organisation_id' => $version->organisation_id,
+            'project_version_id' => $version->id,
+            'revision' => 1,
+            'mounts_json' => ['mounts' => []],
+        ])->save();
+        $version->forceFill(['published_manifest_id' => $manifest->id])->save();
     }
 
     private function audited(string $action): int

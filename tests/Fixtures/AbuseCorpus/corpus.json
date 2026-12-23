@@ -4653,6 +4653,54 @@
       "input": "a token holding project.update and not project.visibility.update writes a rule {version_created, make_public}, turns a harmless rule into one, and widens the pattern of an existing one",
       "expect": "403",
       "note": "RM-463, CWE-863. A rule acts later and as the system, so it did what its author was refused by hand: the next branch of a guarded project was born restricted and made public at once. The same holds for make_private, and for build, which needs project.version.publish."
+    },
+    {
+      "id": "runner-010",
+      "category": "runner",
+      "defends": "8.5.18",
+      "input": "a build whose last command writes past the disk limit and exits 0, between two of the runner's looks at the workspace",
+      "expect": "resource.disk_quota_exceeded",
+      "note": "RM-459 (CWE-400). The workspace was measured every two seconds, and after a stage only when it had failed. This one had succeeded, so its output was copied whole into the spool, on the disk the database is on."
+    },
+    {
+      "id": "runner-011",
+      "category": "runner",
+      "defends": "8.5.18",
+      "input": "a build that makes a 50 MB file of holes under a 1 MB limit",
+      "expect": "resource.disk_quota_exceeded",
+      "note": "RM-459 (CWE-400). It takes no disk while the build runs, so nothing but its length gives it away, and collecting the output writes every byte of it. Expected: a file counts its length or its blocks, whichever is more, after a stage that succeeded as well."
+    },
+    {
+      "id": "runner-012",
+      "category": "runner",
+      "defends": "8.5.18",
+      "input": "a build that makes hundreds of thousands of empty files",
+      "expect": "resource.disk_quota_exceeded",
+      "note": "RM-459 (CWE-400). An empty file measured as nothing and takes an inode of the host. Expected: every entry counts as one block."
+    },
+    {
+      "id": "runner-013",
+      "category": "runner",
+      "defends": "8.5.18",
+      "input": "a build that nests directories past 4,096 bytes of path and fills a file at the bottom",
+      "expect": "resource.disk_quota_exceeded",
+      "note": "RM-459 (CWE-400). A tree can be deeper than any path that names it, so the walk could not enter it, measured nothing, and could not remove it afterwards either. Expected: what cannot be measured is over the limit, and the workspace is removed from the inside out."
+    },
+    {
+      "id": "runner-014",
+      "category": "runner",
+      "defends": "8.5.18",
+      "input": "a build that opens a file, deletes it, and goes on writing to it",
+      "expect": "resource.disk_quota_exceeded",
+      "note": "RM-459 (CWE-400). The file has no name, so no walk finds it. Expected: the build is stopped when the disk has shrunk by more than the limit and the kernel's count of what the container wrote agrees."
+    },
+    {
+      "id": "preview-026",
+      "category": "preview",
+      "defends": "8.5.10",
+      "input": "a signed `opened` delivery for a pull request from a fork of a public repository, with the project's settings as they are by default",
+      "expect": "rejected.fork_builds_disabled",
+      "note": "RM-452 (CWE-862). The gate reads `build_requests.from_fork`, and nothing set it, so a stranger's pull request ran its commands on the installation's build host and its pages were published on the preview domain, on every installation with a public repository connected. Expected: the request is refused before anything is fetched, for a webhook and for \"Build now\" alike."
     }
   ]
 }

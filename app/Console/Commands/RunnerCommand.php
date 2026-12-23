@@ -14,6 +14,7 @@ use App\Builds\Runner\RunOutcome;
 use App\Builds\Runner\Spool;
 use App\Builds\RunSpecification;
 use App\Builds\Sandbox\SandboxPolicy;
+use App\Builds\Stage;
 use Illuminate\Console\Command;
 
 /**
@@ -130,7 +131,15 @@ final class RunnerCommand extends Command
         $maxJobs = (int) $this->option('max-jobs');
         $handled = 0;
 
+        $nextSweep = 0;
+
         while (true) {
+            if (time() >= $nextSweep) {
+                // RM-453: what a killed worker never came back for, a built site included.
+                $spool->sweep(Stage::longestBuildSeconds());
+                $nextSweep = time() + 3600;
+            }
+
             $claim = $spool->claimNext();
 
             if ($claim === null) {
@@ -161,19 +170,34 @@ final class RunnerCommand extends Command
              * a result the worker can classify and an operator can read.
              */
             try {
-                $result = $this->runJob($driver, $spool, $jobId, $spec);
+                $spool->writeResult($jobId, $this->runJob($driver, $spool, $jobId, $spec));
             } catch (\Throwable $unexpected) {
-                $result = RunOutcome::rejected($unexpected::class.': '.$unexpected->getMessage())->toArray();
-
                 $this->error("{$jobId} failed unexpectedly: ".$unexpected->getMessage());
+                $this->answerForAFailure($spool, $jobId, $unexpected);
             }
 
-            $spool->writeResult($jobId, $result);
             $handled++;
 
             if ($this->option('once') || ($maxJobs > 0 && $handled >= $maxJobs)) {
                 return self::SUCCESS;
             }
+        }
+    }
+
+    /**
+     * Tell the worker that this job came to nothing, and why.
+     *
+     * 🛑 Writing the result is inside the guard above, because it can fail too: a
+     * result holds what the build printed, and a full disk refuses any of them
+     * (RM-456). If this fails as well, the job is left for the worker's own
+     * deadline and the runner goes on to the next one.
+     */
+    private function answerForAFailure(Spool $spool, string $jobId, \Throwable $unexpected): void
+    {
+        try {
+            $spool->writeResult($jobId, RunOutcome::rejected($unexpected::class.': '.$unexpected->getMessage())->toArray());
+        } catch (\Throwable $again) {
+            $this->error("{$jobId} could not be answered: ".$again->getMessage());
         }
     }
 
