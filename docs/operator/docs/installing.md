@@ -42,10 +42,13 @@ For a real installation, you also need:
 ## Step 1: Create the configuration file
 
 ```bash
-cp .env.example .env
+install -m 600 .env.example .env
 ```
 
-`.env` holds every setting the installation reads. The
+`.env` holds every setting the installation reads, and once you have
+generated them it holds the application key, the audit key and the database
+passwords. `install -m 600` makes it readable by your account only; `cp`
+would leave it readable by every account on the host. The
 [Configuration reference](configuration.md) lists them all.
 
 ## Step 2: Make the keys and passwords

@@ -486,6 +486,7 @@ return [
         'create_binding' => 'Create binding',
         'reader_policy' => 'Reader policy',
         'no_policy' => 'No reader policy: the project\'s visibility (:visibility) alone decides who reads it.',
+        'network_only_warning' => 'Weak: this policy may admit a reader by network alone. An address is a fact about a network, not about a person, so anyone on an allowed network reads what these rules allow.',
         'create_policy' => 'Create a policy',
         'zero_rules' => 'This policy has no rules, so it refuses every reader. Add a rule to let anyone in.',
         'remove' => 'Remove',

@@ -477,6 +477,7 @@ return [
         'create_binding' => 'Créer la liaison',
         'reader_policy' => 'Politique de lecture',
         'no_policy' => 'Aucune politique de lecture : seule la visibilité du projet (:visibility) décide qui peut le lire.',
+        'network_only_warning' => 'Faible : cette politique peut admettre un lecteur sur la seule foi de son réseau. Une adresse renseigne sur un réseau, pas sur une personne : quiconque se trouve sur un réseau autorisé lit ce que ces règles permettent.',
         'create_policy' => 'Créer une politique',
         'zero_rules' => 'Cette politique n’a aucune règle, elle refuse donc tous les lecteurs. Ajoutez une règle pour laisser entrer quelqu’un.',
         'remove' => 'Retirer',

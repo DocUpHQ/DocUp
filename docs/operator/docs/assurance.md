@@ -233,10 +233,12 @@ DOCUP_MFA_REQUIRED=true
 ```
 
 **For one organisation**, by its administrator, through the API. There is no
-dashboard page for it:
+dashboard page for it. Send it to your dashboard host (`DOCUP_APP_HOST`, here
+`docs-admin.example.com`): the API answers nowhere else, and a token sent to a
+documentation host has been sent to the wrong place.
 
 ```bash
-curl -X PATCH https://docs.example.com/api/v3/organisation \
+curl -X PATCH https://docs-admin.example.com/api/v3/organisation \
   -H "Authorization: Bearer $DOCUP_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"mfa_required": true}'

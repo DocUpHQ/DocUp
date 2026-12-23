@@ -142,6 +142,25 @@ final class TlsPageTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 The README does not tell an operator the installation's own names
+     * are covered on demand. It did, so an installation followed it, set its
+     * hostnames, and served its dashboard with no certificate on the shipped
+     * 8080 and 8443 (RM-774, B75-1).
+     */
+    public function test_the_readme_says_the_installations_names_need_a_certificate(): void
+    {
+        $readme = (string) file_get_contents(base_path('README.md'));
+        $start = strpos($readme, '**[TLS and certificates]');
+        $this->assertNotFalse($start, 'the README lists TLS before going live');
+        $item = substr($readme, $start, (int) strpos($readme, "\n3. ", $start) - $start);
+
+        $this->assertStringNotContainsString('configure nothing', $item);
+        $this->assertStringContainsString('DOCUP_APP_HOST', $item);
+        $this->assertStringContainsString('import a certificate', $item);
+        $this->assertStringContainsString('DOCUP_HTTPS_PORT=443', $item);
+    }
+
     private function page(): string
     {
         $path = base_path(self::PAGE);

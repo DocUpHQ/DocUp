@@ -65,7 +65,8 @@ final class FirstRunTest extends TestCase
         $this->assertGreaterThan(7, count($commands));
 
         foreach ($commands as $command) {
-            $this->assertMatchesRegularExpression('/^(git|cd|cp|sed|docker compose) /', $command);
+            // `install -m 600` makes .env readable by its owner only (RM-774, B75-6).
+            $this->assertMatchesRegularExpression('/^(git|cd|cp|install -m 600|sed|docker compose) /', $command);
         }
     }
 

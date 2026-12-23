@@ -105,7 +105,7 @@ Each single-file directory holds one file. Two PDF files are refused as
 |---|---|---|---|
 | Files in one build | 50,000 | `DOCUP_ARTIFACT_MAX_FILES` | `contract.file_count_exceeded` |
 | One file | 1 GB | `DOCUP_ARTIFACT_MAX_FILE_BYTES` | `contract.file_size_exceeded` |
-| The whole site, uncompressed | 5 GB | `DOCUP_ARTIFACT_MAX_TOTAL_BYTES` | `contract.quota_exceeded` |
+| The whole site, uncompressed | 5 GB | `DOCUP_ARTIFACT_MAX_TOTAL_BYTES` | `contract.total_size_exceeded` |
 | The uploaded archive | 1 GB | `DOCUP_ARTIFACT_MAX_ARCHIVE_BYTES` | HTTP `413` |
 | Compression ratio | 100:1 | `DOCUP_ARTIFACT_MAX_COMPRESSION_RATIO` | `contract.compression_ratio_exceeded` |
 | One path | 900 bytes | None | `contract.filename_too_long` |
@@ -224,8 +224,30 @@ empty value to mean "unlimited".
 🛑 **PHP has its own upload limits.** PHP's `upload_max_filesize` and
 `post_max_size` must be at least `DOCUP_ARTIFACT_MAX_ARCHIVE_BYTES`, or PHP
 refuses a large upload before DocUp sees it, with PHP's error, not DocUp's.
-The shipped image sets all three together. If you use your own `php.ini`, set
-them together too. `docup:doctor` does not check this.
+The shipped image sets both to 1 GB, which matches the default archive limit
+and does not follow the setting. `docup:doctor` does not check this.
+
+So to accept an archive larger than 1 GB, raise PHP's limits too. Write them
+to a file beside `compose.yaml`, for example `php-uploads.ini`:
+
+```ini
+upload_max_filesize=2G
+post_max_size=2G
+```
+
+Mount it into the `app` service with a Compose file of your own, for example
+`compose.uploads.yaml`:
+
+```yaml
+services:
+  app:
+    volumes:
+      - ./php-uploads.ini:/usr/local/etc/php/conf.d/40-docup-uploads.ini:ro
+```
+
+Add `compose.uploads.yaml` to `COMPOSE_FILE` in `.env`, then run
+`docker compose up -d`. The file is read after the image's own, so its values
+win.
 
 ## Next steps
 

@@ -52,8 +52,11 @@ a laptop, `DOCUP_UNSAFE_SINGLE_ORIGIN`, and it forces every project public.
 ```bash
 git clone https://github.com/DocUpHQ/DocUp.git
 cd DocUp
-cp .env.example .env
+install -m 600 .env.example .env
 ```
+
+`install -m 600` rather than `cp`: `.env` will hold the application key, the
+audit key and the database passwords, so only your account may read it.
 
 That is the development branch. To install a release, check out its tag first
 (`git checkout v1.0.0`): Compose then runs that release's signed images. Where
@@ -176,10 +179,11 @@ visibility-filtered list of what you publish, with its own `robots.txt` and
 `sitemap.xml`. It is empty until you add a project, and it says nothing about
 how many private ones you have.
 
-Sign in on the dashboard. It lists and configures projects, and an
-organisation's **Repositories** page connects the repositories they build from.
-It has no form that creates a project or a component: those are created through
-the API, which can connect repositories too. Mint yourself a token for it:
+Sign in on the dashboard. It creates, lists and configures projects (an
+organisation's **New project** page makes one), and the organisation's
+**Repositories** page connects the repositories they build from. A component,
+which joins a repository to a project, is created through the API, which can do
+all of the rest too. Mint yourself a token for it:
 
 ```bash
 docker compose exec app php artisan docup:tokens:create you@example.com <organisation> \
@@ -200,7 +204,8 @@ Connecting a repository builds nothing until building is on (step 7). A build
 starts when the repository's push webhook arrives at `/_/webhook/{integration}`,
 on a schedule (`POST /api/v3/projects/{project}/schedules`, which needs the same
 `project.update`), or when you select **Build now** on the project's **Versions**
-page.
+page. A token holding `project.version.publish` starts one through the API's
+`/api/v3/projects/{project}/versions/{version}/builds` too.
 
 Contributing rather than operating? `compose.source.yaml` runs your checkout in
 place of the images' code, and `compose.dev.yaml` adds MailPit and
@@ -228,9 +233,13 @@ Four things, each one page:
    `*.docs.example.net` must resolve here. Without it every project you create
    is unreachable, and `docup:doctor` fails on it first.
 2. **[TLS and certificates](docs/operator/docs/tls.md)** — mandatory on every
-   serving host, and obtained on demand by default, so most installations
-   configure nothing. 🛑 Port 80 must stay published, or every public issuance
-   fails at the CA with nothing logged on this side.
+   serving host. A custom domain's certificate is obtained on demand. The
+   installation's own names (`DOCUP_APP_HOST`, the documentation apex and its
+   wildcard) are not: import a certificate for them, or put a proxy that
+   provides HTTPS in front. Publish the standard ports by setting
+   `DOCUP_HTTP_PORT=80` and `DOCUP_HTTPS_PORT=443` in `.env`; the shipped
+   8080 and 8443 are for a laptop. 🛑 Port 80 must stay published, or every
+   public issuance fails at the CA with nothing logged on this side.
 3. **[Backups](docs/operator/docs/backup.md)** — `docup:backup` has a required
    ordering, and the restore drill runs in CI on every release so the procedure
    is known to work rather than assumed to.
