@@ -59,6 +59,89 @@ final class DashboardParityTest extends TestCase
     private const string CLI_ONLY_REASON = '§8.13.6: installation-scope administrative, so §8.19.7 '
         .'is its automation path and no token may hold it';
 
+    /**
+     * 🛑 RM-634 (§8.19.1): each of a project's dashboard mutations, by route
+     * name, and the API route that does the same. Compared by capability, the
+     * test above passed while the analytics switches had no API route at all,
+     * because PATCH analytics shares `project.update` with many API routes.
+     *
+     * @var array<string, string>
+     */
+    private const array PROJECT_MUTATIONS = [
+        'access.bindings.destroy' => 'api.v3.projects.bindings.destroy',
+        'access.bindings.password' => 'api.v3.projects.bindings.secrets',
+        'access.bindings.probe' => 'api.v3.projects.bindings.probe',
+        'access.bindings.store' => 'api.v3.projects.bindings.store',
+        'access.bindings.test-login' => 'api.v3.projects.bindings.test-login',
+        'access.bindings.update' => 'api.v3.projects.bindings.transition',
+        'access.policy.store' => 'api.v3.projects.reader-policy.store',
+        'access.reader-sessions.revoke' => 'api.v3.projects.reader-sessions.revoke',
+        'access.rules.destroy' => 'api.v3.projects.reader-policy.rules.destroy',
+        'access.rules.store' => 'api.v3.projects.reader-policy.rules.store',
+        'access.share-links.destroy' => 'api.v3.projects.share-credentials.destroy',
+        'access.share-links.store' => 'api.v3.projects.share-credentials.store',
+        'agents.update' => 'api.v3.projects.agent-exposure.update',
+        'analytics.update' => 'api.v3.projects.analytics.update',
+        'api-references.reference' => 'api.v3.projects.api-references.reference',
+        'api-references.try-it-out' => 'api.v3.projects.api-references.try-it-out',
+        'api-references.update' => 'api.v3.projects.api-references.renderer',
+        'components.min-access' => 'api.v3.components.min-access',
+        'composition-mode.update' => 'api.v3.projects.update',
+        'domains.mounts.destroy' => 'api.v3.domains.mounts.destroy',
+        'domains.store' => 'api.v3.domains.store',
+        'domains.verify' => 'api.v3.domains.verify',
+        'reader-chrome.update' => 'api.v3.projects.update',
+        'theme.assets' => 'api.v3.projects.theme-assets.store',
+        'theme.draft' => 'api.v3.projects.theme-revisions.store',
+        'theme.publish' => 'api.v3.projects.theme-revisions.publish',
+        'versions.build' => 'api.v3.versions.builds.store',
+        'versions.default' => 'api.v3.versions.default',
+        'versions.destroy' => 'api.v3.versions.destroy',
+        'versions.held-change' => 'api.v3.versions.held-change',
+        'versions.store' => 'api.v3.versions.store',
+        'versions.update' => 'api.v3.versions.update',
+        'versions.uploads.store' => 'api.v3.versions.uploads.store',
+        'versions.visibility' => 'api.v3.versions.visibility',
+        'visibility.update' => 'api.v3.projects.visibility',
+    ];
+
+    /** A project mutation with no API route, each with its reason. */
+    private const array DASHBOARD_ONLY = [
+        // §8.12.20: an installation owner's session with a fresh second factor; no token may hold it.
+        'break-glass.store' => '§8.12.20 break-glass needs a signed-in session that has just used its second factor',
+    ];
+
+    /** 🛑 Every project mutation the dashboard offers has an API route, or a written reason. */
+    public function test_every_project_mutation_the_dashboard_offers_has_an_api_route(): void
+    {
+        $prefix = 'o/{organisation}/projects/{project}/';
+        $unmapped = [];
+        $missing = [];
+
+        foreach (Route::getRoutes()->getRoutes() as $route) {
+            $name = (string) $route->getName();
+
+            if (! str_starts_with($route->uri(), $prefix) || $route->methods() === ['GET', 'HEAD'] || in_array('GET', $route->methods(), true)) {
+                continue;
+            }
+
+            $key = substr($name, strlen('organisations.projects.'));
+
+            if (array_key_exists($key, self::DASHBOARD_ONLY)) {
+                continue;
+            }
+
+            if (! array_key_exists($key, self::PROJECT_MUTATIONS)) {
+                $unmapped[] = $name;
+            } elseif (! Route::has(self::PROJECT_MUTATIONS[$key])) {
+                $missing[] = $name.' -> '.self::PROJECT_MUTATIONS[$key];
+            }
+        }
+
+        $this->assertSame([], $unmapped, 'SPEC 8.19.1: dashboard mutations with no API route named here: '.implode(', ', $unmapped));
+        $this->assertSame([], $missing, 'SPEC 8.19.1: named API routes that do not exist: '.implode(', ', $missing));
+    }
+
     public function test_every_capability_the_dashboard_reaches_is_reachable_through_the_api(): void
     {
         $api = $this->capabilitiesTheApiReaches();
