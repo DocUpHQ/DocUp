@@ -14,6 +14,7 @@ use App\Builds\LostBuilds;
 use App\Builds\Stage;
 use App\Builds\StepLease;
 use App\Builds\StepRecorder;
+use App\Builds\WaitingRequests;
 use App\Models\Build;
 use App\Models\BuildRequest;
 use App\Models\BuildStep;
@@ -27,6 +28,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
 
@@ -215,6 +217,46 @@ final class LostBuildsTest extends TestCase
         /** @var array{services: array<string, array<string, mixed>>} $compose */
         $compose = Yaml::parseFile(base_path('compose.yaml'), Yaml::PARSE_CUSTOM_TAGS);
         $this->assertSame('10m', $compose['services']['worker']['stop_grace_period'] ?? null, 'Compose kills it after ten seconds otherwise');
+    }
+
+    /**
+     * 🛑 RM-572 (§8.5.4): a request held behind its version's build is queued
+     * again once that build ends, and not before.
+     *
+     * It was settled `superseded`, so with two workers a push that arrived
+     * during a build was never built.
+     */
+    public function test_a_held_request_is_queued_once_its_version_is_free(): void
+    {
+        Queue::fake();
+        [$build] = $this->running(Stage::Build);
+        $held = $this->request();
+        WaitingRequests::hold($held);
+
+        $this->assertSame(0, app(WaitingRequests::class)->release(), 'a held request was queued while its version was building');
+        Queue::assertNothingPushed();
+
+        $build->forceFill(['state' => 'published', 'finished_at' => now()])->save();
+
+        $this->assertSame(1, app(WaitingRequests::class)->release());
+        Queue::assertPushed(RunBuild::class, 1);
+        $this->assertSame('queued', $held->refresh()->state);
+        $this->assertNull($held->outcome_identifier);
+    }
+
+    /** RM-572: a held request a newer one has overtaken is the one superseded (§8.5.4). */
+    public function test_a_held_request_overtaken_by_a_newer_one_is_superseded(): void
+    {
+        Queue::fake();
+        $held = $this->request();
+        WaitingRequests::hold($held);
+        $newer = $this->request();
+
+        app(WaitingRequests::class)->release();
+
+        $this->assertSame('superseded', $held->refresh()->state);
+        $this->assertSame('superseded.newer_request', $held->outcome_identifier);
+        $this->assertSame('queued', $newer->refresh()->state);
     }
 
     /** @return array{0: Build, 1: BuildRequest} a build whose worker holds this stage */

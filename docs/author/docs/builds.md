@@ -26,6 +26,14 @@ DocUp runs your build in fixed steps, in this order:
 The steps use Read the Docs' names, so a `.readthedocs.yaml` file's build jobs
 work unchanged.
 
+If you push while a version is building, the new push waits. Once the running
+build ends, DocUp builds the newest push. If you push several times while it
+waits, only the last push is built.
+
+A build that fails because of a fault on the DocUp side, such as the container
+runtime refusing to start the checkout, is tried up to three times before it
+is marked failed.
+
 ## Build again without a push
 
 A push, a schedule, or DocUp's check for new commits starts a build. To build

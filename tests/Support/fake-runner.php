@@ -63,6 +63,9 @@ touch(dirname($scenarioPath).'/ready');
 // A test that dies without stopping this process must not leave it running.
 $deadline = microtime(true) + 120;
 
+// How many fetch jobs have been refused as the runtime would (RM-571).
+$refusedFetches = 0;
+
 while (microtime(true) < $deadline && ! is_file($stop)) {
     $claim = $spool->claimNext();
 
@@ -74,7 +77,7 @@ while (microtime(true) < $deadline && ! is_file($stop)) {
 
     [$jobId, $spec] = $claim;
 
-    /** @var array{commit_sha: string|null, commits: array<string, string>, takes_ms: int, files: list<string>, pages: array<string, string>, export: string, build_exit: int, config?: array{string, string}} $scenario */
+    /** @var array{commit_sha: string|null, commits: array<string, string>, takes_ms: int, files: list<string>, pages: array<string, string>, export: string, build_exit: int, config?: array{string, string}, refuse_fetches?: int} $scenario */
     $scenario = json_decode((string) file_get_contents($scenarioPath), true, 16, JSON_THROW_ON_ERROR);
 
     // Off the channel as the real runner takes it. Only the username is kept:
@@ -120,6 +123,12 @@ while (microtime(true) < $deadline && ! is_file($stop)) {
             $result['facts']['config_file'] = $scenario['config'][0];
             $result['facts']['config_b64'] = base64_encode($scenario['config'][1]);
         }
+    }
+
+    // The container runtime refusing a fetch container, as the real runner reports it.
+    if ($spec->stage === Stage::Fetch && $refusedFetches < ($scenario['refuse_fetches'] ?? 0)) {
+        $refusedFetches++;
+        $result = [...$result, 'exit_code' => 125, 'facts' => [], 'failure_class' => 'infra', 'failure_reason' => 'runtime_refused_the_container'];
     }
 
     if ($spec->stage === Stage::Build) {

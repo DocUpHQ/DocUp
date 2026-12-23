@@ -77,6 +77,15 @@ final class FakeRunner
         return $this;
     }
 
+    /** The runtime refuses the first this many fetch containers (RM-571). */
+    public function refusesFetches(int $times): self
+    {
+        $this->scenario['refuse_fetches'] = $times;
+        $this->write();
+
+        return $this;
+    }
+
     /** The fetch leaves a record with no commit in it. */
     public function reportsNoCommit(): self
     {

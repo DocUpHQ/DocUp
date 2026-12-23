@@ -72,6 +72,29 @@ final class ConfigParser
     private static ?Validator $validator = null;
 
     /**
+     * §8.4.11's patterns, from a configuration nothing has validated yet.
+     *
+     * Deliberately forgiving: anything that is not a clean parse yielding a
+     * `sparse` list means no narrowing, and `validate_config` will report
+     * whatever was actually wrong. The one thing this must not do is throw.
+     *
+     * @param  string|null  $yaml  the file as the fetch's probe carried it, or null when it found none
+     * @return list<string>
+     */
+    public static function sparseOf(?string $yaml): array
+    {
+        if ($yaml === null) {
+            return [];
+        }
+
+        try {
+            return self::parse($yaml, 'probe')->sparse();
+        } catch (ConfigRefused) {
+            return [];
+        }
+    }
+
+    /**
      * Parse and validate one configuration file's bytes.
      *
      * @param  string  $yaml  the raw file, exactly as it is in the repository
