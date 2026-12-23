@@ -25,64 +25,64 @@ use Illuminate\Support\Facades\Schema;
  */
 return new class extends Migration
 {
+    /**
+     * Each record, its key, the table the key names, the column that keeps
+     * what the key named, and where that value is read from.
+     *
+     * @var array<string, array{key: string, parent: string, kept: string, length: int, from: string, why: string}>
+     */
+    private const array RECORDS = [
+        'domain_verification_events' => [
+            'key' => 'domain_id', 'parent' => 'domains', 'kept' => 'host', 'length' => 253, 'from' => 'host',
+            'why' => '§8.10.6: the hostname checked, kept after the domain is released (RM-681)',
+        ],
+        'build_sources' => [
+            'key' => 'repository_id', 'parent' => 'repositories', 'kept' => 'repository_url', 'length' => 1024, 'from' => 'normalised_url',
+            'why' => '§8.5.1: where the source came from, kept after the repository is purged (RM-682)',
+        ],
+    ];
+
     public function up(): void
     {
-        Schema::table('domain_verification_events', function (Blueprint $table): void {
-            $table->dropForeign(['domain_id']);
-            $table->string('host', 253)->nullable()->after('domain_id');
-        });
+        foreach (self::RECORDS as $table => $record) {
+            Schema::table($table, static fn (Blueprint $blueprint) => $blueprint->string($record['kept'], $record['length'])->nullable()->after($record['key']));
 
-        DB::statement('ALTER TABLE `domain_verification_events` MODIFY `domain_id` BINARY(16) NULL');
-        DB::statement('UPDATE `domain_verification_events` e JOIN `domains` d ON d.`id` = e.`domain_id` SET e.`host` = d.`host`');
+            DB::statement(sprintf(
+                'UPDATE `%s` c JOIN `%s` p ON p.`id` = c.`%s` SET c.`%s` = p.`%s`',
+                $table, $record['parent'], $record['key'], $record['kept'], $record['from'],
+            ));
 
-        Schema::table('domain_verification_events', function (Blueprint $table): void {
-            $table->foreign('domain_id')->references('id')->on('domains')->nullOnDelete();
-        });
-
-        Schema::table('build_sources', function (Blueprint $table): void {
-            $table->dropForeign(['repository_id']);
-            $table->string('repository_url', 1024)->nullable()->after('repository_id');
-        });
-
-        DB::statement('ALTER TABLE `build_sources` MODIFY `repository_id` BINARY(16) NULL');
-        DB::statement('UPDATE `build_sources` s JOIN `repositories` r ON r.`id` = s.`repository_id` SET s.`repository_url` = r.`normalised_url`');
-
-        Schema::table('build_sources', function (Blueprint $table): void {
-            $table->foreign('repository_id')->references('id')->on('repositories')->nullOnDelete();
-        });
-
-        DataClassification::annotate('domain_verification_events', [
-            ['host', 'operational', 'not_applicable', null, '§8.10.6: the hostname checked, kept after the domain is released (RM-681)'],
-        ]);
-        DataClassification::annotate('build_sources', [
-            ['repository_url', 'operational', 'not_applicable', null, '§8.5.1: where the source came from, kept after the repository is purged (RM-682)'],
-        ]);
+            $this->rekey($table, $record, survivesTheParent: true);
+            DataClassification::annotate($table, [[$record['kept'], 'operational', 'not_applicable', null, $record['why']]]);
+        }
     }
 
     public function down(): void
     {
-        DataClassification::forget('domain_verification_events', ['host']);
-        DataClassification::forget('build_sources', ['repository_url']);
+        foreach (self::RECORDS as $table => $record) {
+            DataClassification::forget($table, [$record['kept']]);
 
-        Schema::table('domain_verification_events', function (Blueprint $table): void {
-            $table->dropForeign(['domain_id']);
-        });
-        // A check whose domain was released cannot be kept under the old key.
-        DB::table('domain_verification_events')->whereNull('domain_id')->delete();
-        DB::statement('ALTER TABLE `domain_verification_events` MODIFY `domain_id` BINARY(16) NOT NULL');
-        Schema::table('domain_verification_events', function (Blueprint $table): void {
-            $table->dropColumn('host');
-            $table->foreign('domain_id')->references('id')->on('domains')->cascadeOnDelete();
-        });
+            // A record whose parent is gone cannot be kept under the old key.
+            DB::table($table)->whereNull($record['key'])->delete();
+            $this->rekey($table, $record, survivesTheParent: false);
+            Schema::table($table, static fn (Blueprint $blueprint) => $blueprint->dropColumn($record['kept']));
+        }
+    }
 
-        Schema::table('build_sources', function (Blueprint $table): void {
-            $table->dropForeign(['repository_id']);
-        });
-        DB::table('build_sources')->whereNull('repository_id')->delete();
-        DB::statement('ALTER TABLE `build_sources` MODIFY `repository_id` BINARY(16) NOT NULL');
-        Schema::table('build_sources', function (Blueprint $table): void {
-            $table->dropColumn('repository_url');
-            $table->foreign('repository_id')->references('id')->on('repositories')->cascadeOnDelete();
+    /**
+     * Re-declare a record's key: nullable and set null, or required and cascading.
+     *
+     * @param  array{key: string, parent: string}  $record
+     */
+    private function rekey(string $table, array $record, bool $survivesTheParent): void
+    {
+        Schema::table($table, static fn (Blueprint $blueprint) => $blueprint->dropForeign([$record['key']]));
+
+        DB::statement(sprintf('ALTER TABLE `%s` MODIFY `%s` BINARY(16) %s', $table, $record['key'], $survivesTheParent ? 'NULL' : 'NOT NULL'));
+
+        Schema::table($table, static function (Blueprint $blueprint) use ($record, $survivesTheParent): void {
+            $key = $blueprint->foreign($record['key'])->references('id')->on($record['parent']);
+            $survivesTheParent ? $key->nullOnDelete() : $key->cascadeOnDelete();
         });
     }
 };
