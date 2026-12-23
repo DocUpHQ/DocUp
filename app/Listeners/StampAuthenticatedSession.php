@@ -36,6 +36,18 @@ final class StampAuthenticatedSession
     /** Regenerate the identifier and stamp the new session. */
     public function handle(Login $event): void
     {
+        /*
+         * 🛑 A session restored from a remember-me cookie is not a sign-in
+         * (RM-623, §8.13.3). Laravel fires Login with `remember` true when it
+         * does that, and stamping it here restarted the twelve-hour limit and
+         * the password window from a cookie. Left unstamped, the next check in
+         * EnforceSessionLifetime finds no sign-in time and signs it out, which
+         * also forgets the cookie. No new one is issued: RefuseRememberMe.
+         */
+        if ($event->remember) {
+            return;
+        }
+
         Session::regenerate();
 
         /*

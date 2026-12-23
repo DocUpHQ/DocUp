@@ -57,7 +57,10 @@ rate(docup_penalty_box_trips_total[5m])
 DocUp's own penalty box is a second line of defence, not your perimeter. It
 allows **60 requests a minute** from each source, then holds the source off for
 60 seconds, doubling each time up to an hour. It remembers a source for 24
-hours.
+hours. A source is one IPv4 address, or one IPv6 /64: an ordinary IPv6
+connection gets a whole /64, so counting single addresses would let one
+machine change address for every request. DocUp's other per-address limits,
+such as sign-in and password reset, count the same way.
 
 - **Trips rising**: the penalty box is doing its job.
 - **Trips rising and the time to resolve still climbing**: the flood comes from

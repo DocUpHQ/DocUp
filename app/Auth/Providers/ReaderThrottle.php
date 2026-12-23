@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Auth\Providers;
 
+use App\Support\LimiterAddress;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
@@ -250,7 +251,8 @@ final readonly class ReaderThrottle
 
     private function clientKey(string $credentialKey, string $address): string
     {
-        return 'reader-credential-client:'.hash('sha256', $credentialKey.'|'.$address);
+        // An IPv6 /64 is one client (RM-626); the known key above stays exact, as it widens trust.
+        return 'reader-credential-client:'.hash('sha256', $credentialKey.'|'.LimiterAddress::of($address));
     }
 
     private function addressKey(string $scope, string $address): string

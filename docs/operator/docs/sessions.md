@@ -52,8 +52,14 @@ minutes, before you change any of these six things:
 - API tokens, when you create one;
 - audit exports.
 
-Anything else asks again only after fifteen minutes. A test checks the list of
-six against the requirement, so that a new sensitive area cannot be missed.
+Every other change made in the dashboard asks again after fifteen minutes.
+That includes project settings such as analytics, the theme and the reader
+chrome. Taking access away never asks: revoking a token, an agent connection
+or a share link, and closing a break-glass window early, work at once, so that
+you can contain an incident without a password prompt in the way.
+
+Tests check the list of six against the requirement, and walk every dashboard
+route that changes something, so that a new one without the check fails.
 
 The API never asks for a password again: every `/api/v3` request carries a
 token, and a token has no session. The API's equivalent safeguard is that no

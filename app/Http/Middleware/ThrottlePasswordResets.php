@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Support\LimiterAddress;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -38,7 +39,7 @@ final class ThrottlePasswordResets
             return $next($request);
         }
 
-        $key = 'password-reset|'.$request->ip();
+        $key = 'password-reset|'.LimiterAddress::of($request->ip());
 
         if (RateLimiter::tooManyAttempts($key, self::PER_MINUTE)) {
             throw ValidationException::withMessages([

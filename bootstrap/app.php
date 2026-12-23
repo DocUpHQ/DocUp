@@ -15,6 +15,7 @@ use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RedirectForwardedPlaintext;
 use App\Http\Middleware\RefuseOversizedMcpRequest;
 use App\Http\Middleware\RefuseOversizedWebhook;
+use App\Http\Middleware\RefuseRememberMe;
 use App\Http\Middleware\RegenerateSessionOnPrivilegeChange;
 use App\Http\Middleware\RequireDashboardHost;
 use App\Http\Middleware\RequireMfaEnrolment;
@@ -297,6 +298,8 @@ return Application::configure(basePath: dirname(__DIR__))
             // RM-67 (S1-05): a per-address limit on the reset endpoints, by
             // route name so that `route:cache` cannot drop it.
             ThrottlePasswordResets::class,
+            // RM-623: no sign-in is remembered; see the class for why.
+            RefuseRememberMe::class,
         ]);
 
         /*

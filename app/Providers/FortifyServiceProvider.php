@@ -22,6 +22,7 @@ use App\Http\Responses\SignedOut;
 use App\Http\Responses\SignedOutResponse;
 use App\Http\Responses\StepUpConfirmedResponse;
 use App\Http\Responses\UniformPasswordResetLinkResponse;
+use App\Support\LimiterAddress;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -212,7 +213,7 @@ final class FortifyServiceProvider extends ServiceProvider
              */
             $submitted = $request->input(Fortify::username());
             $username = Str::transliterate(Str::lower(is_string($submitted) ? $submitted : ''));
-            $limits = [Limit::perMinute(5)->by($username.'|'.$request->ip())];
+            $limits = [Limit::perMinute(5)->by($username.'|'.LimiterAddress::of($request->ip()))];
 
             /*
              * 🛑 RM-171 (S1-08): and per ACCOUNT, across every address. The
@@ -228,6 +229,7 @@ final class FortifyServiceProvider extends ServiceProvider
              * so an operator learns the account is under attack rather than
              * hearing it from its owner.
              */
+            // The exact address, not its /64: being known widens what a client may do.
             $known = 'login-known|'.hash('sha256', $username.'|'.$request->ip());
 
             if (Cache::has($known)) {
@@ -292,7 +294,7 @@ final class FortifyServiceProvider extends ServiceProvider
 
             return Limit::perMinute(10)->by(
                 (is_string($credentialId) && $credentialId !== '' ? $credentialId : $request->session()->getId())
-                .'|'.$request->ip()
+                .'|'.LimiterAddress::of($request->ip())
             );
         });
     }

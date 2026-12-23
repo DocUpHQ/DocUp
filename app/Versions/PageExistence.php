@@ -100,7 +100,20 @@ final readonly class PageExistence
      */
     public function inVersion(ProjectVersion $version, string $manifestPath): bool
     {
-        if ($version->published_manifest_id === null || ! str_starts_with($manifestPath, 'html/')) {
+        return $this->inManifest($version->published_manifest_id, $manifestPath);
+    }
+
+    /**
+     * Does the published manifest hold the page? The same answer as
+     * {@see inVersion()}, for a caller holding a routing snapshot rather than
+     * a model (the analytics beacon, RM-620).
+     *
+     * @param  string|null  $manifestId  the version's published manifest, raw 16 bytes
+     * @param  string  $manifestPath  the path as the file manifest stores it
+     */
+    public function inManifest(?string $manifestId, string $manifestPath): bool
+    {
+        if ($manifestId === null || ! str_starts_with($manifestPath, 'html/')) {
             return false;
         }
 
@@ -113,7 +126,7 @@ final readonly class PageExistence
          * matcher picks the build that answers, as serving does.
          */
         $match = $this->resolver->resolveMount(
-            $this->manifests->mounts($version->published_manifest_id),
+            $this->manifests->mounts($manifestId),
             substr($manifestPath, strlen('html/')),
         );
 
