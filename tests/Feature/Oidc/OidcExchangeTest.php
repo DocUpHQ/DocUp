@@ -234,7 +234,7 @@ final class OidcExchangeTest extends TestCase
         sort($surface);
 
         // `openForAgent` (§8.24.8) opens a row for a second destination; it releases nothing.
-        $this->assertSame(['consume', 'nonceMatches', 'open', 'openForAgent', 'presentedNonce', 'sweep'], $surface);
+        $this->assertSame(['consume', 'forgetBinding', 'nonceMatches', 'open', 'openForAgent', 'presentedNonce', 'sweep'], $surface);
     }
 
     public function test_the_nonce_is_compared_against_a_stored_digest(): void

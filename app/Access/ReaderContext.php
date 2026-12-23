@@ -104,6 +104,17 @@ final class ReaderContext
          * permitted those are different questions.
          */
         public readonly ?string $breakGlassId = null,
+        /*
+         * 🛑 §8.12.19: a sign-in method this project relies on is degraded,
+         * so nobody's identity can be established (RM-483). Carried on the
+         * reader, as the break-glass window is, so that every surface that
+         * asks {@see ReaderGate} (pages, search, the chrome payload, the
+         * beacon) gets the same 503 from the one decision function, and the
+         * decision log records it. Before, only the controllers that checked
+         * {@see \App\Readers\EstablishedReader::isDegraded()} themselves
+         * refused, and search answered as the public.
+         */
+        public readonly bool $bindingDegraded = false,
     ) {}
 
     /**
@@ -131,6 +142,15 @@ final class ReaderContext
     public static function anonymous(): self
     {
         return new self;
+    }
+
+    /**
+     * The reader whose sign-in method is degraded: anonymous, and refused
+     * with §8.12.19's 503 by the decision function (RM-483).
+     */
+    public static function degraded(): self
+    {
+        return new self(bindingDegraded: true);
     }
 
     /**
@@ -267,6 +287,7 @@ final class ReaderContext
             subject: $this->subject,
             scopes: $this->scopes,
             breakGlassId: $this->breakGlassId,
+            bindingDegraded: $this->bindingDegraded,
         );
     }
 }

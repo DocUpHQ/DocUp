@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Serving\CanonicalPath;
+use App\Serving\RejectionReason;
+use App\Support\HeaderValue;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -55,6 +57,28 @@ final class RejectNonCanonicalPath
     {
         $raw = self::rawPath($request);
         $reason = CanonicalPath::reject($raw);
+
+        /*
+         * 🛑 §8.9.6 as amended (RM-525): a link that only encoded a
+         * sub-delimiter, `:` or `@` is sent to the one spelling, uncached,
+         * still before any cache lookup or resolution, and still carrying no
+         * content. Any other fault is the 400 below.
+         */
+        $respelled = $reason === RejectionReason::PathNonCanonicalEscape ? CanonicalPath::respell($raw) : null;
+
+        if ($respelled !== null) {
+            $uri = $request->server('REQUEST_URI');
+            $uri = is_string($uri) ? $uri : '';
+            $query = strpos($uri, '?');
+
+            return response('', 301, [
+                'Location' => HeaderValue::of($respelled.($query === false ? '' : substr($uri, $query))),
+                self::RESOLVER_HEADER => 'path.respelled',
+                'Cache-Control' => 'private, no-store',
+                'CDN-Cache-Control' => 'private, no-store',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
 
         if ($reason !== null) {
             /*

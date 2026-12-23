@@ -8,12 +8,14 @@ declare(strict_types=1);
 namespace Tests\Feature\Artifacts;
 
 use App\Artifacts\ArtifactIngestor;
+use App\Artifacts\ArtifactStore;
 use App\Artifacts\ChromeInjector;
 use App\Artifacts\Exceptions\ArtifactWriteRefused;
 use App\Artifacts\Exceptions\IngestRejected;
 use App\Artifacts\FileManifest;
 use App\Artifacts\IngestCaps;
 use App\Artifacts\LocalArtifactStore;
+use App\Artifacts\TarArchiveWriter;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -148,6 +150,118 @@ final class ArtifactIngestorTest extends TestCase
             "Corpus case {$case['id']} ({$case['builder']}) was accepted. "
             ."It must be refused with {$case['expect']}."
         );
+    }
+
+    /**
+     * 🛑 RM-537 (§8.8.2): a failure that is not a refusal, partway through
+     * storing a tree, leaves nothing stored. Only refusals cleaned up, so a
+     * full disk or a store that rejected a name left up to 5 GB under the
+     * build's prefix, where nothing collects it.
+     */
+    public function test_a_failure_partway_through_storing_leaves_nothing(): void
+    {
+        $failing = new class($this->store) implements ArtifactStore
+        {
+            private int $puts = 0;
+
+            public function __construct(private readonly ArtifactStore $inner) {}
+
+            public function prefixFor(string $buildId): string
+            {
+                return $this->inner->prefixFor($buildId);
+            }
+
+            public function quarantinePrefixFor(string $sweepId): string
+            {
+                return $this->inner->quarantinePrefixFor($sweepId);
+            }
+
+            public function movePrefix(string $from, string $to): int
+            {
+                return $this->inner->movePrefix($from, $to);
+            }
+
+            public function keyFor(string $buildId, string $mediaType): string
+            {
+                return $this->inner->keyFor($buildId, $mediaType);
+            }
+
+            public function put(string $key, mixed $contents): void
+            {
+                if (++$this->puts === 2) {
+                    throw new \RuntimeException('the disk is full');
+                }
+
+                $this->inner->put($key, $contents);
+            }
+
+            public function exists(string $key): bool
+            {
+                return $this->inner->exists($key);
+            }
+
+            public function get(string $key): ?string
+            {
+                return $this->inner->get($key);
+            }
+
+            /** @return list<string> */
+            public function list(string $prefix): array
+            {
+                return $this->inner->list($prefix);
+            }
+
+            public function deletePrefix(string $prefix): void
+            {
+                $this->inner->deletePrefix($prefix);
+            }
+
+            public function sizeOfPrefix(string $prefix): int
+            {
+                return $this->inner->sizeOfPrefix($prefix);
+            }
+
+            public function driver(): string
+            {
+                return $this->inner->driver();
+            }
+        };
+
+        $archive = HostileArchives::build('valid_three_file_tree', $this->fixtures);
+
+        try {
+            (new ArtifactIngestor($failing, $this->caps, $this->chrome))->ingest($this->buildId, $archive);
+            $this->fail('the ingest succeeded on a full disk');
+        } catch (\RuntimeException $failure) {
+            $this->assertSame('the disk is full', $failure->getMessage());
+        }
+
+        $this->assertSame([], Storage::disk('artifacts')->allFiles(), '🛑 a failed ingest left its files stored');
+    }
+
+    /**
+     * 🛑 RM-550 (§8.15.4): a name ustar cannot hold is written in a pax
+     * record, so a site the ingest accepted can be archived again. A
+     * 255-byte name and a long path used to throw, so such a site could
+     * never be re-ingested or reused from the fragment cache.
+     */
+    public function test_a_long_name_survives_being_archived_again(): void
+    {
+        $long = 'html/'.str_repeat('a', 250).'.html';
+        $deep = 'html/'.implode('/', array_fill(0, 12, str_repeat('d', 60))).'/page.html';
+        $archive = $this->fixtures.'/long.tar';
+
+        TarArchiveWriter::write($archive, [
+            'html/index.html' => "<!doctype html><html><head></head><body>i</body></html>\n",
+            $long => "<p>long</p>\n",
+            $deep => "<p>deep</p>\n",
+        ]);
+
+        $result = $this->ingestor->ingest($this->buildId, $archive);
+        $paths = $result->manifest->paths();
+
+        $this->assertContains($long, $paths, 'a 255-byte name did not come back');
+        $this->assertContains($deep, $paths, 'a long path did not come back');
     }
 
     public function test_it_publishes_a_three_file_tree_with_a_per_file_sha256(): void

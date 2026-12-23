@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Composition;
 
+use App\Auth\AccessLevel;
 use App\Composition\Navigation\NavNode;
 use App\Support\Uuid;
 
@@ -30,6 +31,8 @@ final readonly class CompositionPlan
      *                                                                                                    §8.7.16's per-version cross-reference map, keyed by component key
      * @param  list<array{component_id: string, source_path: string, target_component_key: string, target_path: string, kind: string}>  $linkIssues
      * @param  array<string, string>  $shadowRedirects  §8.7.15, shadowed URL => target
+     * @param  AccessLevel|null  $composedCeiling  `single_pass` only: the strictest
+     *                                             ceiling of every mount the one build holds (RM-555)
      */
     public function __construct(
         public array $mounts,
@@ -38,6 +41,7 @@ final readonly class CompositionPlan
         public array $linkIssues,
         public array $shadowRedirects,
         public int $shadowOverflow = 0,
+        public ?AccessLevel $composedCeiling = null,
     ) {}
 
     /** The mount §8.7.19 lets emit offline formats, or null. */
@@ -77,7 +81,8 @@ final readonly class CompositionPlan
                     ? null
                     : Uuid::toText($mount->resolution->build->id),
                 'is_primary' => $mount->mount->is_primary,
-                'min_access' => $mount->mount->min_access_snapshot->value,
+                // 🛑 A single_pass build holds every component's pages behind one row (RM-555).
+                'min_access' => ($this->composedCeiling ?? $mount->mount->min_access_snapshot)->value,
 
                 /*
                  * §8.11.5: what the ingestor saw in this build's 404.html,

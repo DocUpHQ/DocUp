@@ -9,6 +9,8 @@ namespace Tests\Feature\Serving;
 
 use App\Serving\CanonicalPath;
 use App\Serving\RejectionReason;
+use Illuminate\Http\Request;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -196,6 +198,40 @@ final class CanonicalPathTest extends TestCase
         ));
 
         $this->assertSame(['/en/latest/guide.html'], $accepted);
+    }
+
+    /**
+     * 🛑 §8.9.6 as amended (RM-525): a path whose only fault is an encoded
+     * sub-delimiter, `:` or `@` has one spelling to be sent to, the raw one.
+     * Every other fault has none, so it stays a 400.
+     */
+    public function test_an_encoded_sub_delimiter_is_respelled_and_nothing_else_is(): void
+    {
+        $this->assertSame('/en/latest/c++/', CanonicalPath::respell('/en/latest/c%2B%2B/'));
+        $this->assertSame('/en/latest/release%20(2024)/', CanonicalPath::respell('/en/latest/release%20%282024%29/'));
+        $this->assertSame('/en/latest/a,b.html', CanonicalPath::respell('/en/latest/a%2Cb.html'));
+        $this->assertSame('/en/v1/@scope/pkg/', CanonicalPath::respell('/en/v1/%40scope/pkg/'));
+
+        foreach (['/en/%2E%2E/latest/', '/en/l%61test/', '/en%2Flatest/', '/en/latest/a%3Bb.css', '/en/latest/guide.html', '/en/latest/c%2B+%2E/'] as $path) {
+            $this->assertNull(CanonicalPath::respell($path), $path.' must not be respelled');
+        }
+    }
+
+    /** RM-525: the gate answers such a link with an uncached 301 that keeps the query. */
+    public function test_the_gate_sends_an_encoded_sub_delimiter_to_its_one_spelling(): void
+    {
+        $apex = config('docup.origins.docs');
+        $host = 'respell.'.(is_string($apex) && $apex !== '' ? $apex : 'docup-docs.test');
+
+        $response = TestResponse::fromBaseResponse($this->app->handle(Request::create("http://{$host}/en/latest/c%2B%2B/?q=x", 'GET')));
+
+        $response->assertStatus(301);
+        $this->assertSame('/en/latest/c++/?q=x', $response->headers->get('Location'));
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+        $this->assertSame('path.respelled', $response->headers->get('X-DocUp-Resolver'));
+
+        $refused = TestResponse::fromBaseResponse($this->app->handle(Request::create("http://{$host}/en/l%61test/", 'GET')));
+        $refused->assertStatus(400);
     }
 
     /**

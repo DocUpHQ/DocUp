@@ -23,6 +23,7 @@ use App\Source\RepositoryConnector;
 use App\Webhooks\WebhookProvisioner;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Source repositories (§8.3, §8.19.1).
@@ -150,29 +151,32 @@ final class RepositoryController
      */
     public function destroy(Request $request, string $repository): JsonResponse
     {
-        $resolved = $this->locate(Repository::class, $repository);
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($request, $repository): JsonResponse {
+            $resolved = $this->locate(Repository::class, $repository);
 
-        $sources = ComponentSource::query()->where('repository_id', $resolved->id)->count();
+            $sources = ComponentSource::query()->where('repository_id', $resolved->id)->count();
 
-        if ($sources > 0) {
-            return new JsonResponse([
-                'error' => 'source.still_in_use',
-                'component_sources' => $sources,
-            ], 422);
-        }
+            if ($sources > 0) {
+                return new JsonResponse([
+                    'error' => 'source.still_in_use',
+                    'component_sources' => $sources,
+                ], 422);
+            }
 
-        $resolved->delete();
+            $resolved->delete();
 
-        Audit::record(
-            action: 'repository.disconnected',
-            actorType: ActorType::User,
-            organisationId: $resolved->organisation_id,
-            actorId: $this->actor($request),
-            subjectType: 'repository',
-            subjectId: $resolved->id,
-            payload: ['normalised_url' => $resolved->normalised_url],
-        );
+            Audit::record(
+                action: 'repository.disconnected',
+                actorType: ActorType::User,
+                organisationId: $resolved->organisation_id,
+                actorId: $this->actor($request),
+                subjectType: 'repository',
+                subjectId: $resolved->id,
+                payload: ['normalised_url' => $resolved->normalised_url],
+            );
 
-        return new JsonResponse(null, 204);
+            return new JsonResponse(null, 204);
+        });
     }
 }

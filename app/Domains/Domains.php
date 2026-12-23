@@ -187,11 +187,30 @@ final readonly class Domains
      *
      * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
      */
-    public function release(Domain $domain, ?string $actorId = null): DomainTombstone
+    public function release(Domain $domain, ?string $actorId = null): ?DomainTombstone
     {
-        return DB::transaction(function () use ($domain, $actorId): DomainTombstone {
+        return DB::transaction(function () use ($domain, $actorId): ?DomainTombstone {
             $organisationId = $domain->organisation_id;
             $host = $domain->host;
+
+            /*
+             * 🛑 §8.10.5 (RM-499): a hostname nobody proved leaves no
+             * tombstone. The tombstone protects a CNAME that once served, so
+             * that no other tenant can catch its traffic; an unproven name
+             * never served. Writing one let any organisation add a hostname
+             * it did not own, release it, and lock the real owner out for 90
+             * days, its proof included, which §8.10.5 forbids an unproven row
+             * to do. The release is still in the ledger. A project's own
+             * subdomain is proved by the installation's apex and served from
+             * the moment it existed, so it is tombstoned like a proved one.
+             */
+            if ($domain->verified_at === null && $domain->kind !== 'default_subdomain') {
+                $this->ledger->record($organisationId, null, $host, 'released', ['unproven' => true], $actorId);
+                $this->bumpRouting($domain);
+                $domain->delete();
+
+                return null;
+            }
 
             /*
              * A lapsed tombstone for the same host is deleted first. The
@@ -615,7 +634,7 @@ final readonly class Domains
         $wasCanonical = $mount->mode === 'canonical';
 
         $promoted = DB::transaction(function () use ($domain, $mount, $projectId, $wasCanonical, $actorId): ?DomainMount {
-            $promoted = $this->detach($domain, $mount, $projectId, $wasCanonical);
+            $promoted = $this->detach($domain, $mount, $projectId, $wasCanonical, $actorId);
 
             /*
              * 🛑 §8.22.4 (RM-230): the audit entry and the ledger record commit
@@ -648,38 +667,6 @@ final readonly class Domains
                 ],
             );
 
-            /*
-             * The promotion, on the other hand, IS a `mode_changed` — the ledger's
-             * own words for it — because it changes which hostname is the canonical
-             * answer for a project, which is exactly what §10.5 says this chain
-             * records.
-             */
-            if ($wasCanonical && $promoted instanceof DomainMount) {
-                /*
-                 * The **promoted** mount's own hostname, which is usually not the
-                 * one just detached: the chain is read by host, and recording the
-                 * detached host here would file the promotion under the hostname it
-                 * did not happen on.
-                 */
-                $successorDomain = $promoted->domain;
-                $successorHost = $successorDomain instanceof Domain
-                    ? $successorDomain->host
-                    : $domain->host;
-
-                $this->ledger->record(
-                    $mount->organisation_id,
-                    $promoted->domain_id,
-                    $successorHost,
-                    'mode_changed',
-                    [
-                        'project' => Uuid::toText($projectId),
-                        'to' => 'canonical',
-                        'because' => 'the canonical mount was detached',
-                    ],
-                    $actorId,
-                );
-            }
-
             return $promoted;
         });
 
@@ -702,7 +689,7 @@ final readonly class Domains
      * The detachment itself: lock, delete, reconcile, and promote a successor
      * when the canonical mount went. Inside unmount()'s transaction.
      */
-    private function detach(Domain $domain, DomainMount $mount, string $projectId, bool $wasCanonical): ?DomainMount
+    private function detach(Domain $domain, DomainMount $mount, string $projectId, bool $wasCanonical, ?string $actorId): ?DomainMount
     {
         // 🛑 First, before the DELETE: SharedOrigin::lock() says why.
         SharedOrigin::lock($domain);
@@ -722,6 +709,33 @@ final readonly class Domains
             return null;
         }
 
+        return $this->promoteSuccessor($projectId, $mount->organisation_id, $actorId);
+    }
+
+    /**
+     * 🛑 §8.10.2 and §8.10.3: after a project's canonical mount goes, the next
+     * of its mounts becomes canonical, and the domain ledger records it.
+     *
+     * Public because two things remove a canonical mount: unmounting a domain
+     * and taking a project out of a collection, whose member mount is the
+     * canonical one for a Read the Docs subproject. The collection path had a
+     * copy without this step (RM-493), so the project was left with no
+     * canonical address: `is_indexable` derives from the canonical mode, so
+     * its only site became noindex, with no `rel=canonical` and nothing for a
+     * redirect mount to point at. Call it inside the transaction that deleted
+     * the mount.
+     *
+     * The promotion IS a `mode_changed`, the ledger's own words for it,
+     * because it changes which hostname is the canonical answer for a
+     * project, which is exactly what §10.5 says this chain records; it is
+     * filed under the **promoted** mount's own hostname, which is usually not
+     * the one just detached.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     * @param  string  $organisationId  raw 16 bytes
+     */
+    public function promoteSuccessor(string $projectId, string $organisationId, ?string $actorId = null): ?DomainMount
+    {
         $successor = DomainMount::query()
             ->where('project_id', $projectId)
             ->orderBy('position')
@@ -733,6 +747,23 @@ final readonly class Domains
         }
 
         $successor->forceFill(['mode' => 'canonical'])->save();
+
+        $successorDomain = $successor->domain;
+
+        if ($successorDomain instanceof Domain) {
+            $this->ledger->record(
+                $organisationId,
+                $successor->domain_id,
+                $successorDomain->host,
+                'mode_changed',
+                [
+                    'project' => Uuid::toText($projectId),
+                    'to' => 'canonical',
+                    'because' => 'the canonical mount was detached',
+                ],
+                $actorId,
+            );
+        }
 
         return $successor;
     }
@@ -889,6 +920,58 @@ final readonly class Domains
                 throw DomainRefused::of(DomainRejection::HostReserved, $host);
             }
         }
+    }
+
+    /**
+     * 🛑 §8.6.6, §10.5 (RM-533): a renamed version stays in the scopes that
+     * listed it.
+     *
+     * A scope is a stored list of slugs. A rename left the old one there, so
+     * the version was no longer in the scope of any domain that named it:
+     * a customer's site was down until somebody remounted it. Call it inside
+     * the rename's transaction, which bumps the project's routing epoch.
+     *
+     * The old slug is kept as well when another version of the project, in
+     * another language, still has it, because a scope names slugs, not
+     * versions.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     * @return int how many mounts changed
+     */
+    public function followVersionRename(string $projectId, string $from, string $to, ?string $actorId = null): int
+    {
+        $stillHeld = DB::table('project_versions')->where('project_id', $projectId)->where('slug', $from)->whereNull('deleted_at')->exists();
+        $changed = 0;
+
+        foreach (DomainMount::query()->where('project_id', $projectId)->whereNotNull('version_scope')->get() as $mount) {
+            $scope = json_decode((string) $mount->version_scope, true);
+
+            if (! is_array($scope) || ! in_array($from, $scope, true)) {
+                continue;
+            }
+
+            $scope = array_filter($scope, is_string(...));
+
+            $next = array_values(array_unique([
+                ...array_filter($scope, static fn (mixed $slug): bool => $stillHeld || $slug !== $from),
+                $to,
+            ]));
+
+            $mount->forceFill(['version_scope' => json_encode($next, JSON_THROW_ON_ERROR)])->save();
+            $changed++;
+
+            Audit::record(
+                action: 'domain.mount_scope_renamed',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $mount->organisation_id,
+                actorId: $actorId,
+                subjectType: 'domain_mount',
+                subjectId: $mount->id,
+                payload: ['from' => $from, 'to' => $to, 'version_scope' => $next],
+            );
+        }
+
+        return $changed;
     }
 
     /**

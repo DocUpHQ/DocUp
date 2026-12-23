@@ -25,6 +25,7 @@ use App\Composition\CompositionRejection;
 use App\Composition\DriftGate;
 use App\Composition\Mounts;
 use App\Composition\Navigation\NavNode;
+use App\Composition\Promotion;
 use App\Models\ApiReference;
 use App\Models\Build;
 use App\Models\BuildOutput;
@@ -79,6 +80,7 @@ final class Publisher
      * @param  Mounts  $mounts  whether a version may publish, and its primary mount
      * @param  CompositionPlanner  $planner  what a publication would serve
      * @param  DriftGate  $drift  §8.8.7's approval gate on a change in composition
+     * @param  Promotion  $promotion  pins a release's mounts when it is first published
      */
     public function __construct(
         private readonly ArtifactIngestor $ingestor,
@@ -103,6 +105,9 @@ final class Publisher
 
         /* §8.8.7's gate and §8.8.8's record, defaulted for the same reason. */
         private readonly DriftGate $drift = new DriftGate,
+
+        /* §8.8.7's snapshot-on-promote (RM-553), defaulted for the same reason. */
+        private readonly Promotion $promotion = new Promotion,
     ) {}
 
     /**
@@ -383,12 +388,16 @@ final class Publisher
      */
     private function recordProvenance(Build $build, PublishSource $source): void
     {
+        // RM-548: the image that ran, as the pipeline recorded it.
+        $image = $source->provenanceFacts()['image'] ?? null;
+        $image = is_array($image) ? $image : [];
+
         $provenance = $source instanceof RunnerArtifact
             ? Provenance::forRunner(
                 build: $build,
                 sources: $build->sources,
-                imageReference: $this->configuredString('builds.images.mkdocs.reference') ?? '',
-                imageDigest: $this->configuredString('builds.images.mkdocs.digest'),
+                imageReference: is_string($image['reference'] ?? null) ? $image['reference'] : '',
+                imageDigest: is_string($image['digest'] ?? null) ? $image['digest'] : null,
                 toolVersions: ['pipeline' => BuildPlan::PIPELINE_VERSION],
                 actorId: $source->actorId(),
             )
@@ -1095,14 +1104,6 @@ final class Publisher
      * path, not a privileged special case", so it supplies that key rather than this
      * method guessing one.
      */
-    /** A configuration value that must be a string, or null. */
-    private function configuredString(string $key): ?string
-    {
-        $value = config($key);
-
-        return is_string($value) && $value !== '' ? $value : null;
-    }
-
     private function contentKeyForUpload(string $buildId): string
     {
         return hash('sha256', 'docup.upload:'.Uuid::toText($buildId));
@@ -1189,7 +1190,7 @@ final class Publisher
             $withdrawn = $wasPublished && ! $locked->published;
 
             if (! $manifest instanceof ProjectVersionManifest && ($withdrawn || ($locked->pinned && ! $deliberate))) {
-                $build?->forceFill(['state' => 'success_unpublished', 'finished_at' => now()])->save();
+                self::settleState($build, 'success_unpublished');
 
                 return new PublishOutcome(
                     published: false,
@@ -1226,6 +1227,26 @@ final class Publisher
                 : $this->planner->plan($locked, $build);
 
             $approved = null;
+
+            /*
+             * 🛑 RM-546 (§8.8.4): a build no mount selects is not published.
+             * A mount pinned to a build, or tracking a branch an upload does
+             * not carry, resolves to what is already served; a revision was
+             * minted anyway, the upload reported `published` with its own id,
+             * and readers saw no change, while nothing referenced the build
+             * and the collector took it.
+             */
+            if ($plan instanceof CompositionPlan && $build instanceof Build && ! self::selects($plan, $build)) {
+                self::settleState($build, 'success_unpublished');
+
+                return new PublishOutcome(
+                    published: false,
+                    build: $build,
+                    manifest: null,
+                    previousManifestId: $expectedManifestId,
+                    notSelected: true,
+                );
+            }
 
             if ($plan instanceof CompositionPlan) {
                 $approved = $this->drift->approvedPending($locked);
@@ -1286,7 +1307,7 @@ final class Publisher
                  * and selectable, which is what makes a later rollback to it
                  * possible.
                  */
-                $build?->forceFill(['state' => 'success_unpublished', 'finished_at' => now()])->save();
+                self::settleState($build, 'success_unpublished');
 
                 return new PublishOutcome(
                     published: false,
@@ -1297,6 +1318,21 @@ final class Publisher
             }
 
             $this->recordFlip($locked, $build, $target, $expectedManifestId, $reason, $actorId, $plan, $approved);
+
+            /*
+             * 🛑 §8.8.7's snapshot-on-promote (RM-553): each publication of a
+             * release pins every other component's mount to the build it now
+             * serves, so a shipped release never drifts as those components
+             * build again. Nothing called it, and one approval, or
+             * publish_mode=auto, moved them to whatever was newest. The
+             * component being published keeps its selector: a release is
+             * updated by uploading to it and approving the upload (§8.8.7's
+             * gate), which a pin of its own would end. Inside the flip's
+             * transaction, so a release is never published unpinned.
+             */
+            if ($locked->kind === 'release') {
+                $this->promotion->pinMounts($locked, $actorId, $build?->component_id);
+            }
 
             return new PublishOutcome(
                 published: true,
@@ -1329,7 +1365,7 @@ final class Publisher
         ?CompositionPlan $plan,
         ?DriftEvent $approved,
     ): void {
-        $build?->forceFill(['state' => 'published', 'finished_at' => now()])->save();
+        self::settleState($build, 'published');
 
         /*
          * 🛑 §10.8: a version pointer change bumps the **routing** epoch
@@ -1514,7 +1550,7 @@ final class Publisher
 
         $this->drift->record($locked, $changes, 'pending', null, $actorId);
 
-        $build?->forceFill(['state' => 'success_unpublished', 'finished_at' => now()])->save();
+        self::settleState($build, 'success_unpublished');
 
         return new PublishOutcome(
             published: false,
@@ -1722,6 +1758,77 @@ final class Publisher
     }
 
     /**
+     * The manifests served beneath the current one, newest first, from the
+     * version's pointer events: a publish puts one on top, a rollback takes
+     * off the one it withdrew, and a collector repoint replaces the top.
+     * Null when the version has no events to read.
+     *
+     * @param  string  $current  raw 16 bytes
+     * @return list<string>|null raw 16 bytes each
+     */
+    private function servedBeneath(ProjectVersion $version, string $current): ?array
+    {
+        $events = DB::table('version_pointer_events')
+            ->where('project_version_id', $version->id)
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get(['reason', 'to_manifest_id']);
+
+        if ($events->isEmpty()) {
+            return null;
+        }
+
+        $stack = [];
+
+        foreach ($events as $event) {
+            $to = is_string($event->to_manifest_id) ? $event->to_manifest_id : null;
+
+            if ($event->reason === 'rollback') {
+                // Off with what was withdrawn, down to what it returned to.
+                while ($stack !== [] && end($stack) !== $to) {
+                    array_pop($stack);
+                }
+
+                if ($stack === [] && $to !== null) {
+                    $stack[] = $to;
+                }
+
+                continue;
+            }
+
+            if ($event->reason === 'gc_repoint') {
+                array_pop($stack);
+            }
+
+            if ($to !== null) {
+                $stack[] = $to;
+            }
+        }
+
+        if (end($stack) !== $current) {
+            return null;
+        }
+
+        array_pop($stack);
+
+        return array_reverse(array_values(array_filter($stack, static fn (string $id): bool => $id !== $current)));
+    }
+
+    /** The manifest, if every build it names still has its files (§8.8.9). */
+    private function withFiles(string $manifestId): ?ProjectVersionManifest
+    {
+        return ProjectVersionManifest::query()
+            ->whereKey($manifestId)
+            ->whereNotExists(static fn (Builder $gone): Builder => $gone
+                ->selectRaw('1')
+                ->from('manifest_builds')
+                ->join('builds', 'builds.id', '=', 'manifest_builds.build_id')
+                ->whereColumn('manifest_builds.manifest_id', 'project_version_manifests.id')
+                ->whereNotNull('builds.artifacts_removed_at'))
+            ->first();
+    }
+
+    /**
      * The revision immediately before a given manifest, for a rollback target.
      *
      * By revision order rather than by `previous_manifest_id`, which is the
@@ -1734,10 +1841,33 @@ final class Publisher
      * its version's deletion, and then the comparison with NULL selects no
      * row: the same answer as a version with one revision, from one query.
      *
+     * 🛑 And from what was actually served, not from revision numbers alone
+     * (RM-539, §8.8.5). Publish 1, 2 and 3; roll 3 back to 2; publish 4; roll
+     * back again: the highest revision below 4 is 3, the release already
+     * withdrawn as bad, while readers were last served 2. The version's
+     * pointer events say what was served and what a rollback withdrew, so the
+     * target is the newest manifest still served beneath the current one,
+     * with its files stored. A version with no events falls back to the
+     * revision rule.
+     *
      * @param  string  $manifestId  raw 16 bytes
      */
     private function revisionBefore(ProjectVersion $version, string $manifestId): ?ProjectVersionManifest
     {
+        $served = $this->servedBeneath($version, $manifestId);
+
+        if ($served !== null) {
+            foreach ($served as $candidate) {
+                $target = $this->withFiles($candidate);
+
+                if ($target instanceof ProjectVersionManifest) {
+                    return $target;
+                }
+            }
+
+            return null;
+        }
+
         return ProjectVersionManifest::query()
             ->where('project_version_id', $version->id)
             ->where('revision', '<', function (Builder $current) use ($manifestId): void {
@@ -1774,6 +1904,48 @@ final class Publisher
         $link = ManifestBuild::query()->where('manifest_id', $manifestId)->first();
 
         return $link === null ? null : Build::query()->whereKey($link->build_id)->first();
+    }
+
+    /** Whether any mount the plan resolves serves this build. */
+    private static function selects(CompositionPlan $plan, Build $build): bool
+    {
+        foreach ($plan->mounts as $resolved) {
+            if ($resolved->resolution->build?->id === $build->id) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * 🛑 Settle a build's state, without re-dating one that has finished
+     * (RM-545, §8.7.5, §8.7.9).
+     *
+     * A build belongs to a component and is shared by every version that
+     * mounts it. Publishing or rolling back one version rewrote the row's
+     * state and `finished_at`, so a rollback to Monday's build made it
+     * Wednesday's, and another project tracking the newest build went back to
+     * Monday's content at its next publish; and a build refused for one
+     * version became `success_unpublished` while another still served it.
+     * So a finished build keeps its time, and only moves from
+     * `success_unpublished` to `published`, never back.
+     */
+    private static function settleState(?Build $build, string $state): void
+    {
+        if (! $build instanceof Build) {
+            return;
+        }
+
+        if (! in_array($build->state, ['published', 'success_unpublished'], true) || $build->finished_at === null) {
+            $build->forceFill(['state' => $state, 'finished_at' => now()])->save();
+
+            return;
+        }
+
+        if ($state === 'published' && $build->state === 'success_unpublished') {
+            $build->forceFill(['state' => 'published'])->save();
+        }
     }
 
     private function softLandingSeconds(): int

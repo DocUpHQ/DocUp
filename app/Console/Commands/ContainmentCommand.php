@@ -118,7 +118,8 @@ final class ContainmentCommand extends Command
              * exit here would make the boot script fail on a correct
              * installation — which is how a self-test gets commented out.
              */
-            $this->line('state=not_applicable');
+            // RM-492: private documentation exists, and none of it is served where a probe could reach.
+            $this->line('state='.($containment->state() === 'unprobeable' ? 'unprobeable' : 'not_applicable'));
 
             return self::SUCCESS;
         }

@@ -79,6 +79,56 @@ final class SnapshotMount
     }
 
     /**
+     * 🛑 The version this mount serves when the request names none (RM-530,
+     * §8.10.1, §10.5): `single_version`'s only version, and the target of a
+     * root's redirect under the other two schemes.
+     *
+     * The project's default when the mount's scope shows it, which is every
+     * mount without a scope. Otherwise the first servable version the scope
+     * lists, in the scope's own order, in the default's language where it has
+     * one. A pull-request preview is mounted with its version alone in scope,
+     * and it served production; a customer domain scoped to `v2` served `v1`.
+     * The scope is the operator's explicit list, so this does not drift when
+     * a branch is created, which is what {@see SnapshotProject::defaultVersion()}
+     * refuses a "first servable version" for.
+     *
+     * Null when nothing the scope lists is servable: a 404, never a version
+     * the mount was told not to show.
+     */
+    public function defaultVersion(): ?SnapshotVersion
+    {
+        $default = $this->project->defaultVersion();
+
+        if ($this->versionScope === null || ($default !== null && $this->exposes($default->slug))) {
+            return $default;
+        }
+
+        $language = $default?->language;
+
+        foreach ($this->versionScope as $slug) {
+            $found = null;
+
+            foreach ($this->project->versions as $version) {
+                if ($version->slug !== $slug || ! $version->isServable()) {
+                    continue;
+                }
+
+                if ($version->language === $language) {
+                    return $version;
+                }
+
+                $found ??= $version;
+            }
+
+            if ($found !== null) {
+                return $found;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Whether this mount exposes a version slug.
      *
      * §10.5's `version_scope` is an allowlist; null means every version the

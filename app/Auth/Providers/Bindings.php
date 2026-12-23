@@ -8,9 +8,12 @@ declare(strict_types=1);
 namespace App\Auth\Providers;
 
 use App\Access\PolicyLinter;
+use App\Access\ReaderPolicies;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\Providers\Oidc\AuthorisationRequest;
+use App\Auth\Providers\Oidc\OidcExchange;
+use App\Auth\Providers\Saml\SamlExchange;
 use App\Auth\RoleResolver;
 use App\Auth\Scope;
 use App\Credentials\EnvelopeCipher;
@@ -334,82 +337,85 @@ final readonly class Bindings
         bool $shareable = false,
         ?string $actorId = null,
     ): string {
-        /*
-         * 🛑 §8.12.4's two gates — the driver's own capability and the
-         * installation's restriction — before anything is written.
-         */
-        $driver = DriverRegistry::permittedAt($type, $scopeType);
-
-        $normalised = $driver->validate($config);
-
-        if ($type === 'oidc') {
-            // §8.12.18 (RM-439): this provider answers at the binding's own address. See AuthorisationRequest.
-            $normalised[AuthorisationRequest::CALLBACK] = AuthorisationRequest::OWN_CALLBACK;
-        }
-
-        $id = Uuid::toBytes(Uuid::v7());
-
-        $row = [
-            'id' => $id,
-            'organisation_id' => $organisationId,
-            'scope_type' => $scopeType,
-            'scope_id' => $scopeId,
-            'type' => $type,
-            'name' => mb_substr($name, 0, 120),
-            'config' => (string) json_encode($normalised),
-            'config_version' => 1,
-            'shareable' => $shareable,
-            'state' => BindingState::Draft->value,
-            'epoch' => 1,
-            'created_at' => now()->format('Y-m-d H:i:s.v'),
-            'updated_at' => now()->format('Y-m-d H:i:s.v'),
-        ];
-
-        $secrets = self::secretsFor($type, $secrets);
-
-        if ($secrets !== []) {
-            $sealed = $this->cipher->seal($secrets, self::aad($id));
-
-            $row['envelope_version'] = $sealed->version;
-            $row['kek_fingerprint'] = $sealed->kekFingerprint;
-            $row['wrapped_key'] = $sealed->wrappedKey;
-            $row['ciphertext'] = $sealed->ciphertext;
-        }
-
-        DB::table('auth_provider_bindings')->insert($row);
-
-        Audit::record(
-            action: 'authz.binding.created',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $organisationId,
-            actorId: $actorId,
-            subjectType: 'auth_provider_binding',
-            subjectId: $id,
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($scopeType, $scopeId, $type, $name, $config, $secrets, $organisationId, $shareable, $actorId): string {
             /*
-             * 🛑 §8.22.5: identifiers and fixed vocabulary. The config is not
-             * here — a client id is non-secret but it is still somebody's
-             * tenant identifier, and the audit chain is not the place to copy
-             * a configuration into.
+             * 🛑 §8.12.4's two gates — the driver's own capability and the
+             * installation's restriction — before anything is written.
              */
-            payload: ['type' => $type, 'scope' => $scopeType, 'state' => BindingState::Draft->value],
-        );
+            $driver = DriverRegistry::permittedAt($type, $scopeType);
 
-        /*
-         * §8.18.1's "new IdP binding created", for the organisation's owners
-         * (RM-192). A new way to sign in to their organisation is the event
-         * an owner who did not make it most needs to hear about. An
-         * installation binding has no organisation, so no organisation's
-         * owners to tell, and is not dispatched here.
-         */
-        if ($organisationId !== null) {
-            app(Notifications::class)->dispatch(
-                event: NotificationEvent::IdpBindingCreated,
+            $normalised = $driver->validate($config);
+
+            if ($type === 'oidc') {
+                // §8.12.18 (RM-439): this provider answers at the binding's own address. See AuthorisationRequest.
+                $normalised[AuthorisationRequest::CALLBACK] = AuthorisationRequest::OWN_CALLBACK;
+            }
+
+            $id = Uuid::toBytes(Uuid::v7());
+
+            $row = [
+                'id' => $id,
+                'organisation_id' => $organisationId,
+                'scope_type' => $scopeType,
+                'scope_id' => $scopeId,
+                'type' => $type,
+                'name' => mb_substr($name, 0, 120),
+                'config' => (string) json_encode($normalised),
+                'config_version' => 1,
+                'shareable' => $shareable,
+                'state' => BindingState::Draft->value,
+                'epoch' => 1,
+                'created_at' => now()->format('Y-m-d H:i:s.v'),
+                'updated_at' => now()->format('Y-m-d H:i:s.v'),
+            ];
+
+            $secrets = self::secretsFor($type, $secrets);
+
+            if ($secrets !== []) {
+                $sealed = $this->cipher->seal($secrets, self::aad($id));
+
+                $row['envelope_version'] = $sealed->version;
+                $row['kek_fingerprint'] = $sealed->kekFingerprint;
+                $row['wrapped_key'] = $sealed->wrappedKey;
+                $row['ciphertext'] = $sealed->ciphertext;
+            }
+
+            DB::table('auth_provider_bindings')->insert($row);
+
+            Audit::record(
+                action: 'authz.binding.created',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
                 organisationId: $organisationId,
-                data: ['identifier' => $type],
+                actorId: $actorId,
+                subjectType: 'auth_provider_binding',
+                subjectId: $id,
+                /*
+                 * 🛑 §8.22.5: identifiers and fixed vocabulary. The config is not
+                 * here — a client id is non-secret but it is still somebody's
+                 * tenant identifier, and the audit chain is not the place to copy
+                 * a configuration into.
+                 */
+                payload: ['type' => $type, 'scope' => $scopeType, 'state' => BindingState::Draft->value],
             );
-        }
 
-        return $id;
+            /*
+             * §8.18.1's "new IdP binding created", for the organisation's owners
+             * (RM-192). A new way to sign in to their organisation is the event
+             * an owner who did not make it most needs to hear about. An
+             * installation binding has no organisation, so no organisation's
+             * owners to tell, and is not dispatched here.
+             */
+            if ($organisationId !== null) {
+                app(Notifications::class)->dispatch(
+                    event: NotificationEvent::IdpBindingCreated,
+                    organisationId: $organisationId,
+                    data: ['identifier' => $type],
+                );
+            }
+
+            return $id;
+        });
     }
 
     /**
@@ -434,72 +440,75 @@ final readonly class Bindings
         ?string $actorId = null,
         ?string $cause = null,
     ): void {
-        $row = DB::table('auth_provider_bindings')
-            ->where('id', $bindingId)
-            ->first(['organisation_id', 'state', 'probe', 'verified_by', 'verified_at', 'type']);
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        DB::transaction(function () use ($bindingId, $next, $actorId, $cause): void {
+            $row = DB::table('auth_provider_bindings')
+                ->where('id', $bindingId)
+                ->first(['organisation_id', 'state', 'probe', 'verified_by', 'verified_at', 'type']);
 
-        if ($row === null) {
-            throw BindingRefused::of(BindingRejection::UnknownDriver, 'no such binding');
-        }
+            if ($row === null) {
+                throw BindingRefused::of(BindingRejection::UnknownDriver, 'no such binding');
+            }
 
-        $current = BindingState::tryFrom((string) $row->state) ?? BindingState::Disabled;
+            $current = BindingState::tryFrom((string) $row->state) ?? BindingState::Disabled;
 
-        if (! $current->mayTransitionTo($next)) {
-            throw BindingRefused::of(
-                BindingRejection::TransitionNotPermitted,
-                $current->value.' → '.$next->value.' is not a permitted transition (§8.12.19)',
+            if (! $current->mayTransitionTo($next)) {
+                throw BindingRefused::of(
+                    BindingRejection::TransitionNotPermitted,
+                    $current->value.' → '.$next->value.' is not a permitted transition (§8.12.19)',
+                );
+            }
+
+            if ($next === BindingState::Active) {
+                $probe = is_string($row->probe) ? json_decode((string) $row->probe, true, 8) : null;
+
+                if (! is_array($probe) || ($probe['passed'] ?? false) !== true) {
+                    throw BindingRefused::of(
+                        BindingRejection::TransitionNotPermitted,
+                        'a binding may not become active until its probe passes (§8.12.19)',
+                    );
+                }
+
+                if ($row->verified_by === null || $row->verified_at === null) {
+                    throw BindingRefused::of(
+                        BindingRejection::TransitionNotPermitted,
+                        'a binding may not become active until a human completes a test login (§8.12.19)',
+                    );
+                }
+            }
+
+            DB::transaction(static function () use ($bindingId, $next, $current, $actorId): void {
+                DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
+                    'state' => $next->value,
+                    /*
+                     * 🛑 Entering `active` clears the failure counter, so the five
+                     * failures that degraded a binding last month do not degrade it
+                     * again on its first blip this month.
+                     */
+                    'probe_failures' => $next === BindingState::Active ? 0 : DB::raw('`probe_failures`'),
+                    'epoch' => DB::raw('`epoch` + 1'),
+                    'updated_at' => now()->format('Y-m-d H:i:s.v'),
+                ]);
+
+                if ($current->isInService() || $next->isInService()) {
+                    self::settle($bindingId, $actorId);
+                }
+            });
+
+            Audit::record(
+                action: 'authz.binding.state_changed',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: is_string($row->organisation_id) ? $row->organisation_id : null,
+                actorId: $actorId,
+                subjectType: 'auth_provider_binding',
+                subjectId: $bindingId,
+                payload: [
+                    'from' => $current->value,
+                    'to' => $next->value,
+                    'cause' => $cause ?? 'operator',
+                ],
             );
-        }
-
-        if ($next === BindingState::Active) {
-            $probe = is_string($row->probe) ? json_decode((string) $row->probe, true, 8) : null;
-
-            if (! is_array($probe) || ($probe['passed'] ?? false) !== true) {
-                throw BindingRefused::of(
-                    BindingRejection::TransitionNotPermitted,
-                    'a binding may not become active until its probe passes (§8.12.19)',
-                );
-            }
-
-            if ($row->verified_by === null || $row->verified_at === null) {
-                throw BindingRefused::of(
-                    BindingRejection::TransitionNotPermitted,
-                    'a binding may not become active until a human completes a test login (§8.12.19)',
-                );
-            }
-        }
-
-        DB::transaction(static function () use ($bindingId, $next, $current, $actorId): void {
-            DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
-                'state' => $next->value,
-                /*
-                 * 🛑 Entering `active` clears the failure counter, so the five
-                 * failures that degraded a binding last month do not degrade it
-                 * again on its first blip this month.
-                 */
-                'probe_failures' => $next === BindingState::Active ? 0 : DB::raw('`probe_failures`'),
-                'epoch' => DB::raw('`epoch` + 1'),
-                'updated_at' => now()->format('Y-m-d H:i:s.v'),
-            ]);
-
-            if ($current->isInService() || $next->isInService()) {
-                self::settle($bindingId, $actorId);
-            }
         });
-
-        Audit::record(
-            action: 'authz.binding.state_changed',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: is_string($row->organisation_id) ? $row->organisation_id : null,
-            actorId: $actorId,
-            subjectType: 'auth_provider_binding',
-            subjectId: $bindingId,
-            payload: [
-                'from' => $current->value,
-                'to' => $next->value,
-                'cause' => $cause ?? 'operator',
-            ],
-        );
     }
 
     /**
@@ -511,25 +520,28 @@ final readonly class Bindings
      */
     public function recordTestLogin(string $bindingId, string $userId): void
     {
-        $organisationId = DB::table('auth_provider_bindings')->where('id', $bindingId)->value('organisation_id');
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        DB::transaction(function () use ($bindingId, $userId): void {
+            $organisationId = DB::table('auth_provider_bindings')->where('id', $bindingId)->value('organisation_id');
 
-        DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
-            'verified_by' => $userId,
-            'verified_at' => now()->format('Y-m-d H:i:s.v'),
-            'updated_at' => now()->format('Y-m-d H:i:s.v'),
-        ]);
+            DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
+                'verified_by' => $userId,
+                'verified_at' => now()->format('Y-m-d H:i:s.v'),
+                'updated_at' => now()->format('Y-m-d H:i:s.v'),
+            ]);
 
-        Audit::record(
-            action: 'authz.binding.test_login',
-            actorType: ActorType::User,
-            // On the binding's organisation's chain: it was on the
-            // installation's, where the organisation's auditor cannot see it.
-            organisationId: is_string($organisationId) ? $organisationId : null,
-            actorId: $userId,
-            subjectType: 'auth_provider_binding',
-            subjectId: $bindingId,
-            payload: ['result' => 'passed'],
-        );
+            Audit::record(
+                action: 'authz.binding.test_login',
+                actorType: ActorType::User,
+                // On the binding's organisation's chain: it was on the
+                // installation's, where the organisation's auditor cannot see it.
+                organisationId: is_string($organisationId) ? $organisationId : null,
+                actorId: $userId,
+                subjectType: 'auth_provider_binding',
+                subjectId: $bindingId,
+                payload: ['result' => 'passed'],
+            );
+        });
     }
 
     /**
@@ -728,47 +740,129 @@ final readonly class Bindings
     }
 
     /**
-     * Delete a binding, refusing if anything references it.
+     * A binding's state, read alone: for a reader session that has to know
+     * whether the method that signed it in still vouches for it (RM-484).
      *
-     * 🛑 §8.12.19: "A referenced binding MUST NOT be deletable." The database
-     * refuses it too — `reader_credentials.binding_id` and
-     * `reader_identities.binding_id` are both `RESTRICT` — and this is the half
-     * that gives the operator a sentence instead of a constraint violation.
+     * 🛑 A binding that is gone, or a state this code has not been taught,
+     * reads as `disabled`, which vouches for nobody.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     */
+    public static function stateOf(string $bindingId): BindingState
+    {
+        $state = DB::table('auth_provider_bindings')->where('id', $bindingId)->value('state');
+
+        return BindingState::tryFrom(is_string($state) ? $state : '') ?? BindingState::Disabled;
+    }
+
+    /**
+     * The names of every binding in one state, across the installation: for
+     * doctor's sign-in methods check (RM-500).
+     *
+     * @return list<string>
+     */
+    public static function namesIn(BindingState $state): array
+    {
+        return array_values(array_filter(
+            DB::table('auth_provider_bindings')->where('state', $state->value)->orderBy('name')->pluck('name')->all(),
+            'is_string',
+        ));
+    }
+
+    /**
+     * Every binding of one type, by id, across the installation: for
+     * housekeeping that belongs to a driver (RM-494).
+     *
+     * @return list<string> raw 16 bytes each
+     */
+    public static function idsOfType(string $type): array
+    {
+        return array_values(array_filter(
+            DB::table('auth_provider_bindings')->where('type', $type)->pluck('id')->all(),
+            'is_string',
+        ));
+    }
+
+    /**
+     * Delete a binding, refusing while a policy rule names it.
+     *
+     * 🛑 §8.12.19: "A referenced binding MUST NOT be deletable." A rule names
+     * a binding inside its JSON requirement, which no foreign key covers, so
+     * this is the only check there is (RM-487). Without it a binding nobody
+     * had signed in through yet, or one of the types that leave no row, was
+     * deleted and the rule naming it refused its readers for ever, with
+     * nothing said until the nightly linter ran.
+     *
+     * 🛑 Readers are a different matter. Every sign-in leaves a reader
+     * identity, and nothing else removes one, so a used binding could never
+     * be deleted and the message told the operator to revoke what revoking
+     * does not remove. So a binding still in use is refused with the way out:
+     * disable it, which signs its readers out at once, and then delete it,
+     * which removes its readers' identities, their sessions and their
+     * credentials in the same transaction. The audit log keeps when each was
+     * issued and revoked.
      *
      * @throws BindingRefused
      */
     public function delete(string $bindingId, ?string $actorId = null): void
     {
-        $credentials = DB::table('reader_credentials')->where('binding_id', $bindingId)->count();
-        $identities = DB::table('reader_identities')->where('binding_id', $bindingId)->count();
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        DB::transaction(function () use ($bindingId, $actorId): void {
+            $naming = app(ReaderPolicies::class)->rulesNamingBinding($bindingId);
 
-        if ($credentials > 0 || $identities > 0) {
-            throw BindingRefused::of(
-                BindingRejection::StillReferenced,
-                'this binding has '.$credentials.' credential(s) and '.$identities
-                .' identity(ies); revoke them first (§8.12.19)',
+            if ($naming !== []) {
+                throw BindingRefused::of(
+                    BindingRejection::StillReferenced,
+                    count($naming).' policy rule(s) name this binding ('.implode(', ', $naming)
+                    .'); remove or change them first (§8.12.19)',
+                );
+            }
+
+            $row = DB::table('auth_provider_bindings')->where('id', $bindingId)->first(['organisation_id', 'state']);
+            $organisationId = $row?->organisation_id;
+            $disabled = $row !== null && $row->state === BindingState::Disabled->value;
+
+            $credentials = DB::table('reader_credentials')->where('binding_id', $bindingId)->count();
+            $identities = DB::table('reader_identities')->where('binding_id', $bindingId)->count();
+
+            if (($credentials > 0 || $identities > 0) && ! $disabled) {
+                throw BindingRefused::of(
+                    BindingRejection::StillReferenced,
+                    'this binding has '.$credentials.' credential(s) and '.$identities
+                    .' reader identity(ies); disable it first, which signs its readers out, then delete it (§8.12.19)',
+                );
+            }
+
+            DB::transaction(static function () use ($bindingId, $actorId, $disabled): void {
+                // Before the row goes, because it says which projects it reached.
+                self::settle($bindingId, $actorId);
+
+                if ($disabled) {
+                    // Sign-ins in flight first: their foreign keys restrict the delete.
+                    app(OidcExchange::class)->forgetBinding($bindingId);
+                    app(SamlExchange::class)->forgetBinding($bindingId);
+                    DB::table('reader_credentials')->where('binding_id', $bindingId)->delete();
+                    // Their sessions go with them (`docs_sessions` cascades).
+                    DB::table('reader_identities')->where('binding_id', $bindingId)->delete();
+                }
+
+                DB::table('auth_provider_bindings')->where('id', $bindingId)->delete();
+            });
+
+            Audit::record(
+                action: 'authz.binding.deleted',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: is_string($organisationId) ? $organisationId : null,
+                actorId: $actorId,
+                subjectType: 'auth_provider_binding',
+                subjectId: $bindingId,
+                payload: [
+                    'result' => 'deleted',
+                    'credentials_removed' => (string) ($disabled ? $credentials : 0),
+                    'identities_removed' => (string) ($disabled ? $identities : 0),
+                ],
             );
-        }
-
-        $organisationId = DB::table('auth_provider_bindings')
-            ->where('id', $bindingId)
-            ->value('organisation_id');
-
-        DB::transaction(static function () use ($bindingId, $actorId): void {
-            // Before the row goes, because it says which projects it reached.
-            self::settle($bindingId, $actorId);
-            DB::table('auth_provider_bindings')->where('id', $bindingId)->delete();
         });
-
-        Audit::record(
-            action: 'authz.binding.deleted',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: is_string($organisationId) ? $organisationId : null,
-            actorId: $actorId,
-            subjectType: 'auth_provider_binding',
-            subjectId: $bindingId,
-            payload: ['result' => 'deleted'],
-        );
     }
 
     /**
@@ -806,71 +900,77 @@ final readonly class Bindings
      */
     public function setSecrets(string $bindingId, array $secrets, ?string $actorId = null): void
     {
-        $type = DB::table('auth_provider_bindings')->where('id', $bindingId)->value('type');
-        $secrets = self::secretsFor(is_string($type) ? $type : '', $secrets);
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        DB::transaction(function () use ($bindingId, $secrets, $actorId): void {
+            $type = DB::table('auth_provider_bindings')->where('id', $bindingId)->value('type');
+            $secrets = self::secretsFor(is_string($type) ? $type : '', $secrets);
 
-        $sealed = $this->cipher->seal($secrets, self::aad($bindingId));
+            $sealed = $this->cipher->seal($secrets, self::aad($bindingId));
 
-        DB::transaction(function () use ($bindingId, $sealed, $type, $secrets, $actorId): void {
-            DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
-                'envelope_version' => $sealed->version,
-                'kek_fingerprint' => $sealed->kekFingerprint,
-                'wrapped_key' => $sealed->wrappedKey,
-                'ciphertext' => $sealed->ciphertext,
-                'config_version' => DB::raw('`config_version` + 1'),
-                'epoch' => DB::raw('`epoch` + 1'),
-                'updated_at' => now()->format('Y-m-d H:i:s.v'),
-            ]);
+            DB::transaction(function () use ($bindingId, $sealed, $type, $secrets, $actorId): void {
+                DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
+                    'envelope_version' => $sealed->version,
+                    'kek_fingerprint' => $sealed->kekFingerprint,
+                    'wrapped_key' => $sealed->wrappedKey,
+                    'ciphertext' => $sealed->ciphertext,
+                    'config_version' => DB::raw('`config_version` + 1'),
+                    'epoch' => DB::raw('`epoch` + 1'),
+                    'updated_at' => now()->format('Y-m-d H:i:s.v'),
+                ]);
 
-            // Before the sessions end: until the epoch moves, the old password still opens new ones.
-            self::settle($bindingId, $actorId);
+                // Before the sessions end: until the epoch moves, the old password still opens new ones.
+                self::settle($bindingId, $actorId);
 
-            /*
-             * 🛑 A new password ends every session the old one opened (RM-51 C-05). A
-             * reader keeps a session after the credential page, so without this a rotation
-             * meant to remove the people who knew the old password would leave them reading
-             * until their sessions expired.
-             */
-            if ($type === 'password' && isset($secrets['password_hash'])) {
-                $this->passwordReaders->endSessions($bindingId);
-            }
+                /*
+                 * 🛑 A new password ends every session the old one opened (RM-51 C-05). A
+                 * reader keeps a session after the credential page, so without this a rotation
+                 * meant to remove the people who knew the old password would leave them reading
+                 * until their sessions expired.
+                 */
+                if ($type === 'password' && isset($secrets['password_hash'])) {
+                    $this->passwordReaders->endSessions($bindingId);
+                }
+            });
+
+            Audit::record(
+                action: 'authz.binding.secrets_set',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                actorId: $actorId,
+                subjectType: 'auth_provider_binding',
+                subjectId: $bindingId,
+                /*
+                 * 🛑 The **keys** only, never a value. An operator needs to know
+                 * which secrets a binding holds; nobody needs the chain to hold
+                 * one.
+                 */
+                payload: ['keys' => implode(',', array_keys($secrets))],
+            );
         });
-
-        Audit::record(
-            action: 'authz.binding.secrets_set',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            actorId: $actorId,
-            subjectType: 'auth_provider_binding',
-            subjectId: $bindingId,
-            /*
-             * 🛑 The **keys** only, never a value. An operator needs to know
-             * which secrets a binding holds; nobody needs the chain to hold
-             * one.
-             */
-            payload: ['keys' => implode(',', array_keys($secrets))],
-        );
     }
 
     /** A state change the state machine did not authorise, for the two automatic ones. */
     private function forceState(string $bindingId, BindingState $next, string $cause): void
     {
-        DB::transaction(static function () use ($bindingId, $next): void {
-            DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
-                'state' => $next->value,
-                'epoch' => DB::raw('`epoch` + 1'),
-                'updated_at' => now()->format('Y-m-d H:i:s.v'),
-            ]);
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        DB::transaction(function () use ($bindingId, $next, $cause): void {
+            DB::transaction(static function () use ($bindingId, $next): void {
+                DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
+                    'state' => $next->value,
+                    'epoch' => DB::raw('`epoch` + 1'),
+                    'updated_at' => now()->format('Y-m-d H:i:s.v'),
+                ]);
 
-            self::settle($bindingId);
+                self::settle($bindingId);
+            });
+
+            Audit::record(
+                action: 'authz.binding.state_changed',
+                actorType: ActorType::System,
+                subjectType: 'auth_provider_binding',
+                subjectId: $bindingId,
+                payload: ['to' => $next->value, 'cause' => $cause],
+            );
         });
-
-        Audit::record(
-            action: 'authz.binding.state_changed',
-            actorType: ActorType::System,
-            subjectType: 'auth_provider_binding',
-            subjectId: $bindingId,
-            payload: ['to' => $next->value, 'cause' => $cause],
-        );
     }
 
     /**

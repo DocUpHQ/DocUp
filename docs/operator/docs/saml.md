@@ -138,7 +138,9 @@ as text and a group list arrives as a list, with nothing to configure.
 ### NameID must be persistent
 
 DocUp asks for `urn:oasis:names:tc:SAML:2.0:nameid-format:persistent`, so set
-your provider to send it.
+your provider to send it. DocUp refuses any other format, and a `NameID` with no
+format, with `saml.name_id_format_refused`: the test login shows it before any
+reader meets it.
 
 🛑 Do not use `transient`, which is a different value at every sign-in: the
 reader would be someone new each time, and their groups would never build up.
@@ -225,7 +227,7 @@ attack do not look alike:
 | `saml.in_response_to_unknown.refused` | IdP-initiated sign-on, or a response for a login DocUp did not start |
 | `saml.conditions_expired.refused` | Clock skew beyond 120 s, or a reader who took too long |
 | `saml.assertion_replayed.refused` | A browser re-POSTed — or a captured assertion is being reused |
-| `saml.relay_state_unknown.refused` | A POST naming no login DocUp started |
+| `saml.relay_state_unknown.refused` | Never recorded. A POST naming no login DocUp started gets a 404 and no event, so anyone posting made-up values cannot fill your audit log |
 | `saml.relay_state_expired.refused` | The back button, a retry, or a replay |
 | `saml.entity_declaration_refused.refused` | 🛑 An XXE payload. Not a configuration error |
 | `saml.comment_in_value_refused.refused` | 🛑 A comment-truncation payload. Not a configuration error |
@@ -234,6 +236,7 @@ attack do not look alike:
 | `saml.provisioning_disabled.refused` | Somebody signed in who has no reader identity |
 | `saml.subject_confirmation_invalid.refused` | No bearer `SubjectConfirmation`, one answering a different request, or a `Recipient` that is missing or is not DocUp's ACS URL |
 | `saml.subject_missing.refused` | Your provider sent no `NameID`, so there is nothing to key the reader on |
+| `saml.name_id_format_refused.refused` | Your provider sent a `NameID` that is not `persistent`: an email address, a `transient` value, or one with no format. Set it to send the persistent NameID |
 | `saml.status_not_success.refused` | Your provider refused the sign-in itself, and said so in the response |
 | `saml.assertion_count_wrong.refused` | A response with no assertion, or with more than one |
 | `saml.response_malformed.refused` | An empty POST, or something that is not a SAML `Response` |

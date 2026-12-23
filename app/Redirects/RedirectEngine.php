@@ -224,6 +224,11 @@ final readonly class RedirectEngine
 
             $target = $this->apply($kind, $rule, $path, $root);
 
+            // RM-524: a target the request filled in is checked as expanded.
+            if ($target !== null && ! self::expandsSafely($rule['to'], $target)) {
+                continue;
+            }
+
             if ($target !== null) {
                 return [$target, $rule['status'], $rule['kind'].'#'.$rule['position'], $rule['id']];
             }
@@ -324,8 +329,15 @@ final readonly class RedirectEngine
         $within = substr($path, strlen($prefix));
         $within = $within === '' ? '/' : $within;
 
+        /*
+         * 🛑 A full address on a verified domain is sent as written (RM-528).
+         * Prefixed with the version root, it became `/en/v2https://…`, a 404
+         * in every version.
+         */
+        $root = RedirectTarget::isAbsolute($to) ? '' : $prefix;
+
         if (! str_ends_with($from, ':splat')) {
-            return $within === $from ? $prefix.$to : null;
+            return $within === $from ? $root.$to : null;
         }
 
         $stem = substr($from, 0, -6);
@@ -341,7 +353,42 @@ final readonly class RedirectEngine
          * so `/api/:splat` → `/api/v1/:splat` means "under whatever version
          * asked".
          */
-        return $prefix.str_replace(':splat', substr($within, strlen($stem)), $to);
+        return $root.str_replace(':splat', substr($within, strlen($stem)), $to);
+    }
+
+    /**
+     * 🛑 §8.11.2 (RM-524): whether a target filled in from the request still
+     * goes where its rule said.
+     *
+     * The template is checked when it is saved, and `:splat` and `$1` are
+     * filled in on each request, from the path. `/blog(/.*)` to `/$1` on a
+     * project at its host's root turned `/blog/evil.example/login` into
+     * `//evil.example/login`, which a browser reads as another host: an open
+     * redirect past the verified-domain check, from an accident or on
+     * purpose. So a relative template must expand to a path on this host,
+     * with no empty segment, which no page here has; and a full address
+     * must keep the host its template names. A rule that fails this does
+     * not fire, and the request is served as if it had no match.
+     *
+     * @param  string  $template  the rule's target as saved
+     * @param  string  $target  the target as expanded for this request
+     */
+    private static function expandsSafely(string $template, string $target): bool
+    {
+        if (RedirectTarget::isAbsolute($target)) {
+            $written = parse_url($template, PHP_URL_HOST);
+            $sent = parse_url($target, PHP_URL_HOST);
+
+            return is_string($written) && $written !== '' && is_string($sent)
+                && strtolower($written) === strtolower($sent)
+                && parse_url($template, PHP_URL_SCHEME) === parse_url($target, PHP_URL_SCHEME);
+        }
+
+        $path = (string) strtok($target, '?#');
+
+        return ! str_starts_with($target, '//')
+            && ! str_contains($target, '\\')
+            && ! str_contains($path, '//');
     }
 
     /**

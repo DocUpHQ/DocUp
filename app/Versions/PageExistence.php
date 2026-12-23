@@ -35,7 +35,11 @@ use App\Serving\Resolver;
 final readonly class PageExistence
 {
     /** @param  ManifestReader  $manifests  a version's manifest, and the files it lists */
-    public function __construct(private ManifestReader $manifests) {}
+    /**
+     * @param  ManifestReader  $manifests  a version's mounts and each build's files
+     * @param  Resolver  $resolver  the one mount matcher (§4.3/7)
+     */
+    public function __construct(private ManifestReader $manifests, private Resolver $resolver) {}
 
     /**
      * 🛑 The manifest path §8.9.7 maps a request path inside a version to.
@@ -96,13 +100,28 @@ final readonly class PageExistence
      */
     public function inVersion(ProjectVersion $version, string $manifestPath): bool
     {
-        foreach ($this->buildsOf($version) as $buildIdText) {
-            if (array_key_exists($manifestPath, $this->manifests->files($buildIdText))) {
-                return true;
-            }
+        if ($version->published_manifest_id === null || ! str_starts_with($manifestPath, 'html/')) {
+            return false;
         }
 
-        return false;
+        /*
+         * 🛑 Through the version's own mounts (RM-560, §8.6.11). A page under
+         * a component mounted at `guide` is `html/x/index.html` in that
+         * component's build, not `html/guide/x/index.html`, so asking every
+         * build for the version's path said the page was absent, and a page
+         * only at `/guide/x/` was reported present at `/x/`. The one mount
+         * matcher picks the build that answers, as serving does.
+         */
+        $match = $this->resolver->resolveMount(
+            $this->manifests->mounts($version->published_manifest_id),
+            substr($manifestPath, strlen('html/')),
+        );
+
+        if ($match === null || ! is_string($match->buildId) || $match->buildId === '') {
+            return false;
+        }
+
+        return array_key_exists('html/'.$match->within, $this->manifests->files($match->buildId));
     }
 
     /**
@@ -142,33 +161,5 @@ final readonly class PageExistence
         $root = $segments[0].'/'.$leaf;
 
         return $this->inVersion($version, $root) ? $root : null;
-    }
-
-    /**
-     * The builds behind a version's published manifest, as canonical text.
-     *
-     * 🛑 Plural, because §8.7's composition mounts several components into
-     * one version and a page lives in exactly one of them. Answering from
-     * the primary mount alone would report every composed page as absent in
-     * every version — which is the shape of bug that looks like the feature
-     * working badly rather than like a bug.
-     *
-     * @return list<string>
-     */
-    private function buildsOf(ProjectVersion $version): array
-    {
-        if ($version->published_manifest_id === null) {
-            return [];
-        }
-
-        $builds = [];
-
-        foreach ($this->manifests->mounts($version->published_manifest_id) as $mount) {
-            if (is_string($mount['build_id']) && $mount['build_id'] !== '') {
-                $builds[] = $mount['build_id'];
-            }
-        }
-
-        return $builds;
     }
 }

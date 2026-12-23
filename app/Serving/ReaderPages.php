@@ -126,6 +126,48 @@ final class ReaderPages
         );
     }
 
+    /**
+     * The password page of a share link that has one (RM-505): one field,
+     * posted to itself, and the reader's own return path carried in a hidden
+     * field.
+     *
+     * @param  bool  $failed  whether the last password was wrong
+     */
+    public static function sharePassword(?string $language, string $returnPath, bool $failed): string
+    {
+        $locale = self::locale($language);
+        $error = $failed ? '<p class="s" role="alert">'.self::e(self::string($locale, 'share_password.failed')).'</p>' : '';
+
+        return self::page(
+            $locale,
+            'share_password',
+            $error.'<form class="a" method="post" action="/_/auth/share">'
+            .'<input type="hidden" name="return" value="'.self::e($returnPath).'">'
+            .'<p><label for="p">'.self::e(self::string($locale, 'share_password.label')).'</label><br>'
+            .'<input id="p" name="password" type="password" autocomplete="current-password" required autofocus></p>'
+            .'<p class="s"><button type="submit">'.self::e(self::string($locale, 'share_password.action')).'</button></p>'
+            .'</form>',
+        );
+    }
+
+    /**
+     * The page after a share link's password was right (RM-505): a link on to
+     * the reader's page. A page and not a redirect, because a redirect to a
+     * path the reader posted is a flow Psalm's taint analysis cannot clear,
+     * however the path was checked.
+     */
+    public static function sharePasswordAccepted(?string $language, string $returnPath): string
+    {
+        $locale = self::locale($language);
+
+        return self::page(
+            $locale,
+            'share_password_accepted',
+            // A literal `/` first, so the reader's part can only ever be the path (and Psalm can see so).
+            '<p class="a"><a href="/'.self::e(ltrim($returnPath, '/')).'">'.self::e(self::string($locale, 'share_password_accepted.action')).'</a></p>',
+        );
+    }
+
     /** §8.12.23's 403, for an authenticated principal on a `deny_status='403'` project. */
     public static function forbidden(?string $language): string
     {

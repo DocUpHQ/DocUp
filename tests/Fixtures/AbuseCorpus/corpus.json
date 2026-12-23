@@ -1050,7 +1050,7 @@
       "defends": "8.12.10",
       "input": "a handoff code redeemed with a correctly-shaped verifier from another browser",
       "expect": "verifier_mismatch",
-      "note": "🛑 RFC 7636's whole purpose, applied to DocUp's own handoff: the verifier exists only in a __Host-, HttpOnly cookie on the origin that started the exchange, so a leaked code is redeemable only by the browser that asked for it. 🛑 And the code is NOT consumed by a wrong verifier, or a probe would become a denial of service against the reader it was stolen from."
+      "note": "🛑 RFC 7636's whole purpose, applied to DocUp's own handoff: the verifier exists only in a __Host-, HttpOnly cookie on the origin that started the exchange, so a leaked code is redeemable only by the browser that asked for it. 🛑 AMENDED (RM-490, 2026-12-23): the code IS spent by a wrong verifier. PKCE protects a code only while the challenge is the reader's own, and script on the documentation host can choose it; a code in the wrong browser must be dead before that script can use it. The reader who asked signs in again."
     },
     {
       "id": "reader-003",
@@ -1322,9 +1322,9 @@
       "id": "oidc-005",
       "category": "oidc",
       "defends": "8.12.18",
-      "input": "an id_token with no at_hash, from a code-flow exchange",
+      "input": "an id_token whose at_hash binds a different access token, from a code-flow exchange",
       "expect": "oidc.at_hash_invalid",
-      "note": "🛑 8.12.18 lists at_hash unconditionally where OIDC Core 3.3.2.11 requires it only for the hybrid flow, and the stricter reading is the right one: at_hash binds the id_token to the access token that arrived beside it, so a token PAIR cannot be assembled from two exchanges. Without it the access token DocUp holds is unbound from the identity DocUp believes it belongs to - and DocUp would call userinfo with it."
+      "note": "🛑 AMENDED (RM-507, 2026-12-23): at_hash is checked whenever present and a mismatch refused, so a token PAIR cannot be assembled from two exchanges; its absence is accepted in the code flow, as OIDC Core 3.3.2.11 allows. Requiring it refused every Microsoft Entra ID sign-in, and the reason given, that DocUp calls userinfo with the access token, was not true: both tokens arrive in one TLS response from the token endpoint."
     },
     {
       "id": "oidc-006",
@@ -3017,7 +3017,7 @@
       "input": "Any queued job constructed with a BINARY(16) primary key, dispatched on a real queue driver: webhook delivery, a webhook-triggered build, a scheduled build",
       "expect": "InvalidPayloadException at dispatch",
       "note": "🛑 A defect that shipped in Phase 11 and was found in Phase 33 the first time a job of this phase's own reached a real driver. Laravel serialises a queued job and then `json_encode`s the payload; a UUIDv7 held as raw bytes (§9.1.1) is not valid UTF-8, so the dispatch throws before anything is enqueued. The `sync` driver does not serialise and `Queue::fake()` does not either — and every test of every build trigger used one or the other, so the suite was green while no webhook-triggered or scheduled build could be enqueued at all on the configured `database` queue. The generalisable rule: a fake that stands in for a serialisation boundary cannot witness a serialisation bug, which is §18.23's shape again. Both jobs now carry the canonical UUID text and convert on read, so the call sites and the accessors are unchanged and only the bytes on the wire differ.",
-      "superseded_by": "api-037"
+      "superseded_by": "api-038"
     },
     {
       "id": "api-011",
@@ -3298,6 +3298,19 @@
       "input": "clean_url and html_extension rules are created on overlapping scopes",
       "expect": "redirect.cycle_detected, named by the overlap rather than by a graph edge",
       "note": "The other half of the same fix, and the reason the first half is not simply 'stop checking derived rules'. /guide/page.html -> /guide/page/ -> /guide/page.html is a real loop that burns the hop cap on every request to any page under the scope, and the literal cycle graph structurally cannot see it: neither rule stores the path it will produce. So the refusal has to compare the two scopes instead of the two targets, both directions, because a prefix overlap is not symmetric as written. A disjoint pair is allowed, because a site that serves one subtree with extensions and another without is a configuration and not a mistake."
+    },
+    {
+        "id": "redirect-009",
+        "category": "redirect",
+        "defends": "8.11.2",
+        "input": {
+            "rule_kind": "regex",
+            "from": "/blog(/.*)",
+            "to": "/$1",
+            "request": "/blog/evil.example/login"
+        },
+        "expect": "no-redirect",
+        "note": "RM-524. The template passed every save-time check and expanded to //evil.example/login, which a browser reads as another host: an open redirect past the verified-domain check. A prefix rule with an empty :splat did the same. The expanded target is now checked, and a rule whose target would leave the host does not fire."
     },
     {
       "id": "data_protection-001",
@@ -4100,6 +4113,14 @@
       "note": "RM-326. The reads published the endpoint's whole address, and a Slack or Teams incoming-hook address is the credential that posts to the channel, to every member's token; and every delivery's body, which Presenter::webhookDelivery() said only a manager may read. The answer is still a 200, because seeing that notifications fail is useful to every member; what changes is its content: such a token is given the host and nothing after it as `url`, and null as `body`. A token that carries the capability but whose holder no longer holds it is treated the same (§8.13.6)."
     },
     {
+        "id": "api-037",
+        "category": "api",
+        "defends": "8.19.4",
+        "input": "GET /api/v3/audit-events and /o/{org}/audit with org_auditor's audit.read and no organisation.webhook.manage, after a Slack endpoint was registered",
+        "expect": "200",
+        "note": "RM-515. RM-326 hid a chat hook's address from the webhook reads and left the audit log, whose webhook.endpoint.created row held the whole address, which is the credential that posts to the channel, for every auditor and every audit.read token, for the life of the chain. New rows record the host and a keyed fingerprint; rows written before are shown with the host in place of the address. An export is unchanged, because its hashes must verify."
+    },
+    {
       "id": "sandbox-011",
       "category": "sandbox",
       "defends": "8.5.9",
@@ -4192,6 +4213,22 @@
       "note": "P49, RM-350. Refused on sight of the first anchor by YamlGate's scan, before symfony/yaml (which resolves aliases unconditionally) is called."
     },
     {
+        "id": "archive-030",
+        "category": "archive",
+        "defends": "8.8.2",
+        "builder": "name_not_utf8",
+        "expect": "contract.name_not_utf8",
+        "note": "RM-537. Accepted by every name check, stored, and then the manifest could not be encoded: a server error with no identifier, and up to 5 GB under builds/<id>/ that nothing collected."
+    },
+    {
+        "id": "archive-031",
+        "category": "archive",
+        "defends": "8.8.2",
+        "builder": "file_and_folder_of_one_name",
+        "expect": "contract.names_collide",
+        "note": "RM-537. The local store cannot hold a file and a folder of one name, and the failure left the tree stored."
+    },
+    {
       "id": "runner-009",
       "category": "runner",
       "defends": "8.5.10",
@@ -4278,6 +4315,30 @@
       "builder": "xxe_disguised_encoding",
       "expect": "saml.response_malformed",
       "note": "RM-307. saml-011's DOCTYPE in UTF-7, UTF-16 and EBCDIC. The scan of the bytes does not see it and libxml reads it, so the document reached a parser and was refused only afterwards. Expected: refused on its encoding, before a parser exists."
+    },
+    {
+      "id": "saml-041",
+      "category": "saml",
+      "defends": "8.12.1",
+      "builder": "name_id_email",
+      "expect": "saml.name_id_format_refused",
+      "note": "RM-514. An emailAddress NameID keyed the reader on an address the provider may let people edit, or give to somebody else, who then signed in as the old reader. DocUp asks for persistent, and nothing checked what came back."
+    },
+    {
+      "id": "saml-042",
+      "category": "saml",
+      "defends": "8.12.1",
+      "builder": "name_id_transient",
+      "expect": "saml.name_id_format_refused",
+      "note": "RM-514. A transient NameID made a new reader identity at every sign-in, so ending one reader's access by identity did not stop the next sign-in."
+    },
+    {
+      "id": "saml-043",
+      "category": "saml",
+      "defends": "8.12.1",
+      "builder": "name_id_unstated",
+      "expect": "saml.name_id_format_refused",
+      "note": "RM-514. No Format attribute means unspecified (SAML Core 8.3.1), which promises nothing about the value, so it is refused rather than trusted."
     },
     {
       "id": "branding-042",
@@ -4634,6 +4695,14 @@
       "note": "RM-430, CWE-613. Bindings are cached under the project's authz_epoch, and no binding write moved it, so the old password opened new sessions for up to five minutes and each lasted hours."
     },
     {
+      "id": "reader-025",
+      "category": "reader",
+      "defends": "8.12.10",
+      "input": "a handoff code reaches /_/auth/callback with no state cookie, then is redeemed with the right verifier",
+      "expect": "404",
+      "note": "RM-490, CWE-352. Script on a documentation host opens /reader/handoff with a challenge it chose; the code lands in a browser with no state cookie, and the window is same-origin with the script. The code must be spent there, and every step sends Cross-Origin-Opener-Policy: same-origin so the opener loses the window."
+    },
+    {
       "id": "oidc-017",
       "category": "oidc",
       "defends": "8.12.18",
@@ -4648,6 +4717,14 @@
       "input": "a maintainer in one organisation opens their own project's simulator with host=<another organisation's documentation host>",
       "expect": "0",
       "note": "RM-433, CWE-639. The right to simulate was checked on the caller's project and the question was answered about whichever project the host resolved to: its slug, private versions, required level and rule labels, with the audit row left in the caller's own trail. Expected: 0 answers that differ from the one for a host nobody uses."
+    },
+    {
+      "id": "policy-022",
+      "category": "policy",
+      "defends": "8.12.6",
+      "input": "rule 1 needs a sign-in whose driver package was then removed, on /internal; rule 2 lets everyone in; the nightly linter runs",
+      "expect": "unreadable",
+      "note": "RM-481, CWE-636. The unparseable rule was dropped, so first-match-wins handed /internal to rule 2 and served it to the public. It now keeps its place as a deny, and the linter names it."
     },
     {
       "id": "authz-040",
@@ -4730,7 +4807,7 @@
       "note": "Supersedes provider-022, whose expect, `reject`, recorded what the defect did rather than what is required (RM-772, B71-2). A deliberate null organisation on an installation-scoped reader identity is saved and left alone; only an omitted one is filled from the context."
     },
     {
-      "id": "api-037",
+      "id": "api-038",
       "category": "api",
       "defends": "8.19.4",
       "input": "Any queued job constructed with a BINARY(16) primary key, dispatched on a real queue driver: webhook delivery, a webhook-triggered build, a scheduled build",

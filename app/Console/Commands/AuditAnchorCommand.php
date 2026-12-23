@@ -124,38 +124,48 @@ final class AuditAnchorCommand extends Command
                 ],
             );
 
-            /*
-             * 🛑 Appended to the independent digest in the SAME iteration,
-             * not in a second pass and not by a second command.
-             *
-             * The anchor's whole value against an attacker who holds the
-             * database and the key is that a copy exists where they are not
-             * looking — so a step an operator can forget, or a job that runs
-             * on a different schedule, is a window. {@see AnchorDigest} for
-             * what this does and does not prove.
-             *
-             * It runs AFTER the insert rather than before: a digest line for
-             * an anchor that does not exist would read as a deleted anchor,
-             * which is the alarm this file exists to raise.
-             */
-            $digested = $digest->append(
-                $chainKey,
-                $date->format('Y-m-d'),
-                $head->hash,
-                (int) $head->sequence,
-                (int) $count->n,
-                $signature,
-            );
-
             $written[] = [
                 'chain' => $this->label($chainKey),
+                'reference' => bin2hex($chainKey).':'.$date->format('Y-m-d'),
                 'head_sequence' => (int) $head->sequence,
                 'event_count' => (int) $count->n,
-                'digested' => $digested,
+                'digested' => false,
             ];
         }
 
-        return $this->report($digest, $date, $written, $skipped);
+        /*
+         * 🛑 Appended to the independent digest by this same run, never by a
+         * second command: the anchor's whole value against an attacker who
+         * holds the database and the key is a copy where they are not looking,
+         * and a step an operator can forget is a window. {@see AnchorDigest}.
+         *
+         * After every chain is anchored, not inside the loop (RM-518). A
+         * digest that cannot be written used to throw after the first chain's
+         * insert and leave every other chain unanchored, night after night.
+         * The database anchors stand on their own against anyone without the
+         * key, so they are made first; then the file is brought up to date,
+         * including anything an earlier failure left out; then a failure
+         * fails the run.
+         *
+         * Still after the inserts, never before: a digest line for an anchor
+         * that does not exist reads as a deleted anchor, which is the alarm
+         * the file exists to raise.
+         */
+        $digestError = null;
+        $backfilled = 0;
+
+        try {
+            $caughtUp = $digest->catchUp(array_column($written, 'reference'));
+            $backfilled = $caughtUp['backfilled'];
+
+            foreach ($written as $index => $entry) {
+                $written[$index]['digested'] = in_array($entry['reference'], $caughtUp['written'], true);
+            }
+        } catch (\RuntimeException|\JsonException|\ErrorException $failed) {
+            $digestError = $failed->getMessage();
+        }
+
+        return $this->report($digest, $date, $written, $skipped, $backfilled, $digestError);
     }
 
     /**
@@ -232,10 +242,12 @@ final class AuditAnchorCommand extends Command
     }
 
     /**
-     * @param  list<array{chain: string, head_sequence: int, event_count: int, digested: bool}>  $written
+     * @param  list<array{chain: string, reference: string, head_sequence: int, event_count: int, digested: bool}>  $written
      * @param  list<array{chain: string, reason: string}>  $skipped
+     * @param  int  $backfilled  earlier anchors this run wrote to the digest late
+     * @param  string|null  $digestError  why the digest could not be brought up to date
      */
-    private function report(AnchorDigest $digest, Carbon $date, array $written, array $skipped): int
+    private function report(AnchorDigest $digest, Carbon $date, array $written, array $skipped, int $backfilled, ?string $digestError): int
     {
         if ($this->option('json')) {
             $this->line((string) json_encode([
@@ -243,9 +255,11 @@ final class AuditAnchorCommand extends Command
                 'written' => $written,
                 'skipped' => $skipped,
                 'digest' => $digest->path(),
+                'backfilled' => $backfilled,
+                'digest_error' => $digestError,
             ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
 
-            return self::SUCCESS;
+            return $digestError === null ? self::SUCCESS : self::FAILURE;
         }
 
         $this->newLine();
@@ -292,6 +306,18 @@ final class AuditAnchorCommand extends Command
         }
 
         $this->newLine();
+
+        if ($backfilled > 0) {
+            $this->line('  <fg=yellow>late</>   '.$backfilled.' earlier anchor'.($backfilled === 1 ? '' : 's')
+                .' written to the digest now, marked backfilled.');
+        }
+
+        if ($digestError !== null) {
+            $this->components->error('Every chain is anchored in the database, and the digest could not be '
+                .'written: '.$digestError.'. The next run writes what it is missing.');
+
+            return self::FAILURE;
+        }
 
         return self::SUCCESS;
     }

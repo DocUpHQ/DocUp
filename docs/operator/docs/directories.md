@@ -78,6 +78,7 @@ DocUp needs four things from your directory, and none of them can be turned off:
 | `groups_attribute` | The attribute that lists a reader's groups. The default is `memberOf`. |
 | `display_attribute` | A name to show for the reader. The default is `cn`. |
 | `provisioning` | `disabled`, `create_reader` or `create_reader_and_map_groups`. Only the last keeps groups in step. |
+| `active_filter` | Optional. A filter a reader's entry must still match, such as `(!(userAccountControl:1.2.840.113556.1.4.803:=2))` for Active Directory. When it no longer matches, DocUp treats the account as gone and ends the reader's sessions. |
 
 ### A filter that matches two entries is refused
 
@@ -111,11 +112,18 @@ address, and checks the limit **before** it asks the directory. Most directories
 lock an account after a number of failed attempts, so without this limit anyone
 on the internet could lock a named employee out of their real account.
 
+One address may also fail only 20 times in 15 minutes across all usernames, so
+it cannot try one common password against everyone in the directory. A person
+who has signed in from that address before can still sign in. Every reader
+sign-in page also allows 60 requests a minute from one address; change that
+with `DOCUP_LIMIT_READER_SIGN_IN` or `docup:limits`.
+
 ### Groups
 
 Set `provisioning` to `create_reader_and_map_groups`, then map each directory
-group to a reader group. The group name is whatever your directory puts in
-`groups_attribute`. For `memberOf`, that is the group's **DN**, not its `cn`:
+group to a reader group with `docup:auth:map-group`, as
+[OpenID Connect](oidc.md#group-mappings-follow-your-provider) shows. The group
+name is whatever your directory puts in `groups_attribute`. For `memberOf`, that is the group's **DN**, not its `cn`:
 
 ```text
 Directory group:  cn=docs-readers,ou=groups,dc=example,dc=com
@@ -146,10 +154,16 @@ One person in your directory is **one** reader in DocUp, across every project
 the binding covers, identified by the binding and a digest of their subject. DocUp
 never uses their email address to find or link them, and never stores it.
 
-For a binding that maps groups, DocUp also keeps the reader's entry DN, so that
-it can read their groups again. It seals the DN with `APP_KEY`, so a copy of the
-database without the key does not show who reads what. Erasing the reader erases
-the DN.
+DocUp also keeps the reader's entry DN, so that it can read their entry again
+between sign-ins. It seals the DN with `APP_KEY`, so a copy of the database
+without the key does not show who reads what. Erasing the reader erases the DN.
+
+### A leaver stops reading without signing in again
+
+Whatever `provisioning` is set to, DocUp reads a signed-in reader's entry again
+once it is one grant lifetime old. If the entry is gone, DocUp ends the reader's
+sessions on their next request. An account that is disabled rather than deleted
+still has an entry, so set `active_filter` for DocUp to tell it apart.
 
 ## Client certificates (`mtls`)
 
@@ -220,17 +234,18 @@ and DocUp ignores the identity header unless the secret matches the binding's.
 
 ```caddyfile
 reverse_proxy app:8080 {
-    header_up -X-Forwarded-User
-    header_up -X-Docup-Assertion
     header_up X-Forwarded-User   {http.auth.user.id}
     header_up X-Docup-Assertion  "{env.DOCUP_ASSERTION_SECRET}"
 }
 ```
 
-🛑 The two `header_up -` lines matter. `header_up X-Foo` **adds** a second
-header when the reader already sent one, and DocUp refuses a request with two
-copies of either header rather than choose between them. Remove each header
-first, then set it.
+In Caddy, `header_up X-Foo value` **replaces** whatever the reader sent under
+that name, so a reader cannot add a copy of their own. Do not add
+`header_up -X-Foo` lines as well: Caddy applies deletions after it sets headers,
+so the header would be removed, and every reader refused. Other proxies differ.
+Whatever you use, make sure it replaces both headers rather than adding to
+them: DocUp refuses a request with two copies of either header rather than
+choose between them.
 
 `header_trust` never reports a rejected credential, for the same reason as an
 unreadable certificate.

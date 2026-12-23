@@ -20,10 +20,12 @@ use App\Access\ReaderPolicy;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Auth\RoleAssignments;
 use App\Auth\SessionStamps;
 use App\Models\BreakGlassGrant;
 use App\Models\Organisation;
 use App\Models\Project;
+use App\Models\RoleAssignment;
 use App\Models\User;
 use App\Notifications\BreakGlassOpened;
 use App\Support\Uuid;
@@ -32,6 +34,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
@@ -427,14 +430,20 @@ final class BreakGlassTest extends TestCase
             $grant->expires_at->getTimestamp() - $grant->opened_at->getTimestamp(),
         );
 
-        /* 🛑 Audited (§8.12.20), with the reason in the chain and not only in the row. */
+        /*
+         * 🛑 Audited (§8.12.20), naming the grant, and with the typed reason in
+         * the grant row only (§8.22.5, RM-520): it is free text that may name
+         * a person, and in the insert-only chain erasure could never reach it.
+         */
         $event = DB::table('audit_events')
             ->where('action', 'authz.break_glass.opened')
             ->orderByDesc('id')
             ->first();
 
         $this->assertNotNull($event);
-        $this->assertStringContainsString($this->reason(), (string) ($event->payload ?? ''));
+        $this->assertSame($grant->id, $event->subject_id);
+        $this->assertStringNotContainsString($this->reason(), (string) ($event->payload ?? ''));
+        $this->assertSame($this->reason(), $grant->reason);
 
         /* 🛑 And alerted (§8.12.20). */
         Notification::assertSentTo($this->owner, BreakGlassOpened::class);
@@ -703,6 +712,24 @@ final class BreakGlassTest extends TestCase
         $this->assertNotNull(
             DB::table('audit_events')->where('action', 'authz.break_glass.closed')->first(),
         );
+    }
+
+    /**
+     * 🛑 RM-485: the window lasts only while its holder is an installation
+     * owner. Removing the role ends it on the next request, with nothing to
+     * close by hand.
+     */
+    public function test_a_window_ends_when_its_holder_loses_the_role(): void
+    {
+        app(BreakGlass::class)->open($this->owner, $this->project, $this->reason());
+        $this->assertNotNull(app(BreakGlass::class)->activeFor($this->owner->id, $this->project->id), 'the control');
+
+        $assignment = RoleAssignment::query()->withoutGlobalScopes()
+            ->where('subject_id', $this->owner->id)->where('role', Role::InstallationOwner->value)->sole();
+        app(RoleAssignments::class)->revoke($assignment);
+        Cache::flush();
+
+        $this->assertNull(app(BreakGlass::class)->activeFor($this->owner->id, $this->project->id));
     }
 
     /** And a window that has run out is not open, with nothing closed. */

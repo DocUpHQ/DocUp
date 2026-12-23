@@ -9,6 +9,7 @@ namespace Tests\Feature\Readers;
 
 use App\Access\ReaderContext;
 use App\Auth\AccessLevel;
+use App\Auth\InstallationOwners;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Auth\RoleAssignments;
@@ -124,6 +125,8 @@ final class KnownReaderTest extends TestCase
     public function test_break_glass_stays_on_its_own_project(): void
     {
         $user = User::factory()->create();
+        // A window lasts only while its holder is an installation owner (RM-485).
+        app(InstallationOwners::class)->grant($user, 'test');
         $grant = Uuid::v7();
         DB::table('break_glass_grants')->insert([
             'id' => $grant,

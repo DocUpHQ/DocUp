@@ -18,6 +18,7 @@ use App\Source\Hosting\ProviderHosting;
 use App\Source\RepositoryUrl;
 use Illuminate\Contracts\Cache\Factory;
 use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Gives a repository its webhook at the provider, and says what is left to do
@@ -141,17 +142,24 @@ final readonly class WebhookProvisioner
             $state = $refusal->needsManualSteps() ? 'manual_required' : 'failed';
         }
 
-        $repository->forceFill(['webhook_state' => $state, 'webhook_checked_at' => now()])->save();
+        /*
+         * §8.22.4 (RM-521): the state and its audit event commit together.
+         * The provider's API call above stays outside the transaction, so no
+         * row is held while a remote host answers.
+         */
+        DB::transaction(static function () use ($repository, $state, $actorId, $refusal): void {
+            $repository->forceFill(['webhook_state' => $state, 'webhook_checked_at' => now()])->save();
 
-        Audit::record(
-            action: 'webhook.setup',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $repository->organisation_id,
-            actorId: $actorId,
-            subjectType: 'repository',
-            subjectId: $repository->id,
-            payload: ['state' => $state, 'reason' => $refusal?->value],
-        );
+            Audit::record(
+                action: 'webhook.setup',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $repository->organisation_id,
+                actorId: $actorId,
+                subjectType: 'repository',
+                subjectId: $repository->id,
+                payload: ['state' => $state, 'reason' => $refusal?->value],
+            );
+        });
 
         return new WebhookSetup(
             state: $state,

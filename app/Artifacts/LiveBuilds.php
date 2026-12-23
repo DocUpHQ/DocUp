@@ -42,6 +42,44 @@ final class LiveBuilds
     }
 
     /**
+     * 🛑 Whether one build is live now, asked just before it is moved or
+     * destroyed (RM-538, §8.8.9).
+     *
+     * A sweep moves hundreds of builds, an object at a time, and can run for
+     * hours; one reading of {@see self::ids()} at its start let it quarantine a
+     * build a new version had published in the meantime, and expiry then
+     * destroyed it although a published manifest named it. The same three
+     * questions as {@see self::ids()}, about one build.
+     *
+     * @param  string  $buildId  raw 16 bytes
+     */
+    public static function isLive(string $buildId): bool
+    {
+        $served = DB::table('manifest_builds')
+            ->join('project_versions', function ($join): void {
+                $join->on('manifest_builds.manifest_id', '=', 'project_versions.published_manifest_id')
+                    ->orOn('manifest_builds.manifest_id', '=', 'project_versions.previous_manifest_id');
+            })
+            ->where('manifest_builds.build_id', $buildId)
+            ->exists();
+
+        if ($served) {
+            return true;
+        }
+
+        if (DB::table('component_mounts')->where('selector_kind', 'pinned_build')->where('selector_value', Uuid::toText($buildId))->exists()) {
+            return true;
+        }
+
+        return DB::table('manifest_builds')
+            ->join('project_version_manifests', 'manifest_builds.manifest_id', '=', 'project_version_manifests.id')
+            ->join('project_versions', 'project_version_manifests.project_version_id', '=', 'project_versions.id')
+            ->where('project_versions.pinned', true)
+            ->where('manifest_builds.build_id', $buildId)
+            ->exists();
+    }
+
+    /**
      * Builds named by a manifest some version currently points at.
      *
      * Both pointers: `published_manifest_id` is what serves, and

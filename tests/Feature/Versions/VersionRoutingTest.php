@@ -161,6 +161,29 @@ final class VersionRoutingTest extends TestCase
     }
 
     /**
+     * 🛑 RM-533 (§8.6.6, §10.5): a rename on a scoped mount keeps the version
+     * on that domain, and its old address still redirects there. The scope
+     * listed the old slug, so the whole site was a 404 until it was
+     * remounted, and with the scope corrected by hand old links were refused
+     * before their 301.
+     */
+    public function test_a_rename_keeps_the_version_on_a_scoped_mount(): void
+    {
+        $version = $this->publishedVersion('v2');
+        DB::table('domain_mounts')->where('project_id', $this->project->id)->update(['version_scope' => json_encode(['v2'])]);
+
+        app(VersionOperations::class)->rename($version, 'v3');
+
+        $this->assertSame(['v3'], json_decode((string) DB::table('domain_mounts')->where('project_id', $this->project->id)->value('version_scope'), true));
+        $this->assertResolves('/v3/guide/index.html', $version->fresh());
+
+        $outcome = $this->resolve('/v2/guide/index.html');
+        $this->assertSame(RouteKind::Redirect, $outcome->kind, 'the old address must still redirect on a scoped domain');
+        $this->assertSame('/v3/guide/index.html', $outcome->redirectTo);
+        $this->assertTrue(DB::table('audit_events')->where('action', 'domain.mount_scope_renamed')->exists());
+    }
+
+    /**
      * 🛑 A version that reclaims a slug it once had is reached directly.
      *
      * The history row for the reclaimed slug is removed by the rename, so

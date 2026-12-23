@@ -7,13 +7,17 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Projects;
 
+use App\Auth\Deletions;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Auth\SessionStamps;
 use App\Domains\DomainRejection;
 use App\Models\Organisation;
+use App\Models\Project;
 use App\Models\User;
+use App\Projects\ProjectRefused;
 use App\Projects\ProjectRejection;
+use App\Projects\Projects;
 use App\Projects\RefusalWording;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -141,6 +145,37 @@ final class ProjectCreationTest extends TestCase
 
         $this->assertNotNull($audit, 'project.created was not recorded');
         $this->assertSame($person->id, $audit->actor_id, 'the audit row names somebody else');
+    }
+
+    /**
+     * 🛑 RM-517 (§8.2.8): a deleted project's slug is never created again,
+     * after the purge too, whichever way it was deleted. The purge removes
+     * the row that held the unique index; the reservation is what is left,
+     * and creation now reads it. The API's deletion used to write none.
+     */
+    public function test_a_purged_projects_slug_is_not_created_again(): void
+    {
+        $context = app(OrganisationContext::class);
+        $context->spanAllOrganisations();
+        $projects = app(Projects::class);
+
+        $viaApi = $projects->create($this->organisation->id, 'billing', 'Billing', defaultSubdomain: false);
+        $projects->delete($viaApi);
+        $viaCommand = $projects->create($this->organisation->id, 'payroll', 'Payroll', defaultSubdomain: false);
+        app(Deletions::class)->deleteProject($viaCommand);
+
+        foreach ([$viaApi, $viaCommand] as $project) {
+            Project::query()->withTrashed()->whereKey($project->id)->forceDelete();
+
+            try {
+                $projects->create($this->organisation->id, $project->slug, 'Again', defaultSubdomain: false);
+                $this->fail('🛑 '.$project->slug.' was created again after its project was purged');
+            } catch (ProjectRefused $refused) {
+                $this->assertSame(ProjectRejection::SlugTaken, $refused->rejection);
+            }
+        }
+
+        $context->forget();
     }
 
     /** A short name already in use comes back on its field, in words, with the API's identifier. */

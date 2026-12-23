@@ -115,18 +115,49 @@ final readonly class Containment
      */
     public function plan(): ?array
     {
+        [$row] = $this->candidate();
+
+        if ($row === null) {
+            return null;
+        }
+
+        return $this->planFor($row);
+    }
+
+    /**
+     * The first private version the edge actually serves, and whether any
+     * private version exists at all.
+     *
+     * 🛑 Walked, not taken from the first row (RM-492). The oldest project's
+     * first mount could be a custom domain still waiting for its DNS, or the
+     * row could be a version that was deactivated, a redirect mount, or a
+     * version outside the mount's scope. Taking it and stopping reported
+     * "nothing private is published" while every other private project was
+     * live, or probed a page nobody is served, which passes for the wrong
+     * reason (§8.12.22 as amended by RM-407).
+     *
+     * @return array{0: \stdClass|null, 1: bool}
+     */
+    private function candidate(): array
+    {
         /*
          * 🛑 Across every organisation. The probe is the installation's own
          * assertion about itself and there is no tenant making it; the only
          * thing taken from the row is a hostname and a version slug, both of
          * which the edge already serves publicly as URLs.
          */
-        $row = $this->context->acrossAllOrganisations(static fn (): ?object => DB::table('domain_mounts')
+        /** @var list<\stdClass> $rows */
+        $rows = $this->context->acrossAllOrganisations(static fn (): array => DB::table('domain_mounts')
             ->join('domains', 'domains.id', '=', 'domain_mounts.domain_id')
             ->join('projects', 'projects.id', '=', 'domain_mounts.project_id')
             ->join('project_versions', 'project_versions.project_id', '=', 'projects.id')
             ->whereNull('projects.deleted_at')
             ->whereNotNull('project_versions.published_manifest_id')
+            // RM-492: only what serving serves (SnapshotVersion::isServable()).
+            ->where('project_versions.active', true)
+            ->where('project_versions.published', true)
+            ->whereNull('project_versions.deleted_at')
+            ->where('domain_mounts.mode', '!=', 'redirect')
             /*
              * 🛑 Either axis being non-public is enough, because §12.3's
              * intersection takes the **maximum**: a public project with a
@@ -154,8 +185,14 @@ final readonly class Containment
                     })
                     ->orWhereColumn('projects.default_version_id', 'project_versions.id');
             })
+            // A stable order: two mounts of one project share its created_at.
             ->orderBy('projects.created_at')
-            ->first([
+            ->orderBy('projects.id')
+            ->orderBy('domain_mounts.id')
+            ->orderBy('project_versions.id')
+            ->limit(500)
+            ->get([
+                'domain_mounts.version_scope',
                 'domains.id as domain_id',
                 'domains.host',
                 'domains.kind',
@@ -170,28 +207,49 @@ final readonly class Containment
                 'projects.visibility as project_visibility',
                 'projects.default_version_id',
                 'project_versions.id as version_id',
-            ]));
+            ])->all());
 
-        if ($row === null || ! is_string($row->host)) {
-            return null;
+        foreach ($rows as $row) {
+            if (! is_string($row->host)) {
+                continue;
+            }
+
+            /*
+             * 🛑 §8.10.6's predicate, through the resolver's own copy of it. A
+             * host the edge will not serve cannot prove containment: it answers
+             * §8.9.3's hard 404 for *every* request, so the probe would pass
+             * for the wrong reason and keep passing after the containment broke.
+             */
+            $servable = RoutingSnapshotLoader::canServe(
+                is_string($row->kind) ? $row->kind : '',
+                is_string($row->state) ? $row->state : '',
+                is_string($row->verified_at) ? $row->verified_at : null,
+            );
+
+            if ($servable && self::inScope($row->version_scope, is_string($row->version_slug) ? $row->version_slug : '')) {
+                return [$row, true];
+            }
         }
 
-        /*
-         * 🛑 §8.10.6's predicate, through the resolver's own copy of it. A host
-         * the edge will not serve cannot prove containment: it answers §8.9.3's
-         * hard 404 for *every* request, so the probe would pass for the wrong
-         * reason and keep passing after the containment broke.
-         */
-        $servable = RoutingSnapshotLoader::canServe(
-            is_string($row->kind) ? $row->kind : '',
-            is_string($row->state) ? $row->state : '',
-            is_string($row->verified_at) ? $row->verified_at : null,
-        );
+        return [null, $rows !== []];
+    }
 
-        if (! $servable) {
-            return null;
-        }
+    /** Whether a mount's `version_scope` exposes the version, as SnapshotMount::exposes() reads it. */
+    private static function inScope(mixed $raw, string $slug): bool
+    {
+        $decoded = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
+        $slugs = is_array($decoded) ? array_values(array_filter($decoded, 'is_string')) : [];
 
+        return $slugs === [] || in_array($slug, $slugs, true);
+    }
+
+    /**
+     * The probe for one served private version.
+     *
+     * @return array{host: string, path: string, probes: list<string>}
+     */
+    private function planFor(\stdClass $row): array
+    {
         $language = is_string($row->language) && $row->language !== '' ? $row->language : 'en';
         $slug = is_string($row->version_slug) && $row->version_slug !== '' ? $row->version_slug : 'latest';
 
@@ -435,6 +493,19 @@ final readonly class Containment
             return $verdict['passed'] ? 'passed' : 'failed';
         }
 
-        return $this->plan() === null ? 'not_applicable' : 'never_run';
+        [$row, $anyPrivate] = $this->candidate();
+
+        /*
+         * RM-492: private documentation exists, and none of it is served
+         * anywhere the probe could reach: every host is unproven, or every
+         * version inactive or out of scope. Nothing leaks, and nothing can be
+         * proved either, which doctor says rather than calling it "nothing
+         * private".
+         */
+        if ($row === null) {
+            return $anyPrivate ? 'unprobeable' : 'not_applicable';
+        }
+
+        return 'never_run';
     }
 }

@@ -511,6 +511,53 @@ final class LdapSignInTest extends TestCase
     }
 
     /**
+     * 🛑 RM-511: every reader sign-in page on the dashboard host shares one
+     * per-address limit, checked before the controller, so a refused callback
+     * past it costs no audit row and no lock. A fresh address, because the
+     * limiter's store outlives a test.
+     */
+    public function test_the_sign_in_pages_share_a_limit_per_address(): void
+    {
+        config(['docup.limits.reader_sign_in' => '2']);
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.random_int(1, 254)]);
+        $this->bindAnLdapProvider();
+
+        $this->get($this->startUrl())->assertOk();
+        $before = DB::table('audit_events')->count();
+
+        // Under the limit, and still nothing written: the state names nothing DocUp opened.
+        $this->get('/_/auth/oidc/callback?state=made-up&code=made-up')->assertNotFound();
+        $this->assertSame($before, DB::table('audit_events')->count(), '🛑 a made-up OIDC state wrote an audit row');
+
+        $refused = $this->get('/_/auth/saml/start?domain=x&challenge=y&return=%2F')->assertStatus(429);
+        $this->assertGreaterThan(0, (int) $refused->headers->get('Retry-After'));
+        $this->post('/_/auth/ldap', ['username' => 'someone', 'password' => 'x'])->assertStatus(429);
+        $this->assertSame($before, DB::table('audit_events')->count());
+    }
+
+    /**
+     * 🛑 RM-511: one address trying a password against username after
+     * username. Each username fails once, so neither username-keyed bucket
+     * fills; the twenty-first is held all the same, before the directory.
+     */
+    public function test_one_address_cannot_try_every_username(): void
+    {
+        $this->bindAnLdapProvider();
+        $this->get($this->startUrl())->assertOk();
+        $prefix = 'spray-'.bin2hex(random_bytes(4)).'-';
+
+        for ($username = 1; $username <= 20; $username++) {
+            $this->post('/_/auth/ldap', ['username' => $prefix.$username, 'password' => 'Summer2026!'])->assertRedirect();
+        }
+
+        $this->assertDatabaseMissing('audit_events', ['action' => 'ldap.login.throttled']);
+
+        $this->post('/_/auth/ldap', ['username' => $prefix.'21', 'password' => 'Summer2026!'])->assertRedirect();
+
+        $this->assertDatabaseHas('audit_events', ['action' => 'ldap.login.throttled']);
+    }
+
+    /**
      * 🛑 The form and the post each resolve the sign-in from the domain row,
      * and refuse with the same 404 whatever they cannot resolve:
      *

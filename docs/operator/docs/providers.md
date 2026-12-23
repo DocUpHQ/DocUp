@@ -136,7 +136,10 @@ A test login makes no reader and signs nobody in.
 
 ### A degraded binding refuses readers
 
-After five probes in a row fail, an `active` binding becomes `degraded`. It
+DocUp probes every sign-in method in service every five minutes, by itself.
+After five probes in a row fail, an `active` binding becomes `degraded`, so an
+outage shows within half an hour. `docup:doctor`, and the dashboard's Health
+page, then warn under **Sign-in methods** and name it. A degraded binding
 answers readers with a `503` that names the binding, and:
 
 - it does **not** fall back to another sign-in method;
@@ -188,7 +191,9 @@ outside your organisation. A share link has:
   `/internal/`.
 - **An optional password**, on top of the link.
 - **An optional number of uses**, enforced so that a one-use link admits
-  exactly one reader, even when two open it at once.
+  exactly one reader, even when two open it at once. A use is one opening of
+  the link. The browser that opened it then reads every page and file the link
+  covers, until it expires or you revoke it.
 - **A rate limit**, for each link and each address.
 
 A share link works only on a binding marked shareable, so a binding nobody
@@ -227,15 +232,26 @@ or never existed, gets the project's ordinary refusal, with no sign-in prompt.
 page is real and protected. An expired link is your revocation taking effect,
 so its holder is someone you decided should not have access.
 
-A live link with a wrong password does get a sign-in prompt, so that the
-password page can be shown. The difference is proof of the link.
+A live link with a password gets a sign-in prompt until its password is typed,
+so that the password page can be shown. The difference is proof of the link.
+
+#### A link with a password asks for it once
+
+The reader opens the link, selects **Sign in** on the page that asks for it, and
+types the password on the link's own password page. DocUp checks it once, with
+the link's limit on attempts, and records in the link's cookie that this browser
+typed it. That record works for this one link only, in this browser. The reader
+then reads every page and file the link covers. Revoking the link, or its
+expiry, ends it as it ends any link. The password is never put in an address.
 
 ### A reader token
 
 `Authorization: Bearer <token>`, for a CI job, a link checker or a script. A
-reader token has a version and path scope, like a share link, and an optional
-number of uses. It creates **no session**: a CI job has nowhere to keep a
-cookie, so the token is sent with every request.
+reader token has a version and path scope, like a share link. It is sent with
+every request, which DocUp does not count, so DocUp refuses a maximum number of
+uses for it: limit it with an expiry date, or revoke it. The one exception is a
+token for AI agents, where each request is counted and a maximum holds. It
+creates **no session**: a CI job has nowhere to keep a cookie.
 
 Issue one as you would a share link: choose **Reader token** as the **Kind** in
 the dashboard, or add `--reader-token` to `docup:share-links:issue`.
@@ -322,9 +338,17 @@ docker compose exec app php artisan docup:auth:list --check
 
 ## Delete a sign-in method
 
-DocUp does not delete a binding that a policy rule names: remove the rule
+DocUp does not delete a binding that a policy rule names. The refusal names
+each rule, as the project and the rule's position: remove or change those rules
 first. To take a binding out of service and keep the rule, move it to
-`disabled`, which refuses readers like `degraded` without reporting an outage.
+`disabled`. Readers it signed in are refused from their next request, without
+DocUp reporting an outage.
+
+A binding that readers have used has their records attached: their sign-ins and
+any share links or reader tokens issued on it. DocUp refuses to delete it while
+it is in service. Move it to `disabled` first, then delete it. That removes its
+readers' records, their sessions and its credentials together. The audit log
+keeps when each credential was issued and revoked.
 
 The scheduled `docup:readers:maintain` job removes expired credentials 30 days
 after they expire. Until then, you can still answer "who had access to this,

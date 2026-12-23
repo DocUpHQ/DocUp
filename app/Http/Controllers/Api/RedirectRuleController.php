@@ -119,6 +119,7 @@ final class RedirectRuleController
             forced: isset($validated['forced']) && (bool) $validated['forced'],
             position: isset($validated['position']) ? (int) $validated['position'] : null,
             description: isset($validated['description']) ? (string) $validated['description'] : null,
+            actorId: $this->actor($request),
         );
 
         return new JsonResponse(['data' => Presenter::redirectRule($rule)], 201);
@@ -154,7 +155,7 @@ final class RedirectRuleController
         /** @var RedirectRule $found */
         $found = $this->locateWithin(RedirectRule::class, $rule, 'project_id', $resolved->id);
 
-        $updated = $this->redirects->setEnabled($found, (bool) $validated['enabled']);
+        $updated = $this->redirects->setEnabled($found, (bool) $validated['enabled'], $this->actor($request));
 
         return new JsonResponse(['data' => Presenter::redirectRule($updated)]);
     }
@@ -167,7 +168,7 @@ final class RedirectRuleController
         /** @var RedirectRule $found */
         $found = $this->locateWithin(RedirectRule::class, $rule, 'project_id', $resolved->id);
 
-        $this->redirects->delete($found);
+        $this->redirects->delete($found, $this->actor($request));
 
         return new JsonResponse(null, 204);
     }

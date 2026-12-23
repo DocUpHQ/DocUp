@@ -47,6 +47,7 @@ use App\Console\Doctor\Checks\ScheduleCheck;
 use App\Console\Doctor\Checks\SearchCheck;
 use App\Console\Doctor\Checks\SeparationOfDutyCheck;
 use App\Console\Doctor\Checks\SharedOriginCheck;
+use App\Console\Doctor\Checks\SignInMethodsCheck;
 use App\Console\Doctor\Checks\TelemetryCheck;
 use App\Console\Doctor\Checks\ThirdPartyDriversCheck;
 use App\Console\Doctor\Checks\TlsIssuanceCheck;
@@ -120,6 +121,7 @@ final class Doctor
         AnalyticsCheck::class,
         CompiledAssetsCheck::class,
         ScheduleCheck::class,
+        SignInMethodsCheck::class,
     ];
 
     /** @param  Container  $container  builds each check with its dependencies */

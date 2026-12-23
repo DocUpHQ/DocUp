@@ -104,6 +104,21 @@ final class Negotiation
     }
 
     /**
+     * The document a sidecar compresses: the path without its `.br` or
+     * `.gz`, or null when the path names no sidecar.
+     */
+    public static function compressedDocument(string $path): ?string
+    {
+        foreach (self::SIDECARS as $extension) {
+            if (str_ends_with(strtolower($path), $extension)) {
+                return substr($path, 0, -strlen($extension));
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * The acceptable encodings, in no particular order.
      *
      * 🛑 An encoding with `q=0` is explicitly **refused** by the client, and is

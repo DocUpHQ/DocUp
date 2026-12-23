@@ -160,7 +160,7 @@ final readonly class BundleImporter
             $versionsBySlug[$slug] = $this->createVersions($bundle, $project, $slug, $options, $report);
 
             $this->pointAtDefault($project, $row, $versionsBySlug[$slug], $report);
-            $this->createRedirects($bundle, $project, $report);
+            $this->createRedirects($bundle, $project, $report, $options->actorId);
 
             $report->project([
                 'project' => $project->slug,
@@ -366,7 +366,7 @@ final readonly class BundleImporter
         }
     }
 
-    private function createRedirects(BundleReader $bundle, Project $project, ImportReport $report): void
+    private function createRedirects(BundleReader $bundle, Project $project, ImportReport $report, ?string $actorId): void
     {
         foreach ($bundle->rows('redirects.json') as $row) {
             $kind = RedirectKind::tryFrom($this->text($row, 'kind') ?? '');
@@ -388,6 +388,7 @@ final readonly class BundleImporter
                     status: is_int($row['status'] ?? null) ? $row['status'] : 301,
                     forced: ($row['forced'] ?? false) === true,
                     description: $this->text($row, 'description'),
+                    actorId: $actorId,
                 );
             } catch (RedirectRefused $refused) {
                 $report->finding($project->slug, $from.' → '.$to.' refused: '.$refused->identifier());
@@ -396,7 +397,7 @@ final readonly class BundleImporter
             }
 
             if (($row['enabled'] ?? true) === false) {
-                $this->redirects->setEnabled($rule, false);
+                $this->redirects->setEnabled($rule, false, $actorId);
             }
         }
     }

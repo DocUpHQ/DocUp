@@ -60,6 +60,16 @@ enum TokenRejection: string
     case ExceedsCredentialScope = 'token.exceeds_credential_scope';
 
     /**
+     * 🛑 Network, not scope (RM-497). A credential bound to a range that could
+     * mint an unbound token would undo its own binding in one call: the
+     * binding exists so that a stolen credential is useless elsewhere.
+     */
+    case ExceedsCredentialNetwork = 'token.exceeds_credential_network';
+
+    /** 🛑 A token may not outlive the credential that minted it (RM-497). */
+    case ExceedsCredentialLifetime = 'token.exceeds_credential_lifetime';
+
+    /**
      * A capability string this build does not define.
      *
      * A stable identifier rather than a framework validation body, because

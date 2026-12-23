@@ -198,6 +198,7 @@ final class AuditCoverageTest extends TestCase
         'Illuminate\Broadcasting\BroadcastController@authenticate' => 'signs a private-channel subscription for the signed-in user and writes nothing',
         // §8.24.4: the MCP server is read-only; POST carries a JSON-RPC read.
         'App\Http\Controllers\Mcp\McpController' => 'answers JSON-RPC reads over POST and changes nothing in DocUp (§8.24.4); there is no MCP method that writes',
+        'App\Http\Controllers\Readers\SharePasswordController@store' => 'adds the proof of a typed share-link password to the reader\'s own cookie (RM-505); no row changes, and the attempt is rate-limited per link and address as the driver\'s was',
         'Laravel\Fortify\Http\Controllers\ConfirmablePasswordController@store' => 'stamps the session with the time of a step-up (§8.13.5); nothing outside the session changes, and what the step-up unlocks is audited itself',
 
         // Commands that read and report.

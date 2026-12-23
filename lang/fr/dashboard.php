@@ -260,6 +260,10 @@ return [
                 'about' => 'Si les scripts et styles du tableau de bord ont été construits et installés.',
                 'fix' => 'Reconstruisez ou réinstallez l’image DocUp.',
             ],
+            'sign_in_methods' => [
+                'about' => 'Si chaque méthode de connexion des lecteurs fonctionne. DocUp les essaie toutes les cinq minutes et marque une méthode dégradée après cinq échecs de suite.',
+                'fix' => 'Exécutez docup:auth:probe sur le serveur pour voir pourquoi elle échoue, puis corrigez le fournisseur ou ses réglages sur la page des méthodes de connexion.',
+            ],
             'private_asset_containment' => [
                 'about' => 'Un test réel qui vérifie qu’une personne non connectée ne peut pas lire la documentation privée.',
                 'fix' => 'Exécutez deploy/containment-self-test.sh sur le serveur. S’il indique que l’adresse de la documentation n’a pas répondu, vérifiez que le serveur peut joindre sa propre adresse de documentation.',
@@ -1010,6 +1014,7 @@ return [
         // RM-368 : la visibilité du projet, modifiée sur sa propre page.
         'change_visibility' => 'Modifier la visibilité',
         'change_visibility_help' => 'Qui peut lire la documentation de ce projet.',
+        'change_visibility_cdn' => 'Un CDN conserve les pages publiques : après avoir rendu le projet privé, purgez-le par son étiquette, :tag.',
         'save_visibility' => 'Enregistrer la visibilité',
         'visibility_changed' => 'Visibilité modifiée : :level.',
         'open_simulator' => 'Ouvrir le simulateur de politique',
@@ -1404,6 +1409,7 @@ return [
         'held_approved_later' => 'Le changement a été approuvé. « :version » le publiera à sa prochaine construction.',
         'held_rejected' => 'Le changement en attente sur « :version » a été refusé. La version sert toujours ce qu’elle servait.',
         'held_missing' => 'Plus rien n’attend d’approbation sur « :version ».',
+        'held_superseded' => 'Une modification plus récente de « :version » est arrivée pendant votre lecture. Vérifiez-la, puis décidez de nouveau.',
         'build_now' => 'Construire maintenant',
         'build_now_label' => 'Construire :version maintenant',
         'build_started' => 'Une construction de « :version » est en file d’attente. Constructions montre son avancement.',
@@ -1738,6 +1744,8 @@ return [
         'added' => ':host a été ajouté. Ajoutez son enregistrement DNS, puis vérifiez-le.',
         'verified' => ':host est prouvé.',
         'released' => ':host a été abandonné. Seule cette organisation peut le reprendre, jusqu’au :until.',
+        // RM-499 : un nom jamais prouvé est retiré sans réserve.
+        'released_unproven' => ':host a été retiré. Il n’a jamais été prouvé : quiconque le possède peut l’ajouter.',
     ],
     // RM-320 (§17 P48 D3) : les personnes, rôles et invitations de l’organisation.
     'members' => [

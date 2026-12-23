@@ -160,11 +160,26 @@ final class BuildNotFoundPageTest extends TestCase
         $this->assertNull($this->latestBuild()->notfound_root_absolute, 'no page, no answer');
     }
 
-    public function test_a_root_absolute_page_is_served_at_the_origin_root(): void
+    /**
+     * 🛑 RM-534 (§8.11.5): at `/en/latest/` a root-absolute page is skipped.
+     * `/assets/main.css` there is not the build's stylesheet, because the
+     * build is under `/en/latest/` too, so the page came out unstyled. Only a
+     * `single_version` site at its host's root serves it, where its
+     * references resolve where they were written to.
+     */
+    public function test_a_root_absolute_page_is_served_only_where_the_version_is_at_the_root(): void
     {
         $this->publish(self::ROOT_ABSOLUTE_PAGE);
 
         $response = $this->getExactly("http://{$this->host}/en/latest/gone.html");
+
+        $response->assertStatus(404);
+        $this->assertNull($response->headers->get('X-Accel-Redirect'), '🛑 served at /en/latest/, where its stylesheet is not');
+
+        $this->project->forceFill(['versioning_scheme' => 'single_version'])->save();
+        Cache::flush();
+
+        $response = $this->getExactly("http://{$this->host}/gone.html");
 
         $response->assertStatus(404);
         $this->assertNotNull($response->headers->get('X-Accel-Redirect'), 'at the root its references resolve where they were written to');

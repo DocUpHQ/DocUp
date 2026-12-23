@@ -181,14 +181,15 @@ final readonly class BreakGlass
                 subjectType: 'break_glass_grant',
                 subjectId: $grant->id,
                 /*
-                 * 🛑 The reason goes in the chain as well as in the row, and
-                 * the duplication is deliberate: the row cascades away with the
-                 * account (§20's platform erasure) and §8.22.5 makes the chain
-                 * append-only. The reviewable copy is the chain's.
+                 * 🛑 §8.22.5 (RM-520): the grant, never its typed reason. The
+                 * reason is free text written under pressure and may name a
+                 * person; in the insert-only chain it could never be erased.
+                 * The grant row keeps it, and survives erasure as a security
+                 * record with the reason overwritten, so the subject id here
+                 * leads a review to it for as long as it may be read.
                  */
                 payload: [
                     'project' => bin2hex($project->id),
-                    'reason' => $reason,
                     'window_minutes' => self::WINDOW_MINUTES,
                 ],
             );
@@ -320,6 +321,26 @@ final readonly class BreakGlass
             ->where('expires_at', '>', date('Y-m-d H:i:s.v', $now ?? time()))
             ->orderByDesc('expires_at')
             ->get();
+
+        if ($rows->isEmpty()) {
+            return [];
+        }
+
+        /*
+         * 🛑 §8.12.20 ties the window to an installation owner, so it lasts
+         * only while they are one (RM-485). An owner whose account was misused
+         * to open a window, and whose role a second owner then removed, kept
+         * reading every project they had opened until the windows ran out.
+         * §10.8 gives a role change one request; removing the role moves the
+         * permission epoch, so the reader is worked out again, and this is
+         * where that reaches the window. Asked only when a window is open,
+         * which is rare, so the common request pays nothing.
+         */
+        $user = User::query()->find($userId);
+
+        if (! $user instanceof User || ! in_array(Role::InstallationOwner, $this->roles->rolesAnywhere($user), true)) {
+            return [];
+        }
 
         $grants = [];
 

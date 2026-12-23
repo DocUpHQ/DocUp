@@ -268,6 +268,10 @@ return [
                 'about' => 'Whether the dashboard’s own scripts and styles have been built and installed.',
                 'fix' => 'Rebuild or reinstall the DocUp image.',
             ],
+            'sign_in_methods' => [
+                'about' => 'Whether every sign-in method readers use is working. DocUp tries each one every five minutes, and marks it degraded after five failures in a row.',
+                'fix' => 'Run docup:auth:probe on the server to see why it fails, then fix the provider or its settings on the Sign-in methods page.',
+            ],
             'private_asset_containment' => [
                 'about' => 'A live test that private documentation cannot be read by someone who is not signed in.',
                 'fix' => 'Run deploy/containment-self-test.sh on the server. If it says the documentation address did not answer, check the server can reach its own documentation address.',
@@ -1022,6 +1026,7 @@ return [
         // RM-368: the project's visibility, changed on its own page.
         'change_visibility' => 'Change visibility',
         'change_visibility_help' => 'Who may read this project’s documentation.',
+        'change_visibility_cdn' => 'A CDN keeps public pages: after making the project private, purge it there by its tag, :tag.',
         'save_visibility' => 'Save visibility',
         'visibility_changed' => 'Visibility changed to :level.',
         'open_simulator' => 'Open the policy simulator',
@@ -1418,6 +1423,7 @@ return [
         'held_approved_later' => 'The change was approved. “:version” publishes it with its next build.',
         'held_rejected' => 'The change waiting on “:version” was rejected. The version still serves what it served.',
         'held_missing' => 'Nothing is waiting for approval on “:version” any more.',
+        'held_superseded' => 'A newer change to “:version” arrived while you were looking. Check it, then decide again.',
         'build_now' => 'Build now',
         'build_now_label' => 'Build :version now',
         'build_started' => 'A build of “:version” is queued. Builds shows how it goes.',
@@ -1752,6 +1758,8 @@ return [
         'added' => ':host was added. Add its DNS record, then check it.',
         'verified' => ':host is proved.',
         'released' => ':host was given up. Only this organisation can take it back, until :until.',
+        // RM-499: a hostname nobody proved is removed with no hold on it.
+        'released_unproven' => ':host was removed. It was never proved, so anyone who owns it can add it.',
     ],
     // RM-320 (§17 P48 D3): the organisation's people, roles and invitations.
     'members' => [

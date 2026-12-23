@@ -115,6 +115,30 @@ final class RoleAssignments
     }
 
     /**
+     * Revoke every role a user holds, anywhere (RM-498): erasure leaves the
+     * `users` row as an opaque identifier, so its roles would otherwise go
+     * on conferring access through any token it still held.
+     *
+     * Each through {@see self::revoke()}, so each is audited and moves the
+     * epoch.
+     *
+     * @return int the number of assignments revoked
+     */
+    public function revokeAllFor(User $user, ?string $actorId = null): int
+    {
+        $assignments = RoleAssignment::query()->withoutGlobalScopes()
+            ->where('subject_type', 'user')
+            ->where('subject_id', $user->id)
+            ->get();
+
+        foreach ($assignments as $assignment) {
+            $this->revoke($assignment, $actorId);
+        }
+
+        return $assignments->count();
+    }
+
+    /**
      * Revoke one role assignment.
      *
      * 🛑 The case Phase 40's exit criterion is about: "A dashboard role revoked

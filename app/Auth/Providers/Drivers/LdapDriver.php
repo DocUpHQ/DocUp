@@ -142,6 +142,18 @@ final class LdapDriver implements AuthComponent
             throw BindingRefused::of(BindingRejection::ConfigInvalid, '`bind_dn` is at most 512 characters');
         }
 
+        /*
+         * RM-510: an optional filter the entry must still match between
+         * sign-ins, so a disabled account counts as gone. No placeholder: it
+         * is applied to the reader's own entry, read by its DN.
+         */
+        $active = $config['active_filter'] ?? null;
+
+        if ($active !== null && (! is_string($active) || $active === '' || mb_strlen($active) > 512
+            || substr_count($active, '(') !== substr_count($active, ')') || $active[0] !== '(')) {
+            throw BindingRefused::of(BindingRejection::ConfigInvalid, '`active_filter` is an LDAP filter in parentheses, at most 512 characters');
+        }
+
         $normalised = [
             'uri' => $uri,
             'base_dn' => $baseDn,
@@ -150,6 +162,7 @@ final class LdapDriver implements AuthComponent
             'subject_attribute' => $this->attribute($config, 'subject_attribute', 'uid'),
             'groups_attribute' => $this->attribute($config, 'groups_attribute', 'memberOf'),
             'display_attribute' => $this->attribute($config, 'display_attribute', 'cn'),
+            ...($active === null ? [] : ['active_filter' => $active]),
         ];
 
         $provisioning = $config['provisioning'] ?? ProvisioningMode::CreateReader->value;

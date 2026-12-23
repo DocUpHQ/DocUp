@@ -379,6 +379,68 @@ final class ResolverTest extends TestCase
         $this->assertSame('/docs/', $outcome->redirectTo);
     }
 
+    /**
+     * 🛑 RM-531 (§8.9.7): every root asked for without its slash is
+     * redirected to it. `/docs` for a prefixed `single_version` site, a
+     * single_version site mounted at `docs`, and a component mounted at
+     * `reference` were each served at the bare address, so relative links
+     * resolved one level too high.
+     */
+    public function test_every_root_without_its_slash_is_redirected(): void
+    {
+        $prefixed = $this->snapshot([
+            $this->mount($this->project([$this->version()], urlPrefix: 'docs', scheme: 'single_version')),
+        ]);
+        $outcome = $this->resolver->resolveRoute($prefixed, '/docs');
+        $this->assertSame(RouteKind::Redirect, $outcome->kind);
+        $this->assertSame('/docs/', $outcome->redirectTo);
+        $this->assertSame(RouteKind::Resolved, $this->resolver->resolveRoute($prefixed, '/docs/')->kind);
+
+        $mounted = $this->snapshot([
+            $this->mount($this->project([$this->version()], scheme: 'single_version'), pathPrefix: 'docs'),
+        ]);
+        $outcome = $this->resolver->resolveRoute($mounted, '/docs');
+        $this->assertSame(RouteKind::Redirect, $outcome->kind);
+        $this->assertSame('/docs/', $outcome->redirectTo);
+        $this->assertSame(RouteKind::Resolved, $this->resolver->resolveRoute($mounted, '/docs/')->kind);
+
+        $mounts = [['mount_path' => '', 'build_id' => 'build-1'], ['mount_path' => 'reference', 'build_id' => 'build-2']];
+        $files = $this->files('html/index.html');
+        $this->assertSame(FileKind::Directory, $this->resolveFile($mounts, $files, 'reference')->kind);
+        $this->assertSame(FileKind::File, $this->resolveFile($mounts, $files, 'reference/')->kind);
+    }
+
+    /**
+     * 🛑 RM-530 (§8.10.1, §10.5): a `single_version` mount serves the version
+     * its scope names. A pull-request preview is mounted with its own version
+     * alone in scope, and served the default, which is production; a domain
+     * scoped to `v2` served `v1`, which it was told not to show.
+     */
+    public function test_single_version_serves_the_version_its_scope_names(): void
+    {
+        $versions = [$this->version('v1', id: 'version-1'), $this->version('pr-41', id: 'version-pr')];
+
+        $preview = $this->snapshot([
+            $this->mount($this->project($versions, scheme: 'single_version'), versionScope: ['pr-41']),
+        ]);
+        $outcome = $this->resolver->resolveRoute($preview, '/guide/');
+        $this->assertSame(RouteKind::Resolved, $outcome->kind);
+        $this->assertSame('version-pr', $outcome->version?->id, '🛑 the preview served production');
+
+        $unscoped = $this->snapshot([$this->mount($this->project($versions, scheme: 'single_version'))]);
+        $this->assertSame('version-1', $this->resolver->resolveRoute($unscoped, '/guide/')->version?->id, 'no scope: the default, as before');
+
+        $nothing = $this->snapshot([
+            $this->mount($this->project($versions, scheme: 'single_version'), versionScope: ['gone']),
+        ]);
+        $this->assertNotSame(RouteKind::Resolved, $this->resolver->resolveRoute($nothing, '/guide/')->kind, 'nothing in scope serves nothing');
+
+        $rooted = $this->snapshot([$this->mount($this->project($versions), versionScope: ['pr-41'])]);
+        $outcome = $this->resolver->resolveRoute($rooted, '/');
+        $this->assertSame(RouteKind::Redirect, $outcome->kind);
+        $this->assertSame('/en/pr-41/', $outcome->redirectTo, 'a scoped root redirects into its scope');
+    }
+
     public function test_a_mount_root_without_a_default_version_is_rejected(): void
     {
         $snapshot = $this->snapshot([
@@ -781,7 +843,7 @@ final class ResolverTest extends TestCase
      */
     public function test_a_precompressed_sidecar_is_not_a_file(): void
     {
-        foreach (['guide.html.gz', 'guide.html.br', 'GUIDE.HTML.GZ'] as $sidecar) {
+        foreach (['guide.html.gz', 'guide.html.br', 'guide.html.GZ'] as $sidecar) {
             $outcome = $this->resolveFile(
                 [['mount_path' => '', 'build_id' => 'build-1']],
                 $this->files('html/guide.html', 'html/'.$sidecar),
@@ -790,6 +852,26 @@ final class ResolverTest extends TestCase
 
             $this->assertSame(FileKind::Rejected, $outcome->kind, $sidecar);
             $this->assertSame(RejectionReason::FileNotFound, $outcome->reason, $sidecar);
+        }
+    }
+
+    /**
+     * 🛑 RM-532 (§8.9.11, §8.9.13): a compressed download is a file. A
+     * sidecar is one only beside the document it compresses, and
+     * `_downloads/example.tar.gz` compresses nothing in the site, so it was a
+     * 404 that nothing reported.
+     */
+    public function test_a_compressed_download_with_no_original_is_a_file(): void
+    {
+        foreach (['_downloads/example.tar.gz', 'files/data.csv.gz', 'GUIDE.HTML.GZ'] as $download) {
+            $outcome = $this->resolveFile(
+                [['mount_path' => '', 'build_id' => 'build-1']],
+                $this->files('html/guide.html', 'html/'.$download),
+                $download,
+            );
+
+            $this->assertSame(FileKind::File, $outcome->kind, $download);
+            $this->assertSame('html/'.$download, $outcome->key, $download);
         }
     }
 

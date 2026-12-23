@@ -171,6 +171,70 @@ final class TokenApiTest extends TestCase
     }
 
     /**
+     * 🛑 RM-497: a network-bound credential cannot mint its way out of its
+     * network or past its own expiry. Leaving the range out inherits it,
+     * naming a wider one is refused, and the new token expires with the
+     * credential. The record names the token that minted it.
+     */
+    public function test_a_bound_credential_mints_only_inside_its_network_and_lifetime(): void
+    {
+        $this->context->for($this->organisation->id);
+
+        [$bound] = app(ApiTokens::class)->mint(
+            user: $this->operator,
+            organisation: $this->organisation,
+            name: 'Runner',
+            capabilities: [Capability::TokenMint, Capability::ProjectView],
+            expiresAt: now()->addDay(),
+            cidrAllowlist: '10.0.0.0/8',
+        );
+
+        try {
+            app(ApiTokens::class)->mintOnBehalfOf(
+                credential: $bound,
+                name: 'Longer lived',
+                capabilities: [Capability::ProjectView],
+                expiresAt: now()->addMonth(),
+            );
+            $this->fail('a token outlived the credential that minted it');
+        } catch (TokenRejected $refused) {
+            $this->assertSame('token.exceeds_credential_lifetime', $refused->identifier());
+        }
+
+        [$inherited] = app(ApiTokens::class)->mintOnBehalfOf(
+            credential: $bound,
+            name: 'Child',
+            capabilities: [Capability::ProjectView],
+        );
+        $this->assertSame('10.0.0.0/8', $inherited->cidr_allowlist, 'the range is inherited');
+        $this->assertFalse($inherited->expires_at->greaterThan($bound->expires_at), 'and the lifetime capped');
+        $this->assertTrue(DB::table('audit_events')->where('action', 'token.minted')->where('subject_id', $inherited->id)
+            ->where('payload->via_token', Uuid::toText($bound->id))->exists());
+
+        [$narrower] = app(ApiTokens::class)->mintOnBehalfOf(
+            credential: $bound,
+            name: 'Narrower',
+            capabilities: [Capability::ProjectView],
+            cidrAllowlist: '10.1.0.0/16',
+        );
+        $this->assertSame('10.1.0.0/16', $narrower->cidr_allowlist);
+
+        foreach (['0.0.0.0/0', '10.0.0.0/7', '192.168.0.0/24'] as $wider) {
+            try {
+                app(ApiTokens::class)->mintOnBehalfOf(
+                    credential: $bound,
+                    name: 'Wider',
+                    capabilities: [Capability::ProjectView],
+                    cidrAllowlist: $wider,
+                );
+                $this->fail("a /8 credential minted {$wider}");
+            } catch (TokenRejected $refused) {
+                $this->assertSame('token.exceeds_credential_network', $refused->identifier());
+            }
+        }
+    }
+
+    /**
      * 🛑 The service refuses a narrowed credential too, independently of the
      * middleware.
      *

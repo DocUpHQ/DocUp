@@ -7,11 +7,14 @@ declare(strict_types=1);
 
 namespace App\Auth\Providers\Federation;
 
+use App\Audit\ActorType;
+use App\Audit\Audit;
 use App\Auth\Providers\AuthComponent;
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\BindingRejection;
 use App\Auth\Role;
 use App\Auth\Scope;
+use App\Support\Invalidation;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
@@ -230,6 +233,152 @@ final readonly class GroupMappings
         }
 
         return $out;
+    }
+
+    /**
+     * Map a provider group, as an operator does (RM-502): checked, audited,
+     * and effective from the next request.
+     *
+     * 🛑 The only writer an operator reaches. {@see self::add()} had no
+     * caller outside tests, so `create_reader_and_map_groups` reconciled every
+     * sign-in against an empty list and no provider reader ever reached
+     * §12.3's `members` rung. And a mapped role's scope must lie inside the
+     * binding's organisation: an organisation's binding naming another
+     * organisation's project would hand that project's roles to this
+     * organisation's directory.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     * @param  string|null  $scopeId  raw 16 bytes, for a role at organisation or project scope
+     * @return string the mapping's id, raw 16 bytes
+     *
+     * @throws BindingRefused
+     */
+    public function map(
+        string $bindingId,
+        string $providerGroup,
+        string $target,
+        string $targetValue,
+        ?Scope $scope = null,
+        ?string $scopeId = null,
+        ?string $actorId = null,
+    ): string {
+        $binding = DB::table('auth_provider_bindings')->where('id', $bindingId)->first(['scope_type', 'scope_id', 'organisation_id']);
+
+        if ($binding === null) {
+            throw BindingRefused::of(BindingRejection::UnknownDriver, 'no such binding');
+        }
+
+        $organisationId = is_string($binding->organisation_id) ? $binding->organisation_id : null;
+
+        if ($target === 'role' && $scopeId !== null && $organisationId !== null && ! self::insideOrganisation($scope, $scopeId, $organisationId)) {
+            throw BindingRefused::of(
+                BindingRejection::DashboardRoleNotPermitted,
+                'a mapped role\'s scope must lie inside the binding\'s own organisation',
+            );
+        }
+
+        return DB::transaction(function () use ($bindingId, $binding, $organisationId, $providerGroup, $target, $targetValue, $scope, $scopeId, $actorId): string {
+            $id = $this->add($bindingId, (string) $binding->scope_type, $organisationId, $providerGroup, $target, $targetValue, $scope, $scopeId);
+
+            self::settle($binding, 'authz.group_mapping.added', $id, $actorId, ['target' => $target]);
+
+            return $id;
+        });
+    }
+
+    /**
+     * Remove a mapping, as an operator does (RM-502): audited, and effective
+     * from the next request.
+     *
+     * @param  string  $id  raw 16 bytes
+     */
+    public function unmap(string $id, ?string $actorId = null): bool
+    {
+        $row = DB::table('provider_group_mappings')->where('id', $id)->first(['binding_id']);
+
+        if ($row === null) {
+            return false;
+        }
+
+        $binding = DB::table('auth_provider_bindings')->where('id', $row->binding_id)->first(['scope_type', 'scope_id', 'organisation_id']);
+
+        return DB::transaction(function () use ($id, $binding, $actorId): bool {
+            if (! $this->remove($id)) {
+                return false;
+            }
+
+            if ($binding !== null) {
+                self::settle($binding, 'authz.group_mapping.removed', $id, $actorId, []);
+            }
+
+            return true;
+        });
+    }
+
+    /**
+     * Every mapping of a binding, with its id, for an operator to read.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     * @return list<array{id: string, provider_group: string, target: string, target_value: string, scope_type: ?string}>
+     */
+    public function listFor(string $bindingId): array
+    {
+        $out = [];
+
+        foreach (DB::table('provider_group_mappings')->where('binding_id', $bindingId)->orderBy('provider_group')
+            ->get(['id', 'provider_group', 'target', 'target_value', 'scope_type']) as $row) {
+            $out[] = [
+                'id' => (string) $row->id,
+                'provider_group' => (string) $row->provider_group,
+                'target' => (string) $row->target,
+                'target_value' => (string) $row->target_value,
+                'scope_type' => is_string($row->scope_type) ? $row->scope_type : null,
+            ];
+        }
+
+        return $out;
+    }
+
+    /** Whether a role's organisation or project scope lies in this organisation. */
+    private static function insideOrganisation(?Scope $scope, string $scopeId, string $organisationId): bool
+    {
+        return match ($scope) {
+            Scope::Organisation => hash_equals($organisationId, $scopeId),
+            Scope::Project => DB::table('projects')->where('id', $scopeId)->value('organisation_id') === $organisationId,
+            default => true,
+        };
+    }
+
+    /**
+     * The epoch bump and the audit record, together: a mapping changes who
+     * reaches `members`, from the next request.
+     *
+     * @param  array<string, string>  $payload
+     */
+    private static function settle(\stdClass $binding, string $action, string $mappingId, ?string $actorId, array $payload): void
+    {
+        $reach = Scope::tryFrom((string) $binding->scope_type);
+        $organisationId = is_string($binding->organisation_id ?? null) ? $binding->organisation_id : null;
+
+        if ($reach !== null) {
+            Invalidation::bumpAuthzWithin(
+                reach: $reach,
+                scopeId: is_string($binding->scope_id ?? null) ? $binding->scope_id : null,
+                cause: 'binding',
+                organisationId: $organisationId,
+                actorId: $actorId,
+            );
+        }
+
+        Audit::record(
+            action: $action,
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
+            organisationId: $organisationId,
+            actorId: $actorId,
+            subjectType: 'provider_group_mapping',
+            subjectId: $mappingId,
+            payload: $payload,
+        );
     }
 
     /** Remove one mapping. */

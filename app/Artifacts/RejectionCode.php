@@ -72,6 +72,22 @@ enum RejectionCode: string
      */
     case ControlCharacterInName = 'contract.control_character_in_name';
 
+    /**
+     * A name that is not UTF-8 (RM-537). Every file was stored, then the
+     * manifest could not be written, and the build failed with no identifier
+     * and its files stranded where nothing collects them.
+     */
+    case NameNotUtf8 = 'contract.name_not_utf8';
+
+    /**
+     * A name that is both a file and a folder of another (RM-537). A disk
+     * cannot hold both, so the second write failed after the first was
+     * stored. Names that differ only by case or Unicode form are kept apart,
+     * as §8.9.1 serves them (RM-435); a store that cannot hold them fails
+     * cleanly, leaving nothing stored.
+     */
+    case NamesCollide = 'contract.names_collide';
+
     /** A path component over 255 bytes, or a path too long to store. */
     case FilenameTooLong = 'contract.filename_too_long';
 
@@ -334,6 +350,8 @@ enum RejectionCode: string
             self::AbsolutePath => 'An entry name is an absolute path.',
             self::BackslashInName => 'An entry name contains a backslash, whose meaning differs between extractors.',
             self::ControlCharacterInName => 'An entry name contains a NUL or control character.',
+            self::NameNotUtf8 => 'An entry name is not UTF-8.',
+            self::NamesCollide => 'One entry name is both a file and the folder of another entry.',
             self::FilenameTooLong => 'A path component exceeds 255 bytes, or the path is too long to store.',
             self::SymlinkRejected => 'The tree contains a symbolic link. Artifacts must be plain files and '
                 .'directories.',

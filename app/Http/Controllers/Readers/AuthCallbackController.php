@@ -13,6 +13,7 @@ use App\Models\Project;
 use App\Models\ReaderIdentity;
 use App\Models\User;
 use App\Readers\HandoffRefused;
+use App\Readers\HandoffRejection;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderHandoff;
 use App\Readers\ReaderHandoffState;
@@ -76,6 +77,23 @@ final readonly class AuthCallbackController
      */
     public function __invoke(Request $request): Response
     {
+        $response = $this->answer($request);
+
+        /*
+         * 🛑 §8.12.10 and §14.1 (RM-490): the window this lands in loses its
+         * opener, so script on this documentation host that opened the
+         * handoff cannot read the code from the address. Set here, not by
+         * middleware, because a documentation route runs its group's fixed
+         * middleware and nothing else (§8.9.6); the dashboard's steps use
+         * {@see \App\Http\Middleware\SeverOpener}.
+         */
+        $response->headers->set('Cross-Origin-Opener-Policy', 'same-origin');
+
+        return $response;
+    }
+
+    private function answer(Request $request): Response
+    {
         $snapshot = $this->snapshots->load((string) $request->getHost());
 
         if (! $snapshot->servable || $snapshot->domainId === null) {
@@ -92,7 +110,16 @@ final readonly class AuthCallbackController
              * loop breaker gives rather than a 404. There is nothing to probe
              * here: reaching this point with no cookie reveals only that the
              * endpoint exists, which §20.2 publishes.
+             *
+             * 🛑 And a code that arrives here without its verifier is spent
+             * (RM-490). It is in a browser that did not ask for it, which is
+             * exactly where script that chose the challenge would want it;
+             * the reader who did ask signs in again.
              */
+            if (is_string($code) && $code !== '') {
+                $this->handoff->spend($code);
+            }
+
             return ReaderRejection::cookiesBlocked();
         }
 
@@ -122,15 +149,23 @@ final readonly class AuthCallbackController
              * 🛑 §8.22's chain gets the reason; the reader gets §8.12.23's
              * default and nothing else. The organisation is known because the
              * snapshot resolved, so the event has a chain to append to.
+             *
+             * 🛑 Except for a code that matches nothing (RM-511). A made-up
+             * code with a home-made state cookie wrote a permanent row into
+             * the organisation's own chain on every request, so one tenant
+             * could be singled out; this route, on the documentation host,
+             * has no limiter of its own to stop it.
              */
-            Audit::record(
-                action: 'reader.handoff.refused',
-                actorType: ActorType::System,
-                organisationId: $match->mount->project->organisationId,
-                subjectType: 'project',
-                subjectId: $projectId,
-                payload: ['reason' => $refused->rejection->value],
-            );
+            if ($refused->rejection !== HandoffRejection::UnknownCode) {
+                Audit::record(
+                    action: 'reader.handoff.refused',
+                    actorType: ActorType::System,
+                    organisationId: $match->mount->project->organisationId,
+                    subjectType: 'project',
+                    subjectId: $projectId,
+                    payload: ['reason' => $refused->rejection->value],
+                );
+            }
 
             return ReaderRejection::notFound();
         }

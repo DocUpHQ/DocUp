@@ -59,6 +59,9 @@ final class AuditVerifyCommand extends Command
     /** Anchors compared against the independent digest. */
     private int $digestChecked = 0;
 
+    /** Digest lines written after the day they anchor (RM-519); see AnchorDigest::catchUp(). */
+    private int $digestBackfilled = 0;
+
     /**
      * Each chain's retention checkpoints, keyed by raw chain key.
      *
@@ -95,6 +98,19 @@ final class AuditVerifyCommand extends Command
             return self::FAILURE;
         }
 
+        /*
+         * Artisan keeps one instance of a command per process, so a second
+         * run in the same process (a test, a long-lived worker) would report
+         * the first run's failures as its own.
+         */
+        $this->failures = [];
+        $this->eventsChecked = 0;
+        $this->anchorsChecked = 0;
+        $this->digestChecked = 0;
+        $this->digestBackfilled = 0;
+        $this->purged = [];
+        $this->shared = [];
+
         $key = Audit::key();
         $this->checkpoints = $this->retentionCheckpoints();
 
@@ -127,8 +143,10 @@ final class AuditVerifyCommand extends Command
      *   after the fact.
      * - **an anchor absent from the digest** is either an anchor inserted
      *   directly into the database, or a digest that was not being written when
-     *   that day was anchored. Both are findings; the second is the ordinary
-     *   one, and it stops being reported once the digest covers a full day.
+     *   that day was anchored. Both are findings. The second is the ordinary
+     *   one, and the next `docup:audit:anchor` writes it into the digest marked
+     *   backfilled, which this reports as a note rather than a failure
+     *   (RM-519). Before that change it failed every run for 400 days.
      * - **a digest line with no anchor** is an anchor DELETED from the
      *   database, which `audit_anchors`' triggers refuse for the application
      *   and do not refuse for somebody who can drop a trigger.
@@ -166,11 +184,14 @@ final class AuditVerifyCommand extends Command
                     $anchor['sequence'],
                     'anchor not in the digest',
                     $reference.' is anchored in the database and absent from the independent digest; '
-                        .'either it was inserted directly, or the digest was not configured that day',
+                        .'either it was inserted directly, or the digest was not written that day. The next '
+                        .'docup:audit:anchor writes it into the digest, marked backfilled',
                 );
 
                 continue;
             }
+
+            $this->digestBackfilled += $entries[$reference]['backfilled'] ? 1 : 0;
 
             if (! hash_equals($entries[$reference]['head'], $anchor['head'])) {
                 $this->recordFailure(
@@ -208,6 +229,12 @@ final class AuditVerifyCommand extends Command
      * `organisations` would silently stop checking exactly the history most
      * likely to be of interest after an incident.
      *
+     * 🛑 And from the anchors as well as the events (RM-522). A chain whose
+     * every event was deleted is otherwise absent from this list, so neither
+     * its events nor its anchors were looked at and the run passed. Retention
+     * always leaves a checkpoint event behind, so an anchored chain with no
+     * events is never legitimate, and its anchors now fail as orphaned.
+     *
      * @return list<string>
      */
     private function chains(): array
@@ -217,12 +244,31 @@ final class AuditVerifyCommand extends Command
         if (is_string($only) && $only !== '') {
             /** @var list<object{chain_key: string}> $rows */
             $rows = DB::select(
-                'SELECT DISTINCT `chain_key` FROM `audit_events` WHERE `organisation_id` = UUID_TO_BIN(?)',
-                [$only],
+                'SELECT `chain_key` FROM `audit_events` WHERE `organisation_id` = UUID_TO_BIN(?)
+                 UNION
+                 SELECT `chain_key` FROM `audit_anchors` WHERE `chain_key` = UUID_TO_BIN(?)',
+                [$only, $only],
             );
+
+            /*
+             * A wiped organisation and a mistyped one look the same from here,
+             * and neither has been verified, so neither may pass.
+             */
+            if ($rows === []) {
+                $this->recordFailure(
+                    str_repeat(chr(0), 16),
+                    null,
+                    null,
+                    'nothing to verify',
+                    'organisation '.$only.' has no audit events and no anchors: it does not exist, '
+                        .'or its whole chain has been deleted',
+                );
+            }
         } else {
             /** @var list<object{chain_key: string}> $rows */
-            $rows = DB::select('SELECT DISTINCT `chain_key` FROM `audit_events` ORDER BY `chain_key`');
+            $rows = DB::select(
+                'SELECT `chain_key` FROM `audit_events` UNION SELECT `chain_key` FROM `audit_anchors` ORDER BY `chain_key`',
+            );
         }
 
         return array_map(static fn (object $row): string => (string) $row->chain_key, $rows);
@@ -604,6 +650,7 @@ final class AuditVerifyCommand extends Command
                 'events_checked' => $this->eventsChecked,
                 'anchors_checked' => $this->anchorsChecked,
                 'digest_checked' => $this->digestChecked,
+                'digest_backfilled' => $this->digestBackfilled,
                 'digest' => $digest->path(),
                 'purged_by_retention' => $this->purged,
                 'shared_places' => $this->shared,
@@ -656,6 +703,16 @@ final class AuditVerifyCommand extends Command
                     $this->digestChecked,
                     $this->digestChecked === 1 ? '' : 's',
                 ));
+
+                if ($this->digestBackfilled > 0) {
+                    $this->line(sprintf(
+                        '  <fg=yellow>note</>  %d of them %s written to the digest late, after the day %s, so %s only what the database held then.',
+                        $this->digestBackfilled,
+                        $this->digestBackfilled === 1 ? 'was' : 'were',
+                        $this->digestBackfilled === 1 ? 'it anchors' : 'they anchor',
+                        $this->digestBackfilled === 1 ? 'it records' : 'they record',
+                    ));
+                }
             } elseif (! $digest->isConfigured()) {
                 $this->line('  <fg=yellow>note</>  no independent digest: this verified the database against');
                 $this->line('        itself, which somebody holding the database and the audit key could');

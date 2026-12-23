@@ -12,6 +12,7 @@ use App\DataProtection\ErasureBoundary;
 use App\DataProtection\Erasures;
 use App\DataProtection\Jobs\EraseSubject;
 use App\DataProtection\SubjectLookup;
+use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
 
@@ -72,11 +73,29 @@ final class EraseCommand extends Command
             return self::FAILURE;
         }
 
+        /*
+         * 🛑 RM-498: erasure takes away the account's roles, so erasing the
+         * last installation owner would leave nobody able to run the
+         * installation. Refused before anything is rehearsed or queued.
+         */
+        $user = $subject === DataSubject::User ? User::query()->find($found['id']) : null;
+
+        if ($user instanceof User && Erasures::isLastOwner($user)) {
+            $this->components->error('This is the last installation owner. Make someone else an owner first, with docup:roles:assign.');
+
+            return self::FAILURE;
+        }
+
         if ($this->option('confirm') !== true) {
             return $this->rehearse($subject, $needle);
         }
 
-        if ($this->option('now') !== true) {
+        /*
+         * RM-523: an address only invitations hold is erased at once. The
+         * queued job finds its subject again by key, and this one's key names
+         * no row, so queued it would erase nothing and say nothing.
+         */
+        if ($this->option('now') !== true && ($found['invited_only'] ?? false) !== true) {
             return $this->queue($subject, $found['id']);
         }
 

@@ -79,6 +79,7 @@ final class AnchorDigest
      *
      * @param  string  $chainKey  raw 16 bytes
      * @param  string  $headHash  raw 32 bytes
+     * @param  bool  $backfilled  written after the day it anchors, by {@see self::catchUp()}
      * @return bool whether a line was written; false when no digest is configured
      *
      * @throws \RuntimeException when a digest is configured and cannot be written
@@ -90,6 +91,7 @@ final class AnchorDigest
         int $headSequence,
         int $eventCount,
         string $signature,
+        bool $backfilled = false,
     ): bool {
         $path = $this->path();
 
@@ -110,6 +112,12 @@ final class AnchorDigest
             'prev' => $this->tailHash($path),
         ];
 
+        // Said in the line, so verify can say it too: a late line is evidence
+        // of a gap in the digest, not of the day it names.
+        if ($backfilled) {
+            $line['backfilled'] = true;
+        }
+
         $encoded = json_encode($line, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
 
         /*
@@ -129,7 +137,7 @@ final class AnchorDigest
     /**
      * Every anchor the digest holds, keyed `chain:date`.
      *
-     * @return array<string, array{head: string, sequence: int, events: int, signature: string, prev: string|null, line: int}>
+     * @return array<string, array{head: string, sequence: int, events: int, signature: string, prev: string|null, line: int, backfilled: bool}>
      *
      * @throws \RuntimeException when a line cannot be read as an anchor
      */
@@ -184,6 +192,7 @@ final class AnchorDigest
                     'signature' => is_string($decoded['signature'] ?? null) ? $decoded['signature'] : '',
                     'prev' => is_string($decoded['prev'] ?? null) ? $decoded['prev'] : null,
                     'line' => $number,
+                    'backfilled' => ($decoded['backfilled'] ?? false) === true,
                 ];
             }
         } finally {
@@ -274,6 +283,63 @@ final class AnchorDigest
         }
 
         return $stored;
+    }
+
+    /**
+     * Write every stored anchor the digest lacks, oldest first.
+     *
+     * 🛑 RM-518, RM-519. The anchor row is committed before its line is
+     * written, so one failed write, or a digest set up after months of
+     * anchoring, left anchors the file never caught up with: every later run
+     * saw "already anchored", and `docup:audit:verify` failed on each of them
+     * until retention retired it, 400 days on, hiding any real finding behind
+     * the noise.
+     *
+     * An anchor not in `$fresh` is written as backfilled, and verify reports
+     * those as written late. That is all a late line can honestly claim: it
+     * records the database as it stood when the line was written. Every line
+     * already in the file is still compared as before, and that comparison is
+     * the one an attacker cannot satisfy.
+     *
+     * @param  list<string>  $fresh  references (`chain:on`) anchored by this run
+     * @return array{written: list<string>, backfilled: int} what was written
+     *
+     * @throws \RuntimeException when the digest cannot be read or written
+     */
+    public function catchUp(array $fresh): array
+    {
+        $written = [];
+        $backfilled = 0;
+
+        if (! $this->isConfigured()) {
+            return ['written' => $written, 'backfilled' => $backfilled];
+        }
+
+        $entries = $this->entries();
+
+        foreach ($this->stored() as $reference => $anchor) {
+            if (array_key_exists($reference, $entries)) {
+                continue;
+            }
+
+            [$chain, $on] = explode(':', $reference, 2);
+            $late = ! in_array($reference, $fresh, true);
+
+            $this->append(
+                (string) hex2bin($chain),
+                $on,
+                (string) hex2bin($anchor['head']),
+                $anchor['sequence'],
+                $anchor['events'],
+                (string) hex2bin($anchor['signature']),
+                $late,
+            );
+
+            $written[] = $reference;
+            $backfilled += $late ? 1 : 0;
+        }
+
+        return ['written' => $written, 'backfilled' => $backfilled];
     }
 
     /** Whether a digest is configured at all. */

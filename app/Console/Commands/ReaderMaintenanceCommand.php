@@ -15,6 +15,7 @@ use App\OAuth\AuthorizationCodes;
 use App\OAuth\MetadataDocuments;
 use App\OAuth\PendingAuthorizations;
 use App\Readers\Grants\GrantKeys;
+use App\Readers\PasswordReaders;
 use App\Readers\ReaderHandoff;
 use App\Readers\ReaderSessions;
 use App\Retention\Retention;
@@ -86,6 +87,8 @@ final class ReaderMaintenanceCommand extends Command
     ): int {
         $this->line('sessions_swept='.$sessions->sweep());
         $this->line('handoff_codes_swept='.$handoff->sweep());
+        // RM-494: the identities shared-password sign-ins leave, once nothing names them.
+        $this->line('password_identities_swept='.app(PasswordReaders::class)->sweep());
 
         /*
          * 🛑 Here rather than in its own scheduled job, for the reason this

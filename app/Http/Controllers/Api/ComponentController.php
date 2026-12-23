@@ -21,6 +21,7 @@ use App\Models\ComponentMount;
 use App\Models\Team;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /**
@@ -111,53 +112,56 @@ final class ComponentController
     /** Rename a component, or re-own it (§8.7.1, §8.7.8). */
     public function update(Request $request, string $component): JsonResponse
     {
-        $resolved = $this->locate(Component::class, $component);
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($request, $component): JsonResponse {
+            $resolved = $this->locate(Component::class, $component);
 
-        $validated = $request->validate([
-            'name' => ['sometimes', 'string', 'min:1', 'max:255'],
-            'owner_team' => ['sometimes', 'nullable', 'string'],
-            'default_base_url_mode' => ['sometimes', 'string', 'in:relative,injected'],
-        ]);
+            $validated = $request->validate([
+                'name' => ['sometimes', 'string', 'min:1', 'max:255'],
+                'owner_team' => ['sometimes', 'nullable', 'string'],
+                'default_base_url_mode' => ['sometimes', 'string', 'in:relative,injected'],
+            ]);
 
-        $changed = [];
+            $changed = [];
 
-        if (array_key_exists('name', $validated) && $validated['name'] !== $resolved->name) {
-            $resolved->name = (string) $validated['name'];
-            $changed[] = 'name';
-        }
-
-        if (array_key_exists('owner_team', $validated)) {
-            $ownerTeamId = $validated['owner_team'] === null
-                ? null
-                : $this->locate(Team::class, (string) $validated['owner_team'])->id;
-
-            if ($ownerTeamId !== $resolved->owner_team_id) {
-                $resolved->owner_team_id = $ownerTeamId;
-                $changed[] = 'owner_team_id';
+            if (array_key_exists('name', $validated) && $validated['name'] !== $resolved->name) {
+                $resolved->name = (string) $validated['name'];
+                $changed[] = 'name';
             }
-        }
 
-        if (array_key_exists('default_base_url_mode', $validated)
-            && $validated['default_base_url_mode'] !== $resolved->default_base_url_mode) {
-            $resolved->default_base_url_mode = (string) $validated['default_base_url_mode'];
-            $changed[] = 'default_base_url_mode';
-        }
+            if (array_key_exists('owner_team', $validated)) {
+                $ownerTeamId = $validated['owner_team'] === null
+                    ? null
+                    : $this->locate(Team::class, (string) $validated['owner_team'])->id;
 
-        if ($changed !== []) {
-            $resolved->save();
+                if ($ownerTeamId !== $resolved->owner_team_id) {
+                    $resolved->owner_team_id = $ownerTeamId;
+                    $changed[] = 'owner_team_id';
+                }
+            }
 
-            Audit::record(
-                action: 'component.updated',
-                actorType: ActorType::User,
-                organisationId: $resolved->organisation_id,
-                actorId: $this->actor($request),
-                subjectType: 'component',
-                subjectId: $resolved->id,
-                payload: ['fields' => $changed],
-            );
-        }
+            if (array_key_exists('default_base_url_mode', $validated)
+                && $validated['default_base_url_mode'] !== $resolved->default_base_url_mode) {
+                $resolved->default_base_url_mode = (string) $validated['default_base_url_mode'];
+                $changed[] = 'default_base_url_mode';
+            }
 
-        return new JsonResponse(['data' => Presenter::component($resolved)]);
+            if ($changed !== []) {
+                $resolved->save();
+
+                Audit::record(
+                    action: 'component.updated',
+                    actorType: ActorType::User,
+                    organisationId: $resolved->organisation_id,
+                    actorId: $this->actor($request),
+                    subjectType: 'component',
+                    subjectId: $resolved->id,
+                    payload: ['fields' => $changed],
+                );
+            }
+
+            return new JsonResponse(['data' => Presenter::component($resolved)]);
+        });
     }
 
     /**
@@ -170,26 +174,29 @@ final class ComponentController
      */
     public function destroy(Request $request, string $component): JsonResponse
     {
-        $resolved = $this->locate(Component::class, $component);
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($request, $component): JsonResponse {
+            $resolved = $this->locate(Component::class, $component);
 
-        $mounts = ComponentMount::query()->where('component_id', $resolved->id)->count();
+            $mounts = ComponentMount::query()->where('component_id', $resolved->id)->count();
 
-        if ($mounts > 0) {
-            return new JsonResponse(['error' => 'composition.component_still_mounted', 'mounts' => $mounts], 422);
-        }
+            if ($mounts > 0) {
+                return new JsonResponse(['error' => 'composition.component_still_mounted', 'mounts' => $mounts], 422);
+            }
 
-        $resolved->delete();
+            $resolved->delete();
 
-        Audit::record(
-            action: 'component.deleted',
-            actorType: ActorType::User,
-            organisationId: $resolved->organisation_id,
-            actorId: $this->actor($request),
-            subjectType: 'component',
-            subjectId: $resolved->id,
-            payload: ['key' => $resolved->key],
-        );
+            Audit::record(
+                action: 'component.deleted',
+                actorType: ActorType::User,
+                organisationId: $resolved->organisation_id,
+                actorId: $this->actor($request),
+                subjectType: 'component',
+                subjectId: $resolved->id,
+                payload: ['key' => $resolved->key],
+            );
 
-        return new JsonResponse(null, 204);
+            return new JsonResponse(null, 204);
+        });
     }
 }

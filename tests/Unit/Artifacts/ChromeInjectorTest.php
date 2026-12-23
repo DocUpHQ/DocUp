@@ -81,8 +81,8 @@ final class ChromeInjectorTest extends TestCase
 
         $this->assertSame(
             '<!doctype html><html><head>'
-            .'<script defer src="/_/addons/docup.js"></script>'
-            .'<meta name="docup" content="b='.self::BUILD.'">'
+            .'<script defer="defer" src="/_/addons/docup.js"></script>'
+            .'<meta name="docup" content="b='.self::BUILD.'"/>'
             .'</head><body>p</body></html>',
             $injected,
         );
@@ -436,12 +436,29 @@ final class ChromeInjectorTest extends TestCase
      * affected artifact unfindable. Asserted so the bump is a decision somebody
      * makes rather than one somebody forgets.
      */
-    public function test_the_injector_version_is_stamped_at_two(): void
+    public function test_the_injector_version_is_stamped_at_three(): void
     {
         $this->assertSame(
-            2,
+            3,
             ChromeInjector::VERSION,
-            'version 1 inserted into comments and script strings; see headCloseAt()',
+            'version 1 inserted into comments and script strings; version 2\'s tags were not XML (RM-541)',
         );
+    }
+
+    /**
+     * 🛑 RM-541 (§8.15.1): an injected `.xhtml` page is still well-formed
+     * XML. Served as `application/xhtml+xml`, a page the XML parser refuses
+     * shows the reader a parse error and nothing else.
+     */
+    public function test_an_injected_xhtml_page_is_still_xml(): void
+    {
+        $page = '<?xml version="1.0" encoding="utf-8"?>'."\n"
+            .'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p>x</p></body></html>';
+
+        $injected = $this->inject($page);
+        $document = new \DOMDocument;
+
+        $this->assertTrue(@$document->loadXML($injected), 'the injected page is not well-formed XML');
+        $this->assertSame(1, $document->getElementsByTagName('meta')->length);
     }
 }

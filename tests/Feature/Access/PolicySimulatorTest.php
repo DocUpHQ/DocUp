@@ -18,6 +18,7 @@ use App\Access\ReaderPolicies;
 use App\Access\SimulatedIdentity;
 use App\Access\SimulationAnswer;
 use App\Access\SimulationRefused;
+use App\Api\Presenter;
 use App\Artifacts\Publisher;
 use App\Auth\ApiTokens;
 use App\Auth\Capability;
@@ -344,6 +345,27 @@ final class PolicySimulatorTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 RM-483: with a sign-in method degraded, serving answers 503 on a
+     * public page, and the simulator has to say the same, not `Allowed`.
+     */
+    public function test_a_degraded_binding_is_simulated_as_the_outage_serving_gives(): void
+    {
+        DB::table('auth_provider_bindings')->where('id', $this->bindingId)->update(['state' => BindingState::Degraded->value]);
+        Cache::flush();
+
+        $live = $this->read('/en/open/', withSession: false);
+        $live->assertStatus(503);
+
+        $answer = $this->simulate(SimulatedIdentity::anonymous(), '/en/open/');
+
+        $this->assertNotNull($answer->decision);
+        $this->assertSame(503, $answer->decision->status);
+        $this->assertSame(AccessReason::BindingDegraded, $answer->decision->reason);
+        $this->assertSame($this->bindingName, $answer->degradedBinding);
+        $this->assertSame($this->bindingName, Presenter::policySimulation($answer)['degraded_binding']);
+    }
+
     // ------------------------------------------- §8.12.25's sentence
 
     /**
@@ -629,6 +651,28 @@ final class PolicySimulatorTest extends TestCase
          */
         $this->assertFalse($search->decision->allowed);
         $this->assertSame(AccessReason::SearchGenerationStale, $search->decision->reason);
+
+        /*
+         * 🛑 RM-486: once the index is built under the current policy, the
+         * simulator's search answer is the policy's, as live search's is.
+         */
+        DB::table('projects')->where('id', $this->project->id)->update([
+            'search_generation' => 1,
+            'search_policy_generation' => DB::raw('policy_generation'),
+        ]);
+
+        $this->context->for($this->organisation->id);
+        $current = app(PolicySimulator::class)->simulate(
+            $this->project,
+            SimulatedIdentity::reader($this->reader->id),
+            $this->host,
+            '/en/v1/',
+            surface: AccessSurface::Search,
+        );
+        $this->context->forget();
+
+        $this->assertNotNull($current->decision);
+        $this->assertTrue($current->decision->allowed, 'an up-to-date index answers with the policy');
     }
 
     // ------------------------------------------- the identity guards

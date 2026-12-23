@@ -203,6 +203,40 @@ final class MtlsBoundaryTest extends TestCase
     }
 
     /**
+     * 🛑 RM-509: an issuer with a comma in a value matches however the
+     * operator spells it, and a value carrying `,O=…` is not several
+     * attributes.
+     */
+    public function test_an_issuer_with_a_comma_matches_in_every_spelling(): void
+    {
+        $certificate = ClientCertificate::parse(ClientCertificates::leafFromACommaIssuer(), CertificateFormat::Pem);
+
+        foreach (['CN=Acme Client CA,O=Acme\\, Inc.,C=GB', 'C=GB, O="Acme, Inc.", CN=Acme Client CA', 'CN=Acme Client CA,O=Acme\\2C Inc.,C=GB'] as $spelling) {
+            $this->assertTrue($certificate->issuerMatches($spelling), 'the issuer did not match "'.$spelling.'"');
+        }
+
+        $this->assertFalse($certificate->issuerMatches('CN=Acme Client CA,O=Acme,O= Inc.,C=GB'), 'one value is not two attributes');
+    }
+
+    /**
+     * 🛑 RM-508: the e-mail is read from the certificate's own encoding. A URI
+     * whose text contains `,email:` gives no address, and two addresses are
+     * ambiguous and refused.
+     */
+    public function test_an_email_smuggled_in_a_uri_is_not_read(): void
+    {
+        $smuggled = ClientCertificate::parse(ClientCertificates::leafWithASmuggledEmail(), CertificateFormat::Pem);
+        $this->assertNull($smuggled->emailAddress, 'the address inside a URI is not an e-mail name');
+
+        try {
+            ClientCertificate::parse(ClientCertificates::leafWithTwoEmails(), CertificateFormat::Pem);
+            $this->fail('a certificate with two e-mail names was read as one of them');
+        } catch (MtlsRefused $refused) {
+            $this->assertSame(MtlsRejection::SubjectAmbiguous, $refused->rejection);
+        }
+    }
+
+    /**
      * 🛑 An unparseable configured DN matches **nothing**.
      *
      * The difference between a gate that is wrong and a gate that is absent. A

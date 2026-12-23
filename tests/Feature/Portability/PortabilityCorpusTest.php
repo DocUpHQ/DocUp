@@ -56,6 +56,7 @@ final class PortabilityCorpusTest extends TestCase
         'portability-010' => [ExportBundleTest::class, 'test_a_page_a_path_rule_protects_is_left_out_and_named'],
         'redirect-007' => [RedirectRuleTest::class, 'test_a_clean_url_rule_is_creatable_at_the_root_scope'],
         'redirect-008' => [RedirectRuleTest::class, 'test_the_opposite_derivation_on_an_overlapping_scope_is_refused'],
+        'redirect-009' => [RedirectRuleTest::class, 'test_a_target_filled_in_from_the_request_cannot_leave_the_host'],
     ];
 
     /**
@@ -64,7 +65,7 @@ final class PortabilityCorpusTest extends TestCase
      *
      * @var list<string>
      */
-    private const array SHIPPED_DEFECTS = ['redirect-007', 'redirect-008'];
+    private const array SHIPPED_DEFECTS = ['redirect-007', 'redirect-008', 'redirect-009'];
 
     /**
      * 🛑 Every Phase 34 case has a live proof, and every proof covers a case.

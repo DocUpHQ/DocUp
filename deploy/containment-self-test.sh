@@ -102,6 +102,13 @@ field() { printf '%s\n' "$PLAN" | sed -n "s/^$1=//p"; }
 
 STATE="$(field state)"
 
+if [ "$STATE" = "unprobeable" ]; then
+    # RM-492: private documentation exists and none of it is served anywhere a
+    # probe could reach, so nothing leaks and nothing can be proved. doctor warns.
+    pass 'private documentation exists but none is served where it could be probed; see docup:doctor'
+    exit 0
+fi
+
 if [ "$STATE" = "not_applicable" ]; then
     # 🛑 Not a pass and not a failure. An installation serving only public
     # documentation has no known-private asset, and saying so is honest where

@@ -157,6 +157,36 @@ final class TokenRejected extends \RuntimeException implements Refusal
     }
 
     /**
+     * 🛑 A network binding wider than the credential minting it (RM-497).
+     */
+    public static function exceedsCredentialNetwork(string $credentialRanges): self
+    {
+        return new self(
+            TokenRejection::ExceedsCredentialNetwork,
+            "A credential bound to [{$credentialRanges}] cannot mint a token bound more widely.\n\n"
+            .'A network binding may narrow and never widen. Otherwise the binding, which makes a '
+            .'stolen credential useless outside its network, is undone by one call. Leave the '
+            .'field out to inherit the credential\'s ranges.',
+            'Network bindings may only narrow: this credential is bound to '.$credentialRanges.'.',
+        );
+    }
+
+    /**
+     * 🛑 An expiry later than the credential minting it (RM-497).
+     */
+    public static function exceedsCredentialLifetime(\DateTimeInterface $ceiling): self
+    {
+        return new self(
+            TokenRejection::ExceedsCredentialLifetime,
+            'A token minted by this credential may expire no later than it does, on '
+            .$ceiling->format('Y-m-d').".\n\nOtherwise revoking the credential, or letting it "
+            .'expire, would leave a copy of its powers alive. Leave the field out to take the '
+            .'credential\'s own expiry.',
+            'The token may expire no later than this credential, on '.$ceiling->format('Y-m-d').'.',
+        );
+    }
+
+    /**
      * A capability this build does not define.
      *
      * @param  string  $value  as the request named it

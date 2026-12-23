@@ -49,6 +49,16 @@ final readonly class MemoryBudget
     /** Peak bytes per byte of JSON: 248 MiB for 15.9 MiB, rounded up. */
     public const int JSON_FACTOR = 16;
 
+    /**
+     * 🛑 Peak bytes per structural token, for a document of tiny objects
+     * (RM-549). The factors above were measured on ordinary documents, whose
+     * bytes are mostly text; 16 MiB of `{"a":1}` takes 946 MiB once decoded,
+     * 59 bytes per byte, which is about 150 per `{`, `:` and `,`. Admitted
+     * on the byte factor, it reached PHP's limit inside `json_decode()`, a
+     * fatal error that ended the worker and left the build running.
+     */
+    public const int NODE_COST = 160;
+
     /** @param  int  $bytes  the most memory, in bytes, the OpenAPI ingest may use */
     public function __construct(public int $bytes = self::DEFAULT_BYTES) {}
 
@@ -68,12 +78,18 @@ final readonly class MemoryBudget
      * @param  string  $entry  the file, for the refusal
      * @param  int  $bytes  its size
      * @param  bool  $yaml  whether it is YAML, which costs more to parse than JSON
+     * @param  string|null  $contents  its bytes, when the caller has them: then
+     *                                 its structure is counted as well (RM-549)
      *
      * @throws IngestRejected
      */
-    public function admit(string $entry, int $bytes, bool $yaml): void
+    public function admit(string $entry, int $bytes, bool $yaml, ?string $contents = null): void
     {
         $cost = $bytes * ($yaml ? self::YAML_FACTOR : self::JSON_FACTOR);
+
+        if ($contents !== null) {
+            $cost = max($cost, $bytes + self::nodes($contents, $yaml) * self::NODE_COST);
+        }
         $need = memory_get_usage() + $cost;
 
         /*
@@ -99,6 +115,23 @@ final readonly class MemoryBudget
                 ),
             );
         }
+    }
+
+    /**
+     * An upper bound on the nodes a parse will build: the structural tokens,
+     * outside JSON's strings. YAML's strings are counted too, which can only
+     * overestimate, and its block lists are counted by their dashes.
+     */
+    private static function nodes(string $contents, bool $yaml): int
+    {
+        if (! $yaml) {
+            $contents = (string) preg_replace('/"(?:[^"\\\\]|\\\\.)*+"/s', '""', $contents);
+        }
+
+        $nodes = substr_count($contents, '{') + substr_count($contents, '[')
+            + substr_count($contents, ',') + substr_count($contents, ':');
+
+        return $yaml ? $nodes + substr_count($contents, "\n-") + substr_count($contents, "\n -") : $nodes;
     }
 
     /**

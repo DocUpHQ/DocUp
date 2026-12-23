@@ -108,7 +108,8 @@ final class DomainController
             'data' => [
                 'host' => $resolved->host,
                 'state' => 'released',
-                'reclaimable_until' => $tombstone->expires_at?->toJSON(),
+                // Null for a hostname nobody proved: it leaves no tombstone (RM-499).
+                'reclaimable_until' => $tombstone?->expires_at?->toJSON(),
             ],
         ]);
     }

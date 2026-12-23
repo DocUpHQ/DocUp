@@ -79,92 +79,96 @@ final readonly class Redirects
         bool $forced = false,
         ?int $position = null,
         ?string $description = null,
+        ?string $actorId = null,
     ): RedirectRule {
-        $this->assertStatus($status);
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($project, $kind, $from, $to, $status, $forced, $position, $description, $actorId): RedirectRule {
+            $this->assertStatus($status);
 
-        $from = $this->normalisePattern($kind, $from);
-        $to = $this->normaliseTarget($kind, $from, $to, (string) $project->organisation_id);
+            $from = $this->normalisePattern($kind, $from);
+            $to = $this->normaliseTarget($kind, $from, $to, (string) $project->organisation_id);
 
-        $stored = $this->storedRules($project);
+            $stored = $this->storedRules($project);
 
-        $limit = self::ruleLimit();
+            $limit = self::ruleLimit();
 
-        if (count($stored) >= $limit) {
-            throw RedirectRefused::of(
-                RedirectRejection::TooManyRules,
-                $limit.' rules is the cap for one project (§8.8.10)',
-            );
-        }
-
-        /*
-         * 🛑 The cycle graph is built from LITERAL edges only, and the two
-         * derived-target kinds have none.
-         *
-         * {@see self::normaliseTarget()} two methods down already says it:
-         * for `clean_url` and `html_extension` the operator supplies a
-         * **scope**, not a destination, and "validating it as a target would
-         * refuse `/`, which is the commonest scope there is". The cycle detector
-         * has to share that knowledge: without it, `/ → /` reads as a self-loop
-         * and `redirect.cycle_detected` makes **both** of §8.11.2's URL-style
-         * kinds impossible to create, at any scope — including the
-         * `html_to_clean_url` §8.21.1's importer meets, one of the six types Read
-         * the Docs offers and the one a theme switch produces.
-         *
-         * The termination argument for these two is runtime, not static, and
-         * it is now a property of the engine rather than a hope: §8.11.3
-         * fires each rule at most once per request, and §8.11.1's existence
-         * probe stops a rewrite whose target is not published. A static
-         * detector cannot model a rule whose target is computed from the
-         * request, so it must not pretend to.
-         */
-        if (! $kind->derivesTarget()) {
-            $cycle = CycleDetector::cycleFor($this->literalEdges($stored), ['from' => $from, 'to' => $to]);
-
-            if ($cycle !== null) {
+            if (count($stored) >= $limit) {
                 throw RedirectRefused::of(
-                    RedirectRejection::CycleDetected,
-                    implode(' → ', $cycle),
+                    RedirectRejection::TooManyRules,
+                    $limit.' rules is the cap for one project (§8.8.10)',
                 );
             }
-        }
 
-        $this->assertNoOppositeDerivation($kind, $from, $to, $stored);
-
-        $rule = new RedirectRule;
-
-        $rule->forceFill([
-            'id' => Uuid::v7(),
-            'organisation_id' => $project->organisation_id,
-            'project_id' => $project->id,
-            'position' => $position ?? $this->nextPosition($project),
-            'kind' => $kind,
-            'forced' => $forced,
-            'from_pattern' => $from,
-            'to_target' => $to,
-            'status' => $status,
-            'enabled' => true,
-            'description' => $description,
-        ]);
-
-        try {
-            $rule->save();
-        } catch (UniqueConstraintViolationException) {
             /*
-             * 🛑 Caught from the database rather than checked first, because
-             * a check-then-insert loses the race that matters: two rules
-             * created at once would both see the position free. The unique
-             * index is the arbiter and this turns its error into §8.1.11's
-             * own identifier.
+             * 🛑 The cycle graph is built from LITERAL edges only, and the two
+             * derived-target kinds have none.
+             *
+             * {@see self::normaliseTarget()} two methods down already says it:
+             * for `clean_url` and `html_extension` the operator supplies a
+             * **scope**, not a destination, and "validating it as a target would
+             * refuse `/`, which is the commonest scope there is". The cycle detector
+             * has to share that knowledge: without it, `/ → /` reads as a self-loop
+             * and `redirect.cycle_detected` makes **both** of §8.11.2's URL-style
+             * kinds impossible to create, at any scope — including the
+             * `html_to_clean_url` §8.21.1's importer meets, one of the six types Read
+             * the Docs offers and the one a theme switch produces.
+             *
+             * The termination argument for these two is runtime, not static, and
+             * it is now a property of the engine rather than a hope: §8.11.3
+             * fires each rule at most once per request, and §8.11.1's existence
+             * probe stops a rewrite whose target is not published. A static
+             * detector cannot model a rule whose target is computed from the
+             * request, so it must not pretend to.
              */
-            throw RedirectRefused::of(
-                RedirectRejection::PositionRefused,
-                'position '.$rule->position.' is taken',
-            );
-        }
+            if (! $kind->derivesTarget()) {
+                $cycle = CycleDetector::cycleFor($this->literalEdges($stored), ['from' => $from, 'to' => $to]);
 
-        $this->settle($project, 'redirect.rule_created', $rule);
+                if ($cycle !== null) {
+                    throw RedirectRefused::of(
+                        RedirectRejection::CycleDetected,
+                        implode(' → ', $cycle),
+                    );
+                }
+            }
 
-        return $rule;
+            $this->assertNoOppositeDerivation($kind, $from, $to, $stored);
+
+            $rule = new RedirectRule;
+
+            $rule->forceFill([
+                'id' => Uuid::v7(),
+                'organisation_id' => $project->organisation_id,
+                'project_id' => $project->id,
+                'position' => $position ?? $this->nextPosition($project),
+                'kind' => $kind,
+                'forced' => $forced,
+                'from_pattern' => $from,
+                'to_target' => $to,
+                'status' => $status,
+                'enabled' => true,
+                'description' => $description,
+            ]);
+
+            try {
+                $rule->save();
+            } catch (UniqueConstraintViolationException) {
+                /*
+                 * 🛑 Caught from the database rather than checked first, because
+                 * a check-then-insert loses the race that matters: two rules
+                 * created at once would both see the position free. The unique
+                 * index is the arbiter and this turns its error into §8.1.11's
+                 * own identifier.
+                 */
+                throw RedirectRefused::of(
+                    RedirectRejection::PositionRefused,
+                    'position '.$rule->position.' is taken',
+                );
+            }
+
+            $this->settle($project, 'redirect.rule_created', $rule, $actorId);
+
+            return $rule;
+        });
     }
 
     /**
@@ -175,33 +179,39 @@ final readonly class Redirects
      * delete frees the position and loses the rule, so the undo is a
      * retype.
      */
-    public function setEnabled(RedirectRule $rule, bool $enabled): RedirectRule
+    public function setEnabled(RedirectRule $rule, bool $enabled, ?string $actorId = null): RedirectRule
     {
-        if ($rule->enabled === $enabled) {
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($rule, $enabled, $actorId): RedirectRule {
+            if ($rule->enabled === $enabled) {
+                return $rule;
+            }
+
+            $rule->forceFill(['enabled' => $enabled])->save();
+
+            $project = Project::query()->find($rule->project_id);
+
+            if ($project instanceof Project) {
+                $this->settle($project, $enabled ? 'redirect.rule_enabled' : 'redirect.rule_disabled', $rule, $actorId);
+            }
+
             return $rule;
-        }
-
-        $rule->forceFill(['enabled' => $enabled])->save();
-
-        $project = Project::query()->find($rule->project_id);
-
-        if ($project instanceof Project) {
-            $this->settle($project, $enabled ? 'redirect.rule_enabled' : 'redirect.rule_disabled', $rule);
-        }
-
-        return $rule;
+        });
     }
 
     /** Delete a rule, then bump the project's epoch and record the change. */
-    public function delete(RedirectRule $rule): void
+    public function delete(RedirectRule $rule, ?string $actorId = null): void
     {
-        $project = Project::query()->find($rule->project_id);
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        DB::transaction(function () use ($rule, $actorId): void {
+            $project = Project::query()->find($rule->project_id);
 
-        $rule->delete();
+            $rule->delete();
 
-        if ($project instanceof Project) {
-            $this->settle($project, 'redirect.rule_deleted', $rule);
-        }
+            if ($project instanceof Project) {
+                $this->settle($project, 'redirect.rule_deleted', $rule, $actorId);
+            }
+        });
     }
 
     /**
@@ -565,7 +575,7 @@ final readonly class Redirects
      * thing that moves an epoch, and the epoch is how `setFor()`'s cache
      * key changes.
      */
-    private function settle(Project $project, string $action, RedirectRule $rule): void
+    private function settle(Project $project, string $action, RedirectRule $rule, ?string $actorId): void
     {
         Invalidation::bumpRouting(
             (string) $project->id,
@@ -573,10 +583,12 @@ final readonly class Redirects
             (string) $project->organisation_id,
         );
 
+        // RM-529 (§8.22.4): the person or token that made the change, never "the system".
         Audit::record(
             action: $action,
-            actorType: ActorType::System,
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
             organisationId: (string) $project->organisation_id,
+            actorId: $actorId,
             subjectType: 'redirect_rule',
             subjectId: (string) $rule->id,
             payload: ['kind' => $rule->kind->value, 'position' => $rule->position],

@@ -303,6 +303,16 @@ return [
     | nginx-accel replaces the whole header set and needs the re-emission list in
     | its own configuration (SPEC 8.9.8).
     */
+    /*
+     * SPEC 9.3.2 (RM-526): how long a CDN may keep a public document, in
+     * seconds; 60 to 86400. Uncast, so a value that is not a number leaves the
+     * default of 60, the browser's. Raise it only with a purge by `Cache-Tag`
+     * in place: DocUp purges nothing itself.
+     */
+    'cache' => [
+        'cdn_max_age' => env('DOCUP_CDN_MAX_AGE'),
+    ],
+
     'edge' => [
         'driver' => env('DOCUP_EDGE_DRIVER', 'caddy-intercept'),
         'internal_prefix' => '/_internal',
@@ -635,6 +645,7 @@ return [
         'oauth_authorize' => env('DOCUP_LIMIT_OAUTH_AUTHORIZE'),
         'oauth_token' => env('DOCUP_LIMIT_OAUTH_TOKEN'),
         'oauth_token_client' => env('DOCUP_LIMIT_OAUTH_TOKEN_CLIENT'),
+        'reader_sign_in' => env('DOCUP_LIMIT_READER_SIGN_IN'),
     ],
 
     'ai_crawlers' => [

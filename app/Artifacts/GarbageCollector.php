@@ -220,7 +220,14 @@ final readonly class GarbageCollector
              * phases is released, not swept — which is the case the whole
              * two-phase design exists for.
              */
-            if (isset($live[$id])) {
+            /*
+             * 🛑 And asked again, about this one build, just before it moves
+             * (RM-538): the reading above can be hours old by the time the
+             * loop reaches it. Retained copies only ever stop being retained
+             * as newer builds arrive, so the start's reading still answers for
+             * them.
+             */
+            if (isset($live[$id]) || LiveBuilds::isLive($id)) {
                 $released++;
 
                 if (! $dryRun) {
@@ -300,7 +307,7 @@ final readonly class GarbageCollector
      * who has no idea what is currently in quarantine — recomputing would
      * destroy objects an operator was still inside the window for.
      *
-     * @return array{eligible: int, deleted: int, bytes: int, incomplete: bool}
+     * @return array{eligible: int, deleted: int, released: int, bytes: int, incomplete: bool}
      */
     public function expire(bool $dryRun = false, ?Carbon $now = null): array
     {
@@ -317,10 +324,26 @@ final readonly class GarbageCollector
 
         $incomplete = $expired->count() > $this->ceiling;
         $deleted = 0;
+        $released = 0;
         $bytes = 0;
 
         foreach ($expired->take($this->ceiling) as $candidate) {
             $size = (int) $candidate->bytes;
+
+            /*
+             * 🛑 Never destroy a build that is live again (RM-538): a version
+             * published it while it waited in quarantine. Its files go back
+             * where they were, which is what the quarantine is for.
+             */
+            if (LiveBuilds::isLive($candidate->build_id)) {
+                $released++;
+
+                if (! $dryRun) {
+                    $this->restore($candidate);
+                }
+
+                continue;
+            }
 
             if ($dryRun) {
                 $deleted++;
@@ -372,9 +395,43 @@ final readonly class GarbageCollector
         return [
             'eligible' => $expired->count(),
             'deleted' => $deleted,
+            'released' => $released,
             'bytes' => $bytes,
             'incomplete' => $incomplete,
         ];
+    }
+
+    /**
+     * Put a quarantined build's files back where they were, and say so.
+     *
+     * The row says it was removed only while its files were away, so that
+     * mark goes too, and the candidate row with it.
+     */
+    private function restore(GcCandidate $candidate): void
+    {
+        $id = $candidate->build_id;
+        $sweepId = $candidate->sweep_id;
+
+        if ($sweepId === null || $sweepId === '') {
+            return;
+        }
+
+        $home = $this->store->prefixFor($id);
+        $moved = $this->store->movePrefix($this->store->quarantinePrefixFor($sweepId).'/'.ltrim($home, '/'), $home);
+
+        Build::withoutGlobalScopes()->whereKey($id)->update(['artifacts_removed_at' => null]);
+
+        Audit::record(
+            action: 'artifact.restored',
+            actorType: ActorType::System,
+            organisationId: $candidate->organisation_id,
+            subjectType: 'build',
+            subjectId: $id,
+            reasonCode: 'live_again',
+            payload: ['sweep' => Uuid::toText($sweepId), 'objects' => $moved],
+        );
+
+        $candidate->delete();
     }
 
     /**
@@ -518,6 +575,11 @@ final readonly class GarbageCollector
      * `ROW_NUMBER()` rather than a per-mount query, so the ranking is one
      * consistent read.
      *
+     * 🛑 Never a build with no version (RM-516). Its version is gone, so
+     * there is nothing to keep copies for, and ranked together the orphans
+     * of every deleted version of a component kept their newest three for
+     * ever. One another project still serves is kept by {@see LiveBuilds}.
+     *
      * @return list<string>
      */
     private function withinRetainedCopies(): array
@@ -535,6 +597,7 @@ final readonly class GarbageCollector
                     FROM builds
                     WHERE state IN ('published', 'success_unpublished')
                       AND artifacts_removed_at IS NULL
+                      AND project_version_id IS NOT NULL
                 ) ranked
                 WHERE copy_rank <= ?
                 SQL,

@@ -373,6 +373,7 @@ final readonly class Collections
                 // Before the delete, so the walk still finds the member leaving.
                 $this->bumpRouting($mount->domain_id, $membership->organisation_id);
 
+                $wasCanonical = $mount->mode === 'canonical';
                 $mount->delete();
 
                 /*
@@ -383,6 +384,11 @@ final readonly class Collections
                  */
                 if ($domain instanceof Domain) {
                     SharedOrigin::reconcile($domain);
+                }
+
+                // RM-493: the project keeps a canonical address, as Domains::unmount() leaves it.
+                if ($wasCanonical) {
+                    app(Domains::class)->promoteSuccessor($mount->project_id, $membership->organisation_id, $actorId);
                 }
             }
 

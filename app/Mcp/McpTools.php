@@ -375,7 +375,7 @@ final readonly class McpTools implements McpCatalogue
                 continue;
             }
 
-            $default = $project->mount->project->defaultVersion();
+            $default = $project->mount->defaultVersion();
 
             $projects[] = [
                 'slug' => $project->slug(),

@@ -155,6 +155,7 @@ refuses every reader, and the cause is somewhere else.
 | `binding_not_active` | The sign-in method exists, but is not `active`. | Finish its verification, or point the rule at another. |
 | `binding_misclassified` | The sign-in method's type changed under the rule. | Rewrite the rule's condition for the new type. |
 | `requirement_unsatisfiable` | No credential could meet the rule's requirement. | Usually one of the three above. |
+| `unreadable` | DocUp cannot read the rule's condition, usually because the sign-in method's package was removed. The rule refuses every address it covers, so the next rule cannot decide for it. | Reinstall the package, or delete the rule and write it again. |
 | `expired` | The rule's `not_after` date has passed, so it never matches again. | Delete it, or extend it. |
 | `shadowed` | An earlier rule covers every address this one does. | Reorder the rules, or narrow the earlier one. |
 
@@ -190,6 +191,16 @@ Four kinds of edit widen access, and three of them change no requirement:
 The last one reads backwards, and the linter reports it correctly: a deny rule
 that covers more **narrows** access, because more addresses are refused.
 
+DocUp changes a rule by deleting it and adding a new one, in the dashboard, the
+API and the console alike. So the linter judges those two edits on their own:
+
+- **An allow rule added** widens access, and **a deny rule added** narrows it.
+- **A deny rule deleted** widens access, and **an allow rule deleted** narrows
+  it.
+
+A rule that cannot decide any request, because an earlier rule covers every
+address it does, changes nothing by arriving or going, and is not reported.
+
 When the direction cannot be known, such as when you point a rule at a different
 identity provider, so a different group of people can read, the linter says
 `changed` rather than guessing.
@@ -207,6 +218,7 @@ either, and the linter reports `moved` for both.
 ### The first night says nothing
 
 A project's first night records where its rules stand, and reports none of it.
+After that, a rule added to the project is an edit, and is reported.
 Otherwise you would get one email listing every rule once, and learn to filter
 the linter, whose value is the one night its email is different.
 

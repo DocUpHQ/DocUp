@@ -298,6 +298,19 @@ Schedule::command('docup:tls:probe')
     ->onOneServer();
 
 /*
+| §8.12.19's probe of every sign-in method in service (RM-500). Nothing ran it
+| but a button, so a provider that went down, or a SAML certificate that
+| expired, never made its binding `degraded`: readers met a not-found page
+| instead of the 503 naming it, and no operator was told. Five failures in a
+| row degrade an active binding, so an outage shows within half an hour;
+| doctor's "Sign-in methods" line reports it.
+*/
+Schedule::command('docup:auth:probe')
+    ->everyFiveMinutes()
+    ->withoutOverlapping()
+    ->onOneServer();
+
+/*
 |------------------------------------------------------------------------------
 | §12.4's reader sessions and §8.12.11's key states
 |------------------------------------------------------------------------------

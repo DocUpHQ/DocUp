@@ -194,8 +194,8 @@ final class ExitCriteriaTest extends TestCase
         // 🛑 "Unmodified": the stored document is the uploaded document plus
         // exactly §8.15.1's two tags, and nothing else moved.
         $stored = $this->storedDocument($this->v2, 'html/guide/index.html');
-        $tags = '<script defer src="'.ChromeInjector::LOADER_PATH.'"></script>'
-            .'<meta name="docup" content="b='.$this->buildIdOf($this->v2).'">';
+        $tags = '<script defer="defer" src="'.ChromeInjector::LOADER_PATH.'"></script>'
+            .'<meta name="docup" content="b='.$this->buildIdOf($this->v2).'"/>';
 
         $this->assertSame(
             str_replace('</head>', $tags.'</head>', $page),

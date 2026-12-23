@@ -181,7 +181,8 @@ final class Resolver
      */
     private function rootRedirect(SnapshotMount $mount, string $path): ?RouteOutcome
     {
-        $version = $mount->project->defaultVersion();
+        // RM-530: the mount's own default, which a scope may change.
+        $version = $mount->defaultVersion();
 
         if ($version === null) {
             return RouteOutcome::rejected('version.no_default', RejectionReason::VersionNotFound);
@@ -189,7 +190,14 @@ final class Resolver
 
         $target = $this->versionPath($mount, $mount->versioningScheme(), $version);
 
-        if ($target === $path || $target === rtrim($path, '/').'/') {
+        /*
+         * Only the target itself (RM-531). The slash form used to count as
+         * already there, so `/docs` for a project mounted at `docs`, whose
+         * target is `/docs/`, was served without its slash, and every relative
+         * link on the page resolved one level too high. `/` is its own target,
+         * which is the loop this guards against.
+         */
+        if ($target === $path) {
             return null;
         }
 
@@ -225,7 +233,8 @@ final class Resolver
 
         foreach ($mounts as $mount) {
             if ($mount['mount_path'] === $prefix) {
-                return new MountMatch($prefix, $mount['build_id'], $within);
+                // RM-531: `reference` and `reference/` both leave nothing within.
+                return new MountMatch($prefix, $mount['build_id'], $within, $prefix !== '' && $remainder === $prefix);
             }
         }
 
@@ -254,6 +263,16 @@ final class Resolver
          * — never the index served directly, because serving it would make
          * every relative link in the document resolve one level too high.
          */
+        /*
+         * 🛑 A component's root asked for without its slash is a directory
+         * (RM-531, §8.9.7), redirected like any other. Served, its relative
+         * links resolved against the version root and took the primary
+         * component's files.
+         */
+        if ($match->bareRoot) {
+            return FileOutcome::directory('/');
+        }
+
         if ($within === '' || str_ends_with($within, '/')) {
             $candidate = 'html/'.$within.'index.html';
 
@@ -272,8 +291,14 @@ final class Resolver
          * serving it directly would give one document two URLs, which is the
          * cache-key surface §8.9.6 spends its strictness collapsing, and would
          * hand a reader gzip bytes labelled `application/gzip`.
+         *
+         * 🛑 Only beside the document it compresses (RM-532). A download
+         * such as `example.tar.gz` compresses nothing in the site, and it is
+         * the file itself, so it is served like any other.
          */
-        if (Negotiation::isSidecar($key)) {
+        $compresses = Negotiation::compressedDocument($key);
+
+        if ($compresses !== null && isset($manifestFiles[$compresses])) {
             return FileOutcome::rejected(RejectionReason::FileNotFound);
         }
 
@@ -305,10 +330,19 @@ final class Resolver
              * consulted rather than guessed, because §8.6.14 makes it explicit
              * and a project with no default version serves nothing.
              */
-            $version = $project->defaultVersion();
+            $version = $mount->defaultVersion();
 
             if ($version === null) {
                 return RouteOutcome::rejected('version.no_default', RejectionReason::VersionNotFound);
+            }
+
+            /*
+             * The root of a prefixed `single_version` site with no slash
+             * (RM-531): `/handbook` is redirected to `/handbook/`, as
+             * `/en/latest` is for the other schemes below.
+             */
+            if ($remainder === '' && ! str_ends_with($originalPath, '/')) {
+                return RouteOutcome::redirect('version.slash_redirect', $this->versionPath($mount, $scheme, $version));
             }
 
             return RouteOutcome::resolved('version.single', $mount, $version, $version->language, $remainder);
@@ -320,7 +354,7 @@ final class Resolver
          * keeps it.
          */
         if ($remainder === '') {
-            $version = $project->defaultVersion();
+            $version = $mount->defaultVersion();
 
             if ($version === null) {
                 return RouteOutcome::rejected('version.no_default', RejectionReason::VersionNotFound);
@@ -351,7 +385,7 @@ final class Resolver
          * is a real address rather than an alias that moves under them.
          */
         if ($segments[0] === self::PAGE_SEGMENT) {
-            $version = $project->defaultVersion();
+            $version = $mount->defaultVersion();
 
             if ($version === null) {
                 return RouteOutcome::rejected('page.no_default', RejectionReason::VersionNotFound);
@@ -392,7 +426,13 @@ final class Resolver
             $rest = implode('/', array_slice($segments, 1));
         }
 
-        if (! $mount->exposes($versionSlug)) {
+        /*
+         * 🛑 RM-533 (§8.6.6): a renamed version's old address is judged by
+         * the version it now names. A scope lists slugs, and a rename moves
+         * the scope to the new one, so the old slug is no longer in it; the
+         * 301 to the new address must still happen on that domain.
+         */
+        if (! $mount->exposes($versionSlug) && ! $this->renamedIntoScope($mount, $project, $scheme, $language, $versionSlug)) {
             // §10.5's version_scope: this mount is configured not to show it.
             // 404 rather than 403, for the same reason §8.2.2 gives: whether a
             // version exists elsewhere is not this mount's business to reveal.
@@ -432,7 +472,8 @@ final class Resolver
                 ? $project->versionByFormerSlug($language, $versionSlug)
                 : $this->versionByFormerSlugAnyLanguage($project, $versionSlug);
 
-            if ($renamed !== null) {
+            // Only to a version this mount shows (RM-533): never a redirect to a concealed 404.
+            if ($renamed !== null && $mount->exposes($renamed->slug)) {
                 $target = $this->versionPath($mount, $scheme, $renamed);
 
                 // The rest of the path rides along, so a deep link to a
@@ -484,6 +525,24 @@ final class Resolver
     private function versionPath(SnapshotMount $mount, string $scheme, SnapshotVersion $version): string
     {
         return VersionUrl::root($mount, $scheme, $version);
+    }
+
+    /**
+     * Whether a slug no version holds now was renamed into this mount's scope.
+     */
+    private function renamedIntoScope(SnapshotMount $mount, SnapshotProject $project, string $scheme, string $language, string $slug): bool
+    {
+        $current = $scheme === 'lang_and_version' ? $project->version($language, $slug) : $this->versionBySlug($project, $slug);
+
+        if ($current !== null) {
+            return false;
+        }
+
+        $renamed = $scheme === 'lang_and_version'
+            ? $project->versionByFormerSlug($language, $slug)
+            : $this->versionByFormerSlugAnyLanguage($project, $slug);
+
+        return $renamed !== null && $mount->exposes($renamed->slug);
     }
 
     /**

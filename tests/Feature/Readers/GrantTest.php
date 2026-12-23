@@ -14,12 +14,15 @@ use App\Access\AccessSurface;
 use App\Access\ReaderContext;
 use App\Auth\AccessLevel;
 use App\Models\GrantSigningKey;
+use App\Readers\EstablishedReader;
 use App\Readers\Grants\Grant;
 use App\Readers\Grants\GrantKeys;
 use App\Readers\Grants\GrantMinter;
 use App\Readers\Grants\GrantVerifier;
 use App\Readers\Grants\KeyState;
+use App\Readers\ReaderResolver;
 use App\Readers\SessionRecord;
+use App\Serving\SnapshotProject;
 use App\Support\Uuid;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -551,6 +554,47 @@ final class GrantTest extends TestCase
                 $this->assertNull($read, '🛑 a grant claimed '.$leaf->value);
             }
         }
+    }
+
+    /**
+     * 🛑 RM-489: no grant is issued where a share link or a reader token
+     * admitted the reader. A grant cannot carry the credential's path,
+     * expiry or revocation, so the credential is checked on every request.
+     * An admission by the session itself is still granted.
+     */
+    public function test_no_grant_is_issued_where_a_scoped_credential_admitted(): void
+    {
+        $project = new SnapshotProject(
+            id: $this->session->projectId,
+            slug: 'guide',
+            urlPrefix: null,
+            versioningScheme: 'multiple_versions_with_translations',
+            routingEpoch: 1,
+            visibility: 'members',
+            chromeMode: 'injected',
+            defaultVersionId: $this->versionId,
+            organisationId: $this->session->organisationId,
+        );
+        $reader = new EstablishedReader(ReaderContext::member('subject'), session: $this->session);
+        $issue = fn (AccessLeaf $leaf): array => app(ReaderResolver::class)->issue(
+            new AccessDecision(
+                allowed: true,
+                reason: AccessReason::Allowed,
+                status: 200,
+                required: AccessLevel::Authenticated,
+                established: AccessLevel::Authenticated,
+                satisfiedBy: $leaf,
+            ),
+            $reader,
+            $project,
+            $this->domainA,
+            $this->versionId,
+            'v1',
+        );
+
+        $this->assertNotSame([], $issue(AccessLeaf::Binding), 'the control: the session is granted');
+        $this->assertSame([], $issue(AccessLeaf::Share), 'a share link is checked every time');
+        $this->assertSame([], $issue(AccessLeaf::Bearer), 'and so is a reader token');
     }
 
     /**

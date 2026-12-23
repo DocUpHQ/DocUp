@@ -10,6 +10,7 @@ namespace App\Http\Controllers\Api;
 use App\Api\Presenter;
 use App\Composition\HeldChangeMissing;
 use App\Composition\HeldChanges;
+use App\Composition\HeldChangeSuperseded;
 use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
 use App\Models\ProjectVersion;
 use Illuminate\Http\JsonResponse;
@@ -40,17 +41,21 @@ final class HeldChangeController
         }
 
         $reason = mb_substr($request->string('reason')->trim()->value(), 0, 255);
+        // RM-554: the change the caller looked at, when it names one.
+        $event = $request->filled('event') ? $request->string('event')->value() : null;
 
         try {
             if ($decision === 'approve') {
-                $outcome = $this->held->approve($resolved, $this->actor($request), $reason);
+                $outcome = $this->held->approve($resolved, $this->actor($request), $reason, $event);
 
                 return response()->json(['data' => Presenter::heldChangeDecision('approved', $outcome?->published === true)]);
             }
 
-            $this->held->reject($resolved, $this->actor($request), $reason);
+            $this->held->reject($resolved, $this->actor($request), $reason, $event);
         } catch (HeldChangeMissing) {
             return response()->json(['error' => 'no_held_change'], 404);
+        } catch (HeldChangeSuperseded) {
+            return response()->json(['error' => 'held_change_superseded'], 409);
         }
 
         return response()->json(['data' => Presenter::heldChangeDecision('rejected', false)]);

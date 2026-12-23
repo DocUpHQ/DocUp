@@ -288,53 +288,56 @@ final readonly class OutgoingWebhooks
      */
     public function replay(WebhookDelivery $delivery, ?string $actorId = null): WebhookDelivery
     {
-        if (! $delivery->isDeadLettered()) {
-            throw EndpointRefused::of(EndpointRejection::DeliveryNotReplayable, $delivery->state);
-        }
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($delivery, $actorId): WebhookDelivery {
+            if (! $delivery->isDeadLettered()) {
+                throw EndpointRefused::of(EndpointRejection::DeliveryNotReplayable, $delivery->state);
+            }
 
-        /** @var WebhookEndpoint|null $endpoint */
-        $endpoint = $this->context->acrossAllOrganisations(
-            fn (): ?WebhookEndpoint => WebhookEndpoint::query()->find($delivery->endpoint_id),
-        );
+            /** @var WebhookEndpoint|null $endpoint */
+            $endpoint = $this->context->acrossAllOrganisations(
+                fn (): ?WebhookEndpoint => WebhookEndpoint::query()->find($delivery->endpoint_id),
+            );
 
-        if (! $endpoint instanceof WebhookEndpoint) {
-            throw EndpointRefused::of(EndpointRejection::DeliveryNotReplayable, 'endpoint_deleted');
-        }
+            if (! $endpoint instanceof WebhookEndpoint) {
+                throw EndpointRefused::of(EndpointRejection::DeliveryNotReplayable, 'endpoint_deleted');
+            }
 
-        /*
-         * 🛑 A replay re-sends the stored bytes, so its signature is
-         * recomputed from the CURRENT secret over the SAME body. That is the
-         * useful combination: a delivery that dead-lettered because the
-         * receiver was rejecting a stale secret replays successfully after a
-         * rotation, without the body changing to say something else happened.
-         */
-        $replay = new WebhookDelivery;
+            /*
+             * 🛑 A replay re-sends the stored bytes, so its signature is
+             * recomputed from the CURRENT secret over the SAME body. That is the
+             * useful combination: a delivery that dead-lettered because the
+             * receiver was rejecting a stale secret replays successfully after a
+             * rotation, without the body changing to say something else happened.
+             */
+            $replay = new WebhookDelivery;
 
-        $replay->forceFill([
-            'id' => Uuid::v7(),
-            'organisation_id' => $delivery->organisation_id,
-            'endpoint_id' => $delivery->endpoint_id,
-            'event' => $delivery->event,
-            'body' => $delivery->body,
-            'state' => 'pending',
-            'attempts' => 0,
-            'next_attempt_at' => now(),
-            'replay_of_id' => $delivery->id,
-        ])->save();
+            $replay->forceFill([
+                'id' => Uuid::v7(),
+                'organisation_id' => $delivery->organisation_id,
+                'endpoint_id' => $delivery->endpoint_id,
+                'event' => $delivery->event,
+                'body' => $delivery->body,
+                'state' => 'pending',
+                'attempts' => 0,
+                'next_attempt_at' => now(),
+                'replay_of_id' => $delivery->id,
+            ])->save();
 
-        Audit::record(
-            action: 'webhook.delivery.replayed',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $delivery->organisation_id,
-            actorId: $actorId,
-            subjectType: 'webhook_delivery',
-            subjectId: $replay->id,
-            payload: ['replay_of' => Uuid::toText($delivery->id), 'event' => $delivery->event],
-        );
+            Audit::record(
+                action: 'webhook.delivery.replayed',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $delivery->organisation_id,
+                actorId: $actorId,
+                subjectType: 'webhook_delivery',
+                subjectId: $replay->id,
+                payload: ['replay_of' => Uuid::toText($delivery->id), 'event' => $delivery->event],
+            );
 
-        DeliverWebhook::dispatch($replay->id);
+            DeliverWebhook::dispatch($replay->id);
 
-        return $replay;
+            return $replay;
+        });
     }
 
     /**

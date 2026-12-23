@@ -817,7 +817,7 @@ final class OutgoingWebhookTest extends TestCase
     public function test_a_queued_delivery_survives_the_payload_encoder(): void
     {
         // The corpus says what is required, and this is it (RM-772, B71-2).
-        $this->assertSame('enqueued and the same 16 bytes come back', AbuseCorpus::expect('api-037'));
+        $this->assertSame('enqueued and the same 16 bytes come back', AbuseCorpus::expect('api-038'));
 
         config(['queue.default' => 'database']);
 

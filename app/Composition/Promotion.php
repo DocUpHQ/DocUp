@@ -51,9 +51,12 @@ final readonly class Promotion
      * twice" harmless rather than something callers have to guard.
      *
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     * @param  string|null  $exceptComponentId  raw 16 bytes: the component being
+     *                                          published, whose mount keeps its selector so
+     *                                          the next upload of it still goes to approval
      * @return int how many mounts changed selector
      */
-    public function pinMounts(ProjectVersion $version, ?string $actorId = null): int
+    public function pinMounts(ProjectVersion $version, ?string $actorId = null, ?string $exceptComponentId = null): int
     {
         /** @var list<ComponentMount> $mounts */
         $mounts = array_values(
@@ -63,6 +66,10 @@ final readonly class Promotion
         $pinned = 0;
 
         foreach ($mounts as $mount) {
+            if ($exceptComponentId !== null && $mount->component_id === $exceptComponentId) {
+                continue;
+            }
+
             $resolution = $this->selectors->resolve($mount, $version);
             $build = $resolution->build;
 

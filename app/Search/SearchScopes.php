@@ -629,6 +629,17 @@ final readonly class SearchScopes
      */
     private function versionIn(SnapshotMount $mount, string $versionId): ?SnapshotVersion
     {
+        /*
+         * 🛑 Under `single_version` only the version the mount serves (RM-530):
+         * every other version has no address there, so a result from one
+         * would link to the served version's page of the same name.
+         */
+        if ($mount->versioningScheme() === 'single_version') {
+            $served = $mount->defaultVersion();
+
+            return $served !== null && $served->id === $versionId ? $served : null;
+        }
+
         foreach ($mount->project->versions as $version) {
             if ($version->id === $versionId && $version->isServable() && $mount->exposes($version->slug)) {
                 return $version;

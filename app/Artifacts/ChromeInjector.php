@@ -66,8 +66,13 @@ final class ChromeInjector
      * the fix — so a re-ingest after this upgrade republishes builds that were
      * always fine. Over-reporting is the honest direction here: the alternative
      * is an operator deciding from a number that under-reports.
+     *
+     * 🛑 **3** (RM-541): the tags changed. Version 2's `defer` had no value and
+     * its `<meta>` was not closed, which is HTML and not XML, so every `.xhtml`
+     * page, served as `application/xhtml+xml`, stopped at the injected tag
+     * with a parse error and showed the reader nothing.
      */
-    public const VERSION = 2;
+    public const VERSION = 3;
 
     /**
      * The loader path: stable, under the reserved namespace, never hashed.
@@ -77,6 +82,9 @@ final class ChromeInjector
      * is what lets the loader change without any artifact changing.
      */
     public const LOADER_PATH = '/_/addons/docup.js';
+
+    /** The two tags as every injector version has written them (versions 1 to 3). */
+    private const string EARLIER_TAGS = '#<script defer(?:="defer")? src="/_/addons/docup\.js"></script><meta name="docup" content="b=[0-9A-Za-z-]*"/?>#';
 
     /**
      * Extensions this class will touch.
@@ -126,6 +134,16 @@ final class ChromeInjector
         if (preg_match('//u', $html) !== 1) {
             return Injection::refused(InjectionOutcome::RefusedNonUtf8, $html);
         }
+
+        /*
+         * 🛑 DocUp's own tags from an earlier ingest come out first (RM-552).
+         * Re-ingest and a fragment-cache hit both copy pages that already
+         * carry them, and the loader reads the first `<meta name="docup">`,
+         * which named the old build. Matched exactly as DocUp has ever
+         * written them, as one adjacent pair, so nothing an author wrote is
+         * touched.
+         */
+        $html = (string) preg_replace(self::EARLIER_TAGS, '', $html);
 
         $at = self::headCloseAt($html);
 
@@ -320,8 +338,9 @@ final class ChromeInjector
     {
         $build = htmlspecialchars($buildIdText, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
-        return '<script defer src="'.self::LOADER_PATH.'"></script>'
-            .'<meta name="docup" content="b='.$build.'">';
+        // Valid as HTML and as XML (RM-541): an `.xhtml` page is parsed as XML.
+        return '<script defer="defer" src="'.self::LOADER_PATH.'"></script>'
+            .'<meta name="docup" content="b='.$build.'"/>';
     }
 
     /**

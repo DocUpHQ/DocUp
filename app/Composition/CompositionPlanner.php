@@ -116,12 +116,21 @@ final readonly class CompositionPlanner
     private function planSinglePass(ProjectVersion $version, ?Build $justBuilt): CompositionPlan
     {
         $primary = null;
+        $strictest = null;
 
+        /*
+         * 🛑 One build serves every component's pages at the root mount, so
+         * the manifest's one row carries the strictest of their ceilings
+         * (RM-555, §8.7.7). It carried the primary's alone, and making the
+         * project public later served a `members` component to everybody
+         * while the dashboard said it was still locked.
+         */
         foreach ($this->resolveMounts($version, $justBuilt) as $mount) {
-            if ($mount->mount->is_primary) {
-                $primary = $mount;
+            $ceiling = $mount->mount->min_access_snapshot;
+            $strictest = $strictest === null || $ceiling->stricter($strictest) ? $ceiling : $strictest;
 
-                break;
+            if ($mount->mount->is_primary) {
+                $primary ??= $mount;
             }
         }
 
@@ -152,6 +161,7 @@ final readonly class CompositionPlanner
             xref: [],
             linkIssues: [],
             shadowRedirects: [],
+            composedCeiling: $strictest,
         );
     }
 

@@ -33,6 +33,30 @@ final class OperationIndexTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 RM-543 (§8.23.2): fifty thousand operations sharing one id are
+     * indexed in about the time of fifty thousand distinct ones. Counting
+     * every suffix again from 2 took minutes, with an ingest worker held the
+     * whole time, and the addresses are the same either way.
+     */
+    public function test_a_repeated_operation_id_costs_one_step_each(): void
+    {
+        $paths = new \stdClass;
+
+        for ($i = 0; $i < 50_000; $i++) {
+            $paths->{'/p'.$i} = (object) ['get' => (object) ['operationId' => 'a']];
+        }
+
+        $began = hrtime(true);
+        $index = OperationIndex::of((object) ['openapi' => '3.1.0', 'paths' => $paths]);
+        $seconds = (hrtime(true) - $began) / 1e9;
+
+        $this->assertSame('op/a', $index->operations[0]['address']);
+        $this->assertSame('op/a-2', $index->operations[1]['address']);
+        $this->assertSame('op/a-50000', $index->operations[49_999]['address']);
+        $this->assertLessThan(5.0, $seconds, 'allocation is quadratic again');
+    }
+
     public function test_an_operation_carries_what_search_and_navigation_read(): void
     {
         $document = json_decode((string) json_encode([

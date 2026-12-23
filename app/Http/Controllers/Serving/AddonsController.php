@@ -16,6 +16,7 @@ use App\Addons\AddonsContext;
 use App\Addons\AddonsPayload;
 use App\Artifacts\ArtifactIngestor;
 use App\Auth\OrganisationContext;
+use App\Auth\Providers\DegradedResponse;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Readers\ReaderResolver;
@@ -179,6 +180,15 @@ final readonly class AddonsController
             $mount->project,
             AccessSurface::Addons,
         );
+
+        /*
+         * 🛑 §8.12.19 on the chrome payload too (RM-483): it lists versions
+         * and an announcement, and with a sign-in method degraded it answered
+         * as the public, the fallback §8.12.19 forbids.
+         */
+        if ($reader->isDegraded()) {
+            return DegradedResponse::for((string) $reader->degradedBinding);
+        }
 
         $version = $route->kind === RouteKind::Resolved ? $route->version : null;
 
@@ -624,7 +634,7 @@ final readonly class AddonsController
      */
     private function refusalToDescribe(SnapshotMount $mount, ReaderContext $reader): ?Response
     {
-        $default = $mount->project->defaultVersion();
+        $default = $mount->defaultVersion();
 
         if (! $default instanceof SnapshotVersion) {
             /*

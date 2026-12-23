@@ -183,6 +183,16 @@ enum SamlRejection: string
     /** No `NameID`, or an empty one: §8.12.1 keys a reader identity on it. */
     case SubjectMissing = 'saml.subject_missing';
 
+    /**
+     * 🛑 §8.12.1 (RM-514): the NameID is not `persistent`. An `emailAddress`
+     * NameID keys a reader on an address that can be edited or given to
+     * somebody else, and a `transient` one makes a new reader at every
+     * sign-in, so ending one reader's access by identity stops nothing. DocUp
+     * asks for `persistent`, and a provider that sends anything else, or no
+     * format at all, is refused rather than trusted.
+     */
+    case NameIdFormatRefused = 'saml.name_id_format_refused';
+
     /** `SubjectConfirmation` is missing, not bearer, or does not match. */
     case SubjectConfirmationInvalid = 'saml.subject_confirmation_invalid';
 

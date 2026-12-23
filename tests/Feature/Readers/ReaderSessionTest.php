@@ -23,7 +23,6 @@ use App\Models\User;
 use App\Readers\Grants\Grant;
 use App\Readers\PkceChallenge;
 use App\Readers\ReaderCookies;
-use App\Readers\ReaderHandoff;
 use App\Readers\ReaderHandoffState;
 use App\Readers\ReaderSessions;
 use App\Support\Epoch;
@@ -914,18 +913,17 @@ final class ReaderSessionTest extends TestCase
     }
 
     /**
-     * 🛑 The loop breaker (§18.10). A browser that follows the redirect and
-     * then discards the state cookie bounces between the two origins with a
-     * 302 at each end and nothing that looks like an error. The start leg
-     * counts its attempts in the cookie it sets and, at the limit, says that
-     * cookies are blocked instead. Every start is private and never stored.
+     * 🛑 RM-496: starting sign-in again and again is ordinary (a reader goes
+     * back to find a password, or opens three private tabs), so every start
+     * redirects, and none is told its cookies are blocked. Every start is
+     * private and never stored.
      */
-    public function test_the_start_leg_counts_its_attempts_and_breaks_the_loop(): void
+    public function test_every_start_redirects_however_often_it_is_repeated(): void
     {
         $url = "https://{$this->alphaOne}/_/auth/start?return=/en/latest/";
         $cookies = [];
 
-        for ($attempt = 1; $attempt <= ReaderHandoff::MAX_ATTEMPTS; $attempt++) {
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
             $start = $this->getExactly($url, $cookies);
 
             $this->assertSame(302, $start->getStatusCode(), "attempt {$attempt}");
@@ -935,13 +933,8 @@ final class ReaderSessionTest extends TestCase
             $this->assertSame('noindex, nofollow', $start->headers->get('X-Robots-Tag'));
 
             $cookies = [ReaderCookies::STATE => self::cookiesOf($start)[ReaderCookies::STATE] ?? ''];
-            $this->assertSame($attempt, ReaderHandoffState::fromCookie($cookies[ReaderCookies::STATE])?->attempt);
+            $this->assertNotNull(ReaderHandoffState::fromCookie($cookies[ReaderCookies::STATE]));
         }
-
-        $blocked = $this->getExactly($url, $cookies);
-
-        $this->assertSame(409, $blocked->getStatusCode(), '🛑 the loop is broken, not followed');
-        $this->assertStringContainsString('Sign-in could not complete', (string) $blocked->getContent());
     }
 
     /**
@@ -1063,13 +1056,75 @@ final class ReaderSessionTest extends TestCase
         );
 
         /*
-         * 🛑 And the code survived, so the legitimate reader can still use it.
-         * A wrong verifier that consumed the code would turn a probe into a
-         * denial of service against the reader it was stolen from.
+         * 🛑 And the code is spent (RM-490, reader-002 as amended). PKCE
+         * protects a code only while the challenge is the reader's own, and
+         * script on the documentation host can choose it, so a code in the
+         * wrong browser is dead before that script can use it.
          */
         $right = (new ReaderHandoffState(str_repeat('v', 43), '/en/latest/'))->toCookie();
 
-        $this->getExactly($callbackUrl, cookies: [ReaderCookies::STATE => $right])->assertOk();
+        $this->assertNotFound($this->getExactly($callbackUrl, cookies: [ReaderCookies::STATE => $right]));
+    }
+
+    /**
+     * 🛑 RM-511: a code that matches nothing writes nothing. A made-up code
+     * with a home-made state cookie wrote a permanent row into the
+     * organisation's own audit chain on every request; a real code refused is
+     * still recorded.
+     */
+    public function test_a_made_up_code_writes_no_audit_row(): void
+    {
+        $this->actingAs($this->member);
+
+        $handoff = $this->getExactly(
+            'https://'.config('docup.origins.app').'/reader/handoff?'.http_build_query([
+                'domain' => Uuid::toText($this->domainIdFor($this->alphaOne)),
+                'challenge' => PkceChallenge::challengeFor(str_repeat('v', 43)),
+                'return' => '/en/latest/',
+            ]),
+        );
+        $callbackUrl = (string) $handoff->headers->get('Location');
+        $madeUp = (string) preg_replace('/([?&]code=)[^&]+/', '${1}'.str_repeat('m', 43), $callbackUrl);
+        $this->assertNotSame($callbackUrl, $madeUp, 'the callback carries its code in the query');
+        $cookie = (new ReaderHandoffState(str_repeat('v', 43), '/en/latest/'))->toCookie();
+
+        $before = DB::table('audit_events')->where('action', 'reader.handoff.refused')->count();
+
+        $this->assertNotFound($this->getExactly($madeUp, cookies: [ReaderCookies::STATE => $cookie]));
+        $this->assertSame($before, DB::table('audit_events')->where('action', 'reader.handoff.refused')->count());
+
+        $wrong = (new ReaderHandoffState(str_repeat('w', 43), '/en/latest/'))->toCookie();
+        $this->assertNotFound($this->getExactly($callbackUrl, cookies: [ReaderCookies::STATE => $wrong]));
+        $this->assertSame($before + 1, DB::table('audit_events')->where('action', 'reader.handoff.refused')->count());
+    }
+
+    /**
+     * 🛑 reader-025 (RM-490): a code that reaches the callback with no state
+     * cookie is spent there, and every step of the handoff tells the browser
+     * to drop the window's opener.
+     */
+    public function test_a_code_without_a_state_cookie_is_spent(): void
+    {
+        $this->actingAs($this->member);
+
+        $handoff = $this->getExactly(
+            'https://'.config('docup.origins.app').'/reader/handoff?'.http_build_query([
+                'domain' => Uuid::toText($this->domainIdFor($this->alphaOne)),
+                'challenge' => PkceChallenge::challengeFor(str_repeat('v', 43)),
+                'return' => '/en/latest/',
+            ]),
+        );
+        $this->assertSame('same-origin', $handoff->headers->get('Cross-Origin-Opener-Policy'));
+
+        $callbackUrl = (string) $handoff->headers->get('Location');
+        $bare = $this->getExactly($callbackUrl);
+        $this->assertSame('same-origin', $bare->headers->get('Cross-Origin-Opener-Policy'));
+
+        $right = (new ReaderHandoffState(str_repeat('v', 43), '/en/latest/'))->toCookie();
+        $this->assertSame(
+            (int) AbuseCorpus::expect('reader-025'),
+            $this->getExactly($callbackUrl, cookies: [ReaderCookies::STATE => $right])->getStatusCode(),
+        );
     }
 
     /**

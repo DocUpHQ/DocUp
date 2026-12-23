@@ -486,9 +486,17 @@ which moves its change counter and refuses every outstanding grant.
 
 ### Caching
 
-DocUp never lets a shared cache keep a private response. A rule can declare
-itself publicly cacheable only when its requirement is the `public` condition,
-and DocUp refuses any other rule that tries.
+DocUp never sends a private response as cacheable. A rule can declare itself
+publicly cacheable only when its requirement is the `public` condition, and
+DocUp refuses any other rule that tries.
+
+🛑 **A page that was public may still be in a CDN.** DocUp lets a CDN keep a
+public page for 60 seconds, the same as a browser, and purges nothing itself.
+If you raise that with `DOCUP_CDN_MAX_AGE`, then when you make a project
+private, or find something confidential in a public page, purge the project
+from your CDN straight away: every page of a project carries the tag
+`p-<project id>` in `Cache-Tag`. Until you do, the CDN goes on serving what
+it holds.
 
 🛑 **There is no fast path for public projects.** A public project goes through
 exactly the same decision as a private one. A cached "this project is public"
@@ -515,6 +523,13 @@ default), checks once and exits. A failure shows in three places:
 
 `docker compose up containment` runs the check again. Run the script in your
 deployment pipeline too, against your real edge.
+
+The check probes the first private version that DocUp actually serves: on a
+domain that is proved, from an active version, on a mount that is not a
+redirect and whose version list includes it. If you have private documentation
+but none of it is served yet, for example while every one of its domains waits
+for DNS, the check passes and `docup:doctor` warns that nothing could be
+probed. Nothing private is exposed then, and nothing has been proved either.
 
 🛑 An edge that does not answer is a failure, not a pass. No response, or a
 `502` or `504` from an edge with nothing behind it, never reached DocUp's

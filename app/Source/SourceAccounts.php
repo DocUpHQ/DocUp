@@ -13,6 +13,7 @@ use App\Credentials\CredentialKind;
 use App\Credentials\CredentialVault;
 use App\Models\Repository;
 use App\Models\RepositoryCredential;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 /**
@@ -93,23 +94,26 @@ final readonly class SourceAccounts
      */
     public function remove(RepositoryCredential $account, ?string $actorId = null): void
     {
-        $repositories = Repository::query()->where('credential_id', $account->id)->count();
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        DB::transaction(function () use ($account, $actorId): void {
+            $repositories = Repository::query()->where('credential_id', $account->id)->count();
 
-        if ($repositories > 0) {
-            throw new AccountInUse($repositories);
-        }
+            if ($repositories > 0) {
+                throw new AccountInUse($repositories);
+            }
 
-        $account->delete();
+            $account->delete();
 
-        Audit::record(
-            action: 'credential.removed',
-            actorType: ActorType::User,
-            organisationId: $account->organisation_id,
-            actorId: $actorId,
-            subjectType: 'repository_credential',
-            subjectId: $account->id,
-            payload: ['provider' => $account->provider->value],
-        );
+            Audit::record(
+                action: 'credential.removed',
+                actorType: ActorType::User,
+                organisationId: $account->organisation_id,
+                actorId: $actorId,
+                subjectType: 'repository_credential',
+                subjectId: $account->id,
+                payload: ['provider' => $account->provider->value],
+            );
+        });
     }
 
     /**

@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace App\Artifacts;
 
 use App\Models\Build;
+use App\Serving\ManifestReader;
+use App\Support\Uuid;
 
 /**
  * The one place a published build's bytes are discarded.
@@ -62,6 +64,9 @@ final readonly class ArtifactReaper
     public static function recordRemoval(string $buildId): void
     {
         Build::withoutGlobalScopes()->whereKey($buildId)->whereNull('artifacts_removed_at')->update(['artifacts_removed_at' => now()]);
+
+        // RM-536: and its manifests leave Valkey with it.
+        ManifestReader::forgetBuild(Uuid::toText($buildId));
     }
 
     /**

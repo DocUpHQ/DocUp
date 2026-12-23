@@ -295,28 +295,6 @@ final class DocumentController
         );
 
         /*
-         * 🛑 §8.12.19's branded 503, **before** the decision and not instead of
-         * it being made.
-         *
-         * "A degraded binding MUST deny with a branded 503 naming the binding …
-         * never fall back to another provider, never to public." The reader was
-         * established as anonymous by the resolver precisely so that nothing
-         * downstream can mistake a degraded provider for an absent one — and
-         * returning here is what stops a `members` project with a broken IdP
-         * answering a 404 that reads as "no such page".
-         *
-         * 🛑 This is not a path that bypasses §12.3. The refusal has already
-         * been reached: {@see \App\Auth\Providers\ProviderOutcome::merge()}
-         * short-circuits on `degraded` and establishes no leaves, so §12.3
-         * would refuse this reader too. What the 503 changes is the
-         * **representation** — §8.12.24's own division between an outcome and
-         * how it is rendered.
-         */
-        if ($reader->isDegraded()) {
-            return DegradedResponse::for((string) $reader->degradedBinding, $route->language);
-        }
-
-        /*
          * 🛑 §8.7.7's component ceiling is §12.3's fifth conjunct, and it is
          * supplied **here**, to the one gate call, rather than to a second
          * call further down.
@@ -359,6 +337,19 @@ final class DocumentController
             ),
             reader: $reader->context,
         );
+
+        /*
+         * 🛑 §8.12.19's branded 503, **after** the decision and as its
+         * representation. "A degraded binding MUST deny with a branded 503
+         * naming the binding … never fall back to another provider, never to
+         * public." The reader carries the degradation into the decision
+         * (RM-483), so §12.3 refused with `binding_degraded` and the decision
+         * log holds the row; this turns that outcome into the page that names
+         * the provider, where a 404 would read as "no such page".
+         */
+        if ($reader->isDegraded()) {
+            return DegradedResponse::for((string) $reader->degradedBinding, $route->language);
+        }
 
         if (! $decision->allowed) {
             return $this->refuseAccess($request, $decision, $mount, $version, $route->language);
@@ -415,7 +406,7 @@ final class DocumentController
                 $decision,
                 RejectionReason::MountNotFound,
                 'component.no_match',
-                fn (): ?string => $this->buildNotFoundPage($mount, $mounts, $match),
+                fn (): ?string => $this->buildNotFoundPage($mount, $version, $mounts, $match),
             );
         }
 
@@ -494,7 +485,7 @@ final class DocumentController
                 $decision,
                 $file->reason ?? RejectionReason::FileNotFound,
                 'file.no_match',
-                fn (): ?string => $this->buildNotFoundPage($mount, $mounts, $match),
+                fn (): ?string => $this->buildNotFoundPage($mount, $version, $mounts, $match),
             );
         }
 
@@ -850,7 +841,7 @@ final class DocumentController
                 $this->siblingsReadableBy($mount, $audience),
             ),
             $location->origin,
-            $mount->project->defaultVersion()?->language,
+            $mount->defaultVersion()?->language,
         );
     }
 
@@ -1311,8 +1302,16 @@ final class DocumentController
      *
      * @param  list<array{mount_path: string, build_id: string|null, is_primary: bool, min_access: string, notfound_root_absolute?: bool|null}>  $mounts
      */
-    private function buildNotFoundPage(SnapshotMount $mount, array $mounts, ?MountMatch $match): ?string
+    private function buildNotFoundPage(SnapshotMount $mount, SnapshotVersion $version, array $mounts, ?MountMatch $match): ?string
     {
+        /*
+         * 🛑 The version's whole root, not the mount's prefix alone (RM-534).
+         * Under `lang_and_version` the page is served at `/en/latest/`, where
+         * `/assets/main.css` is not its stylesheet but a 404, so only a
+         * `single_version` site at its host's root may serve a root-absolute
+         * page.
+         */
+        $root = VersionUrl::root($mount, $mount->versioningScheme(), $version);
         $candidates = [];
 
         foreach ($mounts as $entry) {
@@ -1327,7 +1326,7 @@ final class DocumentController
             $buildId = $entry['build_id'];
 
             if ($buildId === null
-                || ! NotFoundChain::mayServeBuildPage($mount->pathPrefix, $entry['mount_path'], $entry['notfound_root_absolute'] ?? null)
+                || ! NotFoundChain::mayServeBuildPage($root, $entry['mount_path'], $entry['notfound_root_absolute'] ?? null)
                 || ! isset($this->manifests->files($buildId)[ArtifactIngestor::NOTFOUND_PAGE])) {
                 continue;
             }

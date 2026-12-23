@@ -2117,7 +2117,7 @@ An ID token proves authentication and is never accepted as an authorisation cred
 <details><summary>Evidence (2)</summary>
 
 - `tests/Feature/Oidc/TwoRealmLoginTest.php::test_an_implicit_flow_response_is_refused_without_spending_the_state`
-- `tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_missing_at_hash_is_refused`
+- `tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_wrong_at_hash_is_refused_and_a_missing_one_accepted`
 
 </details>
 
@@ -2401,7 +2401,7 @@ DocUp asks for the scopes it needs and no more, and the configuration that could
 
 - `tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_nonce_from_another_exchange_is_refused`
 - `tests/Feature/Oidc/OidcExchangeTest.php::test_the_nonce_is_compared_against_a_stored_digest`
-- `tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_missing_at_hash_is_refused`
+- `tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_wrong_at_hash_is_refused_and_a_missing_one_accepted`
 
 </details>
 

@@ -9,7 +9,13 @@ namespace Tests\Feature\DataProtection;
 
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Auth\ApiTokens;
+use App\Auth\Capability;
+use App\Auth\InstallationOwners;
 use App\Auth\OrganisationContext;
+use App\Auth\Role;
+use App\Auth\RoleAssignments;
+use App\Auth\Scope;
 use App\DataProtection\DataSubject;
 use App\DataProtection\ErasureAction;
 use App\DataProtection\Jobs\EraseSubject;
@@ -18,12 +24,14 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
 use App\Notifications\CatalogueNotification;
+use App\Retention\RetentionSweep;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
@@ -193,6 +201,138 @@ final class ErasureTest extends TestCase
             $label->tombstoned_at,
             '§8.22.5: an overwritten label without a tombstone is indistinguishable from a label somebody set',
         );
+    }
+
+    /**
+     * 🛑 RM-498: an erased account can do nothing. Its API token stops
+     * working, its roles and memberships go, and the password and two-step
+     * secret on the surviving row are replaced with nothing usable.
+     */
+    public function test_an_erased_account_keeps_no_way_in(): void
+    {
+        $organisation = Organisation::query()->create(['name' => 'Erase Co', 'slug' => 'erase-'.bin2hex(random_bytes(3))]);
+        $user = User::query()->create(['name' => 'Leaver', 'email' => 'leaver-'.bin2hex(random_bytes(3)).'@example.test', 'password' => 'Old-password-42!']);
+        $user->forceFill(['two_factor_secret' => 'secret', 'two_factor_confirmed_at' => now()])->save();
+        app(RoleAssignments::class)->grant(user: $user, role: Role::OrgAdmin, scope: Scope::Organisation, scopeId: $organisation->id, organisationId: $organisation->id, source: 'manual');
+
+        $this->context->for($organisation->id);
+        [, $plaintext] = app(ApiTokens::class)->mint(user: $user, organisation: $organisation, name: 'Leaver CI', capabilities: [Capability::ProjectView]);
+        $this->context->spanAllOrganisations();
+
+        $this->assertNotNull(app(ApiTokens::class)->find((string) $plaintext, '203.0.113.5'), 'the control: the token works');
+
+        Artisan::call('docup:erase', ['subject' => $user->email, '--confirm' => true, '--now' => true], new BufferedOutput);
+
+        $this->assertNull(app(ApiTokens::class)->find((string) $plaintext, '203.0.113.5'), 'the token stops working');
+
+        $row = User::query()->findOrFail($user->id);
+        $this->assertFalse(Hash::check('Old-password-42!', $row->password), 'the old password signs nobody in');
+        $this->assertNull($row->getAttribute('two_factor_secret'));
+        $this->assertSame(0, DB::table('role_assignments')->where('subject_id', $user->id)->count());
+    }
+
+    /** 🛑 RM-498: the last installation owner is never erased; that would leave nobody to run it. */
+    public function test_the_last_installation_owner_is_not_erased(): void
+    {
+        DB::table('role_assignments')->where('role', Role::InstallationOwner->value)->delete();
+        $owner = User::query()->create(['name' => 'Owner', 'email' => 'owner-'.bin2hex(random_bytes(3)).'@example.test', 'password' => 'x']);
+        app(InstallationOwners::class)->grant($owner, 'test');
+
+        $code = Artisan::call('docup:erase', ['subject' => $owner->email, '--confirm' => true, '--now' => true], new BufferedOutput);
+
+        $this->assertNotSame(0, $code);
+        $this->assertSame('Owner', User::query()->findOrFail($owner->id)->name);
+    }
+
+    /**
+     * 🛑 RM-523 (§8.22.7, §8.22.8): somebody invited who never made an account
+     * can be exported and erased by address. Before, both commands said no
+     * user matched, and the register's rule for invitations, which works by
+     * address, could only run once an account was found. The erasure runs at
+     * once: queued, it would look its subject up again by a key that names
+     * no row.
+     */
+    public function test_an_address_only_invitations_hold_is_exported_and_erased(): void
+    {
+        $subject = $this->subjectWithDataEverywhere();
+        $invited = 'never-joined-'.bin2hex(random_bytes(3)).'@example.test';
+        DB::table('invitations')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => DB::table('invitations')->where('email', $subject['email'])->value('organisation_id'),
+            'email' => $invited,
+            'token_hash' => hash('sha256', bin2hex(random_bytes(16))),
+            'token_hash_prefix' => bin2hex(random_bytes(6)),
+            'role' => 'org_member',
+            'invited_by' => $subject['id'],
+            'scope_type' => 'organisation',
+            'scope_id' => DB::table('invitations')->where('email', $subject['email'])->value('organisation_id'),
+            'expires_at' => now()->subDays(3),
+            'created_at' => now()->subDays(17),
+            'updated_at' => now()->subDays(17),
+        ]);
+
+        $bundle = storage_path('framework/dsar-'.bin2hex(random_bytes(6)).'.json');
+        $this->assertSame(0, Artisan::call('docup:dsar:export', ['subject' => $invited, '--output' => $bundle], new BufferedOutput));
+        $exported = (string) file_get_contents($bundle);
+        unlink($bundle);
+        $this->assertStringContainsString('org_member', $exported, 'the export carries the invitation');
+
+        $this->assertSame(0, Artisan::call('docup:erase', ['subject' => $invited, '--confirm' => true], new BufferedOutput));
+        $this->assertFalse(DB::table('invitations')->where('email', $invited)->exists(), '🛑 the invited address survived its erasure');
+        $this->assertTrue(DB::table('users')->where('id', $subject['id'])->where('email', $subject['email'])->exists(), 'nobody else was touched');
+
+        $this->assertNotSame(0, Artisan::call('docup:erase', ['subject' => 'nobody-'.bin2hex(random_bytes(3)).'@example.test'], new BufferedOutput));
+    }
+
+    /**
+     * RM-523 (§20.3): `docup:purge` removes an invitation thirty days after it
+     * was accepted, revoked or ran out, and never a pending one, whose row is
+     * what accepts it.
+     */
+    public function test_ended_invitations_are_purged_and_pending_ones_kept(): void
+    {
+        $subject = $this->subjectWithDataEverywhere();
+        $organisationId = DB::table('invitations')->where('email', $subject['email'])->value('organisation_id');
+        $invite = function (string $label, array $state) use ($subject, $organisationId): string {
+            $email = $label.'-'.bin2hex(random_bytes(3)).'@example.test';
+            DB::table('invitations')->insert([
+                'id' => Uuid::v7(),
+                'organisation_id' => $organisationId,
+                'email' => $email,
+                'token_hash' => hash('sha256', bin2hex(random_bytes(16))),
+                'token_hash_prefix' => bin2hex(random_bytes(6)),
+                'role' => 'org_member',
+                'invited_by' => $subject['id'],
+                'scope_type' => 'organisation',
+                'scope_id' => $organisationId,
+                'expires_at' => now()->addDays(14),
+                'created_at' => now()->subDays(60),
+                'updated_at' => now()->subDays(60),
+                ...$state,
+            ]);
+
+            return $email;
+        };
+
+        $gone = [
+            $invite('expired', ['expires_at' => now()->subDays(31)]),
+            $invite('accepted', ['accepted_at' => now()->subDays(31)]),
+            $invite('revoked', ['revoked_at' => now()->subDays(31)]),
+        ];
+        $kept = [
+            $invite('pending', []),
+            $invite('recently-expired', ['expires_at' => now()->subDays(29)]),
+        ];
+
+        app(RetentionSweep::class)->run();
+
+        foreach ($gone as $email) {
+            $this->assertFalse(DB::table('invitations')->where('email', $email)->exists(), $email.' was kept past its retention');
+        }
+
+        foreach ($kept as $email) {
+            $this->assertTrue(DB::table('invitations')->where('email', $email)->exists(), $email.' was purged early');
+        }
     }
 
     /**

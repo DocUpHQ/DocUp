@@ -193,7 +193,8 @@ final class DriftApprovalTest extends TestCase
         $this->assertSame(str_repeat('2', 40), $changes[0]['after']['commit_sha']);
         $this->assertNotSame($changes[0]['before']['build_id'], $changes[0]['after']['build_id']);
 
-        $this->assertSame('success_unpublished', $second->refresh()->state);
+        // RM-545: still `published`, because the staging version serves it.
+        $this->assertSame('published', $second->refresh()->state);
     }
 
     /**
@@ -276,6 +277,42 @@ final class DriftApprovalTest extends TestCase
 
         $this->assertSame('auto', $event->state);
         $this->assertNotNull($event->manifest_id, 'and it names the revision it describes');
+    }
+
+    /**
+     * 🛑 RM-553 (§8.8.7): publishing a release pins every other component's
+     * mount, through the publish itself, so a later build of that component
+     * changes nothing the release serves. Nothing called the pinning, so a
+     * release kept its moving selectors and one approval moved them to
+     * whatever was newest. The published component's own mount keeps its
+     * selector: the next upload of it still goes to approval.
+     */
+    public function test_publishing_a_release_pins_its_other_components(): void
+    {
+        [$version, $handbook] = $this->releaseVersionMounting();
+        $glossary = $this->components->register(
+            organisationId: $this->organisation->id,
+            key: 'glossary-'.bin2hex(random_bytes(3)),
+            name: 'Glossary',
+            minAccess: AccessLevel::Public,
+        );
+        $this->mounts->attach($version, $glossary, 'glossary', isPrimary: false);
+        $page = $this->buildFor($handbook, commit: str_repeat('1', 40));
+        $terms = $this->buildFor($glossary, commit: str_repeat('2', 40));
+
+        app(Publisher::class)->publishExistingBuild($version, $page);
+
+        $pinned = $version->mounts()->where('component_id', $glossary->id)->sole();
+        $this->assertSame(SelectorKind::PinnedBuild->value, $pinned->selector_kind, '🛑 a shipped release kept a moving selector');
+        $this->assertSame(Uuid::toText($terms->id), $pinned->selector_value);
+        $this->assertNotSame(SelectorKind::PinnedBuild->value, $version->mounts()->where('component_id', $handbook->id)->sole()->selector_kind);
+
+        $served = $version->refresh()->published_manifest_id;
+        $newer = $this->buildFor($glossary, commit: str_repeat('3', 40));
+        $outcome = app(Publisher::class)->publishExistingBuild($version, $newer);
+
+        $this->assertFalse($outcome->published);
+        $this->assertSame($served, $version->refresh()->published_manifest_id, '🛑 the release drifted');
     }
 
     /**

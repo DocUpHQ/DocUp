@@ -170,6 +170,12 @@
              whose retention is tested, so it is the one kept. -->
         <env name="LOG_STACK" value="daily"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
+        <!-- RM-511: reader sign-in is limited per address, and every test
+             is 127.0.0.1 against a limiter store that outlives a test (above),
+             so the production figure would refuse a shard's sign-in tests
+             once more than sixty ran in a minute. The limiter's own test sets
+             a low figure and a fresh address. -->
+        <env name="DOCUP_LIMIT_READER_SIGN_IN" value="100000"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
         <env name="DB_HOST" value="db"/>

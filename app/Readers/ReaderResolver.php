@@ -247,6 +247,18 @@ final readonly class ReaderResolver
             return [];
         }
 
+        /*
+         * 🛑 §12.3 and §8.12.16: none where a share link or a reader token
+         * admitted the reader (RM-489). A grant carries no path scope, expiry
+         * or revocation of the credential behind it, so one minted from a link
+         * limited to `/embargo/one/` read the whole version until it expired,
+         * and revoking the link changed nothing until then. Such a credential
+         * is meant to be checked on every request, and is.
+         */
+        if ($decision->satisfiedBy?->carriesScope() === true) {
+            return [];
+        }
+
         $token = $this->minter->mint(
             decision: $decision,
             reader: $reader->context,
@@ -322,7 +334,8 @@ final readonly class ReaderResolver
             $project,
             new ReaderPresentation(
                 bearer: self::bearer($request),
-                shareSecret: self::cookie($request, ReaderCookies::SHARE),
+                shareSecret: ReaderCookies::shareParts(self::cookie($request, ReaderCookies::SHARE))[0],
+                shareProof: ReaderCookies::shareParts(self::cookie($request, ReaderCookies::SHARE))[1],
                 /*
                  * 🛑 §8.12.16's password, from the request rather than a
                  * session.
@@ -488,7 +501,8 @@ final readonly class ReaderResolver
          */
         if ($outcome->degraded) {
             return new EstablishedReader(
-                context: ReaderContext::anonymous(),
+                // RM-483: degraded, so every surface's decision refuses with 503.
+                context: ReaderContext::degraded(),
                 session: $session,
                 credentialRejected: $credentialRejected,
                 degradedBinding: $outcome->degradedBinding,

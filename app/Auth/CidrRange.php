@@ -121,6 +121,50 @@ final readonly class CidrRange
     }
 
     /**
+     * Whether every address `$inner` covers is also covered by `$outer`
+     * (RM-497): a token's network binding may narrow when it mints another,
+     * and never widen.
+     *
+     * Unparseable on either side is false, so a bad range never passes.
+     */
+    public static function within(string $inner, string $outer): bool
+    {
+        $in = self::parse($inner);
+        $out = self::parse($outer);
+
+        if ($in === null || $out === null || strlen($in['packed']) !== strlen($out['packed']) || $in['bits'] < $out['bits']) {
+            return false;
+        }
+
+        $network = inet_ntop($in['packed']);
+
+        return is_string($network) && self::covers($outer, $network);
+    }
+
+    /**
+     * Whether every range of `$inner` lies within some range of `$outer`.
+     *
+     * @param  list<string>  $inner
+     * @param  list<string>  $outer
+     */
+    public static function allWithin(array $inner, array $outer): bool
+    {
+        foreach ($inner as $range) {
+            $held = false;
+
+            foreach ($outer as $bound) {
+                $held = $held || self::within($range, $bound);
+            }
+
+            if (! $held) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * The canonical spelling of a range, or null when it is not one.
      *
      * A bare address is a host route — `/32` for IPv4, `/128` for IPv6 — which

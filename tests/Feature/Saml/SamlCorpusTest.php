@@ -115,6 +115,9 @@ final class SamlCorpusTest extends TestCase
 
         /* RM-307: a declaration the byte scan cannot read, and libxml can. */
         'saml-040' => [SafeXmlTest::class, 'test_a_doctype_in_another_encoding_never_reaches_a_parser'],
+        'saml-041' => [ResponseValidatorTest::class, 'test_only_a_persistent_name_id_is_accepted'],
+        'saml-042' => [ResponseValidatorTest::class, 'test_only_a_persistent_name_id_is_accepted'],
+        'saml-043' => [ResponseValidatorTest::class, 'test_only_a_persistent_name_id_is_accepted'],
     ];
 
     /**

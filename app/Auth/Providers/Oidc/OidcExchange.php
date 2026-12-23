@@ -332,6 +332,18 @@ final readonly class OidcExchange
     }
 
     /**
+     * Forget every exchange a binding has in flight, before the binding is
+     * deleted (RM-487). An attempt that has not come back would otherwise hold
+     * the delete off until it expired, and it could never complete anyway.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     */
+    public function forgetBinding(string $bindingId): void
+    {
+        DB::table('oidc_authorisation_requests')->where('binding_id', $bindingId)->delete();
+    }
+
+    /**
      * Delete expired rows.
      *
      * 🛑 Housekeeping, not authorisation: {@see self::consume()} checks the

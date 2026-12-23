@@ -131,7 +131,7 @@ final class OpenApiSources
 
         // 🛑 Before the parser, as every cap is: a parse that would exhaust
         // the worker's memory is refused, never attempted.
-        $this->budget?->admit($entry, strlen($bytes), yaml: ! $json);
+        $this->budget?->admit($entry, strlen($bytes), yaml: ! $json, contents: $bytes);
 
         return $json ? $this->parseJson($entry, $bytes) : $this->parseYaml($entry, $bytes);
     }

@@ -75,6 +75,26 @@ final class ProviderMetadataTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 RM-501: an issuer that ends in a slash, as Auth0's and authentik's
+     * do, is compared exactly as configured, so it is accepted; and a
+     * mismatch that is only that slash is named in the refusal.
+     */
+    public function test_an_issuer_ending_in_a_slash_is_compared_exactly(): void
+    {
+        $slashed = self::ISSUER.'/app/';
+        $metadata = ProviderMetadata::fromDocument($this->document(['issuer' => $slashed]), $slashed);
+        $this->assertSame($slashed, $metadata->issuer);
+
+        try {
+            ProviderMetadata::fromDocument($this->document(['issuer' => $slashed]), rtrim($slashed, '/'));
+            $this->fail('a slashless configuration matched a slashed document');
+        } catch (OidcRefused $refused) {
+            $this->assertSame(OidcRejection::DiscoveryFailed, $refused->rejection);
+            $this->assertStringContainsString('only by a final slash', $refused->getMessage());
+        }
+    }
+
     /** The agreeing case, so the refusals above mean something. */
     public function test_a_matching_document_is_accepted(): void
     {

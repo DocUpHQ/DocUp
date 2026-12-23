@@ -41,6 +41,8 @@ final class PublishOutcome
      *                                  tell "somebody else won" from "you need an approval".
      * @param  bool  $awaitingComponent  a required component of the site has no build yet, so
      *                                   nothing was published; its own build publishes both (RM-455)
+     * @param  bool  $notSelected  no mount of the version selects this build: each is pinned
+     *                             or tracks something this build is not (RM-546)
      */
     public function __construct(
         public readonly bool $published,
@@ -49,6 +51,7 @@ final class PublishOutcome
         public readonly ?string $previousManifestId,
         public readonly bool $awaitingApproval = false,
         public readonly bool $awaitingComponent = false,
+        public readonly bool $notSelected = false,
     ) {}
 
     /**
@@ -66,11 +69,14 @@ final class PublishOutcome
      *   unpin the version, or publish deliberately.
      * - `lost_race`: §8.8.4's compare-and-swap. Another build won, and
      *   nothing needs doing.
+     * - `not_selected`: no mount of the version selects this build (RM-546),
+     *   because each is pinned or tracks a branch or a build this is not.
+     *   Change the mount's selector to publish it.
      *
      * Told apart by what was minted: the gate and the pin mint no manifest,
      * and a lost race minted one that the swap then did not install.
      *
-     * @return 'awaiting_approval'|'awaiting_component'|'pinned'|'lost_race'|null
+     * @return 'awaiting_approval'|'awaiting_component'|'not_selected'|'pinned'|'lost_race'|null
      */
     public function refusal(): ?string
     {
@@ -86,6 +92,10 @@ final class PublishOutcome
 
         if ($this->awaitingComponent) {
             return 'awaiting_component';
+        }
+
+        if ($this->notSelected) {
+            return 'not_selected';
         }
 
         if (! $this->manifest instanceof ProjectVersionManifest) {
@@ -105,6 +115,7 @@ final class PublishOutcome
             null => 'published — the version now serves this build',
             'awaiting_approval' => 'succeeded, but not published: the composition changed and needs approval (§8.8.7)',
             'awaiting_component' => 'succeeded, but not published yet: another component of this site has no build; it is published with that one',
+            'not_selected' => 'succeeded, but not published: no mount of this version selects this build; change its selector to publish it',
             'pinned' => 'succeeded, but not published: the version is pinned (§8.8.5)',
             'lost_race' => 'succeeded, but another build won the pointer (§8.8.4)',
         };
@@ -146,7 +157,7 @@ final class PublishOutcome
                 'revision' => $this->manifest->revision,
             ],
             'awaiting_approval' => $this->awaitingApproval,
-            // Why it was not published: `pinned`, `awaiting_approval` or `lost_race`.
+            // Why it was not published: `pinned`, `awaiting_approval`, `awaiting_component`, `not_selected` or `lost_race`.
             'refusal' => $this->refusal(),
             'previous_manifest' => $this->previousManifestId === null
                 ? null

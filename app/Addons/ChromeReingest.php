@@ -10,11 +10,10 @@ namespace App\Addons;
 use App\Artifacts\ArtifactIngestor;
 use App\Artifacts\ArtifactStore;
 use App\Artifacts\ChromeInjector;
-use App\Artifacts\OpenApi\OpenApiIngest;
 use App\Artifacts\Publisher;
+use App\Artifacts\StoredTree;
 use App\Artifacts\TarArchiveWriter;
 use App\Auth\OrganisationContext;
-use App\Builds\BuildPipeline;
 use App\Models\Build;
 use App\Models\ProjectVersion;
 use App\Support\Uuid;
@@ -56,28 +55,12 @@ use App\Support\Uuid;
  *
  * Only the format directories a build's own output contract produces. The
  * build's `manifest/` and `provenance/` are **excluded**, for the reason
- * {@see BuildPipeline} gives when it re-archives a cached fragment:
+ * {@see StoredTree} gives, which a cached fragment's re-archive shares:
  * they are facts about that build and the ingest re-emits them for the new one.
  * Copying them would attribute the new build's output to the old build's plan.
  */
 final readonly class ChromeReingest
 {
-    /**
-     * Store prefixes that are a build's **own** metadata rather than its output.
-     *
-     * Named rather than derived from {@see ArtifactIngestor}'s
-     * format list, so that a format added there is copied by default: the
-     * failure mode of a missing format is a published version losing its PDF,
-     * and the failure mode of copying metadata is caught by the ingest, which
-     * refuses a directory it does not recognise.
-     *
-     * 🛑 `html/openapi/` is DocUp's own output too: the bundles and pages
-     * ingest writes from `openapi/` (§8.23.3), which it reserves and refuses
-     * from an upload. Copying them would get the re-ingest refused; leaving
-     * them out lets the ingest write them again from the sources it copies.
-     */
-    private const array EXCLUDED_PREFIXES = ['manifest/', 'provenance/', OpenApiIngest::RESERVED];
-
     /**
      * @param  ArtifactStore  $store  where artifact trees are kept
      * @param  Publisher  $publisher  publication, rollback and pinning (§8.8.4–§8.8.8)
@@ -142,29 +125,12 @@ final readonly class ChromeReingest
 
         $buildIdText = Uuid::toText($build->id);
         $prefix = $this->store->prefixFor($buildIdText);
-        $entries = [];
 
-        foreach ($this->store->list($prefix) as $key) {
-            $relative = ltrim(substr($key, strlen($prefix)), '/');
+        // §8.23.3: a root page DocUp wrote from the references is written
+        // again from them; copied, it would be read as the artifact's own.
+        $keys = StoredTree::keys($this->store, $prefix, $build->openapi_index_generated === true);
 
-            if ($relative === '' || $this->isExcluded($relative)) {
-                continue;
-            }
-
-            // §8.23.3: a root page DocUp wrote from the references is written
-            // again from them; copied, it would be read as the artifact's own.
-            if ($relative === 'html/index.html' && $build->openapi_index_generated === true) {
-                continue;
-            }
-
-            $contents = $this->store->get($key);
-
-            if ($contents !== null) {
-                $entries[$relative] = $contents;
-            }
-        }
-
-        if ($entries === []) {
+        if ($keys === []) {
             /*
              * The prefix is empty. §20.3's reaper has already collected it, or
              * the store was emptied out of band — either way there are no bytes
@@ -174,11 +140,10 @@ final readonly class ChromeReingest
             return null;
         }
 
-        ksort($entries);
-
         $archive = rtrim($workDirectory, '/\\').'/reingest-'.$buildIdText.'.tar';
 
-        TarArchiveWriter::write($archive, $entries);
+        // One file at a time (RM-551), never the whole tree in memory.
+        TarArchiveWriter::write($archive, StoredTree::contents($this->store, $keys));
 
         try {
             return $this->context->withinOrganisation(
@@ -214,16 +179,5 @@ final readonly class ChromeReingest
          */
         return $build->injector_version !== null
             && $build->injector_version < ChromeInjector::VERSION;
-    }
-
-    private function isExcluded(string $relative): bool
-    {
-        foreach (self::EXCLUDED_PREFIXES as $excluded) {
-            if (str_starts_with($relative, $excluded)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

@@ -313,8 +313,12 @@ final readonly class ThemeRevisions
                 subjectType: 'theme_revision',
                 subjectId: (string) $revision->id,
                 reasonCode: 'contrast_below_minimum',
+                /*
+                 * §8.22.5 (RM-520): the reason code and the findings, never
+                 * the typed reason. That is free text, kept on the revision
+                 * row, where it can be removed; in the chain it could not be.
+                 */
                 payload: [
-                    'reason' => trim($reason),
                     'refusals' => array_map(
                         static fn (ContrastFinding $finding): array => $finding->toArray(),
                         $report->refusals(),

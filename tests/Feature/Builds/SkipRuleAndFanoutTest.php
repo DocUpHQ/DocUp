@@ -158,6 +158,32 @@ final class SkipRuleAndFanoutTest extends TestCase
     }
 
     /**
+     * 🛑 RM-556 (§8.20.1): a pull request's preview is not the version of its
+     * branch. A fork's pull request from a branch named `main` shares
+     * `branch:main` with the real version; a push to `main` updated and
+     * rebuilt the preview, closed or not, and left the real one stale.
+     */
+    public function test_a_push_to_a_branch_leaves_a_preview_of_that_name_alone(): void
+    {
+        $preview = $this->versionA->replicate();
+        $preview->forceFill([
+            'id' => Uuid::v7(),
+            'slug' => 'pr-7',
+            'kind' => 'preview',
+            'active' => false,
+            'ref_name' => 'main',
+            'ref_kind' => 'branch',
+        ])->save();
+
+        $outcome = $this->fanout->dispatch($this->repository, $this->push(['docs/alpha/index.md']));
+
+        $versions = array_map(static fn (BuildRequest $request): string => (string) $request->project_version_id, $outcome->enqueued);
+        $this->assertContains((string) $this->versionA->id, $versions);
+        $this->assertNotContains((string) $preview->id, $versions, '🛑 a push to main rebuilt a preview');
+        $this->assertFalse(BuildRequest::query()->where('project_version_id', $preview->id)->exists());
+    }
+
+    /**
      * §8.5.4's first dedup layer: each version's request is keyed on the
      * delivery AND the version, so one delivery fanning out is one row per
      * version and a redelivery collides with its first attempt.

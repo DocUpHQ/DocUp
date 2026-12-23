@@ -65,7 +65,7 @@ final readonly class AgentProject
      */
     public function version(?string $slug, ?string $language): ?SnapshotVersion
     {
-        $default = $this->mount->project->defaultVersion();
+        $default = $this->mount->defaultVersion();
         $slug ??= $default?->slug;
         $language ??= $default?->language;
 

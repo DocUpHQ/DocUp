@@ -866,6 +866,25 @@ final class CollectionServingTest extends TestCase
     }
 
     /**
+     * 🛑 RM-493: a member whose canonical mount was its collection mount keeps
+     * a canonical address when it leaves, as Domains::unmount() leaves one.
+     * An imported Read the Docs subproject is exactly this.
+     */
+    public function test_leaving_a_collection_promotes_the_next_address_to_canonical(): void
+    {
+        $member = $this->project('sub-'.bin2hex(random_bytes(3)), AccessLevel::Public);
+        $membership = $this->collections->attach($this->collection, $member, 'sub');
+        $this->assertSame('canonical', DomainMount::query()->where('project_id', $member->id)->sole()->mode, 'the control');
+
+        $this->giveASecondSubdomain($member, $member->slug.'.own.'.$this->docsApex());
+        $this->collections->detach($membership);
+
+        $left = DomainMount::query()->where('project_id', $member->id)->sole();
+        $this->assertSame('canonical', $left->mode);
+        $this->assertTrue((bool) $left->refresh()->getAttribute('is_indexable'));
+    }
+
+    /**
      * §8.10.20's flag follows a member on and off the parent's hostname.
      *
      * If a member's mount did not touch it, a portal carrying members would

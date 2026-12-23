@@ -227,7 +227,7 @@ final readonly class RtdImporter
         }
 
         $this->pointAtDefault($project, $rtd, $versions, $report);
-        $this->importRedirects($project, $rtd, $source, $report);
+        $this->importRedirects($project, $rtd, $source, $report, $options->actorId);
 
         /*
          * 🛑 Not for a subproject, and not as a tidy-up. Read the Docs states
@@ -477,6 +477,7 @@ final readonly class RtdImporter
         RtdProject $rtd,
         RtdSource $source,
         ImportReport $report,
+        ?string $actorId,
     ): void {
         $ordered = $source->redirects($rtd->slug);
 
@@ -514,6 +515,7 @@ final readonly class RtdImporter
                         status: $rule->status,
                         forced: $rule->forced,
                         description: $rule->description,
+                        actorId: $actorId,
                     );
                 } catch (RedirectRefused $refused) {
                     $report->finding(
@@ -804,6 +806,7 @@ final readonly class RtdImporter
                 status: 301,
                 description: '§8.21.2: "'.$alias.'" is not usable as a mount prefix here ('
                     .$refused->identifier().'), so the Read the Docs URL is kept by redirect',
+                actorId: $options->actorId,
             );
         } catch (RedirectRefused $rejected) {
             $report->finding(

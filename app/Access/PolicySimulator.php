@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Readers\EstablishedReader;
 use App\Readers\ReaderResolver;
 use App\Readers\SessionRecord;
+use App\Search\SearchGenerations;
 use App\Serving\HostKind;
 use App\Serving\ManifestReader;
 use App\Serving\Resolver;
@@ -189,6 +190,15 @@ final readonly class PolicySimulator
             componentCeiling: $this->manifests->ceilingForPath($version->publishedManifestId, $route->remainder),
             reader: $context,
             now: $now,
+            /*
+             * 🛑 The generation the live index was built under, as search
+             * passes it (RM-486). Left at 0 it always lagged the policy, so
+             * the simulator answered `search_generation_stale` for every
+             * identity on a project whose search worked.
+             */
+            searchGeneration: $surface === AccessSurface::Search
+                ? SearchGenerations::forProjects([$project->id])[$project->id]->searchPolicyGeneration
+                : 0,
         );
 
         return new SimulationAnswer(

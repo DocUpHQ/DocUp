@@ -116,6 +116,12 @@ DocUp shows its secret once.
   ranges is refused from anywhere else, and so is one whose address cannot be
   determined. The ranges are matched as written: `::ffff:203.0.113.20` does not
   match `203.0.113.0/24`, so if your callers use both IPv4 and IPv6, list both.
+- **A token that creates tokens cannot give away more than it has.** A token
+  holding `token.mint` can create a token through `POST /api/v3/tokens`, and
+  the new one is limited by it. It gets no capability, project or network the
+  first token lacks. If the first token is tied to networks, the new one is tied
+  to the same networks unless you name narrower ones. It also expires no later
+  than the first token. The audit log records which token created it.
 
 ### Replace a token
 

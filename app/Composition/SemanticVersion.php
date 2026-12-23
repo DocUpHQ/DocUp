@@ -168,6 +168,8 @@ final readonly class SemanticVersion
         $comparators = preg_split('/\s+/', trim($conjunction)) ?: [];
         $any = false;
 
+        $admitsPrerelease = false;
+
         foreach ($comparators as $comparator) {
             if ($comparator === '') {
                 continue;
@@ -178,6 +180,21 @@ final readonly class SemanticVersion
             if (! $this->satisfiesComparator($comparator)) {
                 return false;
             }
+
+            $bound = self::parse((string) preg_replace('/^(\^|~|>=|<=|>|<|=)\s*/', '', $comparator));
+            $admitsPrerelease = $admitsPrerelease || ($bound instanceof self && $bound->prerelease !== []
+                && [$bound->major, $bound->minor, $bound->patch] === [$this->major, $this->minor, $this->patch]);
+        }
+
+        /*
+         * 🛑 npm's rule (RM-559, §8.7.5): a prerelease matches a range only
+         * when one of its comparators names a prerelease of the same
+         * major.minor.patch. `3.0.0-rc.1` sorts below `3.0.0`, so it satisfied
+         * `>=2.0.0 <3.0.0` and, as the highest, a mount tracking 2.x published
+         * the next major's release candidate.
+         */
+        if ($this->prerelease !== [] && ! $admitsPrerelease) {
+            return false;
         }
 
         return $any;
