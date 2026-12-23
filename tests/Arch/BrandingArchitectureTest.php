@@ -173,15 +173,31 @@ final class BrandingArchitectureTest extends TestCase
      */
     public function test_no_credential_page_reaches_a_tenant_theme(): void
     {
+        /*
+         * The pages where a password or a code is typed, and which carry
+         * branding at all. Held to CredentialPageBranding below, so a rename
+         * cannot empty the list (RM-760, B48-1: the reader password page and
+         * the invitation page were missing from it).
+         */
         $credentialPages = [
             'app/Providers/FortifyServiceProvider.php',
             'app/Http/Controllers/Readers/LdapSignInController.php',
+            'app/Http/Controllers/Readers/PasswordSignInController.php',
+            'app/Http/Controllers/InvitationAcceptanceController.php',
+            'app/Http/Controllers/OAuth/AgentSignInController.php',
         ];
 
         $offenders = [];
 
         foreach (self::sourceFiles() as $relative => $source) {
-            if (! in_array($relative, $credentialPages, true)) {
+            /*
+             * Derived as well as listed: any file that renders an Auth/ page
+             * renders a credential page, whether or not it carries branding
+             * yet, and may not reach a tenant theme either way.
+             */
+            $rendersAuthPage = preg_match('/[\'"]Auth\/\w+[\'"]/', $source) === 1 && str_starts_with($relative, 'app/');
+
+            if (! in_array($relative, $credentialPages, true) && ! $rendersAuthPage) {
                 continue;
             }
 

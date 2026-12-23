@@ -7,7 +7,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Branding;
 
+use App\Auth\Invitations;
 use App\Auth\OrganisationContext;
+use App\Auth\Role;
 use App\Branding\Assets\AssetIntake;
 use App\Branding\Assets\AssetKind;
 use App\Branding\CascadeLevel;
@@ -19,6 +21,7 @@ use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -158,6 +161,49 @@ final class CredentialBrandingRefusalTest extends TestCase
 
             /* The directory's own label is the operator's, and is permitted. */
             $this->assertStringContainsString('Corporate directory', $body);
+        }
+    }
+
+    /**
+     * 🛑 The same for the invitation page, where a new member sets a password
+     * (RM-760, B48-1). It names the organisation the invitation is from, which
+     * is the point of it, and carries none of the tenant's theme.
+     */
+    public function test_the_invitation_page_carries_installation_branding_only(): void
+    {
+        $installation = $this->installationHash();
+
+        foreach ($this->tenants as $tenant) {
+            $organisation = $tenant['organisation'];
+            $this->context->for($organisation->id);
+
+            $inviter = User::factory()->create();
+            DB::table('role_assignments')->insert([
+                'id' => Uuid::v7(),
+                'organisation_id' => $organisation->id,
+                'subject_type' => 'user',
+                'subject_id' => $inviter->id,
+                'role' => Role::OrgAdmin->value,
+                'scope_type' => 'organisation',
+                'scope_id' => $organisation->id,
+                'source' => 'manual',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            [, $code] = app(Invitations::class)->issue($organisation, 'new-'.bin2hex(random_bytes(3)).'@example.test', Role::OrgMember, $inviter);
+            $this->context->forget();
+
+            $response = $this->withHeader('Referer', 'https://'.$tenant['host'].'/en/latest/')->get('/invitations/'.$code);
+            $response->assertOk();
+
+            $body = (string) $response->getContent();
+
+            foreach ([$tenant['project']->name, $tenant['host'], $tenant['logo']] as $needle) {
+                $this->assertStringNotContainsString($needle, $body, 'a tenant string reached the invitation page (§8.14.12)');
+            }
+
+            $this->assertStringContainsString($installation, $body);
         }
     }
 

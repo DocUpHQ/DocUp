@@ -12,6 +12,7 @@ use App\Audit\Audit;
 use App\Credentials\EnvelopeCipher;
 use App\Models\GrantSigningKey;
 use App\Tls\CertificateStore;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -97,7 +98,24 @@ final readonly class GrantKeys
             throw new \RuntimeException('grant signing keys exist but none is active: finish the rotation');
         }
 
-        return $this->create(activate: true);
+        try {
+            return $this->create(activate: true);
+        } catch (UniqueConstraintViolationException $lost) {
+            /*
+             * RM-813: two first readers at once both found no key and both
+             * minted one; `grant_signing_keys_active_unique` let one through.
+             * The loser serves with the winner's key rather than a 500. A
+             * locking read, because a plain one inside a transaction could
+             * still answer from a snapshot taken before the winner committed.
+             */
+            $winner = GrantSigningKey::query()->where('state', KeyState::Active)->sharedLock()->first();
+
+            if ($winner instanceof GrantSigningKey) {
+                return $winner;
+            }
+
+            throw $lost;
+        }
     }
 
     /**
