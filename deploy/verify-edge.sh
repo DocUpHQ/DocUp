@@ -663,6 +663,84 @@ fi
 
 rm -rf "$LARGE_DIR"
 
+# ----------------------------------------- SPEC 9.3.5: slow request bodies ----
+#
+# 🛑 RM-478. More unfinished POSTs than PHP can have threads, from callers nobody
+# knows, each sending another byte every second. An ordinary request has to be
+# answered while they are open. On the edge this replaces, it never was.
+#
+# The addresses are the ones an attacker would choose: any page, and the ones that
+# accept an archive or a webhook, with an invented token and id and a body that
+# says it is large, which PHP reads for itself.
+HOSTPORT="${BASE#*://}"
+HOSTPORT="${HOSTPORT%%/*}"
+EDGE_ADDR="${HOSTPORT%%:*}"
+EDGE_PORT="${HOSTPORT##*:}"
+[ "$EDGE_PORT" = "$HOSTPORT" ] && EDGE_PORT=80
+
+hold_slow_posts() {
+    local label="$1" path="$2" length="$3" header="$4" count=80 fd i code took
+    local -a held=()
+
+    for ((i = 0; i < count; i++)); do
+        exec {fd}<>"/dev/tcp/${EDGE_ADDR}/${EDGE_PORT}"
+        printf 'POST %s HTTP/1.1\r\nHost: %s\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: %s\r\n%s\r\na=' \
+            "$path" "$APP_HOST" "$length" "$header" >&"$fd"
+        held+=("$fd")
+    done
+
+    (
+        trap '' PIPE
+        while sleep 1; do
+            for fd in "${held[@]}"; do printf 'x' >&"$fd" || true; done
+        done
+    ) 2> /dev/null &
+    local drip=$!
+
+    sleep 3
+    code="$(curl -sS -m 8 -o /dev/null -w '%{http_code}' -H "Host: ${APP_HOST}" "${BASE}/_/health" 2> /dev/null || true)"
+    took="$(curl -sS -m 8 -o /dev/null -w '%{time_total}' -H "Host: ${APP_HOST}" "${BASE}/_/health" 2> /dev/null || true)"
+
+    kill "$drip" 2> /dev/null || true
+    wait "$drip" 2> /dev/null || true
+    for fd in "${held[@]}"; do exec {fd}>&-; done
+
+    if [ "$code" = "200" ]; then
+        pass "SPEC 9.3.5: ${count} slow POSTs ${label} hold up nobody else (health answered in ${took} s)"
+    else
+        fail "🛑 SPEC 9.3.5: with ${count} slow POSTs ${label} open, /_/health answered '${code}' and not 200"
+    fi
+}
+
+hold_slow_posts 'to an ordinary page' '/' 500000 ''
+hold_slow_posts 'to an upload address' "$UPLOAD_PUBLIC" 5000000 $'Authorization: Bearer docup_pat_unknown\r\n'
+hold_slow_posts 'to the dashboard upload address' '/o/x/projects/y/versions/z/uploads' 5000000 ''
+hold_slow_posts 'to a webhook' '/_/webhook/0192f0a0-0000-7000-8000-000000000001' 5000000 ''
+
+# The size, on the driver whose configuration sets one for each kind of request.
+# nginx reads every body to disk first and has one limit for all of them.
+if [ "$DRIVER" = "caddy-intercept" ]; then
+    head -c 2000000 /dev/zero > /tmp/edge-body.bin
+    size_of() {
+        curl -sS -o /tmp/edge-body.out -w '%{http_code}' -H "Host: ${APP_HOST}" "$@" || true
+    }
+
+    code="$(size_of --data-binary @/tmp/edge-body.bin "${BASE}/login")"
+    [ "$code" = "413" ] && pass 'SPEC 9.3.5: a 2 MB body to an ordinary page is refused (413)' \
+        || fail "SPEC 9.3.5: a 2 MB body to an ordinary page answered ${code} and not 413"
+
+    code="$(size_of -H 'Transfer-Encoding: chunked' --data-binary @/tmp/edge-body.bin "${BASE}/login")"
+    [ "$code" = "413" ] && pass 'SPEC 9.3.5: and so is one that does not say how long it is' \
+        || fail "SPEC 9.3.5: a 2 MB chunked body answered ${code} and not 413"
+
+    code="$(size_of -H 'Authorization: Bearer docup_pat_unknown' -F "archive=@/tmp/edge-body.bin" "${BASE}${UPLOAD_PUBLIC}")"
+    if [ "$code" = "401" ] && grep -q unauthenticated /tmp/edge-body.out; then
+        pass 'SPEC 8.19.6: an archive with an unknown token is told so (401), not that it is too large'
+    else
+        fail "SPEC 8.19.6: an archive with an unknown token answered ${code} and not 401"
+    fi
+fi
+
 # ----------------------------------------------------------------- the result
 printf '\n'
 

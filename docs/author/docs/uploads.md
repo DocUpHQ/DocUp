@@ -118,6 +118,9 @@ limits what it unpacks to. A
 ratio limit is for. DocUp checks the ratio while it unpacks, so it refuses
 such an archive before writing it.
 
+An archive has an hour to arrive, and DocUp gives up on one that sends nothing
+for 30 seconds.
+
 ## What is always refused
 
 These are not limits, and no setting allows them:

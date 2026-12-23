@@ -79,6 +79,8 @@ x-app-environment: &app-environment
   DOCUP_ARTIFACT_ROOT: /var/lib/docup/artifacts
   DOCUP_BACKUP_ROOT: /var/lib/docup/backups
   DOCUP_EDGE_DRIVER: ${DOCUP_EDGE_DRIVER:-caddy-intercept}
+  # Read by deploy/Caddyfile and by nothing in the application.
+  DOCUP_EDGE_MAX_THREADS: ${DOCUP_EDGE_MAX_THREADS:-64}
   # 🛑 SPEC 8.10.12 makes HTTPS on a served hostname a validation error and
   # App\Tls\PermissionEndpoint refuses to boot on one. Passed explicitly
   # rather than left to the config default so that an operator who needs to
