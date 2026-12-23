@@ -77,10 +77,17 @@ final class InstallCommand extends Command
         }
 
         $this->preflight();
-        $this->createFirstAdministrator();
+
+        /*
+         * 🛑 A named administrator that could not be created fails the
+         * command (RM-635, §8.1.8). It printed FAIL and exited 0, so a
+         * provisioning script reported success for an installation nobody
+         * could sign in to. Naming none, or one already existing, is fine.
+         */
+        $administrator = $this->createFirstAdministrator();
         $this->reportNextSteps();
 
-        return self::SUCCESS;
+        return $administrator ? self::SUCCESS : self::FAILURE;
     }
 
     private function checkEnvFile(): bool
@@ -349,16 +356,16 @@ DOCUP_AUDIT_KEY='.$key.'
      * 🛑 The password is read interactively and never accepted as an argument,
      * because an argument lands in the shell history and in the process list.
      */
-    private function createFirstAdministrator(): void
+    private function createFirstAdministrator(): bool
     {
         if (! class_exists(User::class)) {
-            return;
+            return true;
         }
 
         if (User::query()->exists()) {
             $this->line('  <fg=green>ok</>    an administrator account already exists');
 
-            return;
+            return true;
         }
 
         /*
@@ -371,19 +378,17 @@ DOCUP_AUDIT_KEY='.$key.'
         $email = $this->option('admin-email');
 
         if (is_string($email) && $email !== '') {
-            $this->createAdministratorFromOptions($email);
-
-            return;
+            return $this->createAdministratorFromOptions($email);
         }
 
         if ($this->option('no-interaction-defaults') || ! $this->input->isInteractive()) {
             $this->line('  <fg=gray>skip</>  first administrator (non-interactive; name one with --admin-email, --admin-name and --admin-password-file)');
 
-            return;
+            return true;
         }
 
         if (! confirm('Create the first administrator account now?', default: true)) {
-            return;
+            return true;
         }
 
         $name = text('Name', required: true);
@@ -396,7 +401,7 @@ DOCUP_AUDIT_KEY='.$key.'
             PasswordPolicy::MINIMUM_LENGTH,
         ));
 
-        $this->createAdministrator((string) $name, (string) $email, is_string($password) ? $password : '');
+        return $this->createAdministrator((string) $name, (string) $email, is_string($password) ? $password : '');
     }
 
     /**
@@ -406,7 +411,7 @@ DOCUP_AUDIT_KEY='.$key.'
      * The password's trailing newline is dropped, because `echo` and a
      * here-string add one and nobody means it as part of a password.
      */
-    private function createAdministratorFromOptions(string $email): void
+    private function createAdministratorFromOptions(string $email): bool
     {
         $name = $this->option('admin-name');
         $file = $this->option('admin-password-file');
@@ -414,13 +419,13 @@ DOCUP_AUDIT_KEY='.$key.'
         if (! is_string($name) || trim($name) === '') {
             $this->line('  <fg=red>FAIL</>  --admin-email needs --admin-name; no account created');
 
-            return;
+            return false;
         }
 
         if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
             $this->line('  <fg=red>FAIL</>  --admin-email is not an email address; no account created');
 
-            return;
+            return false;
         }
 
         /*
@@ -439,17 +444,17 @@ DOCUP_AUDIT_KEY='.$key.'
         if (! is_string($password)) {
             $this->line('  <fg=red>FAIL</>  --admin-email needs a readable --admin-password-file; no account created');
 
-            return;
+            return false;
         }
 
-        $this->createAdministrator(trim($name), $email, rtrim($password, "\r\n"));
+        return $this->createAdministrator(trim($name), $email, rtrim($password, "\r\n"));
     }
 
     /**
      * The account and its two roles, under the password policy, in one
      * transaction. Both paths come here, so neither can be the weaker one.
      */
-    private function createAdministrator(string $name, string $email, string $password): void
+    private function createAdministrator(string $name, string $email, string $password): bool
     {
         /*
          * 🛑 The SAME policy every later password change uses, not a weaker
@@ -479,7 +484,7 @@ DOCUP_AUDIT_KEY='.$key.'
 
             $this->line('  <fg=red>FAIL</>  no account created');
 
-            return;
+            return false;
         }
 
         /*
@@ -538,6 +543,8 @@ DOCUP_AUDIT_KEY='.$key.'
         $this->line('        <fg=gray>Installation owner: the one role that may create the first organisation.</>');
         $this->line('        <fg=gray>Security administrator: identity providers and the audit export. Hand it to a second person</>');
         $this->line('        <fg=gray>with docup:roles:assign, then docup:roles:revoke it from yourself (SPEC 8.13.2).</>');
+
+        return true;
     }
 
     private function reportNextSteps(): void
