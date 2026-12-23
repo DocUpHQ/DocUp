@@ -69,10 +69,11 @@ final readonly class HeldChanges
      *                             in which case the approval stands for the version's next publish
      *
      * @throws HeldChangeMissing when nothing is held on the version
+     * @throws HeldChangeSuperseded when the change named is no longer the newest (RM-554)
      */
-    public function approve(ProjectVersion $version, ?string $actorId, string $reason = ''): ?PublishOutcome
+    public function approve(ProjectVersion $version, ?string $actorId, string $reason = '', ?string $eventId = null): ?PublishOutcome
     {
-        $event = $this->decideNewest($version, $actorId, approve: true, reason: $reason);
+        $event = $this->decideNewest($version, $actorId, approve: true, reason: $reason, eventId: $eventId);
         $build = $this->buildOf($event);
 
         if (! $build instanceof Build) {
@@ -89,16 +90,27 @@ final readonly class HeldChanges
      * @param  string|null  $actorId  raw 16 bytes
      *
      * @throws HeldChangeMissing when nothing is held on the version
+     * @throws HeldChangeSuperseded when the change named is no longer the newest (RM-554)
      */
-    public function reject(ProjectVersion $version, ?string $actorId, string $reason = ''): void
+    public function reject(ProjectVersion $version, ?string $actorId, string $reason = '', ?string $eventId = null): void
     {
-        $this->decideNewest($version, $actorId, approve: false, reason: $reason);
+        $this->decideNewest($version, $actorId, approve: false, reason: $reason, eventId: $eventId);
     }
 
-    /** @throws HeldChangeMissing */
-    private function decideNewest(ProjectVersion $version, ?string $actorId, bool $approve, string $reason): DriftEvent
+    /**
+     * @param  string|null  $eventId  the change the person decided, as UUID text: refused when
+     *                                it is not the newest one waiting (RM-554)
+     *
+     * @throws HeldChangeMissing
+     * @throws HeldChangeSuperseded
+     */
+    private function decideNewest(ProjectVersion $version, ?string $actorId, bool $approve, string $reason, ?string $eventId = null): DriftEvent
     {
         $newest = $this->waiting($version) ?? throw new HeldChangeMissing('Nothing is waiting for approval on this version.');
+
+        if ($eventId !== null && Uuid::toText($newest->id) !== $eventId) {
+            throw new HeldChangeSuperseded('A newer change is waiting for approval on this version.');
+        }
 
         foreach (DriftEvent::query()
             ->where('project_version_id', $version->id)

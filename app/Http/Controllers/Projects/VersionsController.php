@@ -18,6 +18,7 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Projects\ProjectAddresses;
 use App\Projects\ProjectNavigation;
+use App\Support\Uuid;
 use App\Versions\VersionOperations;
 use App\Versions\VersionOrder;
 use App\Versions\VersionRefused;
@@ -237,6 +238,8 @@ final class VersionsController
         $mounts = $event->changes_json['mounts'] ?? [];
 
         return [
+            // RM-554: sent back with the decision, so only this change is decided.
+            'event' => Uuid::toText($event->id),
             'mounts_changed' => is_array($mounts) ? count($mounts) : 0,
             'since' => $event->created_at?->toIso8601String(),
         ];

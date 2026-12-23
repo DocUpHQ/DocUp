@@ -18,6 +18,7 @@ use App\Builds\RunnerArtifact;
 use App\Composition\Components;
 use App\Composition\HeldChangeMissing;
 use App\Composition\HeldChanges;
+use App\Composition\HeldChangeSuperseded;
 use App\Composition\Mounts;
 use App\Composition\Promotion;
 use App\Models\Build;
@@ -144,6 +145,35 @@ final class HeldChangesTest extends TestCase
         $this->assertSame(['rejected', 'approved'], $events->pluck('state')->all());
         $this->assertSame(HeldChanges::SUPERSEDED, $events->first()?->decision_reason);
         $this->assertSame('published', $newest->refresh()->state, 'the newest held build is what is published');
+    }
+
+    /**
+     * 🛑 RM-554 (§8.8.7): a decision names the change the person looked at,
+     * and is refused when a newer one has arrived. Approving "the newest"
+     * published a build nobody had checked and recorded the checked one as
+     * superseded.
+     */
+    public function test_a_decision_naming_an_older_change_is_refused(): void
+    {
+        [$version, $component] = $this->releaseWithAHeldChange();
+        $checked = Uuid::toText((string) DriftEvent::query()->where('project_version_id', $version->id)->where('state', 'pending')->value('id'));
+        $served = $version->refresh()->published_manifest_id;
+        $newest = $this->buildFor($component, str_repeat('3', 40));
+        app(Publisher::class)->publishExistingBuild($version->refresh(), $newest);
+
+        try {
+            app(HeldChanges::class)->approve($version, null, eventId: $checked);
+            $this->fail('🛑 a change nobody checked was approved');
+        } catch (HeldChangeSuperseded) {
+            // What matters is below.
+        }
+
+        $this->assertSame($served, $version->refresh()->published_manifest_id, 'nothing was published');
+        $this->assertSame(2, DriftEvent::query()->where('project_version_id', $version->id)->where('state', 'pending')->count(), 'nothing was decided');
+
+        $url = '/api/v3/projects/'.$this->projectSlug($version).'/versions/'.$version->slug.'/held-change/approve';
+        $this->withToken($this->token([Capability::ProjectVersionPublish]))->postJson($url, ['event' => $checked])
+            ->assertStatus(409)->assertJsonPath('error', 'held_change_superseded');
     }
 
     /** A decision with nothing held says so, rather than failing. */

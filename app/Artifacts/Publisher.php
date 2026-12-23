@@ -25,6 +25,7 @@ use App\Composition\CompositionRejection;
 use App\Composition\DriftGate;
 use App\Composition\Mounts;
 use App\Composition\Navigation\NavNode;
+use App\Composition\Promotion;
 use App\Models\ApiReference;
 use App\Models\Build;
 use App\Models\BuildOutput;
@@ -79,6 +80,7 @@ final class Publisher
      * @param  Mounts  $mounts  whether a version may publish, and its primary mount
      * @param  CompositionPlanner  $planner  what a publication would serve
      * @param  DriftGate  $drift  §8.8.7's approval gate on a change in composition
+     * @param  Promotion  $promotion  pins a release's mounts when it is first published
      */
     public function __construct(
         private readonly ArtifactIngestor $ingestor,
@@ -103,6 +105,9 @@ final class Publisher
 
         /* §8.8.7's gate and §8.8.8's record, defaulted for the same reason. */
         private readonly DriftGate $drift = new DriftGate,
+
+        /* §8.8.7's snapshot-on-promote (RM-553), defaulted for the same reason. */
+        private readonly Promotion $promotion = new Promotion,
     ) {}
 
     /**
@@ -1313,6 +1318,21 @@ final class Publisher
             }
 
             $this->recordFlip($locked, $build, $target, $expectedManifestId, $reason, $actorId, $plan, $approved);
+
+            /*
+             * 🛑 §8.8.7's snapshot-on-promote (RM-553): each publication of a
+             * release pins every other component's mount to the build it now
+             * serves, so a shipped release never drifts as those components
+             * build again. Nothing called it, and one approval, or
+             * publish_mode=auto, moved them to whatever was newest. The
+             * component being published keeps its selector: a release is
+             * updated by uploading to it and approving the upload (§8.8.7's
+             * gate), which a pin of its own would end. Inside the flip's
+             * transaction, so a release is never published unpinned.
+             */
+            if ($locked->kind === 'release') {
+                $this->promotion->pinMounts($locked, $actorId, $build?->component_id);
+            }
 
             return new PublishOutcome(
                 published: true,

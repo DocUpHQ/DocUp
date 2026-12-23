@@ -1408,6 +1408,7 @@ return [
         'held_approved_later' => 'Le changement a été approuvé. « :version » le publiera à sa prochaine construction.',
         'held_rejected' => 'Le changement en attente sur « :version » a été refusé. La version sert toujours ce qu’elle servait.',
         'held_missing' => 'Plus rien n’attend d’approbation sur « :version ».',
+        'held_superseded' => 'Une modification plus récente de « :version » est arrivée pendant votre lecture. Vérifiez-la, puis décidez de nouveau.',
         'build_now' => 'Construire maintenant',
         'build_now_label' => 'Construire :version maintenant',
         'build_started' => 'Une construction de « :version » est en file d’attente. Constructions montre son avancement.',
