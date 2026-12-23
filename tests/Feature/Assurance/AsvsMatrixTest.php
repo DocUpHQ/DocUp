@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Assurance;
 
+use App\Console\Commands\AsvsCommand;
 use Illuminate\Support\Facades\Artisan;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Yaml\Yaml;
@@ -270,6 +271,28 @@ final class AsvsMatrixTest extends TestCase
                 }
             }
         }
+    }
+
+    /**
+     * 🛑 The check refuses a test named in prose and a test cited twice. A
+     * citation in a note is never resolved, so one was lost there unnoticed,
+     * and a repeated one counts one piece of evidence as two (RM-783, B41-11).
+     */
+    public function test_the_check_refuses_a_prose_citation_and_a_repeated_one(): void
+    {
+        $command = new \ReflectionClass(AsvsCommand::class);
+        $instance = $command->newInstanceWithoutConstructor();
+
+        $rows = [
+            'V9.9.1' => [
+                'note' => 'see tests/Feature/UuidKeyTest.php::test_find_and_where_in_resolve_canonical_strings',
+                'tests' => ['tests/A/BTest.php::test_c', 'tests/A/BTest.php::test_c'],
+            ],
+            'V9.9.2' => ['claim' => 'Words about tests, and tests/ as a folder.', 'tests' => ['tests/A/BTest.php::test_c']],
+        ];
+
+        $this->assertSame(['V9.9.1 -> note'], $command->getMethod('citationsInProse')->invoke($instance, $rows));
+        $this->assertSame(['V9.9.1 -> tests/A/BTest.php::test_c'], $command->getMethod('repeatedCitations')->invoke($instance, $rows));
     }
 
     /**

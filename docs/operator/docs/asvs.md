@@ -141,7 +141,7 @@ Every JSON response is built by a declared presenter and validated against a bod
 
 **Tested** · Level 1
 
-🛑 Eloquent throughout, and the architecture tests enforce the seam rather than trusting it: a UUIDv7 BINARY(16) key is resolved through canonical binding rather than string concatenation, tenancy is a scope no query may escape, and no permitted exception selects a secret column. The one raw statement in the schema is the audit log's append-only trigger, which takes no input at all.
+🛑 Values reach the database as bindings: through Eloquent, through the query builder, or as the bindings of a raw statement, which takes its identifiers from code and never from input. The architecture tests enforce the seams rather than trusting them: a UUIDv7 BINARY(16) key is resolved through canonical binding rather than string concatenation, tenancy is a scope no query may escape, and no permitted exception selects a secret column. The taint scan on each release pull request follows input into every query.
 
 <details><summary>Evidence (4)</summary>
 
@@ -233,10 +233,9 @@ There is no WYSIWYG editor and no rich-text input anywhere.
 
 🛑 No `eval`, no `create_function`, no variable function call on user-controlled input, and no dynamic class instantiation outside the declared driver registries - which is itself asserted, because "we do not do that" is not a control until something fails when somebody does.
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (2)</summary>
 
 - `tests/Arch/PresetsTest.php`
-- `tests/Arch/ArchitectureTest.php::test_every_registered_driver_is_classified_exactly_once`
 - `tests/Arch/ArchitectureTest.php::test_every_registered_driver_is_classified_exactly_once`
 
 </details>
@@ -327,7 +326,13 @@ There is no JNDI; this is a PHP application.
 
 There is no memcache.
 
-**Why it does not apply.** Valkey is the only cache, reached through a client library with a binary protocol rather than the text protocol memcache injection exploits. The cache key grammar is still asserted, because a key built from unvalidated input is a tenancy bug even where it is not an injection one - see V8's cache rows.
+**Why it does not apply.** Valkey is the only cache, reached through a client library with a binary protocol rather than the text protocol memcache injection exploits. Cache keys are still built from canonical identifiers rather than request text, because a key built from unvalidated input is a tenancy bug even where it is not an injection one: the routing cache is keyed on the host alone, and V14.2.2 keeps private content out of shared caches.
+
+<details><summary>Evidence (1)</summary>
+
+- `tests/Feature/Serving/RoutingSnapshotLoaderTest.php::test_the_cache_key_is_the_hosts_alone`
+
+</details>
 
 ### V1.3.10
 
@@ -466,7 +471,7 @@ The limits are published figures, not implementation details: the rule cap, the 
 
 **Tested** · Level 1
 
-🛑 Positive validation, and the corpus is how it is proven: 397 hostile inputs, each with the identifier it must be refused with, and a CI gate that fails when a case has no test driving it. An allowlist is only a control if something has tried to get past it.
+🛑 Positive validation, and the corpus is how it is proven: every hostile input carries the identifier it must be refused with, and a CI gate that fails when a case has no test driving it. An allowlist is only a control if something has tried to get past it.
 
 <details><summary>Evidence (4)</summary>
 
@@ -640,7 +645,7 @@ SameSite is per-cookie and chosen for its purpose, which the cookie table states
 
 **Tested** · Level 2
 
-The `__Host-` prefix where the cookie belongs to one host, and the deliberate exception stated rather than hidden: the handoff grant must reach a custom domain, so it cannot carry a prefix that forbids a Domain attribute - and that is why a grant is single-use, expires inside ten minutes, and is refused on any other domain.
+The `__Host-` prefix on every reader cookie, the handoff grant included: the custom domain sets the grant itself on the way back from the dashboard, so it needs no Domain attribute. A grant is also single-use, expires inside ten minutes, and is refused on any other domain.
 
 <details><summary>Evidence (4)</summary>
 
@@ -1035,13 +1040,14 @@ Uncompressed size, entry count and compression ratio are all checked while readi
 
 **Tested** · Level 3
 
-The quota is per build rather than per user, and the number of builds a project may run is itself governed - which is the shape this requirement asks for in a system where a human never uploads a file by hand.
+The quota is per build rather than per user, and the number of builds a project may run is itself governed. An upload from CI is one build's artifact and is held to the same caps. The files a person uploads by hand are branding assets, each refused over its byte cap before it is read.
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (4)</summary>
 
 - `tests/Feature/Artifacts/ArtifactIngestorTest.php::test_it_refuses_a_tree_over_the_total_size_cap`
 - `tests/Feature/Builds/FairAdmissionTest.php::test_fifty_builds_from_one_organisation_do_not_delay_another`
 - `tests/Feature/Artifacts/GarbageCollectorTest.php::test_the_newest_copies_are_retained_per_component_and_older_ones_are_not`
+- `tests/Feature/Branding/ThemeJourneyTest.php::test_an_oversized_upload_is_refused_before_it_is_read`
 
 </details>
 
@@ -1146,7 +1152,7 @@ The Content-Disposition filename is built from slugs that are already constraine
 
 DocUp ships no antivirus scanner.
 
-**The control instead.** DocUp ships no malware scanner, and that is a scope decision rather than an oversight: DocUp serves documentation built from repositories an operator connected, to readers that operator chose, and an AV engine in that path would be a second daemon with its own signature feed, its own egress and its own privilege - on a profile whose whole claim is that it runs on one host from one compose file. What is in place instead: a documentation tree is refused unless every entry is of a known type and within its caps (V5.2.2, V5.2.3); nothing in a tree is ever executed server-side (V5.3.1); the tree is served from a path with no interpreter, with `X-Content-Type-Options: nosniff` and a content-security policy, so a planted executable is bytes a reader must choose to download and run; and the build that produced it ran in a sandbox with no credentials and an egress allowlist, so a compromised dependency cannot have reached anything. 🛑 What this does NOT cover: an operator who serves documentation whose repository was compromised is serving whatever that repository contained. An operator for whom that risk is unacceptable should scan at the storage layer - the artifact disk is ordinary object storage and a bucket-level scanner sees every tree before any reader does. That is the recommendation, and it is in the operator documentation rather than only here.
+**The control instead.** DocUp ships no malware scanner, and that is a scope decision rather than an oversight: DocUp serves documentation built from repositories an operator connected, to readers that operator chose, and an AV engine in that path would be a second daemon with its own signature feed, its own egress and its own privilege - on a profile whose whole claim is that it runs on one host from one compose file. What is in place instead: a documentation tree is refused unless every entry is of a known type and within its caps (V5.2.2, V5.2.3); nothing in a tree is ever executed server-side (V5.3.1); the tree is served from a path with no interpreter, with `X-Content-Type-Options: nosniff` and a content-security policy, so a planted executable is bytes a reader must choose to download and run; and the build that produced it ran in a sandbox with no credentials and an egress allowlist, so a compromised dependency cannot have reached anything. 🛑 What this does NOT cover: an operator who serves documentation whose repository was compromised is serving whatever that repository contained. An operator for whom that risk is unacceptable should scan at the storage layer: built documentation is a Docker volume, or a bucket with `DOCUP_ARTIFACT_DRIVER=s3`, and a scanner on either sees every tree. That recommendation is in the operator guide's storage page, "Scan built documentation for malware".
 
 *Accepted 2026-12-09 in 8a7a9db.*
 
@@ -2501,7 +2507,7 @@ DocUp prompts for no OAuth consent, because it grants no third party access to a
 
 There is no consent prompt; see V10.7.1.
 
-**Why it does not apply.** Nothing presents a scope list to an end user because nothing asks an end user to delegate authority. 🛑 The adjacent thing DocUp DOES owe a reader is knowing why they were refused, and that is answered rather than skipped: fifteen decision reason codes, documented exhaustively in the operator guide, with a test that iterates the enum so a sixteenth cannot be added without documenting it.
+**Why it does not apply.** Nothing presents a scope list to an end user because nothing asks an end user to delegate authority. 🛑 The adjacent thing DocUp DOES owe a reader is knowing why they were refused, and that is answered rather than skipped: every decision reason code is documented in the operator guide, with a test that iterates the enum so a new one cannot be added without documenting it.
 
 <details><summary>Evidence (1)</summary>
 
@@ -2552,7 +2558,7 @@ The inventory is the keys page, and it says for each key what it may and may not
 
 **Tested** · Level 2
 
-🛑 DocUp implements no cryptographic primitive. Encryption is libsodium through Laravel's Crypt, hashing is PHP's Argon2id, signatures are OpenSSL, and randomness is `random_bytes`. An architecture test refuses any hand-rolled comparison or digest on a secret path.
+🛑 DocUp implements no cryptographic primitive. Encryption is libsodium's XChaCha20-Poly1305, called directly by the envelope cipher rather than through Laravel's Crypt, hashing is PHP's Argon2id, signatures are OpenSSL, and randomness is `random_bytes`. An architecture test refuses any hand-rolled comparison or digest on a secret path.
 
 <details><summary>Evidence (3)</summary>
 
@@ -2923,7 +2929,7 @@ The edge's own outbound calls are a fixed list in the shipped configuration - th
 
 Backend secrets live in the environment and in envelope-encrypted database rows, not in a key vault.
 
-**The control instead.** DocUp does not bundle a secrets manager, and its supported deployment is one host: a vault on the same host, unlocked by a key on the same host, is a ceremony rather than a control, and a remote vault is an availability dependency this deployment profile does not have. What is in place for each half of the requirement: - **Not in source, not in a build artifact.** Asserted, not asserted-ish: the secret-scanning gate runs on every push, the first-run corpus refuses a release whose provenance envelope does not match, and no fixture or seed in this repository carries a real credential. - **Created, stored, access-controlled and destroyed.** Credentials DocUp holds for third-party systems are sealed per record under their own data key, so the database alone does not open them; rotation re-wraps the key without touching the payload; and destruction is the hard purge, which is the one retention class an operator cannot switch off. - **Least privilege** is V13.3.2, tested separately. 🛑 The residual risk is explicit and documented: an attacker who reads the application container's environment holds the wrapping key, and from there every sealed row. That is the boundary a vault or an HSM would move, which is why V13.3.3 below is recorded as not met rather than quietly satisfied by this control.
+**The control instead.** DocUp does not bundle a secrets manager, and its supported deployment is one host: a vault on the same host, unlocked by a key on the same host, is a ceremony rather than a control, and a remote vault is an availability dependency this deployment profile does not have. What is in place for each half of the requirement: - **Not in source, not in a build artifact.** Asserted, not asserted-ish: gitleaks scans the commits of every pull request, and the whole history weekly, so a commit pushed without a pull request waits for the weekly run; the first-run corpus refuses a release whose provenance envelope does not match, and no fixture or seed in this repository carries a real credential. - **Created, stored, access-controlled and destroyed.** Credentials DocUp holds for third-party systems are sealed per record under their own data key, so the database alone does not open them; rotation re-wraps the key without touching the payload; and destruction is the hard purge, which is the one retention class an operator cannot switch off. - **Least privilege** is V13.3.2, tested separately. 🛑 The residual risk is explicit and documented: an attacker who reads the application container's environment holds the wrapping key, and from there every sealed row. That is the boundary a vault or an HSM would move, which is why V13.3.3 below is recorded as not met rather than quietly satisfied by this control.
 
 *Accepted 2026-12-09 in cf2a77b.*
 
@@ -3360,12 +3366,13 @@ The client IP comes from a trusted hop or not at all, the derivation rule is in 
 
 🛑 `declare(strict_types=1)` in every file and Larastan at level 8 repo-wide, level 9 in the serving, authentication, artifact and configuration namespaces - which is where type confusion would be exploitable rather than merely a bug. The architecture preset asserts the declaration rather than trusting it, and an attempt counter read from a header is read numerically.
 
-**Note.** 🛑 `tests/Arch/PresetsTest.php` is cited as a WHOLE FILE and that is the second legal citation form. A Pest architecture file is a list of `arch()` expectations with no named test methods, so there is no `::method` to name - and the four presets it holds (`php`, `security`, `laravel`, `strict`) are what assert `declare(strict_types=1)` across the repository. `docup:asvs --check` resolves a citation without `::` by requiring the file to exist and to contain at least one `arch()` expectation. - tests/Feature/UuidKeyTest.php::test_find_and_where_in_resolve_canonical_strings
+**Note.** 🛑 `tests/Arch/PresetsTest.php` is cited as a WHOLE FILE and that is the second legal citation form. A Pest architecture file is a list of `arch()` expectations with no named test methods, so there is no `::method` to name - and the four presets it holds (`php`, `security`, `laravel`, `strict`) are what assert `declare(strict_types=1)` across the repository. `docup:asvs --check` resolves a citation without `::` by requiring the file to exist and to contain at least one `arch()` expectation.
 
-<details><summary>Evidence (2)</summary>
+<details><summary>Evidence (3)</summary>
 
 - `tests/Arch/PresetsTest.php`
 - `tests/Unit/Readers/HandoffSafetyTest.php::test_the_attempt_counter_is_read_numerically`
+- `tests/Feature/UuidKeyTest.php::test_find_and_where_in_resolve_canonical_strings`
 
 </details>
 
@@ -3656,7 +3663,7 @@ There is no DTLS certificate, because there is no media server.
 
 There is no media server to configure DTLS-SRTP on.
 
-**Why it does not apply.** No DTLS endpoint of any kind exists in the product: there is nothing that speaks a datagram transport, so there is no cipher-suite selection to get wrong. 🛑 The analogous decision DocUp does make - which TLS versions and cipher suites the edge negotiates - is a V3 row and is measured by a real handshake against the running proxy rather than by reading configuration, because a protocol floor asserted from a config file is a floor nobody tested.
+**Why it does not apply.** No DTLS endpoint of any kind exists in the product: there is nothing that speaks a datagram transport, so there is no cipher-suite selection to get wrong. 🛑 The analogous decision DocUp does make - which TLS versions and cipher suites the edge negotiates - is V12.1.1 and V12.1.2, and is measured by a real handshake against the running proxy rather than by reading configuration, because a protocol floor asserted from a config file is a floor nobody tested.
 
 ### V17.2.3
 
@@ -3680,7 +3687,7 @@ There is no media server to feed malformed SRTP to.
 
 There is no signalling server.
 
-**Why it does not apply.** DocUp has one real-time surface - the build-log stream over WebSocket - and it is not WebRTC signalling. It is covered where it belongs: by the named rate-limiter registry, by `BuildLogBroadcastTest`, and by the build-log authorisation rows at V8.2.3.
+**Why it does not apply.** DocUp has one real-time surface - the build-log stream over WebSocket - and it is not WebRTC signalling. It is covered where it belongs: by the named rate-limiter registry, by `BuildLogBroadcastTest`, and by the channel authorisation rows at V4.4.1 to V4.4.4.
 
 ### V17.3.2
 

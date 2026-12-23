@@ -107,6 +107,8 @@ certificates.
 | `DOCUP_SENTRY_DSN` | The Sentry project DocUp's server errors are sent to. Empty, nothing is sent. | Empty |
 | `DOCUP_SENTRY_ENVIRONMENT` | The environment name those errors carry in Sentry, such as `production`. Empty means `APP_ENV`. | Empty |
 | `DOCUP_SENTRY_BROWSER_DSN` | The Sentry project the dashboard's browser errors are sent to. Empty, the dashboard loads no Sentry code. | Empty |
+| `DOCUP_SECURITY_CONTACT` | The contacts in `/.well-known/security.txt` on the dashboard and the documentation apex: comma-separated `mailto:` and `https:` addresses. Empty, it names DocUp's own maintainers. Set it if you handle security reports for your installation. | Empty |
+| `DOCUP_SECURITY_TXT_EXPIRES` | The date that file expires, such as `2027-06-30`, no more than a year away. Renew it before it passes: a finder distrusts an expired file. Empty, it is a year from the release. | Empty |
 
 [Monitoring](monitoring.md), [Report errors to Sentry](error-reporting.md) and
 [Running DocUp](operations.md) explain these.
@@ -270,7 +272,9 @@ setting that does not exist.
 | `DOCUP_SEARCH_CONCURRENCY` | `8` | `config/docup.php` |
 | `DOCUP_SEARCH_DRIVER` | `mysql_fulltext` | `config/docup.php` |
 | `DOCUP_SEARCH_QUERY_RETENTION_DAYS` | `90` (commented out) | `config/retention.php` |
+| `DOCUP_SECURITY_CONTACT` | *empty* (commented out) | `config/docup.php` |
 | `DOCUP_SECURITY_EVENT_RETENTION_DAYS` | `7` (commented out) | `config/retention.php` |
+| `DOCUP_SECURITY_TXT_EXPIRES` | *empty* (commented out) | `config/docup.php` |
 | `DOCUP_SELF_TEST_URL` | `https://pypi.org/simple/` (commented out) | `config/builds.php` |
 | `DOCUP_SENTRY_BROWSER_DSN` | *empty* | `config/docup.php` |
 | `DOCUP_SENTRY_DSN` | *empty* | `config/sentry.php` |
