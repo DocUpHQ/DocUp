@@ -99,10 +99,25 @@ final readonly class PulledGauges
      */
     private function publishLag(): array
     {
+        /*
+         * 🛑 Only one newer than anything its version has published since
+         * (RM-668, §15.1). The state is terminal and rows are kept, so the
+         * first lost race of an installation's life set the gauge's minimum
+         * for ever and the documented alert never cleared. A build that lost
+         * to a newer publish is not lag; one nothing published after is.
+         */
         /** @var object{oldest: string|null}|null $row */
-        $row = DB::table('builds')
-            ->where('state', 'success_unpublished')
-            ->selectRaw('MIN(finished_at) AS oldest')
+        $row = DB::table('builds as waiting')
+            ->where('waiting.state', 'success_unpublished')
+            ->whereNotExists(static function ($later): void {
+                $later->selectRaw('1')
+                    ->from('builds as served')
+                    ->whereColumn('served.project_version_id', 'waiting.project_version_id')
+                    ->whereRaw('served.component_id <=> waiting.component_id')
+                    ->where('served.state', 'published')
+                    ->whereColumn('served.finished_at', '>=', 'waiting.finished_at');
+            })
+            ->selectRaw('MIN(waiting.finished_at) AS oldest')
             ->first();
 
         $oldest = $row->oldest ?? null;

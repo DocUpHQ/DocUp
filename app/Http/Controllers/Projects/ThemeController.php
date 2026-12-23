@@ -130,12 +130,32 @@ final class ThemeController
             return back()->withErrors(['tokens' => (string) __('dashboard.theme.not_json')])->withInput();
         }
 
+        $revisions = $this->revisionsFor($project);
+
+        /*
+         * 🛑 The page edits tokens, and everything else carries over from the
+         * live revision (RM-661, §8.14.3). A draft from here held no chrome,
+         * email slots or locks, so changing one colour and publishing deleted
+         * the navigation, footer, 404 text, mail wording and locks that the
+         * API had published.
+         */
+        $live = null;
+
+        foreach ($revisions->revisionsAt(CascadeLevel::Project, $project->id) as $candidate) {
+            if ($candidate->state === 'published') {
+                $live = $candidate;
+            }
+        }
+
         try {
-            $revision = $this->revisionsFor($project)->draft(
+            $revision = $revisions->draft(
                 level: CascadeLevel::Project,
                 scopeId: $project->id,
                 organisationId: $project->organisation_id,
                 tokens: $tokens,
+                locks: $live === null ? [] : $live->locks,
+                chrome: $live === null ? [] : $live->chrome,
+                email: $live === null ? [] : $live->email,
                 actorId: $actor->id,
             );
         } catch (TokenRefused $refused) {

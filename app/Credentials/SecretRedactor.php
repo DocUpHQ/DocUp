@@ -93,8 +93,15 @@ final class SecretRedactor implements ProcessorInterface
 
     public function __invoke(LogRecord $record): LogRecord
     {
+        $exception = $record->context['exception'] ?? null;
+
+        // An exception reported to the log is written with its own message as the record's (RM-667).
+        $message = $exception instanceof \PDOException && str_contains($record->message, $exception->getMessage())
+            ? self::databaseSummary($exception)
+            : $this->scrub($record->message);
+
         return $record->with(
-            message: $this->scrub($record->message),
+            message: $message,
             context: $this->scrubArray($record->context),
             extra: $this->scrubArray($record->extra),
         );
@@ -179,7 +186,16 @@ final class SecretRedactor implements ProcessorInterface
 
         return [
             'class' => $exception::class,
-            'message' => $this->scrub($exception->getMessage()),
+            /*
+             * 🛑 A database exception by its SQLSTATE and driver code, never its
+             * message (RM-667, §15.1), as SwallowedErrors records one. The
+             * message carries the statement's values, and MySQL's own text
+             * quotes them too ("Duplicate entry 'ada@…'"): names, password
+             * hashes and session ids reached the log.
+             */
+            'message' => $exception instanceof \PDOException
+                ? self::databaseSummary($exception)
+                : $this->scrub($exception->getMessage()),
             'code' => $exception->getCode(),
             'file' => $this->scrub($exception->getFile()).':'.$exception->getLine(),
             'trace' => $this->frames($exception),
@@ -194,6 +210,19 @@ final class SecretRedactor implements ProcessorInterface
                 ? $this->scrubThrowable($previous, $depth + 1)
                 : null,
         ];
+    }
+
+    /**
+     * A database exception with nothing of its statement or data: the class,
+     * the SQLSTATE and the driver's error code (RM-667).
+     */
+    public static function databaseSummary(\PDOException $exception): string
+    {
+        $info = is_array($exception->errorInfo) ? $exception->errorInfo : [];
+        $state = is_string($info[0] ?? null) ? $info[0] : (string) $exception->getCode();
+        $driver = $info[1] ?? null;
+
+        return 'SQLSTATE['.$state.']'.(is_int($driver) || is_string($driver) ? ' driver code '.$driver : '').' (statement and values withheld)';
     }
 
     /**

@@ -188,6 +188,14 @@ final class CatalogueNotification extends Notification
 
         $text = trim(html_entity_decode(strip_tags($html->toHtml()), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 
+        /*
+         * 🛑 And its Markdown characters escaped (RM-664, §8.14.13). The mail
+         * template parses these two as Markdown again, so text the slot's own
+         * parser left alone, `![x]( https://… )`, became an image in DocUp's
+         * mail: a tenant's tracking pixel. Escaped, it is printed as typed.
+         */
+        $text = (string) preg_replace('/([\\\\`*_\[\]!<>#|~])/', '\\\\$1', $text);
+
         return $text === '' ? null : $text;
     }
 

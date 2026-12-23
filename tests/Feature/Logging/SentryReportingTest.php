@@ -10,13 +10,19 @@ namespace Tests\Feature\Logging;
 use App\Console\Commands\ErrorReportingTestCommand;
 use App\Console\Doctor\Checks\ErrorReportingCheck;
 use App\Console\Doctor\DoctorReport;
+use App\Credentials\SecretRedactor;
 use App\Egress\SentryTransport;
 use App\Logging\SentryEvents;
+use App\Support\Uuid;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\PendingCommand;
+use Monolog\Level;
+use Monolog\LogRecord;
 use Sentry\Breadcrumb;
 use Sentry\ClientBuilder;
 use Sentry\Event;
@@ -214,6 +220,34 @@ final class SentryReportingTest extends TestCase
         SentryEvents::scrub($event);
 
         $this->assertSame([], $frame->getVars());
+    }
+
+    /**
+     * 🛑 RM-667 (§15.1): a database error leaves with its SQLSTATE and none
+     * of its values, to Sentry and to the log. Its message listed every bound
+     * value, and MySQL's own text quotes them, so a failed write sent names,
+     * password hashes and session ids out.
+     */
+    public function test_a_database_errors_values_never_leave(): void
+    {
+        $marker = 'leak-'.bin2hex(random_bytes(6)).'@example.test';
+        DB::table('users')->insert(['id' => Uuid::v7(), 'name' => 'A', 'email' => $marker, 'password' => 'x', 'created_at' => now(), 'updated_at' => now()]);
+
+        try {
+            DB::table('users')->insert(['id' => Uuid::v7(), 'name' => 'B', 'email' => $marker, 'password' => 'x', 'created_at' => now(), 'updated_at' => now()]);
+            $this->fail('the duplicate was not refused');
+        } catch (QueryException $failure) {
+            $this->assertStringContainsString('values (?, ?, ?', $failure->getMessage(), 'the connection does not mask its bindings');
+
+            $event = Event::createEvent();
+            $event->setExceptions([new ExceptionDataBag($failure)]);
+            SentryEvents::scrub($event);
+            $this->assertStringNotContainsString($marker, (string) json_encode(array_map(static fn (ExceptionDataBag $bag): string => $bag->getValue(), $event->getExceptions())), '🛑 Sentry was sent a value');
+
+            $record = (new SecretRedactor)(new LogRecord(new \DateTimeImmutable, 'app', Level::Error, $failure->getMessage(), ['exception' => $failure]));
+            $this->assertStringNotContainsString($marker, $record->message.json_encode($record->context), '🛑 the log was given a value');
+            $this->assertStringContainsString('SQLSTATE[23000]', $record->message);
+        }
     }
 
     /** A breadcrumb's message and data are redacted like everything else. */

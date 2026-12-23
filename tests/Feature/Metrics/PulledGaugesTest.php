@@ -98,6 +98,22 @@ final class PulledGaugesTest extends TestCase
         $this->assertEqualsWithDelta(1800.0, $this->gauge(Sli::PublishLag), 60.0);
     }
 
+    /**
+     * 🛑 RM-668 (§15.1): a build that lost to a later publish is not lag.
+     * The state is terminal, so the first lost race of an installation set
+     * the gauge for ever and the documented alert never cleared.
+     */
+    public function test_publish_lag_ignores_a_build_a_later_publish_replaced(): void
+    {
+        $this->build('success_unpublished', finishedAt: now()->subDays(3));
+        $this->build('published', finishedAt: now()->subDays(2));
+
+        $this->assertSame(0.0, $this->gauge(Sli::PublishLag), '🛑 a lost race from days ago is still reported as lag');
+
+        $this->build('success_unpublished', finishedAt: now()->subMinutes(20));
+        $this->assertEqualsWithDelta(1200.0, $this->gauge(Sli::PublishLag), 60.0, 'one nothing published after still is');
+    }
+
     /** ...and a published build is not lag, however old it is. */
     public function test_publish_lag_ignores_a_published_build(): void
     {
