@@ -143,20 +143,42 @@ final class TarArchiveWriter
         // usual reason a hand-written tar is rejected by GNU tar.
         $header = substr_replace($header, pack('a8', sprintf('%06o', $checksum)."\0 "), 148, 8);
 
-        fwrite($this->handle, $header);
-        fwrite($this->handle, $contents);
+        $this->put($header);
+        $this->put($contents);
 
         $remainder = strlen($contents) % self::BLOCK;
 
         if ($remainder !== 0) {
-            fwrite($this->handle, str_repeat("\0", self::BLOCK - $remainder));
+            $this->put(str_repeat("\0", self::BLOCK - $remainder));
+        }
+    }
+
+    /**
+     * Write all of these bytes, or throw.
+     *
+     * A short write left a short archive that looked whole: a full disk made
+     * a cached or re-injected artifact lose its later files without an error
+     * (RM-790, B11-13).
+     *
+     * @throws \RuntimeException when the file takes fewer bytes than given
+     */
+    private function put(string $bytes): void
+    {
+        if ($bytes === '') {
+            return;
+        }
+
+        $written = fwrite($this->handle, $bytes);
+
+        if ($written !== strlen($bytes)) {
+            throw new \RuntimeException('the archive could not be written in full');
         }
     }
 
     /** Two zero blocks: the end-of-archive marker every reader looks for. */
     private function finish(): void
     {
-        fwrite($this->handle, str_repeat("\0", self::BLOCK * 2));
+        $this->put(str_repeat("\0", self::BLOCK * 2));
     }
 
     /**

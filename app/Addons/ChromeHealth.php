@@ -177,7 +177,7 @@ final readonly class ChromeHealth
      * damaging.
      *
      * @param  array<string, mixed>  $coverage
-     * @return array{files: list<string>, outcomes: array<string, int>}|null
+     * @return array{files: list<string>, outcomes: array<string, int>, advice: array<string, string>}|null
      */
     private function warningFrom(array $coverage): ?array
     {
@@ -196,16 +196,24 @@ final readonly class ChromeHealth
         }
 
         $outcomes = [];
+        $advice = [];
 
         if (is_array($coverage['outcomes'] ?? null)) {
             foreach ($coverage['outcomes'] as $name => $count) {
                 if (is_string($name) && is_numeric($count)) {
                     $outcomes[$name] = (int) $count;
+
+                    // What each outcome means for a reader, keyed as `outcomes` is.
+                    $said = InjectionOutcome::tryFrom($name)?->advice();
+
+                    if ($said !== null && (int) $count > 0) {
+                        $advice[$name] = $said;
+                    }
                 }
             }
         }
 
-        return $files === [] ? null : ['files' => $files, 'outcomes' => $outcomes];
+        return $files === [] ? null : ['files' => $files, 'outcomes' => $outcomes, 'advice' => $advice];
     }
 
     /** @param array<string, mixed> $coverage */

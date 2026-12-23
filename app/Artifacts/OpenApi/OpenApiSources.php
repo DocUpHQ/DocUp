@@ -73,7 +73,7 @@ final class OpenApiSources
      * The documents directly under `openapi/`, by name, sorted: the files
      * that are references rather than `$ref` targets (§8.23.1).
      *
-     * @return array<string, string> name => path relative to `openapi/`
+     * @return array<int|string, string> name => path relative to `openapi/`; PHP makes a digit-only name an integer key
      */
     public function references(): array
     {
@@ -167,7 +167,7 @@ final class OpenApiSources
         }
 
         try {
-            return self::dates(Yaml::parse($bytes, self::YAML_FLAGS));
+            return self::dates(Yaml::parse(self::quoteTimestamps($bytes), self::YAML_FLAGS));
         } catch (ParseException $exception) {
             // 🛑 §8.23.2: an alias is refused by the parser, before it is expanded (RM-594).
             if (str_contains($exception->getMessage(), 'Aliases are disabled')) {
@@ -188,6 +188,85 @@ final class OpenApiSources
             ConfigRejection::MultipleDocuments => RejectionCode::OpenApiMultipleDocuments,
             default => RejectionCode::OpenApiUnparseable,
         };
+    }
+
+    /**
+     * An unquoted timestamp, quoted, so it is read as the text the author wrote.
+     *
+     * Parsed as a date, `2020-01-01T00:00:00Z` came back as `2020-01-01`, a
+     * fraction of a second was dropped and `0000-00-00` became `-0001-11-30`,
+     * so an example a reader copied was one the API refused (RM-790, B11-19).
+     *
+     * Line by line: a plain value of a block mapping or sequence, or one
+     * between a flow collection's delimiters, that is wholly a timestamp by
+     * Symfony's own pattern. The lines of a block scalar (`|`, `>`) are text
+     * and are never touched. A timestamp in a form this misses, such as a
+     * flow collection over several lines, is still read by
+     * {@see self::dates()}.
+     */
+    private static function quoteTimestamps(string $yaml): string
+    {
+        $timestamp = '[0-9]{4}-[0-9][0-9]?-[0-9][0-9]?(?:(?:[Tt]|[ \t]+)[0-9][0-9]?:[0-9]{2}:[0-9]{2}(?:\.[0-9]*)?(?:[ \t]*(?:Z|[-+][0-9][0-9]?(?::[0-9]{2})?))?)?';
+        $parts = preg_split('/(\r\n|\n|\r)/', $yaml, -1, PREG_SPLIT_DELIM_CAPTURE);
+
+        if ($parts === false) {
+            return $yaml;
+        }
+
+        $key = '(?:"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\']|\'\')*\'|[^ #\'"{}\[\],&*!|>%@`-][^#]*?|-[^ #][^#]*?) *: +';
+
+        // The column a block scalar's lines must be indented past.
+        $block = null;
+
+        foreach ($parts as $index => $line) {
+            if ($index % 2 === 1) {
+                continue;
+            }
+
+            $indent = strlen($line) - strlen(ltrim($line, ' '));
+
+            if ($block !== null) {
+                if (trim($line) === '' || $indent > $block) {
+                    continue;
+                }
+
+                $block = null;
+            }
+
+            if (preg_match('/^( *(?:- +)*)('.$key.')?(.*)$/', $line, $match) !== 1) {
+                continue;
+            }
+
+            [, $lead, $named, $value] = $match;
+
+            if (preg_match('/^[|>][0-9+-]*(?: +#.*)?$/', $value) === 1) {
+                $block = $named === '' ? $indent : strlen($lead);
+
+                continue;
+            }
+
+            // A line with neither a key nor a dash may continue a plain
+            // scalar over several lines, whose text quoting would change.
+            if ($named === '' && ! str_contains($lead, '-')) {
+                continue;
+            }
+
+            if (preg_match('/^('.$timestamp.')(\s*(?: #.*)?)$/', $value, $plain) === 1) {
+                $parts[$index] = $lead.$named."'".$plain[1]."'".$plain[2];
+
+                continue;
+            }
+
+            if (str_starts_with($value, '{') || str_starts_with($value, '[')) {
+                $parts[$index] = $lead.$named.(string) preg_replace_callback(
+                    '/("(?:[^"\\\\]|\\\\.)*"|\'(?:[^\']|\'\')*\')|([\[{,]|: )([ \t]*)('.$timestamp.')(?=[ \t]*[,\]}])/',
+                    static fn (array $flow): string => $flow[1] !== '' ? $flow[1] : $flow[2].$flow[3]."'".$flow[4]."'",
+                    $value,
+                );
+            }
+        }
+
+        return implode('', $parts);
     }
 
     /**

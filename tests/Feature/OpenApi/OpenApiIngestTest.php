@@ -84,6 +84,25 @@ final class OpenApiIngestTest extends TestCase
         $this->assertSame('#/components/schemas/Pet', $bundle->components->schemas->Pet->properties->parent->{'$ref'});
     }
 
+    /**
+     * 🛑 A name of digits alone is a name. PHP makes the key `2024` an integer,
+     * and a valid `openapi/2024.yaml` could never be published, while a stray
+     * top-level file `123` was a 500 rather than its refusal (RM-790, B10-11).
+     */
+    public function test_a_name_of_digits_is_published_or_refused_by_its_rule(): void
+    {
+        $files = self::petstore() + [
+            'openapi/2024.yaml' => "openapi: 3.1.0\ninfo:\n  title: The 2024 API\n  version: '1'\npaths: {}\n",
+        ];
+
+        $result = $this->ingestor()->ingest($this->buildId, $this->tar('digits', $files));
+        $names = array_map(static fn ($reference): string => $reference->name, $result->apiReferences);
+        $this->assertContains('2024', $names);
+
+        $refused = $this->refusal($this->ingestor(), $this->tar('stray', ['123' => 'x', 'html/index.html' => '<p>hi</p>']));
+        $this->assertSame(RejectionCode::UnknownOutputDirectory, $refused->rejection);
+    }
+
     public function test_the_same_upload_twice_gives_the_same_digest(): void
     {
         $first = $this->ingestor()->ingest(Uuid::v7(), $this->tar('once', self::petstore()));

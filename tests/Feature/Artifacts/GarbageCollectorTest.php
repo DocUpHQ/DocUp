@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace Tests\Feature\Artifacts;
 
 use App\Artifacts\ArtifactReaper;
+use App\Artifacts\ArtifactStore;
+use App\Artifacts\FilesystemArtifactStore;
 use App\Artifacts\GarbageCollector;
 use App\Artifacts\LiveBuilds;
 use App\Models\GcCandidate;
@@ -15,6 +17,7 @@ use App\Models\ProjectVersion;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Tests\Support\MakesCollectableBuilds;
 use Tests\TestCase;
 
@@ -113,6 +116,84 @@ final class GarbageCollectorTest extends TestCase
             '§8.8.9: the grace elapsed and the bytes are still there',
         );
         $this->assertSame(0, GcCandidate::query()->count(), 'the row outlived the bytes');
+    }
+
+    /**
+     * 🛑 A sweep the store fails partway is finished by the next one, under
+     * the same sweep, so one quarantine folder holds the whole build and the
+     * expiry removes it. The next night's sweep used to move the rest under a
+     * new id, and the first folder was never deleted (RM-790, B10-13).
+     */
+    public function test_an_interrupted_sweep_is_resumed_under_its_own_sweep(): void
+    {
+        $build = $this->aBuild('cancelled', $this->now->copy()->subDays(30));
+        $servingPrefix = $this->store->prefixFor($this->raw($build));
+        $this->store->put($servingPrefix.'/html/third.html', '<!doctype html><title>3</title>');
+
+        $this->collector()->mark(now: $this->now);
+
+        // A store that fails on the third object it moves.
+        $failing = new class('artifacts') extends FilesystemArtifactStore
+        {
+            private int $moves = 0;
+
+            public function driver(): string
+            {
+                return 'local';
+            }
+
+            protected function enforceImmutability(string $key): void {}
+
+            protected function prepareForMove(string $key): void
+            {
+                $path = Storage::disk($this->disk)->path($key);
+
+                if (is_file($path)) {
+                    @chmod($path, 0o644);
+                }
+
+                if (++$this->moves === 3) {
+                    throw new \RuntimeException('the store failed');
+                }
+            }
+        };
+
+        $this->app->instance(ArtifactStore::class, $failing);
+
+        try {
+            $this->collector()->sweep(now: $this->now->copy()->addDays(2));
+            $this->fail('the failing store moved every object');
+        } catch (\RuntimeException $failure) {
+            $this->assertSame('the store failed', $failure->getMessage());
+        } finally {
+            $this->app->instance(ArtifactStore::class, $this->store);
+        }
+
+        $candidate = GcCandidate::query()->sole();
+        $first = (string) $candidate->getRawOriginal('sweep_id');
+        $this->assertNotSame('', $first, 'the sweep was not written before the move');
+        $this->assertSame('marked', $candidate->state);
+        $this->assertNotNull($build->fresh()?->artifacts_removed_at, 'a half-moved build looked whole');
+
+        $swept = $this->collector()->sweep(now: $this->now->copy()->addDays(3));
+
+        $this->assertSame(1, $swept['swept']);
+        $candidate->refresh();
+        $this->assertSame('quarantined', $candidate->state);
+        $this->assertSame($first, (string) $candidate->getRawOriginal('sweep_id'), 'the resumed sweep took a new id');
+        $this->assertSame([], $this->store->list($servingPrefix));
+
+        $raw = ltrim($servingPrefix, '/');
+        $held = array_values(array_filter($this->store->list('quarantine'), static fn (string $key): bool => str_contains($key, $raw)));
+        $this->assertCount(3, $held, 'the build is not whole in quarantine');
+
+        foreach ($held as $key) {
+            $this->assertStringStartsWith($this->store->quarantinePrefixFor($first).'/', $key, 'a second quarantine folder holds part of the build');
+        }
+
+        $this->collector()->expire(now: ($candidate->grace_until ?? $this->now)->copy()->addMinute());
+
+        $this->assertSame([], array_values(array_filter($this->store->list('quarantine'), static fn (string $key): bool => str_contains($key, $raw))));
     }
 
     /**

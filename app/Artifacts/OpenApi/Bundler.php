@@ -76,6 +76,26 @@ final class Bundler
     /** JSON Schema keywords whose value is a list of schemas. */
     private const array SCHEMA_LISTS = ['allOf', 'anyOf', 'oneOf', 'prefixItems'];
 
+    /**
+     * Keywords whose value is data, copied as it is, never followed.
+     *
+     * An API that accepts JSON Schema has `example: {"$ref": "https://…"}`,
+     * which is a value, not a reference. Followed, it refused the whole
+     * artifact as a remote reference, or put another file's contents in the
+     * example (RM-790, B10-15).
+     */
+    private const array LITERAL_KEYWORDS = ['example', 'default', 'const', 'enum'];
+
+    /**
+     * Members whose keys are names an author chose, not keywords: a property
+     * or a response called `default` is not the `default` keyword.
+     */
+    private const array NAMED_MAPS = [
+        ...self::SCHEMA_MAPS, 'schemas', 'responses', 'parameters', 'examples', 'requestBodies', 'headers',
+        'securitySchemes', 'links', 'callbacks', 'pathItems', 'paths', 'webhooks', 'content', 'encoding',
+        'variables', 'mapping', 'scopes',
+    ];
+
     /** @var array<string, string> target key => where it was inlined, as a pointer */
     private array $inlined = [];
 
@@ -272,7 +292,17 @@ final class Bundler
                 continue;
             }
 
-            $walked = $this->walk($value, $file, [...$from, $key], [...$to, $key], $depth + 1);
+            if (self::isLiteral($key, $value, $from)) {
+                if (! $inPlace) {
+                    $out->{$key} = $value;
+                }
+
+                continue;
+            }
+
+            $walked = $key === 'mapping' && end($from) === 'discriminator' && $value instanceof \stdClass
+                ? $this->mapping($value, $file, [...$from, $key], [...$to, $key], $depth + 1)
+                : $this->walk($value, $file, [...$from, $key], [...$to, $key], $depth + 1);
 
             if (! $inPlace || $walked !== $value) {
                 $out->{$key} = $walked;
@@ -283,14 +313,80 @@ final class Bundler
     }
 
     /**
-     * A `$ref`, resolved into the bundle.
+     * Whether a member's value is data rather than part of the document.
+     *
+     * @param  list<string>  $from  where the member's object is in its file
+     */
+    private static function isLiteral(string $key, mixed $value, array $from): bool
+    {
+        $count = count($from);
+
+        if (in_array($from[$count - 1] ?? '', self::NAMED_MAPS, true)) {
+            return false;
+        }
+
+        // JSON Schema's `examples` is a list of values. OpenAPI's is a map of
+        // Example Objects, whose `value` is the data.
+        return in_array($key, self::LITERAL_KEYWORDS, true)
+            || ($key === 'examples' && is_array($value))
+            || ($key === 'value' && ($from[$count - 2] ?? '') === 'examples');
+    }
+
+    /**
+     * A discriminator's mapping, each value that is a reference resolved.
+     *
+     * A value naming a file or a pointer was left as the author wrote it, so
+     * after bundling it named a file that was not in the bundle and the
+     * renderer could not choose the variant (RM-790, B10-14). Such a value
+     * goes through the same resolver as a `$ref`, with the same refusals. A
+     * bare name, such as `Dog`, is a schema's name and is kept.
      *
      * @param  list<string>  $from
      * @param  list<string>  $to
      *
      * @throws IngestRejected
      */
-    private function reference(\stdClass $node, string $ref, string $file, array $from, array $to, int $depth): mixed
+    private function mapping(\stdClass $mapping, string $file, array $from, array $to, int $depth): \stdClass
+    {
+        $out = new \stdClass;
+
+        foreach (get_object_vars($mapping) as $name => $value) {
+            $name = (string) $name;
+
+            if (! is_string($value) || ! preg_match('~[/#]|\.(ya?ml|json)$~i', $value)) {
+                $out->{$name} = $value;
+
+                continue;
+            }
+
+            $node = new \stdClass;
+            $node->{'$ref'} = $value;
+            $resolved = $this->reference($node, $value, $file, [...$from, $name], [...$to, $name], $depth + 1, asSchema: true);
+
+            if (! $resolved instanceof \stdClass || ! is_string($resolved->{'$ref'} ?? null)) {
+                throw IngestRejected::because(
+                    RejectionCode::OpenApiRefUnsupported,
+                    'openapi/'.$file,
+                    'the discriminator mapping at '.JsonPointer::encode([...$from, $name]).' does not name a schema',
+                );
+            }
+
+            $out->{$name} = $resolved->{'$ref'};
+        }
+
+        return $out;
+    }
+
+    /**
+     * A `$ref`, resolved into the bundle.
+     *
+     * @param  list<string>  $from
+     * @param  list<string>  $to
+     * @param  bool  $asSchema  bundle the target as a schema wherever the reference sits
+     *
+     * @throws IngestRejected
+     */
+    private function reference(\stdClass $node, string $ref, string $file, array $from, array $to, int $depth, bool $asSchema = false): mixed
     {
         [$target, $tokens] = RefResolver::resolve($ref, $file, JsonPointer::encode($from), $this->sources);
         $here = JsonPointer::encode($to);
@@ -326,7 +422,7 @@ final class Bundler
 
         $value = $this->resolveIn($target, $tokens, $file, $from);
 
-        if ($this->isSchema($to)) {
+        if ($asSchema || $this->isSchema($to)) {
             $name = $this->allocate($target, $tokens);
             $section = [...$this->schemaSection(), $name];
 

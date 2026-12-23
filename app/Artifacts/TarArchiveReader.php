@@ -33,6 +33,14 @@ use App\Artifacts\Exceptions\IngestRejected;
  */
 final class TarArchiveReader implements ArchiveReader
 {
+    /**
+     * Whether the archive ended with no end-of-archive block: see
+     * {@see self::assertComplete()}. Noted rather than thrown at once, so a
+     * refusal the ingest makes first, such as an archive whose headers
+     * declare far more than it holds, keeps its own identifier.
+     */
+    private bool $cutShort = false;
+
     /** The fixed block size of every tar, header and data alike. */
     private const BLOCK = 512;
 
@@ -86,9 +94,15 @@ final class TarArchiveReader implements ArchiveReader
             $header = fread($handle, self::BLOCK);
 
             if ($header === false || $header === '') {
-                // A tar that simply stops, with no terminator block. Tolerated
-                // rather than rejected: the entries read so far are intact and
-                // have been validated, and some writers truncate the padding.
+                /*
+                 * 🛑 The end of the file. At least one zero block must have come
+                 * first: an archive that simply stops was cut short, by a job
+                 * killed or a disk full, and was published with every later
+                 * page missing (RM-790, B11-13). One block, not the format's
+                 * two, because some writers end with a single one.
+                 */
+                $this->cutShort = $emptyBlocks === 0;
+
                 break;
             }
 
@@ -264,6 +278,25 @@ final class TarArchiveReader implements ArchiveReader
         }
 
         return $this->handle = $handle;
+    }
+
+    /**
+     * 🛑 Refuse an archive that ended without its end-of-archive block.
+     *
+     * An archive that simply stops was cut short, by a job killed or a disk
+     * full, and was published with every later page missing (RM-790,
+     * B11-13). One zero block is enough, because some writers end with a
+     * single one. Called once the entries are read and measured.
+     *
+     * @throws IngestRejected `contract.unreadable_archive`
+     */
+    public function assertComplete(): void
+    {
+        $this->entries();
+
+        if ($this->cutShort) {
+            throw IngestRejected::because(RejectionCode::UnreadableArchive, 'the archive ends without its end-of-archive block, so it looks cut short');
+        }
     }
 
     /**

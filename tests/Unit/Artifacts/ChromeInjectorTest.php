@@ -436,13 +436,46 @@ final class ChromeInjectorTest extends TestCase
      * affected artifact unfindable. Asserted so the bump is a decision somebody
      * makes rather than one somebody forgets.
      */
-    public function test_the_injector_version_is_stamped_at_three(): void
+    public function test_the_injector_version_is_stamped_at_four(): void
     {
         $this->assertSame(
-            3,
+            4,
             ChromeInjector::VERSION,
-            'version 1 inserted into comments and script strings; version 2\'s tags were not XML (RM-541)',
+            'version 1 inserted into comments and script strings; version 2\'s tags were not XML (RM-541); '
+            .'version 3 inserted into a title or a quoted attribute (RM-790)',
         );
+    }
+
+    /**
+     * 🛑 A `</head>` in a title, a textarea or a quoted attribute value is
+     * text, and the tags go after it, at the real end of the head (RM-790,
+     * B10-12). An attribute whose quote never closes leaves no safe place, so
+     * the page is refused rather than injected into the middle of a tag.
+     */
+    public function test_a_head_close_in_a_title_or_an_attribute_is_text(): void
+    {
+        $injector = new ChromeInjector(1_048_576);
+
+        foreach ([
+            '<html><head><title>The </head> tag</title></head><body>p</body></html>',
+            '<html><head><meta content="How the </head> tag works"></head><body>p</body></html>',
+            "<html><head><meta content='single </head> quoted' name=x></head><body>p</body></html>",
+            '<html><head><meta content = "spaced </head>"></head><body>p</body></html>',
+            '<html><head><textarea></head></textarea></head><body>p</body></html>',
+            '<html><head><title data-x="</title>">The </head> tag</title></head><body>p</body></html>',
+        ] as $document) {
+            $result = $injector->inject($document, '0192f0a0-0000-7000-8000-000000000001');
+
+            $this->assertSame(InjectionOutcome::Injected, $result->outcome, $document);
+            $this->assertSame(
+                strrpos($document, '</head>'),
+                strpos($result->bytes, '<script'),
+                'the tags were not inserted at the real end of the head: '.$document,
+            );
+        }
+
+        $unclosed = '<html><head><meta content="never closed></head><body>p</body></html>';
+        $this->assertSame(InjectionOutcome::RefusedNoHead, $injector->inject($unclosed, '0192f0a0-0000-7000-8000-000000000001')->outcome);
     }
 
     /**

@@ -113,6 +113,9 @@ final readonly class BuildIdentity
             ->where('organisation_id', $this->version->organisation_id)
             ->whereIn('content_key', $this->keys())
             ->whereIn('state', ['published', 'success_unpublished'])
+            // A build the collector has begun to take may still hold some of
+            // its files, and published would serve the rest missing (RM-790, B10-13).
+            ->whereNull('artifacts_removed_at')
             ->orderBy('finished_at')
             ->get()
             ->first(fn (Build $build): bool => $this->artifacts->holdsAnything($build));

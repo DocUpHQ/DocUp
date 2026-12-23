@@ -67,6 +67,25 @@ enum InjectionOutcome: string
     }
 
     /**
+     * What the build warning tells the author about pages with this outcome,
+     * or null when it raises none.
+     *
+     * A page that is not UTF-8 is kept as built and served as UTF-8, which
+     * overrides its own `<meta charset>`, so every character outside ASCII
+     * shows wrongly. The warning said only that chrome was missing, which
+     * hid the worse problem (RM-790, B10-16).
+     */
+    public function advice(): ?string
+    {
+        return match ($this) {
+            self::Injected, self::SkippedStub => null,
+            self::RefusedNoHead => 'These pages have no </head> element, so the chrome could not be added to them.',
+            self::RefusedNonUtf8 => 'These pages are not UTF-8. DocUp serves every page as UTF-8, so any character outside ASCII in them displays wrongly. Write them as UTF-8.',
+            self::RefusedTooLarge => 'These pages are bigger than the limit for adding the chrome, so it was not added to them.',
+        };
+    }
+
+    /**
      * Whether this outcome forces §8.15.4's `api_only` fallback for the build.
      *
      * §8.15.4: "An artifact that cannot be injected MUST fall back to

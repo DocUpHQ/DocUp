@@ -223,6 +223,17 @@ final class InjectionSafetyTest extends TestCase
         $coverage = $this->coverage();
 
         $this->assertSame(1, $coverage['outcomes'][InjectionOutcome::RefusedNonUtf8->value] ?? 0);
+
+        /*
+         * 🛑 And the warning says what the author will see: the page is served
+         * as UTF-8, so its text displays wrongly. It said only that chrome was
+         * missing (RM-790, B10-16).
+         */
+        $warning = app(ChromeHealth::class)->forProject($this->freshProject())['warning'];
+        $this->assertIsArray($warning);
+        $advice = (string) json_encode($warning);
+        $this->assertStringContainsString('not UTF-8', $advice);
+        $this->assertStringContainsString('displays wrongly', $advice);
     }
 
     /**

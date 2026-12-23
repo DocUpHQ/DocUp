@@ -287,6 +287,11 @@ final class ArtifactIngestor
 
         $this->assertArchiveRatio($declaredTotal, $reader);
 
+        // After the ratio, so a sparse member keeps its own refusal (RM-790, B11-13).
+        if ($reader instanceof TarArchiveReader) {
+            $reader->assertComplete();
+        }
+
         // RM-537: a name that is a file and also a folder of another.
         foreach (array_keys($paths) as $path) {
             for ($parent = dirname((string) $path); $parent !== '.' && $parent !== ''; $parent = dirname($parent)) {
@@ -458,6 +463,9 @@ final class ArtifactIngestor
         $counts = [];
 
         foreach (array_keys($paths) as $path) {
+            // A string, always: PHP makes a key such as `2024` an integer, and
+            // a file of that name was a TypeError and a 500 (RM-790, B10-11).
+            $path = (string) $path;
             $format = $this->formatOf($path);
 
             if ($format === null) {
