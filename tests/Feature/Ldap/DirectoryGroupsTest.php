@@ -462,22 +462,25 @@ final class DirectoryGroupsTest extends TestCase
      * past the mode would be refused for it, so a return without a refusal
      * shows nothing was read.
      */
-    public function test_a_binding_that_no_longer_maps_groups_confirms_none(): void
+    public function test_a_binding_that_no_longer_maps_groups_still_asks_the_directory(): void
     {
         $identity = $this->directoryReader(confirmedSecondsAgo: DirectoryGroups::RECHECK_AFTER_SECONDS + 1);
-        $session = $this->sessionFor($identity);
-        $before = $this->checkedAt($identity);
 
-        app(LdapAuthenticator::class)->reconfirm(
-            $this->binding($this->bindingId, ['provisioning' => ProvisioningMode::CreateReader->value]),
-            $this->fresh($identity),
-        );
-
-        $this->assertSame($before, $this->checkedAt($identity), 'a binding that maps no groups confirmed some');
-
-        $this->confirm($identity, secondsAgo: DirectoryGroups::LAPSE_AFTER_SECONDS + 1);
-
-        $this->assertSame(AccessLevel::Authenticated, $this->levelOf($session));
+        /*
+         * 🛑 RM-510: it goes to the directory, whose answer decides whether
+         * the reader's sessions go on, groups or not. The fixture holds no
+         * service-account password, so the refusal is the proof it asked.
+         * `LdapDirectoryTest` proves the rest against a real directory.
+         */
+        try {
+            app(LdapAuthenticator::class)->reconfirm(
+                $this->binding($this->bindingId, ['provisioning' => ProvisioningMode::CreateReader->value]),
+                $this->fresh($identity),
+            );
+            $this->fail('a binding that maps no groups did not ask the directory');
+        } catch (LdapRefused $refused) {
+            $this->assertSame(LdapRejection::BindCredentialsMissing, $refused->rejection);
+        }
     }
 
     /**

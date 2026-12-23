@@ -1067,6 +1067,38 @@ final class ReaderSessionTest extends TestCase
     }
 
     /**
+     * 🛑 RM-511: a code that matches nothing writes nothing. A made-up code
+     * with a home-made state cookie wrote a permanent row into the
+     * organisation's own audit chain on every request; a real code refused is
+     * still recorded.
+     */
+    public function test_a_made_up_code_writes_no_audit_row(): void
+    {
+        $this->actingAs($this->member);
+
+        $handoff = $this->getExactly(
+            'https://'.config('docup.origins.app').'/reader/handoff?'.http_build_query([
+                'domain' => Uuid::toText($this->domainIdFor($this->alphaOne)),
+                'challenge' => PkceChallenge::challengeFor(str_repeat('v', 43)),
+                'return' => '/en/latest/',
+            ]),
+        );
+        $callbackUrl = (string) $handoff->headers->get('Location');
+        $madeUp = (string) preg_replace('/([?&]code=)[^&]+/', '${1}'.str_repeat('m', 43), $callbackUrl);
+        $this->assertNotSame($callbackUrl, $madeUp, 'the callback carries its code in the query');
+        $cookie = (new ReaderHandoffState(str_repeat('v', 43), '/en/latest/'))->toCookie();
+
+        $before = DB::table('audit_events')->where('action', 'reader.handoff.refused')->count();
+
+        $this->assertNotFound($this->getExactly($madeUp, cookies: [ReaderCookies::STATE => $cookie]));
+        $this->assertSame($before, DB::table('audit_events')->where('action', 'reader.handoff.refused')->count());
+
+        $wrong = (new ReaderHandoffState(str_repeat('w', 43), '/en/latest/'))->toCookie();
+        $this->assertNotFound($this->getExactly($callbackUrl, cookies: [ReaderCookies::STATE => $wrong]));
+        $this->assertSame($before + 1, DB::table('audit_events')->where('action', 'reader.handoff.refused')->count());
+    }
+
+    /**
      * 🛑 reader-025 (RM-490): a code that reaches the callback with no state
      * cookie is spent there, and every step of the handoff tells the browser
      * to drop the window's opener.

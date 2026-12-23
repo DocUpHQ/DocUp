@@ -224,6 +224,7 @@ setting that does not exist.
 | `DOCUP_LIMIT_OAUTH_AUTHORIZE` | `30` (commented out) | `config/docup.php` |
 | `DOCUP_LIMIT_OAUTH_TOKEN` | `60` (commented out) | `config/docup.php` |
 | `DOCUP_LIMIT_OAUTH_TOKEN_CLIENT` | `120` (commented out) | `config/docup.php` |
+| `DOCUP_LIMIT_READER_SIGN_IN` | `60` (commented out) | `config/docup.php` |
 | `DOCUP_LOG_FORMAT` | `json` | `config/docup.php` |
 | `DOCUP_LOG_RETENTION_DAYS` | `90` (commented out) | `config/retention.php` |
 | `DOCUP_MAINTENANCE_WINDOW` | *empty* | `config/docup.php` |

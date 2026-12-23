@@ -35,6 +35,14 @@ enum LimiterName: string
     case OAuthTokenClient = 'oauth_token_client';
 
     /**
+     * §9.3.5 (RM-511): a reader's sign-in pages and callbacks on the
+     * dashboard host, per address. Every refused callback wrote a permanent
+     * audit row and took its chain's lock, and an LDAP page took one guess
+     * per username without end.
+     */
+    case ReaderSignIn = 'reader_sign_in';
+
+    /**
      * Requests a minute when neither the operator nor an override says.
      *
      * Generous next to any honest client. An agent's search-then-fetch is a
@@ -46,7 +54,7 @@ enum LimiterName: string
             self::McpPrincipal, self::OAuthTokenClient => 120,
             // Everybody in an organisation may use the same application.
             self::McpClient => 1_200,
-            self::McpAnonymous, self::OAuthToken => 60,
+            self::McpAnonymous, self::OAuthToken, self::ReaderSignIn => 60,
             self::OAuthAuthorize => 30,
         };
     }
@@ -67,6 +75,7 @@ enum LimiterName: string
             self::OAuthAuthorize => 'sign-in and consent pages, from one address',
             self::OAuthToken => 'token requests, from one address',
             self::OAuthTokenClient => 'token requests naming one application',
+            self::ReaderSignIn => 'reader sign-in pages and callbacks, from one address',
         };
     }
 }

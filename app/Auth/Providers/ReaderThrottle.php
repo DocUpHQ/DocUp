@@ -63,6 +63,17 @@ final readonly class ReaderThrottle
     private const int CLIENT_WINDOW = 900;
 
     /**
+     * §9.3.5 (RM-511): failures from one address against one sign-in method,
+     * whatever the username. Both keys above carry the username, so one
+     * address could try one common password against every account in a
+     * directory, five times each, and lock each real account out under the
+     * directory's own policy. Twenty is a lot of mistyping for one office.
+     */
+    private const int ADDRESS_ATTEMPTS = 20;
+
+    private const int ADDRESS_WINDOW = 900;
+
+    /**
      * How long a client that has opened a credential is exempt from the
      * credential-wide bucket (RM-172). A month: long enough for a weekly
      * reader, short enough that an address that changed hands lapses.
@@ -152,6 +163,55 @@ final readonly class ReaderThrottle
     }
 
     /**
+     * Whether this address may try another username against this method.
+     *
+     * A client that has signed in with this credential from this address
+     * before is let through, as {@see self::permits()} lets it through a full
+     * credential-wide bucket: an office behind one address keeps working for
+     * the people who already use it, and the exception names one username, so
+     * it opens nothing for the rest of the directory.
+     *
+     * @param  string  $scope  the sign-in method, usually its binding id
+     * @param  string  $credentialKey  the same key given to {@see self::permits()}
+     * @param  string|null  $address  the client address; null is never limited here
+     */
+    public function permitsAddress(string $scope, string $credentialKey, ?string $address): bool
+    {
+        if ($address === null || ! RateLimiter::tooManyAttempts($this->addressKey($scope, $address), self::ADDRESS_ATTEMPTS)) {
+            return true;
+        }
+
+        return Cache::has($this->knownKey($credentialKey, $address));
+    }
+
+    /**
+     * Counts one failure from this address against this method.
+     *
+     * 🛑 Never cleared by a success: a guesser holding one real account would
+     * otherwise sign in with it between guesses and empty the bucket.
+     *
+     * @param  string  $scope  the sign-in method, usually its binding id
+     * @param  string|null  $address  the client address; null is not counted
+     */
+    public function failAddress(string $scope, ?string $address): void
+    {
+        if ($address !== null) {
+            RateLimiter::hit($this->addressKey($scope, $address), self::ADDRESS_WINDOW);
+        }
+    }
+
+    /**
+     * Seconds until this address may try another username, for the log only.
+     *
+     * @param  string  $scope  the sign-in method, usually its binding id
+     * @param  string|null  $address  the client address
+     */
+    public function secondsUntilAddressRetry(string $scope, ?string $address): int
+    {
+        return $address === null ? 0 : max(RateLimiter::availableIn($this->addressKey($scope, $address)), 0);
+    }
+
+    /**
      * Seconds until this client may try again, for the operator-facing log.
      *
      * 🛑 **Not for the reader.** §8.12.23 forbids the response varying with
@@ -191,5 +251,10 @@ final readonly class ReaderThrottle
     private function clientKey(string $credentialKey, string $address): string
     {
         return 'reader-credential-client:'.hash('sha256', $credentialKey.'|'.$address);
+    }
+
+    private function addressKey(string $scope, string $address): string
+    {
+        return 'reader-credential-address:'.hash('sha256', $scope.'|'.$address);
     }
 }

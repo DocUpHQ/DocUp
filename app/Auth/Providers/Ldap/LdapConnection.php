@@ -250,12 +250,12 @@ final class LdapConnection
      *
      * @throws LdapRefused when the directory could not be asked
      */
-    public function read(string $dn, array $attributes): ?array
+    public function read(string $dn, array $attributes, string $filter = '(objectClass=*)'): ?array
     {
         $result = @ldap_read(
             $this->handle,
             $dn,
-            '(objectClass=*)',
+            $filter,
             $attributes,
             0,
             1,

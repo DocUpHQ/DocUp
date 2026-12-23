@@ -635,6 +635,7 @@ return [
         'oauth_authorize' => env('DOCUP_LIMIT_OAUTH_AUTHORIZE'),
         'oauth_token' => env('DOCUP_LIMIT_OAUTH_TOKEN'),
         'oauth_token_client' => env('DOCUP_LIMIT_OAUTH_TOKEN_CLIENT'),
+        'reader_sign_in' => env('DOCUP_LIMIT_READER_SIGN_IN'),
     ],
 
     'ai_crawlers' => [

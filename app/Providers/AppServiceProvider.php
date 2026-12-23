@@ -388,6 +388,16 @@ final class AppServiceProvider extends ServiceProvider
             return app(LimiterRegistry::class)->limit(LimiterName::McpAnonymous, (string) $request->ip(), $organisation?->id);
         });
 
+        /*
+         * §9.3.5 (RM-511): a reader's sign-in pages and callbacks, keyed on
+         * the address, checked before the controller. Organisation-free: the
+         * routes name no organisation, and a bogus callback names none either.
+         */
+        RateLimiter::for('reader_sign_in', static fn (Request $request): Limit => app(LimiterRegistry::class)->limit(
+            LimiterName::ReaderSignIn,
+            (string) $request->ip(),
+        ));
+
         // Before anyone is authenticated, so keyed on the address.
         RateLimiter::for('oauth_authorize', static fn (Request $request): Limit => app(LimiterRegistry::class)->limit(
             LimiterName::OAuthAuthorize,

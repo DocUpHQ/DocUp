@@ -381,13 +381,19 @@ final class SamlAcsTest extends TestCase
      * looked at, so a replayed or invented POST is one indexed read. A
      * controller that parsed first would let anybody make DocUp do the
      * expensive half.
+     *
+     * 🛑 And it writes nothing (RM-511): every made-up value was a permanent,
+     * hash-chained audit row and a lock on the chain.
      */
     public function test_a_forged_relay_state_is_refused(): void
     {
+        $before = DB::table('audit_events')->count();
+
         $response = $this->acs($this->idp->valid('whatever'), 'not-a-relay-state-docup-issued');
 
         $this->assertSame(404, $response->getStatusCode());
-        $this->assertAudited([SamlRejection::RelayStateUnknown->auditAction()]);
+        $this->assertSame($before, DB::table('audit_events')->count(), '🛑 a made-up relay state wrote an audit row');
+        $this->assertDatabaseMissing('audit_events', ['action' => SamlRejection::RelayStateUnknown->auditAction()]);
     }
 
     /**

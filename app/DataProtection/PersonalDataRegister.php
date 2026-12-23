@@ -362,9 +362,9 @@ final class PersonalDataRegister
                 'sealed_directory_dn' => [
                     'action' => ErasureAction::Overwrite,
                     'replacement' => null,
-                    'why' => 'Where this person is in the operator’s directory, kept only to re-read their groups '
-                        .'between sign-ins. Erased, the re-read stops and their directory groups lapse until they '
-                        .'next sign in.',
+                    'why' => 'Where this person is in the operator’s directory, kept only to re-read their entry '
+                        .'between sign-ins: whether it is still there, and their groups. Erased, the re-read stops '
+                        .'and their directory groups lapse until they next sign in.',
                 ],
             ],
             'export' => ['organisation_id', 'binding_id', 'created_at', 'deprovisioned_at'],
