@@ -232,7 +232,12 @@ final readonly class HtmlContext
          * Center has no edit page and browses with `?at=`, and a generic
          * server, whose form nobody knows, gets no link rather than a broken one.
          */
-        $ref = implode('/', array_map(rawurlencode(...), explode('/', $this->ref)));
+        // Only what a path segment cannot hold is escaped (RFC 3986 pchar), so `$` and `+` stay as they are.
+        $ref = (string) preg_replace_callback(
+            "~[^A-Za-z0-9\\-._\\~!$&'()*+,;=:@/]~",
+            static fn (array $match): string => rawurlencode($match[0]),
+            $this->ref,
+        );
 
         return match ($this->form) {
             'bitbucket' => $base.'/src/'.$ref.'/'.$directory.'{path}?mode=edit',
