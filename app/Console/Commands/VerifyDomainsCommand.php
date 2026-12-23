@@ -38,9 +38,15 @@ final class VerifyDomainsCommand extends Command
     {
         $limit = $this->option('limit');
 
-        $tally = (new Reverification(DomainVerifier::fromConfig()))->run(
+        $reverification = new Reverification(DomainVerifier::fromConfig());
+        $tally = $reverification->run(
             is_numeric($limit) ? (int) $limit : null,
         );
+
+        // RM-592: parent claims are re-checked by the same run.
+        $claims = $reverification->recheckClaims();
+        $tally['claims_checked'] = $claims['checked'];
+        $tally['claims_revoked'] = $claims['revoked'];
 
         $purged = $this->option('purge') ? DomainVerifier::purge() : null;
 

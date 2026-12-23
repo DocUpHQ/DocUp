@@ -350,6 +350,24 @@ final class CustomDomainTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 RM-593 (§8.10.9): a hostname released, added again and released
+     * again on the same day is tombstoned once. add() kept the owner's
+     * tombstone, so the second release broke the unique index: a 500, which
+     * also failed deleting the project or organisation that held it.
+     */
+    public function test_a_host_released_added_and_released_again_is_tombstoned_once(): void
+    {
+        $this->domains->release($this->verifiedDomain('docs.acme.example'));
+
+        $again = $this->domains->add($this->organisation->id, 'docs.acme.example');
+        $this->assertSame(0, DomainTombstone::query()->where('host', 'docs.acme.example')->count(), 'adding it again uses up the owner\'s tombstone');
+
+        $again = $this->domains->prove($again, $this->verifierSeeingInstructions($again));
+        $this->assertNotNull($this->domains->release($again));
+        $this->assertSame(1, DomainTombstone::query()->where('host', 'docs.acme.example')->count());
+    }
+
     /** Once the tombstone lapses, anybody may claim the hostname. */
     public function test_a_lapsed_tombstone_releases_the_hostname(): void
     {
@@ -435,6 +453,35 @@ final class CustomDomainTest extends TestCase
 
         $this->assertSame('active', $this->refreshed($bound)->state);
         $this->assertSame('parent_claim', $this->refreshed($bound)->verification_method);
+    }
+
+    /**
+     * 🛑 RM-592 (§8.10.4): a parent claim is re-checked, and one whose record
+     * has been gone for longer than a domain's grace is revoked, so its hosts
+     * must prove themselves and another organisation may claim the apex. It
+     * was proven once and outlived the domain's ownership for good.
+     */
+    public function test_a_parent_claim_whose_record_is_withdrawn_is_revoked(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-01 10:00:00'));
+        $claim = $this->domains->claimParent($this->organisation->id, 'acme.example');
+        $this->domains->proveParent($claim, $this->verifierSeeing(['_docup-challenge.acme.example' => [$claim->token]]));
+
+        $withdrawn = new Reverification($this->verifierSeeing([]));
+
+        // Inside the grace: checked, and still standing.
+        $this->travelTo(Carbon::parse('2026-12-03 10:00:00'));
+        $this->assertSame(['checked' => 1, 'revoked' => 0], $withdrawn->recheckClaims());
+        $this->assertSame('verified', $claim->refresh()->state);
+
+        // Past it: revoked, and the apex is free.
+        $this->travelTo(Carbon::parse('2026-12-09 10:00:00'));
+        $this->assertSame(['checked' => 1, 'revoked' => 1], $withdrawn->recheckClaims());
+        $this->assertSame('revoked', $claim->refresh()->state, '🛑 a claim outlived its record');
+        $this->assertNull($claim->verified_at);
+
+        $other = $this->otherOrganisation();
+        $this->assertSame('pending', $this->domains->add($other->id, 'docs.acme.example')->state, 'the apex stayed claimed');
     }
 
     // ------------------------------------------------------- exit criterion 4
@@ -823,6 +870,49 @@ final class CustomDomainTest extends TestCase
 
         $this->assertSame('failing', $answering->check($domain->refresh()));
         $this->assertSame('failing', $this->refreshed($domain)->state);
+    }
+
+    /**
+     * 🛑 RM-597 (§8.10.6): one lookup unanswered is inconclusive, not a
+     * missing record. The CNAME query timed out, the TXT query answered with
+     * nothing, and the owners were told their domain had stopped verifying.
+     */
+    public function test_one_unanswered_lookup_does_not_start_the_clock(): void
+    {
+        $domain = $this->verifiedDomain('docs.acme.example');
+        $domain->forceFill(['last_checked_at' => null])->save();
+
+        $cnameDown = new Reverification(new DomainVerifier(
+            new AgreeingResolvers([
+                (new FakeDnsRecords('a'))->withCname('docs.acme.example', null),
+                (new FakeDnsRecords('b'))->withCname('docs.acme.example', null),
+            ]),
+            $this->docsApex(),
+        ));
+
+        $this->assertSame('inconclusive', $cnameDown->check($domain), '🛑 an unanswered CNAME lookup read as a withdrawn record');
+        $this->assertSame('active', $this->refreshed($domain)->state);
+        $this->assertNull($this->refreshed($domain)->failing_since);
+    }
+
+    /**
+     * 🛑 RM-596 (§8.10.6): a domain is checked every day, not every second
+     * day. Read at 04:00:01, a domain checked at 04:00:02 the day before was
+     * not yet due, so it waited a further day; the run now takes what is due
+     * within a few minutes, and is scheduled hourly.
+     */
+    public function test_a_domain_checked_late_in_yesterdays_run_is_checked_today(): void
+    {
+        $domain = $this->verifiedDomain('docs.acme.example');
+        $sweep = new Reverification($this->verifierSeeingInstructions($domain));
+
+        $this->travelTo(Carbon::parse('2026-12-02 04:05:00'));
+
+        // Checked 30 seconds after yesterday's run began, as the last of many.
+        $domain->forceFill(['state' => 'active', 'next_check_at' => Carbon::parse('2026-12-02 04:05:30')])->save();
+
+        $this->assertSame(1, $sweep->run()['checked'], '🛑 a domain due seconds after the run read its list waited another day');
+        $this->assertSame('2026-12-03 04:05:00', $this->refreshed($domain)->next_check_at?->toDateTimeString());
     }
 
     /** A recovered domain comes back without anybody doing anything. */

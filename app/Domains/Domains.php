@@ -100,6 +100,22 @@ final readonly class Domains
             ])->save();
 
             $this->ledger->record($organisationId, $domain->id, $normalised, 'claimed', ['kind' => $domain->kind], $actorId);
+
+            /*
+             * 🛑 The organisation's own tombstone on this host is used up
+             * here, on every path that adds a hostname (RM-593, §8.10.9).
+             * Only reclaim() did, and nothing called it: a host deleted by
+             * mistake and added again kept its tombstone, and releasing it
+             * again inside 90 days broke the unique index, a 500 that also
+             * failed deleting the project or organisation.
+             */
+            $tombstone = $this->liveTombstone($normalised);
+
+            if ($tombstone instanceof DomainTombstone && $tombstone->organisation_id === $organisationId) {
+                $this->acrossTenants(static fn () => $tombstone->delete());
+
+                $this->ledger->record($organisationId, $domain->id, $normalised, 'reclaimed', [], $actorId);
+            }
         });
 
         /*
@@ -218,10 +234,11 @@ final readonly class Domains
              * so a host released, left to lapse and released again would
              * otherwise collide with its own expired row.
              */
-            $this->acrossTenants(function () use ($host): void {
+            // A lapsed tombstone, and this organisation's own (RM-593), make way for the new one.
+            $this->acrossTenants(function () use ($host, $organisationId): void {
                 DomainTombstone::query()
                     ->where('host', $host)
-                    ->where('expires_at', '<=', now())
+                    ->where(static fn ($stale) => $stale->where('expires_at', '<=', now())->orWhere('organisation_id', $organisationId))
                     ->delete();
             });
 
@@ -278,18 +295,8 @@ final readonly class Domains
             throw DomainRefused::of(DomainRejection::Tombstoned, $normalised);
         }
 
-        // §8.22.4: the domain, the spent tombstone and their ledger rows commit together.
-        return DB::transaction(function () use ($organisationId, $normalised, $tombstone, $actorId): Domain {
-            $domain = $this->add($organisationId, $normalised, actorId: $actorId);
-
-            if ($tombstone instanceof DomainTombstone) {
-                $this->acrossTenants(static fn () => $tombstone->delete());
-
-                $this->ledger->record($organisationId, $domain->id, $normalised, 'reclaimed', [], $actorId);
-            }
-
-            return $domain;
-        });
+        // add() uses up the organisation's own tombstone (RM-593): one path, whichever is called.
+        return $this->add($organisationId, $normalised, actorId: $actorId);
     }
 
     /**
@@ -352,6 +359,26 @@ final readonly class Domains
         });
 
         return $claim;
+    }
+
+    /**
+     * Revoke a parent claim whose record has gone (RM-592, §8.10.4).
+     *
+     * Its hosts no longer stand on it: each must prove itself by its own
+     * record at its next check, and the apex can be claimed again.
+     *
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     */
+    public function revokeClaim(DomainClaim $claim, ?string $actorId = null): void
+    {
+        // §8.22.4: the revocation and its audit event commit together.
+        DB::transaction(static function () use ($claim, $actorId): void {
+            $claim->forceFill(['state' => 'revoked', 'verified_at' => null, 'revoked_at' => now()])->save();
+
+            self::auditClaim('domain.parent_revoked', $claim, $actorId);
+        });
+
+        PermittedHosts::invalidate();
     }
 
     /**
