@@ -116,6 +116,19 @@ final class RunnerArgvRecordingTest extends TestCase
         $this->assertFileDoesNotExist((string) file_get_contents($this->directory.'/env-path.log'));
     }
 
+    /**
+     * 🛑 RM-576: a refused request is looked for in the proxy log's last
+     * lines, not its whole log since the build started, which a build making
+     * millions of refused requests made larger than the runner's memory.
+     */
+    public function test_the_proxy_log_is_read_from_its_tail(): void
+    {
+        $driver = new DockerRunnerDriver(cli: new Docker($this->stub));
+        (new \ReflectionMethod($driver, 'proxyDenial'))->invoke($driver, 'warden-1', microtime(true));
+
+        $this->assertAdjacent(['--tail', '20000'], $this->invocation('logs'), '🛑 the whole proxy log was read');
+    }
+
     /** RM-70: the warden is never pulled; its image must already be local. */
     public function test_the_warden_runs_with_pull_never(): void
     {

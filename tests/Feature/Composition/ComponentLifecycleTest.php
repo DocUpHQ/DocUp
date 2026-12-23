@@ -13,6 +13,8 @@ use App\Automation\AutomationEngine;
 use App\Builds\Jobs\RunBuild;
 use App\Builds\RepositoryFanout;
 use App\Composition\Components;
+use App\Composition\CompositionRefused;
+use App\Composition\CompositionRejection;
 use App\Composition\Mounts;
 use App\Composition\SourceDirtiness;
 use App\Models\BuildRequest;
@@ -251,6 +253,33 @@ final class ComponentLifecycleTest extends TestCase
 
         $this->assertSame([], (new SourceDirtiness)->globsFor($source));
         $this->assertTrue((new SourceDirtiness)->isDirty($source, $this->push(['anything.md'])));
+    }
+
+    /**
+     * 🛑 RM-582 (§10.2): a source detached by mistake can be attached again.
+     * The detached row is only soft-deleted and kept §10.2's unique key, so
+     * attaching it again failed with a 500 until the purge. And a path that
+     * is still another component's source is refused by name, not with one.
+     */
+    public function test_a_detached_source_is_attached_again_and_a_taken_one_is_refused(): void
+    {
+        $component = $this->components->register(organisationId: $this->organisation->id, key: 'again-'.bin2hex(random_bytes(3)), name: 'Again', minAccess: AccessLevel::Public);
+        $source = $this->components->attachSource($component, $this->monorepo, 'docs/again');
+        $source->delete();
+
+        $again = $this->components->attachSource($component, $this->monorepo, 'docs/again');
+
+        $this->assertSame($source->id, $again->id, 'a second row was made');
+        $this->assertFalse($again->refresh()->trashed());
+
+        $other = $this->components->register(organisationId: $this->organisation->id, key: 'other-'.bin2hex(random_bytes(3)), name: 'Other', minAccess: AccessLevel::Public);
+
+        try {
+            $this->components->attachSource($other, $this->monorepo, 'docs/again');
+            $this->fail('a path already another component\'s source was attached twice');
+        } catch (CompositionRefused $refused) {
+            $this->assertSame(CompositionRejection::SourceTaken, $refused->rejection);
+        }
     }
 
     /**

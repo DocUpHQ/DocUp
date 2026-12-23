@@ -158,6 +158,29 @@ final class WebhookProvisioningTest extends TestCase
     }
 
     /**
+     * 🛑 RM-581: an integration made while the repository was `generic` is
+     * made again for the provider it turned out to be, so DocUp expects the
+     * signature that provider sends.
+     */
+    public function test_an_integration_made_for_another_provider_is_made_again(): void
+    {
+        $this->transport->json(self::GITHUB_LIST, []);
+        $this->transport->json(self::GITHUB, ['id' => 9], 201);
+
+        $repository = $this->repository(Provider::GitHub, 'github.com');
+        $first = $this->provisioner()->provision($repository);
+        $this->integrationOf($repository)->forceFill(['provider' => Provider::Generic->value])->save();
+
+        $this->transport->json(self::GITHUB_LIST, [['id' => 9, 'config' => ['url' => $first->address]]]);
+        $this->transport->json(self::GITHUB.'/9', ['id' => 9]);
+        $this->provisioner()->provision($repository);
+
+        $integration = $this->integrationOf($repository);
+        $this->assertSame(Provider::GitHub, $integration->provider);
+        $this->assertNotSame($this->sent(1)['body']['config']['secret'], $this->sent(3)['body']['config']['secret'], 'the generic-era secret was kept');
+    }
+
+    /**
      * "MUST surface the exact manual steps where it does not": the address,
      * the events and the secret, which is shown this once.
      */
