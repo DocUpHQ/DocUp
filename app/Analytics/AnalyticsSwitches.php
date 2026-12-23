@@ -37,7 +37,10 @@ final class AnalyticsSwitches
             'broken_link_reports_enabled' => $project->broken_link_reports_enabled,
         ];
 
-        DB::transaction(static function () use ($project, $analytics, $brokenLinks, $actorId, $before): void {
+        $mode = config('analytics.consent.mode');
+        $consentMode = is_string($mode) ? $mode : '';
+
+        DB::transaction(static function () use ($project, $analytics, $brokenLinks, $actorId, $before, $consentMode): void {
             $project->forceFill([
                 'analytics_enabled' => $analytics,
                 'broken_link_reports_enabled' => $brokenLinks,
@@ -55,7 +58,7 @@ final class AnalyticsSwitches
                     'to' => ['analytics_enabled' => $analytics, 'broken_link_reports_enabled' => $brokenLinks],
                     // The consent mode at the moment of the change: "on" and
                     // "on in `assumed` mode" are different facts about one date.
-                    'consent_mode' => (string) config('analytics.consent.mode'),
+                    'consent_mode' => $consentMode,
                 ],
             );
         });
