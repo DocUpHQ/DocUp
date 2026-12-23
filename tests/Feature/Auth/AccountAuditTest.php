@@ -43,7 +43,7 @@ final class AccountAuditTest extends TestCase
 
         // The limiter store is Valkey and outlives a test, so each test asks
         // from an address of its own.
-        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8::'.dechex(random_int(1, 0xFFFF)).':'.dechex(random_int(1, 0xFFFF))]);
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:db8:'.dechex(random_int(1, 0xFFFF)).':'.dechex(random_int(1, 0xFFFF)).'::1']);
     }
 
     public function test_a_password_change_is_audited_against_the_account(): void

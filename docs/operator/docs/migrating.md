@@ -216,9 +216,13 @@ Export the project as a bundle into the `backups` volume, then copy the
 bundle out of the container. `--to` must name a directory that exists and is
 empty:
 
+Name the project as `<organisation>/<project>`. A bare project name works only
+while one organisation uses it; if two do, the command refuses rather than
+choosing one:
+
 ```bash
 docker compose exec app mkdir -p /var/lib/docup/backups/handbook
-docker compose exec app php artisan docup:export --project=handbook --to=/var/lib/docup/backups/handbook
+docker compose exec app php artisan docup:export --project=acme/handbook --to=/var/lib/docup/backups/handbook
 docker compose cp app:/var/lib/docup/backups/handbook ./handbook
 ```
 
@@ -280,6 +284,11 @@ survive and a redirect would need a server.
 
 Every component of a project built from several repositories is exported, at
 the address it is served from.
+
+To refresh a mirror, export into the same folder again. The export first
+removes every file the previous one listed in `MANIFEST.sha256`, so a version
+made private or a project deleted since is gone from the folder too. Files
+the previous export did not write are left alone.
 
 Three things are not in the export, and the manifest it writes names each
 one:

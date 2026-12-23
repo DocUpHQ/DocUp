@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Auth\OrganisationContext;
+use App\Console\Concerns\ResolvesCliSubjects;
+use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ReaderIdentity;
 use App\Models\User;
@@ -37,8 +39,10 @@ use Illuminate\Support\Str;
  */
 final class RevokeReaderSessionsCommand extends Command
 {
+    use ResolvesCliSubjects;
+
     protected $signature = 'docup:readers:revoke
-        {--project= : End every reader session on this project (its slug or id)}
+        {--project= : End every reader session on this project (organisation/project, its id, or a slug only one organisation uses)}
         {--identity= : End every session this reader identity holds (its id)}
         {--binding= : With --subject: the binding that knows the reader (its id)}
         {--subject= : With --binding: the reader as the binding knows them, such as an email address}
@@ -82,14 +86,20 @@ final class RevokeReaderSessionsCommand extends Command
         }
 
         if ($project !== null) {
-            $resolved = $context->acrossAllOrganisations(static fn (): mixed => (new Project)->resolveRouteBinding($project));
+            /*
+             * 🛑 One project, or none (RM-639, §8.12.15). Slugs are unique per
+             * organisation only, and a bare slug picked whichever project the
+             * database returned first: the wrong organisation's readers were
+             * signed out while the leaked sessions stayed valid.
+             */
+            $resolved = $this->resolveProject($context, $project);
 
             if (! $resolved instanceof Project) {
-                $this->error('No project is called '.$project.'.');
-
                 return self::FAILURE;
             }
 
+            $owner = Organisation::query()->whereKey($resolved->organisation_id)->value('slug');
+            $this->line('project='.(is_string($owner) ? $owner.'/' : '').$resolved->slug);
             $this->line('sessions_revoked='.$sessions->revokeProject($resolved, $reason));
 
             return self::SUCCESS;

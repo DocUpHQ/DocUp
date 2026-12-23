@@ -461,7 +461,9 @@ Route::middleware(['auth', 'tenant'])
 
         // §8.24.1: whether AI agents may read this organisation's documentation.
         Route::get('agents', [OrganisationAgentsController::class, 'show'])->name('agents');
-        Route::put('agents', [OrganisationAgentsController::class, 'update'])->name('agents.update');
+        Route::put('agents', [OrganisationAgentsController::class, 'update'])
+            ->middleware('stepup:'.Capability::OrganisationUpdate->value)
+            ->name('agents.update');
         // §8.24.14: how much agents read, never what they asked.
         Route::get('agents/usage', [AgentUsageController::class, 'index'])->name('agents.usage');
         /*
@@ -703,6 +705,7 @@ Route::middleware(['auth', 'tenant'])
             ->name('projects.analytics');
 
         Route::patch('projects/{project}/analytics', [AnalyticsController::class, 'update'])
+            ->middleware('stepup:'.Capability::ProjectUpdate->value)
             ->name('projects.analytics.update');
 
         /*
@@ -714,12 +717,15 @@ Route::middleware(['auth', 'tenant'])
             ->name('projects.api-references');
 
         Route::put('projects/{project}/api-references', [ApiReferencesController::class, 'update'])
+            ->middleware('stepup:'.Capability::ProjectUpdate->value)
             ->name('projects.api-references.update');
 
         Route::put('projects/{project}/api-references/{component}/{reference}', ApiReferenceRendererController::class)
+            ->middleware('stepup:'.Capability::ProjectUpdate->value)
             ->name('projects.api-references.reference');
 
         Route::put('projects/{project}/api-references/{component}/{reference}/try-it-out', ApiReferenceTryItOutController::class)
+            ->middleware('stepup:'.Capability::ProjectUpdate->value)
             ->name('projects.api-references.try-it-out');
 
         /*
@@ -730,6 +736,7 @@ Route::middleware(['auth', 'tenant'])
             ->name('projects.agents');
 
         Route::put('projects/{project}/agents', [AgentsController::class, 'update'])
+            ->middleware('stepup:'.Capability::ProjectUpdate->value)
             ->name('projects.agents.update');
 
         /*
@@ -737,6 +744,10 @@ Route::middleware(['auth', 'tenant'])
          * the dashboard (RM-19 D1-01). The same services as API v3's
          * theme routes, so a rule cannot hold on one surface and not the
          * other; `ThemeController` gates every verb on `project.update`.
+         *
+         * 🛑 Every project-setting write here is in §8.13.5's step-up window
+         * (RM-618): a session taken over hours after its password was typed
+         * must not turn on measurement or publish a theme to every reader.
          */
         /*
          * §8.15's reader-chrome settings and §8.6.5's version order (RM-55
@@ -746,19 +757,24 @@ Route::middleware(['auth', 'tenant'])
         Route::get('projects/{project}/reader-chrome', [ReaderChromeController::class, 'show'])
             ->name('projects.reader-chrome');
         Route::patch('projects/{project}/reader-chrome', [ReaderChromeController::class, 'update'])
+            ->middleware('stepup:'.Capability::ProjectUpdate->value)
             ->name('projects.reader-chrome.update');
 
         // §8.7.12's composition mode (RM-367), a project setting like the two above.
         Route::put('projects/{project}/composition-mode', CompositionModeController::class)
+            ->middleware('stepup:'.Capability::ProjectUpdate->value)
             ->name('projects.composition-mode.update');
 
         Route::get('projects/{project}/theme', [ThemeController::class, 'show'])
             ->name('projects.theme');
         Route::post('projects/{project}/theme', [ThemeController::class, 'store'])
+            ->middleware('stepup:'.Capability::ProjectUpdate->value)
             ->name('projects.theme.draft');
         Route::post('projects/{project}/theme/revisions/{revision}/publish', ThemePublicationController::class)
+            ->middleware('stepup:'.Capability::ProjectUpdate->value)
             ->name('projects.theme.publish');
         Route::post('projects/{project}/theme/assets', ThemeAssetUploadController::class)
+            ->middleware('stepup:'.Capability::ProjectUpdate->value)
             ->name('projects.theme.assets');
 
         /*
@@ -790,6 +806,7 @@ Route::middleware(['auth', 'tenant'])
             ->middleware('stepup:project.visibility.update')
             ->name('projects.access.reader-sessions.revoke');
         Route::post('projects/{project}/access/bindings/{binding}/probe', AccessBindingProbeController::class)
+            ->middleware('stepup:'.Capability::ProjectVisibilityUpdate->value)
             ->name('projects.access.bindings.probe');
         Route::post('projects/{project}/access/bindings/{binding}/test-login', AccessBindingTestLoginController::class)
             ->middleware('stepup:project.visibility.update')
@@ -862,6 +879,7 @@ Route::middleware(['auth', 'tenant'])
 */
 Route::middleware('auth')
     ->post('api/v3/organisations', [ApiOrganisationController::class, 'store'])
+    ->middleware('stepup:'.Capability::InstallationOrganisationCreate->value)
     ->name('api.v3.organisations.store');
 
 Route::middleware(['auth', 'tenant'])

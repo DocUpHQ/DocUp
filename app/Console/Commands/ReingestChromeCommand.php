@@ -10,9 +10,10 @@ namespace App\Console\Commands;
 use App\Addons\ChromeHealth;
 use App\Addons\ChromeReingest;
 use App\Artifacts\ChromeInjector;
+use App\Auth\OrganisationContext;
+use App\Console\Concerns\ResolvesCliSubjects;
 use App\Models\Project;
 use App\Models\ProjectVersion;
-use App\Support\Uuid;
 use Illuminate\Console\Command;
 
 /**
@@ -48,30 +49,35 @@ use Illuminate\Console\Command;
  */
 final class ReingestChromeCommand extends Command
 {
+    use ResolvesCliSubjects;
+
     protected $signature = 'docup:reingest-chrome
         {--publish : Actually re-ingest. Without this the command only reports}
-        {--project= : Limit to one project, by slug or UUID}
+        {--project= : Limit to one project: organisation/project, its UUID, or a slug only one organisation uses}
         {--limit=0 : Stop after this many versions (0 means no limit)}';
 
     protected $description = 'Re-apply the reader chrome to artifacts stamped with an older injector';
 
     /** Re-apply §8.15.1's chrome tags to artifacts stamped with an older injector (§8.15.4). */
-    public function handle(ChromeReingest $reingest): int
+    public function handle(ChromeReingest $reingest, OrganisationContext $context): int
     {
         $stale = $reingest->stale();
         $filter = $this->option('project');
 
         if (is_string($filter) && $filter !== '') {
-            $stale = $this->onlyProject($stale, $filter);
+            $stale = $this->onlyProject($context, $stale, $filter);
 
             if ($stale === null) {
-                $this->components->error('No project matches '.$filter.'.');
-
                 return self::FAILURE;
             }
         }
 
-        $limit = (int) $this->option('limit');
+        // RM-640: `--limit=ten` is refused, not read as no limit.
+        $limit = $this->wholeNumberOption('limit', minimum: 0);
+
+        if ($limit === false) {
+            return self::INVALID;
+        }
 
         if ($limit > 0) {
             $stale = array_slice($stale, 0, $limit);
@@ -157,12 +163,10 @@ final class ReingestChromeCommand extends Command
      * @param  list<ProjectVersion>  $stale
      * @return list<ProjectVersion>|null
      */
-    private function onlyProject(array $stale, string $filter): ?array
+    private function onlyProject(OrganisationContext $context, array $stale, string $filter): ?array
     {
-        $project = Project::withoutGlobalScopes()
-            ->where('slug', $filter)
-            ->orWhere('id', Uuid::tryToBytes($filter) ?? str_repeat("\xff", 16))
-            ->first();
+        // 🛑 One project, or none (RM-639): a bare slug two organisations use names neither.
+        $project = $this->resolveProject($context, $filter);
 
         if (! $project instanceof Project) {
             return null;

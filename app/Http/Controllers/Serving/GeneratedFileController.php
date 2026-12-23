@@ -152,6 +152,8 @@ final class GeneratedFileController
 
         if ($shipped !== null) {
             return $this->handoff->respond($shipped, [
+                // 🛑 Named, as DocUp's own copy is (RM-624): left out, the framework labels it text/html.
+                'Content-Type' => self::contentTypeOf($file),
                 RejectNonCanonicalPath::RESOLVER_HEADER => 'generated.build_shipped',
                 'X-Content-Type-Options' => 'nosniff',
                 ...$this->noindex($mount),
@@ -329,12 +331,16 @@ final class GeneratedFileController
         return $mount->isIndexable ? [] : ['X-Robots-Tag' => 'noindex'];
     }
 
+    /** One of the four names' media type, for the build's copy and DocUp's alike. */
+    private static function contentTypeOf(string $file): string
+    {
+        return $file === 'sitemap.xml' ? 'application/xml; charset=utf-8' : 'text/plain; charset=utf-8';
+    }
+
     private function text(string $contents, string $file, SnapshotMount $mount, string $rule): Response
     {
         return response($contents, 200, [
-            'Content-Type' => $file === 'sitemap.xml'
-                ? 'application/xml; charset=utf-8'
-                : 'text/plain; charset=utf-8',
+            'Content-Type' => self::contentTypeOf($file),
             RejectNonCanonicalPath::RESOLVER_HEADER => $rule,
             'X-Content-Type-Options' => 'nosniff',
             ...$this->noindex($mount),

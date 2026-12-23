@@ -24,6 +24,7 @@ use App\Serving\RouteKind;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
+use App\Versions\PageExistence;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -77,6 +78,7 @@ final readonly class AnalyticsBeaconController
      * @param  ReaderGate  $gate  §8.12.21's gate: load the policy, decide, record
      * @param  ReaderResolver  $readers  the reader a request presents
      * @param  AnalyticsRecorder  $recorder  the one write path for analytics (§8.17)
+     * @param  PageExistence  $pages  whether the published build holds the page (RM-620)
      */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
@@ -85,6 +87,7 @@ final readonly class AnalyticsBeaconController
         private ReaderGate $gate,
         private ReaderResolver $readers,
         private AnalyticsRecorder $recorder,
+        private PageExistence $pages,
     ) {}
 
     /**
@@ -120,6 +123,17 @@ final readonly class AnalyticsBeaconController
          */
         if (strlen($request->getContent()) > AnalyticsContract::MAX_BODY_BYTES) {
             return $this->answer(null, 413);
+        }
+
+        /*
+         * 🛑 Only from the document's own origin (RM-670, §8.17.1). The chrome
+         * sends the beacon same-origin; another site could make every visiting
+         * reader's browser post one, with no preflight, and record views and
+         * feedback in readers' names who consented to nothing. An absent header
+         * is refused for the reason AnalyticsContract::FETCH_SITE gives.
+         */
+        if (trim((string) $request->header(AnalyticsContract::FETCH_SITE)) !== AnalyticsContract::FETCH_SITE_OWN_ORIGIN) {
+            return $this->answer(null);
         }
 
         $raw = $request->input(AnalyticsContract::EVENT);
@@ -221,6 +235,16 @@ final readonly class AnalyticsBeaconController
         );
 
         if (! $decision->allowed) {
+            return $this->answer(null);
+        }
+
+        /*
+         * 🛑 Only for a page the published build holds (RM-620, §9.3.5). The
+         * resolver knows nothing of the build's files, so every invented path
+         * under a real version became its own row, for as long as a script
+         * kept posting. The answer is the same bare 204 as any other refusal.
+         */
+        if (! $this->pages->inManifest($route->version->publishedManifestId, PageExistence::manifestPathFor($route->remainder))) {
             return $this->answer(null);
         }
 

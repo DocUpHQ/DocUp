@@ -50,6 +50,7 @@ use App\Search\SearchEngine;
 use App\Search\SearchPlaces;
 use App\Search\SearchTransport;
 use App\Session\SessionManager;
+use App\Support\LimiterAddress;
 use App\Support\Origins;
 use App\Support\TrustedProxies;
 use App\Unsafe\UnsafeMode;
@@ -338,11 +339,11 @@ final class AppServiceProvider extends ServiceProvider
              */
             $perToken = $token instanceof ApiToken
                 ? Limit::perMinute(RateLimits::PER_TOKEN_PER_MINUTE)->by('token:'.bin2hex($token->id))
-                : Limit::perMinute(RateLimits::ANONYMOUS_PER_MINUTE)->by('anon:'.(string) $request->ip());
+                : Limit::perMinute(RateLimits::ANONYMOUS_PER_MINUTE)->by('anon:'.LimiterAddress::of($request->ip()));
 
             return [
                 $perToken,
-                Limit::perMinute(RateLimits::PER_ADDRESS_PER_MINUTE)->by('ip:'.(string) $request->ip()),
+                Limit::perMinute(RateLimits::PER_ADDRESS_PER_MINUTE)->by('ip:'.LimiterAddress::of($request->ip())),
             ];
         });
 
@@ -385,7 +386,7 @@ final class AppServiceProvider extends ServiceProvider
 
             $organisation = app(AgentAccess::class)->endpointOrganisation((string) $request->route('organisation'));
 
-            return app(LimiterRegistry::class)->limit(LimiterName::McpAnonymous, (string) $request->ip(), $organisation?->id);
+            return app(LimiterRegistry::class)->limit(LimiterName::McpAnonymous, LimiterAddress::of($request->ip()), $organisation?->id);
         });
 
         /*
@@ -395,13 +396,13 @@ final class AppServiceProvider extends ServiceProvider
          */
         RateLimiter::for('reader_sign_in', static fn (Request $request): Limit => app(LimiterRegistry::class)->limit(
             LimiterName::ReaderSignIn,
-            (string) $request->ip(),
+            LimiterAddress::of($request->ip()),
         ));
 
         // Before anyone is authenticated, so keyed on the address.
         RateLimiter::for('oauth_authorize', static fn (Request $request): Limit => app(LimiterRegistry::class)->limit(
             LimiterName::OAuthAuthorize,
-            (string) $request->ip(),
+            LimiterAddress::of($request->ip()),
             self::requestedOrganisation($request, $request->query('resource')),
         ));
 
@@ -419,7 +420,7 @@ final class AppServiceProvider extends ServiceProvider
             $limits = app(LimiterRegistry::class);
 
             return [
-                $limits->limit(LimiterName::OAuthToken, (string) $request->ip(), $organisationId),
+                $limits->limit(LimiterName::OAuthToken, LimiterAddress::of($request->ip()), $organisationId),
                 $limits->limit(LimiterName::OAuthTokenClient, hash('sha256', is_string($clientId) ? $clientId : ''), $organisationId),
             ];
         });
@@ -429,7 +430,7 @@ final class AppServiceProvider extends ServiceProvider
 
             return [
                 Limit::perMinute(120)->by('webhook:'.$integration),
-                Limit::perMinute(600)->by('webhook-ip:'.(string) $request->ip()),
+                Limit::perMinute(600)->by('webhook-ip:'.LimiterAddress::of($request->ip())),
             ];
         });
     }

@@ -333,6 +333,43 @@ final class BeaconTest extends TestCase
     }
 
     /**
+     * 🛑 RM-620 (§9.3.5): a view of a page the published build does not hold
+     * writes nothing, and answers as a refusal does. Every invented path
+     * under a real version used to become its own row.
+     */
+    public function test_a_page_the_build_does_not_hold_is_not_recorded(): void
+    {
+        $invented = $this->beacon('/en/v1/invented-'.bin2hex(random_bytes(4)).'/');
+        $refused = $this->beacon('/en/secret-release/');
+
+        $this->assertSame($this->observable($refused), $this->observable($invented));
+        $this->assertSame([], $this->pageViews(), '🛑 a page that does not exist was recorded');
+
+        $this->beacon('/en/v1/other/');
+        $this->assertCount(1, $this->pageViews(), 'the control: a page the build holds is recorded');
+    }
+
+    /**
+     * 🛑 RM-670 (§8.17.1): a beacon another site makes the reader's browser
+     * post is not recorded, nor one with no Sec-Fetch-Site at all. A form
+     * post is a CORS simple request, so nothing else stops it.
+     */
+    public function test_a_beacon_from_another_site_is_not_recorded(): void
+    {
+        foreach (['cross-site', 'same-site', ''] as $site) {
+            $response = $this->beacon('/en/v1/', headers: ['HTTP_SEC_FETCH_SITE' => $site]);
+
+            $this->assertSame(204, $response->getStatusCode(), $site);
+            $this->assertFalse($response->headers->has(AnalyticsContract::DECISION_HEADER), $site);
+        }
+
+        $this->assertSame([], $this->pageViews(), '🛑 another site recorded a view in a reader\'s name');
+
+        $this->beacon('/en/v1/');
+        $this->assertCount(1, $this->pageViews(), 'the control: the chrome\'s own beacon is recorded');
+    }
+
+    /**
      * An unknown event is refused before anything is resolved.
      *
      * 🛑 400 rather than a silent 204, and that is safe for exactly one
@@ -608,7 +645,8 @@ final class BeaconTest extends TestCase
             $body,
             [],
             [],
-            ['REMOTE_ADDR' => $ip, 'HTTP_USER_AGENT' => self::browser(), ...$headers],
+            // The chrome's own beacon is same-origin; a test that needs otherwise overrides it.
+            ['REMOTE_ADDR' => $ip, 'HTTP_USER_AGENT' => self::browser(), 'HTTP_SEC_FETCH_SITE' => 'same-origin', ...$headers],
         ));
     }
 
@@ -694,6 +732,7 @@ final class BeaconTest extends TestCase
     {
         $writer = new ArchiveWriter;
         $writer->add('html/index.html', '<!doctype html><html lang="en"><head></head><body><h1>Page</h1></body></html>');
+        $writer->add('html/other/index.html', '<!doctype html><html lang="en"><head></head><body><h1>Other</h1></body></html>');
 
         $archive = $writer->toTarGz($this->fixtures.'/'.bin2hex(random_bytes(4)).'.tar.gz');
 

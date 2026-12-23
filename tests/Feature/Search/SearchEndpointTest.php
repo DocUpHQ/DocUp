@@ -342,6 +342,24 @@ final class SearchEndpointTest extends TestCase
     }
 
     /**
+     * 🛑 RM-626 (§8.11.8): a new address in the same IPv6 /64 for every
+     * request shares one budget. Each address used to have its own.
+     */
+    public function test_a_slash_64_shares_one_budget(): void
+    {
+        $this->holdTheLimiterStill();
+        $statuses = [];
+
+        for ($i = 0; $i <= PenaltyBox::FREE_PER_MINUTE; $i++) {
+            $status = $this->search('x'.$i, server: ['REMOTE_ADDR' => '2001:db8:7:7::'.dechex($i + 1)])->getStatusCode();
+            $statuses[$status] = ($statuses[$status] ?? 0) + 1;
+        }
+
+        $this->assertArrayHasKey(429, $statuses, '🛑 one /64 searched without limit by changing address');
+        $this->assertSame(200, $this->search('control', server: ['REMOTE_ADDR' => '2001:db8:7:8::1'])->getStatusCode(), 'the next /64 is not held');
+    }
+
+    /**
      * 🛑 RM-622 (§8.11.8): `/_/search/`, with a trailing slash, is limited as
      * `/_/search` is. It reached the same search and was neither limited nor
      * counted, so one source could search as fast as it liked.

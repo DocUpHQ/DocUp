@@ -64,8 +64,13 @@ final class PolicyRuleAddCommand extends Command
             return self::INVALID;
         }
 
-        $position = $this->option('position');
-        $ttl = $this->option('grant-ttl');
+        // RM-640: a value that is not a whole number is refused, never read as "not given".
+        $position = $this->wholeNumberOption('position', minimum: 0);
+        $ttl = $this->wholeNumberOption('grant-ttl');
+
+        if ($position === false || $ttl === false) {
+            return self::INVALID;
+        }
 
         try {
             /** @var array<string, mixed> $requirement */
@@ -79,8 +84,8 @@ final class PolicyRuleAddCommand extends Command
                 pathPatterns: $this->listOption('path'),
                 publicCacheMode: (bool) $this->option('public-cache'),
                 shadow: (bool) $this->option('shadow'),
-                position: is_numeric($position) ? (int) $position : null,
-                grantTtlSeconds: is_numeric($ttl) ? (int) $ttl : null,
+                position: $position,
+                grantTtlSeconds: $ttl,
                 actorId: $actor,
             );
         } catch (PolicyRefused $refused) {

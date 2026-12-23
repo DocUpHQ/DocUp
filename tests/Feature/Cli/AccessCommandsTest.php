@@ -138,6 +138,39 @@ final class AccessCommandsTest extends TestCase
         $this->assertNotNull(DB::table('reader_credentials')->where('id', Uuid::toBytes((string) $issued['id']))->value('revoked_at'));
     }
 
+    /**
+     * 🛑 RM-640 (§8.12.16): a protection asked for and not readable refuses
+     * the command. An empty password and `--max-uses=five` were dropped, and
+     * a working link to private documentation was printed with neither.
+     */
+    public function test_an_unreadable_password_or_limit_issues_no_link(): void
+    {
+        $binding = $this->createBinding();
+        $issue = ['project' => $this->reference(), 'binding' => $binding, 'label' => 'guarded', '--expires' => '+7 days'];
+
+        $this->command('docup:share-links:issue', [...$issue, '--password' => true])
+            ->expectsQuestion('password', '')
+            ->expectsOutputToContain('no password was read')
+            ->assertExitCode(2);
+
+        $this->command('docup:share-links:issue', [...$issue, '--max-uses' => 'five'])
+            ->expectsOutputToContain('--max-uses must be a whole number')
+            ->assertExitCode(2);
+
+        $this->assertSame(0, DB::table('reader_credentials')->where('project_id', $this->project->id)->count(), '🛑 an unguarded link was issued');
+
+        $this->command('docup:policy:create', ['project' => $this->reference()])->assertSuccessful();
+        $this->command('docup:policy:rule-add', [
+            'project' => $this->reference(),
+            'label' => 'first',
+            '--requirement' => '{"leaf":"public"}',
+            '--position' => 'first',
+        ])->assertExitCode(2);
+
+        $policy = DB::table('reader_policies')->where('project_id', $this->project->id)->value('id');
+        $this->assertSame(0, DB::table('reader_policy_rules')->where('policy_id', $policy)->count());
+    }
+
     /** 🛑 §8.12.7: the CLI refuses an unsatisfiable rule with the API's reason code, and stores nothing. */
     public function test_an_unsatisfiable_rule_is_refused_with_its_reason(): void
     {
