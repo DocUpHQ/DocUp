@@ -186,11 +186,30 @@ final readonly class Domains
      *
      * @param  string|null  $actorId  raw 16 bytes, or null when the system made the change
      */
-    public function release(Domain $domain, ?string $actorId = null): DomainTombstone
+    public function release(Domain $domain, ?string $actorId = null): ?DomainTombstone
     {
-        return DB::transaction(function () use ($domain, $actorId): DomainTombstone {
+        return DB::transaction(function () use ($domain, $actorId): ?DomainTombstone {
             $organisationId = $domain->organisation_id;
             $host = $domain->host;
+
+            /*
+             * 🛑 §8.10.5 (RM-499): a hostname nobody proved leaves no
+             * tombstone. The tombstone protects a CNAME that once served, so
+             * that no other tenant can catch its traffic; an unproven name
+             * never served. Writing one let any organisation add a hostname
+             * it did not own, release it, and lock the real owner out for 90
+             * days, its proof included, which §8.10.5 forbids an unproven row
+             * to do. The release is still in the ledger. A project's own
+             * subdomain is proved by the installation's apex and served from
+             * the moment it existed, so it is tombstoned like a proved one.
+             */
+            if ($domain->verified_at === null && $domain->kind !== 'default_subdomain') {
+                $this->ledger->record($organisationId, null, $host, 'released', ['unproven' => true], $actorId);
+                $this->bumpRouting($domain);
+                $domain->delete();
+
+                return null;
+            }
 
             /*
              * A lapsed tombstone for the same host is deleted first. The

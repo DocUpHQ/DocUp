@@ -136,7 +136,7 @@ final readonly class Containment
      * live, or probed a page nobody is served, which passes for the wrong
      * reason (§8.12.22 as amended by RM-407).
      *
-     * @return array{0: object|null, 1: bool}
+     * @return array{0: \stdClass|null, 1: bool}
      */
     private function candidate(): array
     {
@@ -146,6 +146,7 @@ final readonly class Containment
          * thing taken from the row is a hostname and a version slug, both of
          * which the edge already serves publicly as URLs.
          */
+        /** @var list<\stdClass> $rows */
         $rows = $this->context->acrossAllOrganisations(static fn (): array => DB::table('domain_mounts')
             ->join('domains', 'domains.id', '=', 'domain_mounts.domain_id')
             ->join('projects', 'projects.id', '=', 'domain_mounts.project_id')
@@ -247,7 +248,7 @@ final readonly class Containment
      *
      * @return array{host: string, path: string, probes: list<string>}
      */
-    private function planFor(object $row): array
+    private function planFor(\stdClass $row): array
     {
         $language = is_string($row->language) && $row->language !== '' ? $row->language : 'en';
         $slug = is_string($row->version_slug) && $row->version_slug !== '' ? $row->version_slug : 'latest';

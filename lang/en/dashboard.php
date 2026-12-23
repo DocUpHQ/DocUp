@@ -1751,6 +1751,8 @@ return [
         'added' => ':host was added. Add its DNS record, then check it.',
         'verified' => ':host is proved.',
         'released' => ':host was given up. Only this organisation can take it back, until :until.',
+        // RM-499: a hostname nobody proved is removed with no hold on it.
+        'released_unproven' => ':host was removed. It was never proved, so anyone who owns it can add it.',
     ],
     // RM-320 (§17 P48 D3): the organisation's people, roles and invitations.
     'members' => [

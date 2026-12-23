@@ -1058,18 +1058,6 @@ final readonly class PolicyLinter
     }
 
     /**
-     * Record tonight's observations, replacing last night's.
-     *
-     * 🛑 One row per rule, upserted. The question is "did this change since
-     * last night", which needs one previous observation; a history would grow
-     * with (rules × nights) and nothing would ever read past the last row. The
-     * permanent record of an alert is §20.3's audit chain, which is
-     * tamper-evident and already has a retention policy.
-     *
-     * @param  list<PolicyObservation>  $observations
-     * @param  string  $projectId  raw 16 bytes
-     */
-    /**
      * Remove the observations of deleted rules once they have been reported.
      *
      * @param  list<PolicyObservation>  $removed
@@ -1087,6 +1075,18 @@ final readonly class PolicyLinter
         });
     }
 
+    /**
+     * Record tonight's observations, replacing last night's.
+     *
+     * 🛑 One row per rule, upserted. The question is "did this change since
+     * last night", which needs one previous observation; a history would grow
+     * with (rules × nights) and nothing would ever read past the last row. The
+     * permanent record of an alert is §20.3's audit chain, which is
+     * tamper-evident and already has a retention policy.
+     *
+     * @param  list<PolicyObservation>  $observations
+     * @param  string  $projectId  raw 16 bytes
+     */
     private function store(array $observations, string $projectId, string $organisationId, int $now): void
     {
         $rows = [];

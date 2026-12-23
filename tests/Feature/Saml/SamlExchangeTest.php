@@ -322,7 +322,7 @@ final class SamlExchangeTest extends TestCase
         sort($surface);
 
         $this->assertSame(
-            ['consume', 'open', 'openForAgent', 'sweep'],
+            ['consume', 'forgetBinding', 'open', 'openForAgent', 'sweep'],
             $surface,
             '🛑 a SAML exchange has no retry that could succeed; see MAX_ATTEMPTS',
         );

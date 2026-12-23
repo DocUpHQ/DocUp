@@ -95,17 +95,17 @@ final readonly class AuthStartController
         }
 
         /*
-         * 🛑 The loop breaker. See {@see \App\Readers\HandoffRejection::LoopDetected}:
-         * a browser that follows the redirect and then discards the session
-         * cookie produces an infinite bounce with a 302 at each end and nothing
-         * that looks like an error. §18.10 is the unverified assumption behind
-         * that risk, and this is why the handoff does not rest on it.
+         * 🛑 No start-side loop breaker (RM-496). It counted starts in the
+         * state cookie and, at the third within five minutes, told the reader
+         * their browser had blocked cookies: wrong every time, because the
+         * cookie that carried the count is the proof the browser kept it. A
+         * reader who went back to find their password twice, or opened three
+         * private tabs, was locked out. The loop it guarded against cannot
+         * happen: since §8.12.24's amendment a refusal is a page with a link,
+         * and nothing redirects to this leg by itself. A browser that drops the
+         * state cookie gets the callback's own explanation (§18.10).
          */
         $state = ReaderHandoffState::fromCookie($request->cookies->get(ReaderCookies::STATE));
-
-        if ($state !== null && $state->attempt >= ReaderHandoff::MAX_ATTEMPTS) {
-            return ReaderRejection::cookiesBlocked();
-        }
 
         $pkce = PkceChallenge::create();
 

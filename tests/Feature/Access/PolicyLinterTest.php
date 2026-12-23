@@ -30,6 +30,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -712,7 +713,7 @@ final class PolicyLinterTest extends TestCase
         $this->assertFalse($first->matches('v1', 'en', '/guide/intro.html', time()), 'and only its own');
 
         $observations = $this->lint();
-        $this->assertContains(PolicyFinding::Unreadable, $observations[0]->findings);
+        $this->assertContains(PolicyFinding::from(AbuseCorpus::expect('policy-022')), $observations[0]->findings);
         $this->assertTrue($observations[0]->isFaulty());
         $this->assertNotContains(PolicyFinding::Unreadable, $observations[1]->findings);
     }

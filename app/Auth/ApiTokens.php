@@ -14,6 +14,7 @@ use App\Models\ApiToken;
 use App\Models\Organisation;
 use App\Models\User;
 use App\Support\SecretToken;
+use App\Support\Uuid;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -74,6 +75,7 @@ final class ApiTokens
         Scope $scope = Scope::Organisation,
         ?string $scopeId = null,
         ?string $cidrAllowlist = null,
+        ?string $viaToken = null,
     ): array {
         if ($capabilities === []) {
             throw TokenRejected::noCapabilities();
@@ -155,7 +157,7 @@ final class ApiTokens
         $values = array_map(static fn (Capability $c): string => $c->value, $capabilities);
 
         return DB::transaction(function () use (
-            $user, $organisation, $name, $values, $expiresAt, $scope, $scopeId, $cidrAllowlist, $plaintext
+            $user, $organisation, $name, $values, $expiresAt, $scope, $scopeId, $cidrAllowlist, $plaintext, $viaToken
         ): array {
             $token = new ApiToken;
 
@@ -188,6 +190,8 @@ final class ApiTokens
                     'capabilities' => $values,
                     'expires_at' => $expiresAt->format('Y-m-d'),
                     'scope' => $scope->value,
+                    // RM-497: which token minted this one, so the two stay linked in the record.
+                    ...($viaToken === null ? [] : ['via_token' => Uuid::toText($viaToken)]),
                 ],
             );
 
@@ -540,6 +544,8 @@ final class ApiTokens
             throw TokenRejected::exceedsCredentialScope($credential->scope_type, $scope);
         }
 
+        [$cidrAllowlist, $expiresAt] = self::boundedBy($credential, $cidrAllowlist, $expiresAt);
+
         return $this->mint(
             user: $holder,
             organisation: $organisation,
@@ -549,7 +555,52 @@ final class ApiTokens
             scope: $scope,
             scopeId: $scopeId,
             cidrAllowlist: $cidrAllowlist,
+            viaToken: $credential->id,
         );
+    }
+
+    /**
+     * 🛑 §8.13.6 (RM-497): a token minted through the API stays inside the
+     * minting credential's network and lifetime, as it stays inside its
+     * capabilities and scope.
+     *
+     * A CI token bound to its runner's network and expiring tomorrow could
+     * mint an unbound one that worked from anywhere for a year, and revoking
+     * the original left the copy alive. So a bound credential's ranges are
+     * inherited when none are asked for, and a wider one is refused; and the
+     * new token expires no later than the credential does.
+     *
+     * @return array{0: string|null, 1: Carbon|null}
+     *
+     * @throws TokenRejected when a requested range lies outside the credential's
+     */
+    private static function boundedBy(ApiToken $credential, ?string $cidrAllowlist, ?Carbon $expiresAt): array
+    {
+        $bound = is_string($credential->cidr_allowlist) && trim($credential->cidr_allowlist) !== ''
+            ? $credential->cidr_allowlist
+            : null;
+
+        if ($bound !== null) {
+            $requested = self::binding($cidrAllowlist);
+
+            if ($requested === null) {
+                $cidrAllowlist = $bound;
+            } elseif (! CidrRange::allWithin(explode(',', $requested), explode(',', $bound))) {
+                throw TokenRejected::exceedsCredentialNetwork($bound);
+            }
+        }
+
+        $ceiling = $credential->expires_at->copy();
+
+        if ($expiresAt === null) {
+            // Left out: no later than the credential, which is usually sooner than the default.
+            $expiresAt = $ceiling->lessThan(now()->addDays(self::DEFAULT_LIFETIME_DAYS)) ? $ceiling : null;
+        } elseif ($expiresAt->greaterThan($ceiling) && ! $expiresAt->greaterThan(now()->addDays(self::MAXIMUM_LIFETIME_DAYS))) {
+            // Past the cap altogether is mint()'s own refusal, which says so.
+            throw TokenRejected::exceedsCredentialLifetime($ceiling);
+        }
+
+        return [$cidrAllowlist, $expiresAt];
     }
 
     /**
@@ -599,6 +650,21 @@ final class ApiTokens
         if (! self::scopeReaches($credential, $token->scope_type, $token->scope_id)) {
             throw TokenRejected::exceedsCredentialScope($credential->scope_type, $token->scope_type);
         }
+
+        /*
+         * 🛑 RM-497: the successor carries the rotated token's own binding,
+         * so a bound credential may rotate only a token bound inside it, and
+         * the successor expires no later than the credential.
+         */
+        $bound = is_string($credential->cidr_allowlist) && trim($credential->cidr_allowlist) !== '' ? $credential->cidr_allowlist : null;
+        $carried = is_string($token->cidr_allowlist) && trim($token->cidr_allowlist) !== '' ? $token->cidr_allowlist : null;
+
+        if ($bound !== null && ($carried === null || ! CidrRange::allWithin(explode(',', $carried), explode(',', $bound)))) {
+            throw TokenRejected::exceedsCredentialNetwork($bound);
+        }
+
+        [, $expiresAt] = self::boundedBy($credential, $carried, $expiresAt);
+        $expiresAt ??= $credential->expires_at->lessThan($token->expires_at) ? $credential->expires_at->copy() : null;
 
         return $this->rotate($token, $holder, $expiresAt, $overlapUntil);
     }
@@ -662,6 +728,40 @@ final class ApiTokens
     private static function effectiveScopeId(Scope $scope, ?string $scopeId, string $organisationId): ?string
     {
         return $scope === Scope::Installation ? null : ($scopeId ?? $organisationId);
+    }
+
+    /**
+     * Revoke every token a user holds (RM-498). Erasure keeps the `users`
+     * row, so the foreign key's cascade never runs, and {@see self::find()}
+     * looks only at revocation and expiry: an erased person's token kept
+     * working for up to a year.
+     *
+     * @return int the number of tokens revoked
+     */
+    public function revokeAllFor(User $user, string $reason, ?string $actorId = null): int
+    {
+        $tokens = ApiToken::query()->withoutGlobalScopes()
+            ->where('user_id', $user->id)
+            ->whereNull('revoked_at')
+            ->get();
+
+        foreach ($tokens as $token) {
+            DB::transaction(static function () use ($token, $reason, $actorId): void {
+                $token->forceFill(['revoked_at' => now()])->save();
+
+                Audit::record(
+                    action: 'token.revoked',
+                    actorType: $actorId === null ? ActorType::System : ActorType::User,
+                    organisationId: $token->organisation_id,
+                    actorId: $actorId,
+                    subjectType: 'api_token',
+                    subjectId: $token->id,
+                    payload: ['reason' => $reason],
+                );
+            });
+        }
+
+        return $tokens->count();
     }
 
     /** Revoke a token, auditing the revocation. */

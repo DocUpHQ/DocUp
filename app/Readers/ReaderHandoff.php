@@ -63,17 +63,6 @@ final readonly class ReaderHandoff
     public const int CODE_TTL_SECONDS = 30;
 
     /**
-     * 🛑 How many times a reader may be sent round the handoff before it stops.
-     *
-     * One attempt, then one retry. See {@see HandoffRejection::LoopDetected}:
-     * the failure this bounds is a browser that accepts the redirect and
-     * discards the cookie, which produces an infinite 302 loop with no error
-     * anywhere. §18.10 is the unverified assumption behind that risk, and this
-     * is half of why the handoff does not depend on it.
-     */
-    public const int MAX_ATTEMPTS = 2;
-
-    /**
      * Mint a code on the dashboard origin, for a signed-in user.
      *
      * 🛑 **Returns the absolute URL to send the reader to, built from the

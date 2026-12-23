@@ -4655,6 +4655,14 @@
       "note": "RM-433, CWE-639. The right to simulate was checked on the caller's project and the question was answered about whichever project the host resolved to: its slug, private versions, required level and rule labels, with the audit row left in the caller's own trail. Expected: 0 answers that differ from the one for a host nobody uses."
     },
     {
+      "id": "policy-022",
+      "category": "policy",
+      "defends": "8.12.6",
+      "input": "rule 1 needs a sign-in whose driver package was then removed, on /internal; rule 2 lets everyone in; the nightly linter runs",
+      "expect": "unreadable",
+      "note": "RM-481, CWE-636. The unparseable rule was dropped, so first-match-wins handed /internal to rule 2 and served it to the public. It now keeps its place as a deny, and the linter names it."
+    },
+    {
       "id": "authz-040",
       "category": "authz",
       "defends": "12.2",

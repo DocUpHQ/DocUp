@@ -1737,6 +1737,8 @@ return [
         'added' => ':host a été ajouté. Ajoutez son enregistrement DNS, puis vérifiez-le.',
         'verified' => ':host est prouvé.',
         'released' => ':host a été abandonné. Seule cette organisation peut le reprendre, jusqu’au :until.',
+        // RM-499 : un nom jamais prouvé est retiré sans réserve.
+        'released_unproven' => ':host a été retiré. Il n’a jamais été prouvé : quiconque le possède peut l’ajouter.',
     ],
     // RM-320 (§17 P48 D3) : les personnes, rôles et invitations de l’organisation.
     'members' => [

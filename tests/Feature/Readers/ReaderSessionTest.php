@@ -23,7 +23,6 @@ use App\Models\User;
 use App\Readers\Grants\Grant;
 use App\Readers\PkceChallenge;
 use App\Readers\ReaderCookies;
-use App\Readers\ReaderHandoff;
 use App\Readers\ReaderHandoffState;
 use App\Readers\ReaderSessions;
 use App\Support\Epoch;
@@ -914,18 +913,17 @@ final class ReaderSessionTest extends TestCase
     }
 
     /**
-     * 🛑 The loop breaker (§18.10). A browser that follows the redirect and
-     * then discards the state cookie bounces between the two origins with a
-     * 302 at each end and nothing that looks like an error. The start leg
-     * counts its attempts in the cookie it sets and, at the limit, says that
-     * cookies are blocked instead. Every start is private and never stored.
+     * 🛑 RM-496: starting sign-in again and again is ordinary (a reader goes
+     * back to find a password, or opens three private tabs), so every start
+     * redirects, and none is told its cookies are blocked. Every start is
+     * private and never stored.
      */
-    public function test_the_start_leg_counts_its_attempts_and_breaks_the_loop(): void
+    public function test_every_start_redirects_however_often_it_is_repeated(): void
     {
         $url = "https://{$this->alphaOne}/_/auth/start?return=/en/latest/";
         $cookies = [];
 
-        for ($attempt = 1; $attempt <= ReaderHandoff::MAX_ATTEMPTS; $attempt++) {
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
             $start = $this->getExactly($url, $cookies);
 
             $this->assertSame(302, $start->getStatusCode(), "attempt {$attempt}");
@@ -935,13 +933,8 @@ final class ReaderSessionTest extends TestCase
             $this->assertSame('noindex, nofollow', $start->headers->get('X-Robots-Tag'));
 
             $cookies = [ReaderCookies::STATE => self::cookiesOf($start)[ReaderCookies::STATE] ?? ''];
-            $this->assertSame($attempt, ReaderHandoffState::fromCookie($cookies[ReaderCookies::STATE])?->attempt);
+            $this->assertNotNull(ReaderHandoffState::fromCookie($cookies[ReaderCookies::STATE]));
         }
-
-        $blocked = $this->getExactly($url, $cookies);
-
-        $this->assertSame(409, $blocked->getStatusCode(), '🛑 the loop is broken, not followed');
-        $this->assertStringContainsString('Sign-in could not complete', (string) $blocked->getContent());
     }
 
     /**
