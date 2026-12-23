@@ -70,6 +70,11 @@ DocUp fetches it through the ref the provider keeps the pull request under:
 Bitbucket Cloud keeps no such ref, so there DocUp uses the pull request's
 branch.
 
+DocUp reports each preview on the pull request as a status check called
+`docup/preview`. When one pull request is previewed in more than one project,
+because several projects use the repository, each project's check is called
+`docup/preview/<project>` instead, so one cannot overwrite another.
+
 ### Pull requests from forks
 
 🛑 **A pull request from a fork is not built, and gets no preview.** Anybody can
@@ -121,7 +126,7 @@ In every state but **Set up**, DocUp checks the repository for changes every
 15 minutes instead, so a push is still built, only later.
 `DOCUP_POLL_INTERVAL_MINUTES` sets the interval. A repository whose webhook is
 set up is checked once, so that DocUp learns which branches and tags it already
-has.
+has, and then once a day, in case the webhook leaves an event out.
 
 ## Fetch git submodules
 
@@ -154,6 +159,9 @@ names some with `submodules.include` or leaves some out with
 1. In the repository's row, select **Set up the webhook**.
 2. In the repository's settings at your provider, add a webhook with the
    **Address**, **Content type**, **Events** and **Secret** that DocUp shows.
+   Tick every event DocUp names. On GitLab that is **Push events**, **Tag push
+   events** and **Merge request events**; without tag push events, a new tag
+   becomes a version only at the next daily check.
 
 🛑 DocUp shows the secret once. If you lose it, select **Make a new secret**.
 The old secret stops working at once, so enter the new one at your provider

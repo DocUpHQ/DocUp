@@ -130,6 +130,40 @@ final class PreviewAnnouncementTest extends TestCase
     }
 
     /**
+     * 🛑 RM-605 (§8.20.3): when one pull request previews in two projects,
+     * each posts its status under its own key. Providers keep one status per
+     * key, so the two overwrote each other and a failed preview went green.
+     * One project alone keeps `docup/preview`.
+     */
+    public function test_a_pull_request_previewed_in_two_projects_gets_a_status_each(): void
+    {
+        $this->transport->json(self::STATUS_URL, ['state' => 'pending'], 201);
+        $this->transport->json(self::COMMENT_URL, ['id' => 777], 201);
+        $preview = $this->preview();
+
+        app(PreviewAnnouncer::class)->announce($preview, $this->repository, AnnouncementState::Pending);
+        self::assertSame('docup/preview', $this->sentContext(0));
+
+        // The same pull request, previewed in a second project.
+        $other = new Project;
+        $other->forceFill(['id' => Uuid::v7(), 'organisation_id' => $this->organisation->id, 'slug' => 'other-'.bin2hex(random_bytes(3)), 'name' => 'Other', 'visibility' => 'public'])->save();
+        $version = new ProjectVersion;
+        $version->forceFill(['id' => Uuid::v7(), 'organisation_id' => $this->organisation->id, 'project_id' => $other->id, 'slug' => 'pr-41', 'language' => 'en', 'kind' => 'preview', 'visibility' => 'public'])->save();
+        $preview->replicate()->forceFill(['id' => Uuid::v7(), 'project_id' => $other->id, 'project_version_id' => $version->id, 'comment_external_ref' => null])->save();
+
+        app(PreviewAnnouncer::class)->announce($preview->refresh(), $this->repository, AnnouncementState::Pending);
+        self::assertSame('docup/preview/acme', $this->sentContext(2), '🛑 two projects shared one status key');
+    }
+
+    /** The `context` of the status sent at this index of the transport's requests. */
+    private function sentContext(int $index): string
+    {
+        $body = json_decode((string) $this->transport->requests[$index]['body'], true);
+
+        return is_array($body) && is_string($body['context'] ?? null) ? $body['context'] : '';
+    }
+
+    /**
      * 🛑 The status check is sent **first**.
      *
      * It is the cheaper call, the one a reviewer's merge button reads, and

@@ -124,7 +124,22 @@ final class BuildRequest extends Model
             return true;
         }
 
-        return $this->version?->kind === 'preview';
+        /*
+         * 🛑 Fail closed, and read the version deleted or not. Through the
+         * relation a soft-deleted version was no version, so a preview
+         * deleted between planning and fetching (by a member, or by an
+         * automation rule when its branch left the base repository) answered
+         * "trusted", and the pull request's code built with the git login and
+         * every secret (RM-781, B34-2). Only a version that exists and is not
+         * a preview is trusted. A question about this request's own row, so
+         * no tenant scope is needed to keep it inside its organisation.
+         */
+        $kind = ProjectVersion::query()
+            ->withoutGlobalScopes()
+            ->whereKey($this->project_version_id)
+            ->value('kind');
+
+        return $kind !== 'channel' && $kind !== 'release';
     }
 
     /** Whether the request has been settled, one way or another. */

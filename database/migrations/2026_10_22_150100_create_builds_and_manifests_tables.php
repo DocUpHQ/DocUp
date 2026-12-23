@@ -267,7 +267,7 @@ return new class extends Migration
             ['organisation_id', 'operational', 'not_applicable', null, 'tenancy key'],
             ['project_version_id', 'operational', 'not_applicable', null, null],
             ['revision', 'operational', 'not_applicable', null, 'immutable; a change means a new revision'],
-            ['mounts_json', 'operational', 'not_applicable', null, '§18.8 unverified on the hot path; P04 benchmarks it'],
+            ['mounts_json', 'operational', 'not_applicable', null, '§18.8 on the hot path, verified by P04\'s benchmark (2026-10-22)'],
             ['nav_json', 'content', 'content', null, 'repository-derived navigation'],
             ['xref_json', 'content', 'content', null, 'repository-derived cross-references'],
             ['created_at', 'operational', 'not_applicable', null, null],

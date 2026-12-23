@@ -211,21 +211,28 @@ return [
         Features::twoFactorAuthentication([
             'confirm' => true,
             'confirmPassword' => true,
+            // 32 base32 characters, 160 bits, as RFC 4226 recommends. Fortify's
+            // default of 16 is 80 bits, below its 128-bit minimum and below what
+            // the ASVS matrix says every secret meets (RM-780, B41-10).
+            // Enrolments made before keep working.
+            'secret-length' => 32,
         ]),
 
         /*
-         * 🛑 Passkeys are OFF pending §18.
+         * 🛑 Passkeys are OFF, and §18 has no row that could turn them on.
          *
          * §8.13.4 says "with passkeys where the library proves
-         * production-ready (§18)" — an explicitly UNVERIFIED assumption, and
-         * CLAUDE.md rule 1 requires it verified before a phase rests on it.
+         * production-ready (§18)", and §18 carries no passkey assumption at
+         * all, verified or not (config/docup.php says the same). So there is
+         * no result to wait for: turning this on needs a §1.1 amendment that
+         * adds the assumption and its test first (RM-780, B37-9).
          * Fortify bundles laravel/passkeys and would have enabled it by
          * default; enabling an unproven library on the authentication path is
          * precisely what §18 exists to prevent. The published
          * create_passkeys_table migration was removed for the same reason: an
          * unused table in the schema reads as a feature that exists.
          *
-         * Turn this on when §18 records a pass, not before.
+         * Not before that amendment, and its test, pass.
          */
         // Features::passkeys(),
     ],

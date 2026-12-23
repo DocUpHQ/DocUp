@@ -10,6 +10,7 @@ namespace Tests\Feature\Tls;
 use App\Auth\Role;
 use App\Console\Doctor\Checks\WildcardCertificateCheck;
 use App\Console\Doctor\DoctorReport;
+use App\Credentials\EnvelopeCipher;
 use App\Egress\TlsHandshake;
 use App\Egress\TlsHandshakeProbe;
 use App\Models\User;
@@ -17,6 +18,10 @@ use App\Notifications\CatalogueNotification;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
 use App\Support\Uuid;
+use App\Tls\CertificateSourceKind;
+use App\Tls\CertificateStore;
+use App\Tls\Csr;
+use App\Tls\IssuedCertificate;
 use App\Tls\TlsProber;
 use App\Tls\WildcardExpiry;
 use App\Tls\WildcardZones;
@@ -166,6 +171,28 @@ final class WildcardExpiryTest extends TestCase
         $this->assertSame('host_not_resolvable', $served[0]->error);
         $this->assertSame(0, $expiry->warn($served));
         Notification::assertNothingSent();
+    }
+
+    /**
+     * 🛑 RM-608 (§8.10.10): an imported wildcard that has expired is withheld
+     * by the edge, so the handshake has no certificate to read; the warning
+     * and doctor then read the certificate DocUp holds. They stopped on the
+     * day every project went offline.
+     */
+    public function test_an_expired_imported_certificate_still_warns_and_fails_doctor(): void
+    {
+        [$chain, $key] = Csr::selfSigned('*.docs.example.net', Csr::key(), 1);
+        $store = new CertificateStore(app(EnvelopeCipher::class));
+        $stored = $store->store('*.docs.example.net', IssuedCertificate::fromPem($chain, $key), CertificateSourceKind::Uploaded);
+        $this->travelTo($stored->not_after->copy()->addDays(2));
+
+        $nothing = $this->answering(['trusted' => false, 'error' => 'no certificate', 'certificate' => null]);
+        $served = $this->expiry($nothing)->served();
+        $docs = array_values(array_filter($served, static fn ($one): bool => $one->zone === '*.docs.example.net'))[0];
+
+        $this->assertNotNull($docs->notAfter, '🛑 the stored certificate was not read');
+        $this->assertLessThan(0, $docs->daysLeft(Carbon::now()));
+        $this->assertSame('fail', $this->doctor($nothing)[0], '🛑 doctor fell to a warning on the day it expired');
     }
 
     /**

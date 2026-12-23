@@ -31,6 +31,7 @@ use App\Console\Doctor\Checks\DatabaseTransportCheck;
 use App\Console\Doctor\Checks\DebugModeCheck;
 use App\Console\Doctor\Checks\DevelopmentServicesCheck;
 use App\Console\Doctor\Checks\DnsWildcardCheck;
+use App\Console\Doctor\Checks\DormantRedirectsCheck;
 use App\Console\Doctor\Checks\EnforcementTierCheck;
 use App\Console\Doctor\Checks\ErrorReportingCheck;
 use App\Console\Doctor\Checks\FeatureFlagsCheck;
@@ -42,9 +43,11 @@ use App\Console\Doctor\Checks\MaintenanceWindowCheck;
 use App\Console\Doctor\Checks\McpCheck;
 use App\Console\Doctor\Checks\MetricsEndpointCheck;
 use App\Console\Doctor\Checks\MetricsStoreCheck;
+use App\Console\Doctor\Checks\MfaPostureCheck;
 use App\Console\Doctor\Checks\OpenApiRenderersCheck;
 use App\Console\Doctor\Checks\OriginsCheck;
 use App\Console\Doctor\Checks\PartitionsCheck;
+use App\Console\Doctor\Checks\RetentionClampCheck;
 use App\Console\Doctor\Checks\ScheduleCheck;
 use App\Console\Doctor\Checks\SearchCheck;
 use App\Console\Doctor\Checks\SeparationOfDutyCheck;
@@ -124,6 +127,9 @@ final class Doctor
         AnalyticsCheck::class,
         CompiledAssetsCheck::class,
         ArtifactLinksCheck::class,
+        MfaPostureCheck::class,
+        RetentionClampCheck::class,
+        DormantRedirectsCheck::class,
         ScheduleCheck::class,
         SignInMethodsCheck::class,
     ];

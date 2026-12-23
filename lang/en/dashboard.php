@@ -1265,7 +1265,7 @@ return [
         'manual_url' => 'Address',
         'manual_type' => 'Content type',
         'manual_events' => 'Events',
-        'manual_events_generic' => 'Pushes, and pull or merge requests',
+        'manual_events_generic' => 'Pushes, tag pushes, and pull or merge requests',
         'manual_secret' => 'Secret',
         'manual_secret_once' => 'Copy it now. It is not shown again.',
         'manual_secret_kept' => 'The one you were given before. If you no longer have it, make a new one.',

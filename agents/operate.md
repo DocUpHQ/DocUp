@@ -155,10 +155,11 @@ It runs as the database's owner, because DocUp's own account cannot change a tab
 
 Off by default. 🛑 **Turning it on gives DocUp control of the host.** Each build runs code from the repositories in a container of its own, and the service that starts those containers holds Docker's socket, which is as good as `root`. Give DocUp a machine with nothing else on it. If the person cannot, build in their CI and [upload the result](publish.md#publish-from-ci) instead.
 
-With their clear agreement:
+With their clear agreement, and their choice of what separates a build from the host: `gvisor` (stronger; needs `runsc` registered as a Docker runtime, which the person installs) or `runc` (builds share the host's kernel). DocUp will not start with building on until `DOCUP_BUILD_ISOLATION` is set, and the choice is theirs, not yours:
 
 ```sh
 cd /srv/docup
+echo 'DOCUP_BUILD_ISOLATION=runc' >> .env   # or gvisor, as the person chose
 echo 'COMPOSE_FILE=compose.yaml:compose.builds.yaml' >> .env
 docker compose -f compose.images.yaml create
 docker compose up -d

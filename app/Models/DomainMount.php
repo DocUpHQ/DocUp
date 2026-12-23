@@ -37,8 +37,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *
  * 🛑 `canonical_for_project_id` and `is_indexable` are generated columns and
  * the application never writes them — MySQL rejects an INSERT naming a STORED
- * generated column, so `$guarded` makes an attempt fail as the programming
- * mistake it is rather than as a query error.
+ * generated column. Listed in `$guarded`, which means fill() drops them WITHOUT
+ * an error; forceFill() would send them, and MySQL refuses that (RM-781,
+ * B34-6).
  *
  * @property-read string $id
  * @property string $organisation_id

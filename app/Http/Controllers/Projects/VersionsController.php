@@ -145,7 +145,7 @@ final class VersionsController
         $validated = $request->validate([
             'slug' => ['required', 'string', 'max:80'],
             'kind' => ['required', 'string', Rule::in(['channel', 'release'])],
-            'language' => ['required', 'string', 'max:16'],
+            'language' => ['required', 'string', 'max:5'],
         ]);
 
         try {

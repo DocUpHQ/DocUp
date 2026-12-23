@@ -131,12 +131,6 @@ final class DocsSession extends Model
             && $this->absolute_expires_at->getTimestamp() > $now;
     }
 
-    /** Which population this session's subject belongs to (§8.12.1). */
-    public function isMemberSession(): bool
-    {
-        return $this->user_id !== null;
-    }
-
     /**
      * 🛑 There is a `user()` and there is **no** `readerIdentity()`.
      *

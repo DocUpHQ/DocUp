@@ -62,7 +62,7 @@ final class ProjectController
         $validated = $request->validate([
             'slug' => ['required', 'string', 'max:64'],
             'name' => ['required', 'string', 'min:1', 'max:255'],
-            'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:500'],
             /*
              * Validated against the enum rather than a string list, so §12.3's
              * lattice has one definition and this cannot drift from it.
@@ -127,7 +127,7 @@ final class ProjectController
 
         $validated = $request->validate([
             'name' => ['sometimes', 'string', 'min:1', 'max:255'],
-            'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:500'],
             'chrome_mode' => ['sometimes', 'string', 'max:16'],
             'notify_old_version' => ['sometimes', 'boolean'],
             'notify_development_version' => ['sometimes', 'boolean'],

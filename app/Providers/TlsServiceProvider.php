@@ -106,8 +106,23 @@ final class TlsServiceProvider extends ServiceProvider
             return;
         }
 
-        $endpoint = config('tls.permission_endpoint');
+        self::assertEndpointsUsable();
+    }
 
-        PermissionEndpoint::assertUsable(is_string($endpoint) ? $endpoint : '');
+    /**
+     * Both endpoints the edge asks at handshake time, each held to §8.10.12.
+     * The certificate endpoint was never checked, though the manual says
+     * DocUp refuses to boot with either set to https on a served hostname
+     * (RM-780, B37-4).
+     *
+     * @throws CertificateRefused when either endpoint is a deadlock
+     */
+    public static function assertEndpointsUsable(): void
+    {
+        foreach (['tls.permission_endpoint', 'tls.certificate_endpoint'] as $key) {
+            $endpoint = config($key);
+
+            PermissionEndpoint::assertUsable(is_string($endpoint) ? $endpoint : '');
+        }
     }
 }

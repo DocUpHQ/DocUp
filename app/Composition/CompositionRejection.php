@@ -134,6 +134,13 @@ enum CompositionRejection: string
     case SourceTaken = 'composition.source_taken';
 
     /**
+     * §8.19.1: a key that cannot be addressed by itself: shaped like a UUID,
+     * which the API tries first, so it named another component, or holding
+     * a slash, which a path cannot carry (RM-781, B34-9).
+     */
+    case ComponentKeyUnaddressable = 'composition.component_key_unaddressable';
+
+    /**
      * §8.7.7's loosening: "Loosening a ceiling MUST be a separate audited
      * action that re-validates every existing mount and unpublishes any
      * version it would declassify."

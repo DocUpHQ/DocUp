@@ -30,6 +30,7 @@ use App\Previews\PreviewRefused;
 use App\Previews\PreviewRequest;
 use App\Previews\PreviewVersions;
 use App\Support\Uuid;
+use App\Versions\VersionOperations;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -474,6 +475,26 @@ final class PreviewVersionTest extends TestCase
             'the members-era manifest must not be served as public',
         );
         self::assertNull($moved->version->published_manifest_id);
+    }
+
+    /**
+     * 🛑 RM-606 (§8.20.1): narrowing a base version narrows its open
+     * previews at once, without a push. The preview stayed at the old level,
+     * readable to anybody at its guessable address, until a push re-pointed it.
+     */
+    public function test_narrowing_the_base_narrows_its_open_previews_at_once(): void
+    {
+        $base = $this->version('narrowed-base', AccessLevel::Public);
+        $opened = (new PreviewVersions)->openOrUpdate($this->project, $this->request(), $base);
+        self::assertSame(AccessLevel::Public, $opened->version?->visibility);
+
+        app(VersionOperations::class)->setVisibility($base, AccessLevel::Members);
+
+        self::assertSame(AccessLevel::Members, $opened->version->refresh()->visibility, '🛑 a preview stayed public after its base was narrowed');
+
+        // Widening the base again does not widen the preview.
+        app(VersionOperations::class)->setVisibility($base->refresh(), AccessLevel::Public);
+        self::assertSame(AccessLevel::Members, $opened->version->refresh()->visibility);
     }
 
     /** A narrowing re-inheritance exposes nothing, so the publication stands. */

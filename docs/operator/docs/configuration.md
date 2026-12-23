@@ -175,7 +175,7 @@ setting that does not exist.
 | `DOCUP_BUILD_ARTIFACT_COPIES` | `3` (commented out) | `config/retention.php` |
 | `DOCUP_BUILD_CPUS` | `1` | `config/builds.php` |
 | `DOCUP_BUILD_DISK_MB` | `2048` | `config/builds.php` |
-| `DOCUP_BUILD_ISOLATION` | `runc` | `config/builds.php` |
+| `DOCUP_BUILD_ISOLATION` | *empty* (commented out) | `config/builds.php` |
 | `DOCUP_BUILD_LOG_RETENTION_DAYS` | `90` (commented out) | `config/retention.php` |
 | `DOCUP_BUILD_LOG_SPOOL` | `/app/storage/docup/build-logs` (commented out) | `config/builds.php` |
 | `DOCUP_BUILD_MEMORY_MB` | `4096` | `config/builds.php` |

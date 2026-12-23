@@ -67,9 +67,11 @@ return new class extends Migration
             $table->datetime('expires_at', 3)->index();
 
             /*
-             * 🛑 Single-use (§8.2.4). These two columns are what makes it so,
-             * together with the partial unique index below: an invitation can
-             * be consumed once, or revoked, and either way it is spent.
+             * 🛑 Single-use (§8.2.4). These two columns record it, and the row
+             * lock in App\Auth\Invitations::accept() is what enforces it: an
+             * invitation can be consumed once, or revoked, and either way it
+             * is spent. There is no unique index behind it, so that lock must
+             * stay (RM-781, B35-11).
              */
             $table->datetime('accepted_at', 3)->nullable();
             $table->datetime('revoked_at', 3)->nullable();

@@ -165,6 +165,28 @@ final class BuildConfigApiTest extends TestCase
     }
 
     /**
+     * 🛑 Every field is accepted at its permitted maximum and refused past it,
+     * rather than accepted and then refused by MySQL as a 500 with no field
+     * named (RM-781, B35-7). A variable of 4,096 quotation marks is the worst
+     * case for its sealed form: each is two characters once escaped, and the
+     * 4,096-byte column refused it.
+     */
+    public function test_each_field_holds_its_permitted_maximum(): void
+    {
+        [, $token, $component] = $this->componentOf();
+
+        $this->withToken($token)
+            ->putJson('/api/v3/components/'.$component.'/variables/KEY_FILE', ['value' => str_repeat('"', 4096), 'public' => false])
+            ->assertOk();
+
+        $this->withToken($token)->postJson('/api/v3/projects', ['slug' => 'long', 'name' => 'Long', 'description' => str_repeat('d', 500)])->assertCreated();
+        $this->withToken($token)->postJson('/api/v3/projects', ['slug' => 'longer', 'name' => 'Longer', 'description' => str_repeat('d', 501)])->assertStatus(422);
+
+        $this->withToken($token)->postJson('/api/v3/projects/long/versions', ['slug' => 'v1', 'language' => 'zh-hans'])->assertStatus(422);
+        $this->withToken($token)->postJson('/api/v3/components/'.$component.'/sources', ['repository' => Uuid::toText(Uuid::v7()), 'source_path' => str_repeat('p', 256)])->assertStatus(422);
+    }
+
+    /**
      * 🛑 And the build path can still open it.
      *
      * The AAD binds the row id, the organisation, the component and the name

@@ -14,6 +14,7 @@ use App\Models\DomainMount;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Providers\TlsServiceProvider;
 use App\Support\Uuid;
 use App\Tls\CertificateRefused;
 use App\Tls\CertificateRejection;
@@ -95,6 +96,33 @@ final class TlsConfigurationTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 The boot check validates both endpoints, and the edge reads both
+     * from the settings it validates: the Caddyfile held literals, so the
+     * settings did nothing and the certificate endpoint was never checked
+     * (RM-780, B37-4).
+     */
+    public function test_the_boot_check_reads_both_endpoints_the_edge_uses(): void
+    {
+        $apex = (string) config('docup.origins.docs');
+
+        foreach (['tls.permission_endpoint', 'tls.certificate_endpoint'] as $key) {
+            config(['tls.permission_endpoint' => 'http://127.0.0.1/_/edge/tls-permission', 'tls.certificate_endpoint' => 'http://127.0.0.1/_/edge/certificate']);
+            config([$key => 'https://'.$apex.'/_/edge/x']);
+
+            try {
+                TlsServiceProvider::assertEndpointsUsable();
+                $this->fail("{$key} on a served hostname was accepted");
+            } catch (CertificateRefused $refused) {
+                $this->assertSame(CertificateRejection::PermissionEndpointDeadlock, $refused->rejection);
+            }
+        }
+
+        $caddyfile = (string) file_get_contents(base_path('deploy/Caddyfile'));
+        $this->assertStringContainsString('ask {$DOCUP_TLS_PERMISSION_ENDPOINT:', $caddyfile);
+        $this->assertStringContainsString('get_certificate http {$DOCUP_TLS_CERTIFICATE_ENDPOINT:', $caddyfile);
+    }
+
     /** The configurations that are not a deadlock are accepted. */
     public function test_the_usable_endpoint_shapes_are_accepted(): void
     {
@@ -173,8 +201,9 @@ final class TlsConfigurationTest extends TestCase
         $ask = (string) config('tls.permission_endpoint');
         $certificate = (string) config('tls.certificate_endpoint');
 
-        $this->assertStringContainsString('ask '.$ask, $caddyfile);
-        $this->assertStringContainsString('get_certificate http '.$certificate, $caddyfile);
+        // Read from the settings, with the shipped values as their defaults (RM-780, B37-4).
+        $this->assertStringContainsString('ask {$DOCUP_TLS_PERMISSION_ENDPOINT:'.$ask.'}', $caddyfile);
+        $this->assertStringContainsString('get_certificate http {$DOCUP_TLS_CERTIFICATE_ENDPOINT:'.$certificate.'}', $caddyfile);
         $this->assertStringContainsString('on_demand', $caddyfile);
     }
 

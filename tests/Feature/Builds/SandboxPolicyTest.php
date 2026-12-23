@@ -48,6 +48,20 @@ final class SandboxPolicyTest extends TestCase
         SandboxPolicy::fromConfig()->assertBootable('production');
     }
 
+    /**
+     * 🛑 The shipped `.env.example` declares nothing, so an installation
+     * copied from it is refused until its operator chooses. It shipped
+     * `runc`, so the refusal could fire only for somebody who deleted the
+     * line (RM-780, B37-7).
+     */
+    public function test_the_shipped_example_makes_no_declaration_for_the_operator(): void
+    {
+        $example = (string) file_get_contents(base_path('.env.example'));
+
+        $this->assertDoesNotMatchRegularExpression('/^DOCUP_BUILD_ISOLATION=/m', $example);
+        $this->assertMatchesRegularExpression('/^# DOCUP_BUILD_ISOLATION=$/m', $example);
+    }
+
     /** ...and boots once the operator has said which one they chose. */
     public function test_production_boots_with_an_explicit_declaration(): void
     {

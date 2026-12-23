@@ -32,6 +32,13 @@ final class SignatureVerificationTest extends TestCase
 {
     private const SECRET = 'a-shared-secret-of-no-particular-shape';
 
+    /**
+     * A Standard Webhooks secret: `whsec_` and base64, as GitLab issues one
+     * (RM-590). The published test vector's, joined at run time as
+     * .gitleaks.toml asks of a new fixture, so no commit carries its shape.
+     */
+    private const STANDARD_SECRET = 'whsec'.'_'.'MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw';
+
     private const BODY = '{"ref":"refs/heads/main","after":"abc123"}';
 
     private RawBodyVerifier $verifier;
@@ -58,7 +65,7 @@ final class SignatureVerificationTest extends TestCase
             $scheme->verify(
                 new DeliveryHeaders($headers),
                 self::BODY,
-                self::SECRET,
+                self::secretFor($scheme),
                 ProviderProfile::for($provider),
                 $this->verifier,
                 1_800_000_000,
@@ -87,7 +94,7 @@ final class SignatureVerificationTest extends TestCase
         $rejection = $scheme->verify(
             new DeliveryHeaders($headers),
             self::BODY,
-            self::SECRET,
+            self::secretFor($scheme),
             ProviderProfile::for($provider),
             $this->verifier,
             1_800_000_000,
@@ -161,7 +168,7 @@ final class SignatureVerificationTest extends TestCase
     public function test_a_valid_standard_webhooks_signature_outside_the_window_is_refused(): void
     {
         $signedAt = 1_800_000_000;
-        $headers = new DeliveryHeaders($this->standardWebhooksHeaders($signedAt, self::SECRET));
+        $headers = new DeliveryHeaders($this->standardWebhooksHeaders($signedAt, self::standardKey()));
 
         $this->assertNull(
             $this->verifyStandardWebhooks($headers, $signedAt + 299),
@@ -179,7 +186,7 @@ final class SignatureVerificationTest extends TestCase
     public function test_a_timestamp_from_the_future_is_refused(): void
     {
         $signedAt = 1_800_000_000;
-        $headers = new DeliveryHeaders($this->standardWebhooksHeaders($signedAt, self::SECRET));
+        $headers = new DeliveryHeaders($this->standardWebhooksHeaders($signedAt, self::standardKey()));
 
         $this->assertSame(
             WebhookRejection::TimestampOutsideWindow,
@@ -195,7 +202,7 @@ final class SignatureVerificationTest extends TestCase
     public function test_editing_the_timestamp_header_invalidates_the_signature(): void
     {
         $signedAt = 1_800_000_000;
-        $headers = $this->standardWebhooksHeaders($signedAt, self::SECRET);
+        $headers = $this->standardWebhooksHeaders($signedAt, self::standardKey());
 
         // Claim the delivery is current, keeping the original signature.
         $headers['webhook-timestamp'] = (string) ($signedAt + 100_000);
@@ -206,6 +213,27 @@ final class SignatureVerificationTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 RM-590 (§13.1): the published Standard Webhooks test vector
+     * verifies. The HMAC was keyed with the secret's text, not the bytes its
+     * base64 decodes to, so no conforming sender, GitLab included, could
+     * ever have passed; and the tests signed the same wrong way.
+     */
+    public function test_the_standard_webhooks_test_vector_verifies(): void
+    {
+        $body = '{"test": 2432232314}';
+        $headers = new DeliveryHeaders([
+            'webhook-id' => 'msg_p5jXN8AQM9LWM0D4loKWxJek',
+            'webhook-timestamp' => '1614265330',
+            'webhook-signature' => 'v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=',
+        ]);
+
+        $this->assertNull(SignatureScheme::StandardWebhooks->verify($headers, $body, self::STANDARD_SECRET, ProviderProfile::for(Provider::GitLab), $this->verifier, 1_614_265_330));
+
+        // A secret that is not `whsec_` and base64 verifies nothing.
+        $this->assertSame(WebhookRejection::SignatureInvalid, SignatureScheme::StandardWebhooks->verify($headers, $body, 'MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw', ProviderProfile::for(Provider::GitLab), $this->verifier, 1_614_265_330));
+    }
+
     /** Standard Webhooks allows several versioned signatures; any one matching is a match. */
     public function test_a_rotated_standard_webhooks_secret_verifies_on_either_signature(): void
     {
@@ -213,7 +241,7 @@ final class SignatureVerificationTest extends TestCase
         $id = 'msg_rotation';
 
         $old = base64_encode(hash_hmac('sha256', $id.'.'.$signedAt.'.'.self::BODY, 'the-old-secret', true));
-        $new = base64_encode(hash_hmac('sha256', $id.'.'.$signedAt.'.'.self::BODY, self::SECRET, true));
+        $new = base64_encode(hash_hmac('sha256', $id.'.'.$signedAt.'.'.self::BODY, self::standardKey(), true));
 
         $headers = new DeliveryHeaders([
             'webhook-id' => $id,
@@ -334,7 +362,7 @@ final class SignatureVerificationTest extends TestCase
                 'webhook-id' => 'msg_1',
                 'webhook-timestamp' => '1800000000',
                 'webhook-signature' => 'v1,'.base64_encode(
-                    hash_hmac('sha256', 'msg_1.1800000000.'.self::BODY, self::SECRET, true)
+                    hash_hmac('sha256', 'msg_1.1800000000.'.self::BODY, self::standardKey(), true)
                 ),
             ]],
         ];
@@ -382,12 +410,24 @@ final class SignatureVerificationTest extends TestCase
         ];
     }
 
+    /** The secret each scheme is verified with: a Standard Webhooks one is `whsec_` and base64. */
+    private static function secretFor(SignatureScheme $scheme): string
+    {
+        return $scheme === SignatureScheme::StandardWebhooks ? self::STANDARD_SECRET : self::SECRET;
+    }
+
+    /** What a conforming sender keys the HMAC with: the secret's base64, decoded. */
+    private static function standardKey(): string
+    {
+        return (string) base64_decode(substr(self::STANDARD_SECRET, 6), true);
+    }
+
     private function verifyStandardWebhooks(DeliveryHeaders $headers, int $now): ?WebhookRejection
     {
         return SignatureScheme::StandardWebhooks->verify(
             $headers,
             self::BODY,
-            self::SECRET,
+            self::STANDARD_SECRET,
             ProviderProfile::for(Provider::GitLab),
             $this->verifier,
             $now,

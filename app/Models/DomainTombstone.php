@@ -54,8 +54,14 @@ final class DomainTombstone extends Model
     /** §8.10.9's window. */
     public const DAYS = 90;
 
-    /** @var list<string> */
-    protected $guarded = ['id'];
+    /**
+     * Every column, not only the key: with an empty Fillable list a guard of
+     * ['id'] still opened every other column to mass assignment, hash-chain
+     * fields included. Rows are written with forceFill() (RM-781, B34-6).
+     *
+     * @var list<string>
+     */
+    protected $guarded = ['*'];
 
     /** @return array<string, string> */
     protected function casts(): array
@@ -66,11 +72,5 @@ final class DomainTombstone extends Model
             'created_at' => 'datetime:Y-m-d H:i:s.v',
             'updated_at' => 'datetime:Y-m-d H:i:s.v',
         ];
-    }
-
-    /** Whether §8.10.9's hold has ended, so any organisation may claim the hostname. */
-    public function hasLapsed(): bool
-    {
-        return $this->expires_at !== null && $this->expires_at->isPast();
     }
 }

@@ -117,6 +117,8 @@ final class PollRepositoriesCommand extends Command
         }
 
         $batch = config('webhooks.polling.batch_size');
+        $interval = config('webhooks.polling.interval_minutes');
+        $minutes = is_int($interval) && $interval > 0 ? $interval : 15;
 
         /** @var list<Repository> $repositories */
         $repositories = array_values(
@@ -124,7 +126,25 @@ final class PollRepositoriesCommand extends Command
                 ->where('state', 'active')
                 ->where(static fn (Builder $query): Builder => $query
                     ->whereIn('webhook_state', ['unprovisioned', 'manual_required', 'failed'])
-                    ->orWhereNull('refs_compared_at'))
+                    ->orWhereNull('refs_compared_at')
+                    /*
+                     * 🛑 And once a day whatever the webhook's state (RM-588):
+                     * a hook made by hand without an event DocUp needs, such
+                     * as GitLab's tag pushes, was confirmed by its first push
+                     * and never polled again, so its tags never became versions.
+                     */
+                    ->orWhere('refs_compared_at', '<', now()->subDay()))
+                /*
+                 * 🛑 Not again until DOCUP_POLL_INTERVAL_MINUTES has passed.
+                 * Nothing read the setting, so every repository with no
+                 * webhook was listed every five minutes, the schedule's tick,
+                 * and an operator slowing it for a provider that refused the
+                 * rate changed nothing (RM-780, B38-3). `--repository` above
+                 * is exempt: asking for one is asking now.
+                 */
+                ->where(static fn (Builder $query): Builder => $query
+                    ->whereNull('webhook_checked_at')
+                    ->orWhere('webhook_checked_at', '<=', now()->subMinutes($minutes)))
                 ->orderByRaw('webhook_checked_at IS NULL DESC')
                 ->orderBy('webhook_checked_at')
                 ->limit(is_int($batch) ? $batch : 50)

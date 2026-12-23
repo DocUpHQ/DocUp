@@ -39,7 +39,7 @@ final class TlsAccountCommand extends Command
         {--label=default : How configuration refers to this account}
         {--directory= : The ACME directory URL; defaults to config(tls.acme.directory)}
         {--contact= : An address the CA may mail about expiry and policy}
-        {--kind=public : public or internal (§8.10.14)}';
+        {--kind= : public or internal (§8.10.14); defaults to config(tls.acme.kind)}';
 
     protected $description = 'Register an ACME account and seal its key';
 
@@ -92,7 +92,7 @@ final class TlsAccountCommand extends Command
             $account->forceFill([
                 'id' => $id,
                 'label' => $label,
-                'kind' => $this->text('kind', 'public') === 'internal' ? 'internal' : 'public',
+                'kind' => $this->kind(),
                 'directory_url' => $directory,
                 'contact' => is_string($contact) && $contact !== '' ? $contact : $this->configuredContact(),
                 'envelope_version' => $sealed->version,
@@ -153,6 +153,19 @@ final class TlsAccountCommand extends Command
         $configured = config('tls.acme.directory');
 
         return is_string($configured) ? $configured : '';
+    }
+
+    /**
+     * The account's kind: the option, else DOCUP_ACME_KIND, as the directory
+     * and the contact fall back. Only the option was read, so an internal CA
+     * configured as tls.md shows was stored as public (RM-780, B37-5).
+     */
+    private function kind(): string
+    {
+        $kind = $this->option('kind');
+        $kind = is_string($kind) && $kind !== '' ? $kind : config('tls.acme.kind');
+
+        return $kind === 'internal' ? 'internal' : 'public';
     }
 
     private function configuredContact(): ?string

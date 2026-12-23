@@ -215,6 +215,33 @@ final class RepositoryPollTest extends TestCase
             Artisan::output(),
             'a poll beside a working webhook is a round trip the provider rate-limits us for',
         );
+
+        // 🛑 RM-588: and once a day, in case the webhook leaves an event out,
+        // as a GitLab hook made by hand without tag pushes did.
+        $this->travel(25)->hours();
+        $this->assertSame(0, Artisan::call('docup:repositories:poll --json'));
+        $this->assertStringContainsString('"polled":1', Artisan::output(), 'a repository with a webhook was never checked again');
+    }
+
+    /**
+     * 🛑 DOCUP_POLL_INTERVAL_MINUTES is the interval: a repository checked
+     * five minutes ago is skipped at 15 and polled at 5. Nothing read the
+     * setting, so every tick polled it (RM-780, B38-3).
+     */
+    public function test_a_repository_is_polled_again_only_after_the_interval(): void
+    {
+        $this->repository->forceFill(['webhook_state' => 'manual_required', 'webhook_checked_at' => now()->subMinutes(5)])->save();
+
+        config(['webhooks.polling.interval_minutes' => 15]);
+        $this->assertSame(0, Artisan::call('docup:repositories:poll --json'));
+        $this->assertSame(0, json_decode(Artisan::output(), true)['polled'] ?? null, 'checked five minutes ago, and the interval is 15');
+
+        config(['webhooks.polling.interval_minutes' => 5]);
+        Artisan::call('docup:repositories:poll --json');
+        // The poll itself fails (`git.internal` is refused by the egress
+        // client), and says so on a line before the JSON.
+        $lines = array_values(array_filter(explode("\n", trim(Artisan::output()))));
+        $this->assertSame(1, json_decode((string) end($lines), true)['polled'] ?? null, 'five minutes is the interval now');
     }
 
     /**

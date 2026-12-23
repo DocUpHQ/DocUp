@@ -61,10 +61,4 @@ final class DomainClaim extends Model
             'updated_at' => 'datetime:Y-m-d H:i:s.v',
         ];
     }
-
-    /** Whether the claim has been verified. */
-    public function isProven(): bool
-    {
-        return $this->state === 'verified' && $this->verified_at !== null;
-    }
 }

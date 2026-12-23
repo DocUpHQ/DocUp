@@ -168,7 +168,11 @@ sparse:
 DocUp narrows the checkout with git's sparse checkout. If that fails, the
 build fails, rather than quietly fetching the whole repository.
 
-A push that changes nothing under those paths does not start a build.
+A push that changes nothing under those paths does not start a build. A force
+push from GitHub always starts one, because it can remove pages that are
+already published. GitLab, Gitea, Forgejo and Bitbucket Data Center do not say
+when a push was forced, so after a force push there that removes pages, select
+**Build now** on the **Versions** page.
 
 ## Add "Edit this page" links
 

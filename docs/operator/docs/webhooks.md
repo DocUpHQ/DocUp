@@ -208,6 +208,28 @@ provider signs the identifier, as GitLab's signing token does with
 `webhook-id`, DocUp records the signed one, so changing an unsigned header
 cannot make an old delivery look new.
 
+### GitLab: use the signing token
+
+GitLab can send a webhook two ways. With a **secret token**, the token itself
+travels in a header and signs nothing, so anyone who captures one delivery can
+send DocUp any push. With a **signing token** (GitLab 19.1 and later), each
+delivery and its identifier are signed. Use the signing token:
+
+1. In the webhook's settings at GitLab, choose a signing token and copy it. It
+    starts with `whsec_`.
+2. Give it to DocUp, with a token that may manage repositories:
+
+    ```bash
+    curl -s -X POST https://docs-admin.example.com/api/v3/repositories/$REPOSITORY/webhook \
+      -H "Authorization: Bearer $DOCUP_TOKEN" -H "Content-Type: application/json" \
+      -d '{"signing_token": "whsec_..."}'
+    ```
+
+Replace `docs-admin.example.com` with your dashboard's hostname. DocUp answers
+`422` if the token is not a signing token or the repository is not on GitLab.
+Making a new secret later keeps signed deliveries on. The dashboard has no field
+for the signing token yet.
+
 🛑 **Bitbucket sends no timestamp.** For Bitbucket, and any provider that sends
 none, replay protection rests on the delivery's identifier alone, which lasts
 only as long as DocUp keeps the record: 30 days by default, and at least 7. A

@@ -13,6 +13,7 @@ use App\Concerns\BelongsToOrganisation;
 use App\Concerns\HasUuidKey;
 use App\Previews\PreviewVersions;
 use App\Source\Provider;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -37,6 +38,7 @@ use Illuminate\Support\Carbon;
  * @property string $project_version_id the ephemeral version this preview is
  * @property string $base_version_id the version whose mounts were cloned
  * @property string|null $integration_id
+ * @property string|null $repository_id 🛑 §8.20.4: what the preview is found by (RM-587)
  * @property string|null $component_mount_id the first mount re-pinned to the head commit (§8.20.1)
  * @property string $provider
  * @property string $repository_full_name the provider's own owner/name, unparsed
@@ -87,6 +89,30 @@ final class VersionPreview extends Model
     }
 
     /**
+     * One pull request's previews, found by the repository it is in (RM-587).
+     *
+     * 🛑 By the repository, not its name. Found by provider and `owner/name`,
+     * a renamed repository's previews were never closed, a namesake on
+     * another host closed them, and a generic sender, whose name is free
+     * text, could close any. A row from before the repository was recorded,
+     * whose integration has since gone, is still found by its name.
+     *
+     * @param  string  $repositoryId  raw 16 bytes
+     * @return Builder<self>
+     */
+    public static function ofPullRequest(string $repositoryId, string $provider, string $fullName, int $number): Builder
+    {
+        return self::query()
+            ->where('number', $number)
+            ->where(static fn (Builder $query): Builder => $query
+                ->where('repository_id', $repositoryId)
+                ->orWhere(static fn (Builder $legacy): Builder => $legacy
+                    ->whereNull('repository_id')
+                    ->where('provider', $provider)
+                    ->where('repository_full_name', $fullName)));
+    }
+
+    /**
      * The ephemeral version this preview is.
      *
      * @return BelongsTo<ProjectVersion, $this>
@@ -130,6 +156,25 @@ final class VersionPreview extends Model
         $preview = self::query()->where('project_version_id', $version->id)->first();
 
         return $preview instanceof self ? Provider::tryFrom($preview->provider)?->pullRequestRef($preview->number) : null;
+    }
+
+    /**
+     * The ref a preview's other mounts follow: its base version's (RM-604).
+     *
+     * 🛑 Never the pull request's branch. That branch is in the repository
+     * the pull request is in, and only its mount is re-pinned to the head
+     * commit; a primary mount in another repository was asked for the same
+     * branch, which it does not have, and a sound pull request was marked
+     * failed.
+     *
+     * @return string|null null when the version is not a preview, or its base has no ref
+     */
+    public static function baseRefOf(ProjectVersion $version): ?string
+    {
+        $preview = self::query()->where('project_version_id', $version->id)->first();
+        $base = $preview instanceof self ? $preview->baseVersion()->first() : null;
+
+        return $base instanceof ProjectVersion && is_string($base->ref_name) && $base->ref_name !== '' ? $base->ref_name : null;
     }
 
     /**

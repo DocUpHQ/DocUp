@@ -79,8 +79,16 @@ final readonly class GitHubPayload implements PayloadParser
         $commitCeiling = $profile->commitCeiling();
         $fileCeiling = $profile->fileCeiling();
 
+        /*
+         * 🛑 A forced push changed everything (RM-589, §8.5.4). Its commits
+         * are only the new ones, so a force push that removed a page under
+         * docs/ and added a commit under src/ listed src/ alone: no path
+         * filter matched, nothing was built, and the removed page stayed
+         * published.
+         */
         $truncated = ($commitCeiling !== null && count($commits) >= $commitCeiling)
-            || ($fileCeiling !== null && count($paths) >= $fileCeiling);
+            || ($fileCeiling !== null && count($paths) >= $fileCeiling)
+            || Untrusted::bool($payload, 'forced');
 
         return [new PushEvent(
             deliveryId: $profile->deliveryId($headers),

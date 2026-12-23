@@ -7,8 +7,6 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Artifacts\Exceptions\IngestRejected;
-use App\Artifacts\RejectionCode;
 use App\Auth\Tenancy;
 use App\Auth\TenancyPosture;
 use App\Concerns\BelongsToOrganisation;
@@ -195,29 +193,5 @@ final class Build extends Model
     public function isSweepableImmediately(): bool
     {
         return $this->state === 'failed';
-    }
-
-    /**
-     * Record a terminal failure with its §8.5.15 class and stable identifier.
-     *
-     * 🛑 The class is derived from the identifier rather than passed alongside
-     * it, so the two cannot disagree. A row reading `failure_class = 'rejected'`
-     * beside `failure_identifier = 'contract.quota_exceeded'` would be a lie
-     * that every alert built on these columns inherits — and §8.5.15 makes
-     * them a stable contract precisely because operators build alerts on them.
-     *
-     * No `$detail` parameter: there is nowhere to put one. The offending entry
-     * name is carried by the thrown {@see IngestRejected} and returned to the
-     * caller in the API response, where the person who uploaded the tree is
-     * the one who can act on it.
-     */
-    public function recordRejection(RejectionCode $code): void
-    {
-        $this->forceFill([
-            'state' => 'failed',
-            'failure_class' => $code->failureClass(),
-            'failure_identifier' => $code->value,
-            'finished_at' => now(),
-        ])->save();
     }
 }
