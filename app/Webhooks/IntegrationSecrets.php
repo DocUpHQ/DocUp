@@ -17,6 +17,7 @@ use App\Models\Repository;
 use App\Models\WebhookIntegration;
 use App\Source\Provider;
 use App\Support\Uuid;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The only place a webhook secret is created, opened or rotated.
@@ -64,51 +65,54 @@ final readonly class IntegrationSecrets
         ?SignatureScheme $scheme = null,
         ?string $actorId = null,
     ): array {
-        // Cast on the model, so this is already the enum.
-        $provider = $repository->provider;
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($repository, $scheme, $actorId): array {
+            // Cast on the model, so this is already the enum.
+            $provider = $repository->provider;
 
-        $existing = WebhookIntegration::query()
-            ->where('repository_id', $repository->id)
-            ->first();
+            $existing = WebhookIntegration::query()
+                ->where('repository_id', $repository->id)
+                ->first();
 
-        $integration = $existing instanceof WebhookIntegration ? $existing : new WebhookIntegration;
+            $integration = $existing instanceof WebhookIntegration ? $existing : new WebhookIntegration;
 
-        $integrationId = $existing instanceof WebhookIntegration
-            ? $existing->id
-            : Uuid::v7();
+            $integrationId = $existing instanceof WebhookIntegration
+                ? $existing->id
+                : Uuid::v7();
 
-        $secret = bin2hex(random_bytes(32));
+            $secret = bin2hex(random_bytes(32));
 
-        $sealed = $this->cipher->seal(
-            ['secret' => $secret],
-            EnvelopeCipher::webhookAad($integrationId, $repository->organisation_id, $repository->id),
-        );
+            $sealed = $this->cipher->seal(
+                ['secret' => $secret],
+                EnvelopeCipher::webhookAad($integrationId, $repository->organisation_id, $repository->id),
+            );
 
-        $integration->forceFill([
-            'id' => $integrationId,
-            'organisation_id' => $repository->organisation_id,
-            'repository_id' => $repository->id,
-            'provider' => $provider->value,
-            'scheme' => ($scheme ?? ProviderProfile::for($provider)->defaultScheme)->value,
-            'envelope_version' => $sealed->version,
-            'kek_fingerprint' => $sealed->kekFingerprint,
-            'wrapped_key' => $sealed->wrappedKey,
-            'ciphertext' => $sealed->ciphertext,
-            'state' => 'active',
-            'rotated_at' => $existing instanceof WebhookIntegration ? now() : null,
-        ])->save();
+            $integration->forceFill([
+                'id' => $integrationId,
+                'organisation_id' => $repository->organisation_id,
+                'repository_id' => $repository->id,
+                'provider' => $provider->value,
+                'scheme' => ($scheme ?? ProviderProfile::for($provider)->defaultScheme)->value,
+                'envelope_version' => $sealed->version,
+                'kek_fingerprint' => $sealed->kekFingerprint,
+                'wrapped_key' => $sealed->wrappedKey,
+                'ciphertext' => $sealed->ciphertext,
+                'state' => 'active',
+                'rotated_at' => $existing instanceof WebhookIntegration ? now() : null,
+            ])->save();
 
-        Audit::record(
-            action: $existing instanceof WebhookIntegration ? 'webhook.integration.rotated' : 'webhook.integration.provisioned',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $repository->organisation_id,
-            actorId: $actorId,
-            subjectType: 'webhook_integration',
-            subjectId: $integrationId,
-            payload: ['provider' => $provider->value, 'scheme' => $integration->scheme->value],
-        );
+            Audit::record(
+                action: $existing instanceof WebhookIntegration ? 'webhook.integration.rotated' : 'webhook.integration.provisioned',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $repository->organisation_id,
+                actorId: $actorId,
+                subjectType: 'webhook_integration',
+                subjectId: $integrationId,
+                payload: ['provider' => $provider->value, 'scheme' => $integration->scheme->value],
+            );
 
-        return [$integration, new SecretString($secret)];
+            return [$integration, new SecretString($secret)];
+        });
     }
 
     /**

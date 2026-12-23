@@ -4097,6 +4097,14 @@
       "note": "RM-326. The reads published the endpoint's whole address, and a Slack or Teams incoming-hook address is the credential that posts to the channel, to every member's token; and every delivery's body, which Presenter::webhookDelivery() said only a manager may read. The answer is still a 200, because seeing that notifications fail is useful to every member; what changes is its content: such a token is given the host and nothing after it as `url`, and null as `body`. A token that carries the capability but whose holder no longer holds it is treated the same (§8.13.6)."
     },
     {
+        "id": "api-037",
+        "category": "api",
+        "defends": "8.19.4",
+        "input": "GET /api/v3/audit-events and /o/{org}/audit with org_auditor's audit.read and no organisation.webhook.manage, after a Slack endpoint was registered",
+        "expect": "200",
+        "note": "RM-515. RM-326 hid a chat hook's address from the webhook reads and left the audit log, whose webhook.endpoint.created row held the whole address, which is the credential that posts to the channel, for every auditor and every audit.read token, for the life of the chain. New rows record the host and a keyed fingerprint; rows written before are shown with the host in place of the address. An export is unchanged, because its hashes must verify."
+    },
+    {
       "id": "sandbox-011",
       "category": "sandbox",
       "defends": "8.5.9",

@@ -338,6 +338,11 @@ services:
       # Where `docup:backup` writes. A volume on this host survives a mistake
       # and not a drive: the operator guide mounts a second disk here.
       - backups:/var/lib/docup/backups
+      # The independent audit anchor digest (SPEC 8.22.1, RM-518): written by
+      # the scheduler's docup:audit:anchor, read here by docup:audit:verify.
+      # The root filesystem is read-only, so without a volume neither could
+      # reach the path the operator guide gives.
+      - audit-digest:/var/lib/docup/audit
       # The SPEC 8.5.13 spool. The application mounts it because the pipeline
       # runs wherever a build is driven from - a dashboard request, an API
       # call, or the test suite - and all three live here.
@@ -561,6 +566,8 @@ services:
     volumes:
       - storage:/app/storage
       - artifacts:/var/lib/docup/artifacts
+      # Where docup:audit:anchor writes the independent digest (RM-518).
+      - audit-digest:/var/lib/docup/audit
       - /tmp
       - ./deploy/egress-allowlist.conf:/app/deploy/egress-allowlist.conf:ro
       - ./deploy/internal-destinations.conf:/app/deploy/internal-destinations.conf:ro
@@ -641,6 +648,9 @@ volumes:
   storage:
   artifacts:
   backups:
+  # SPEC 8.22.1's anchor digest. Copy it off the host: on this host it is
+  # one obstacle, not two (docs/operator/docs/audit.md).
+  audit-digest:
   caddy:
   # The SPEC 8.5.13 exchange between the application and the runner, where
   # compose.builds.yaml adds one. Nothing else mounts it.

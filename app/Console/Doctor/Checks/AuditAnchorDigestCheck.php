@@ -56,7 +56,8 @@ final class AuditAnchorDigestCheck implements DoctorCheck
             // know it.
             $report->warn(
                 'Audit anchor digest',
-                $directory.' does not exist; it is created by the first `docup:audit:anchor` run',
+                $directory.' does not exist. The first `docup:audit:anchor` run creates it where it can; '
+                .'in the containers only /var/lib/docup/audit is writable (RM-518)',
                 'SPEC 8.22.1',
             );
 
@@ -66,8 +67,9 @@ final class AuditAnchorDigestCheck implements DoctorCheck
         if (! is_writable(is_file($path) ? $path : $directory)) {
             $report->warn(
                 'Audit anchor digest',
-                $path.' is not writable by the application user, so anchors are recorded in the '
-                .'database and nowhere else',
+                $path.' is not writable by the application user. Anchors are still made in the '
+                .'database, and `docup:audit:anchor` fails until it can write them here too; then it '
+                .'writes every one it missed (RM-518)',
                 'SPEC 8.22.1',
             );
 

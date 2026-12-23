@@ -92,7 +92,9 @@ final class Teams
                 actorId: $actorId,
                 subjectType: 'team',
                 subjectId: $team->id,
-                payload: ['slug' => $slug, 'name' => $name],
+                // §8.22.5 (RM-520): the slug, never the name, which is free
+                // text that may name a person and could never leave the chain.
+                payload: ['slug' => $slug],
             );
 
             return $team;
@@ -131,7 +133,12 @@ final class Teams
                 actorId: $actorId,
                 subjectType: 'team',
                 subjectId: $team->id,
-                payload: ['before' => $before, 'after' => ['name' => $team->name, 'slug' => $team->slug]],
+                // §8.22.5 (RM-520): that the name changed, never what it says.
+                payload: [
+                    'before' => ['slug' => $before['slug']],
+                    'after' => ['slug' => $team->slug],
+                    'name_changed' => $before['name'] !== $team->name,
+                ],
             );
 
             return $team;

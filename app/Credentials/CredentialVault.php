@@ -12,6 +12,7 @@ use App\Audit\Audit;
 use App\Models\RepositoryCredential;
 use App\Source\Provider;
 use App\Support\Uuid;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The only thing that seals and opens a provider credential (§8.3.3, §9.1.7).
@@ -53,49 +54,52 @@ final readonly class CredentialVault
         ?string $publicMaterial = null,
         ?string $actorId = null,
     ): RepositoryCredential {
-        $this->assertPayloadMatches($kind, $payload);
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($organisationId, $kind, $provider, $providerHost, $displayName, $payload, $publicMaterial, $actorId): RepositoryCredential {
+            $this->assertPayloadMatches($kind, $payload);
 
-        $credential = new RepositoryCredential;
-        $credential->organisation_id = $organisationId;
-        $credential->kind = $kind;
-        $credential->provider = $provider;
-        $credential->provider_host = strtolower($providerHost);
-        $credential->display_name = $displayName;
-        $credential->public_material = $publicMaterial;
+            $credential = new RepositoryCredential;
+            $credential->organisation_id = $organisationId;
+            $credential->kind = $kind;
+            $credential->provider = $provider;
+            $credential->provider_host = strtolower($providerHost);
+            $credential->display_name = $displayName;
+            $credential->public_material = $publicMaterial;
 
-        /*
-         * 🛑 The AAD binds the ciphertext to this row's identity, so the id
-         * must exist **before** the seal. `HasUuidKey` would otherwise assign
-         * it on `creating`, which is after. The ordering is load-bearing:
-         * sealing first produces an envelope bound to an empty identity, which
-         * both fails to open after a reload and — far worse — makes every
-         * record's AAD identical, so a ciphertext can be moved between rows.
-         * `RepositoryCredential::aad()` now refuses an empty identity for
-         * exactly that reason.
-         */
-        $credential->setAttribute($credential->getKeyName(), Uuid::v7());
+            /*
+             * 🛑 The AAD binds the ciphertext to this row's identity, so the id
+             * must exist **before** the seal. `HasUuidKey` would otherwise assign
+             * it on `creating`, which is after. The ordering is load-bearing:
+             * sealing first produces an envelope bound to an empty identity, which
+             * both fails to open after a reload and — far worse — makes every
+             * record's AAD identical, so a ciphertext can be moved between rows.
+             * `RepositoryCredential::aad()` now refuses an empty identity for
+             * exactly that reason.
+             */
+            $credential->setAttribute($credential->getKeyName(), Uuid::v7());
 
-        $credential->applySealed($this->cipher->seal($payload, $credential->aad()));
-        $credential->save();
+            $credential->applySealed($this->cipher->seal($payload, $credential->aad()));
+            $credential->save();
 
-        Audit::record(
-            action: 'credential.stored',
-            actorType: ActorType::User,
-            organisationId: $organisationId,
-            actorId: $actorId,
-            subjectType: 'repository_credential',
-            subjectId: $credential->id,
-            payload: [
-                // 🛑 §8.22.5: identifiers and codes only. The kind and the host
-                // are what an auditor needs; nothing here is the credential, a
-                // fingerprint of it, or anything erasure would have to remove.
-                'kind' => $kind->value,
-                'provider' => $provider->value,
-                'envelope_version' => EnvelopeCipher::VERSION,
-            ],
-        );
+            Audit::record(
+                action: 'credential.stored',
+                actorType: ActorType::User,
+                organisationId: $organisationId,
+                actorId: $actorId,
+                subjectType: 'repository_credential',
+                subjectId: $credential->id,
+                payload: [
+                    // 🛑 §8.22.5: identifiers and codes only. The kind and the host
+                    // are what an auditor needs; nothing here is the credential, a
+                    // fingerprint of it, or anything erasure would have to remove.
+                    'kind' => $kind->value,
+                    'provider' => $provider->value,
+                    'envelope_version' => EnvelopeCipher::VERSION,
+                ],
+            );
 
-        return $credential;
+            return $credential;
+        });
     }
 
     /**
@@ -152,24 +156,27 @@ final readonly class CredentialVault
      */
     public function rotate(RepositoryCredential $credential): bool
     {
-        if ($credential->kek_fingerprint === $this->cipher->currentFingerprint()) {
-            return false;
-        }
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($credential): bool {
+            if ($credential->kek_fingerprint === $this->cipher->currentFingerprint()) {
+                return false;
+            }
 
-        $credential->applySealed($this->cipher->rewrap($credential->sealed(), $credential->aad()));
-        $credential->rotated_at = now();
-        $credential->save();
+            $credential->applySealed($this->cipher->rewrap($credential->sealed(), $credential->aad()));
+            $credential->rotated_at = now();
+            $credential->save();
 
-        Audit::record(
-            action: 'credential.rotated',
-            actorType: ActorType::User,
-            organisationId: $credential->organisation_id,
-            subjectType: 'repository_credential',
-            subjectId: $credential->id,
-            payload: ['kek_fingerprint' => $credential->kek_fingerprint],
-        );
+            Audit::record(
+                action: 'credential.rotated',
+                actorType: ActorType::User,
+                organisationId: $credential->organisation_id,
+                subjectType: 'repository_credential',
+                subjectId: $credential->id,
+                payload: ['kek_fingerprint' => $credential->kek_fingerprint],
+            );
 
-        return true;
+            return true;
+        });
     }
 
     /**

@@ -143,6 +143,13 @@ final class TeamsPageTest extends TestCase
         $this->assertCount(6, $actions);
         $this->assertSame('team.created', $actions[1]);
         $this->assertSame('team.deleted', $actions[5]);
+
+        // §8.22.5 (RM-520): slugs, never the names somebody typed.
+        $payloads = DB::table('audit_events')->where('chain_key', $this->organisation->id)
+            ->where('action', 'like', 'team.%')->pluck('payload')->implode(' ');
+        $this->assertStringNotContainsString('Reviewers', $payloads);
+        $this->assertStringNotContainsString('Editors', $payloads);
+        $this->assertStringContainsString('editors', $payloads);
     }
 
     /**

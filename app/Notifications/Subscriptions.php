@@ -13,6 +13,7 @@ use App\Auth\OrganisationContext;
 use App\Models\NotificationSubscription;
 use App\Models\Project;
 use App\Support\Uuid;
+use Illuminate\Support\Facades\DB;
 
 /**
  * §8.18.4's preference centre, as the one place a subscription is written.
@@ -73,91 +74,97 @@ final class Subscriptions
         ?string $projectId = null,
         ?string $actorId = null,
     ): NotificationSubscription {
-        if ($projectId !== null) {
-            $this->assertProjectIsOurs($projectId, $organisationId);
-        }
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($userId, $organisationId, $event, $channel, $digest, $projectId, $actorId): NotificationSubscription {
+            if ($projectId !== null) {
+                $this->assertProjectIsOurs($projectId, $organisationId);
+            }
 
-        /*
-         * 🛑 The wildcard resolution the unique index cannot do. Found first
-         * and updated in place, so the two NULL-bearing shapes behave the way
-         * an operator reading the index would expect them to.
-         */
-        $existing = $this->context->acrossAllOrganisations(
-            fn (): ?NotificationSubscription => NotificationSubscription::query()
-                ->where('organisation_id', $organisationId)
-                ->where('user_id', $userId)
-                ->where('channel', $channel->value)
-                ->when(
-                    $projectId === null,
-                    fn ($query) => $query->whereNull('project_id'),
-                    fn ($query) => $query->where('project_id', $projectId),
-                )
-                ->when(
-                    $event === null,
-                    fn ($query) => $query->whereNull('event'),
-                    fn ($query) => $query->where('event', $event?->value),
-                )
-                ->first(),
-        );
-
-        $subscription = $existing instanceof NotificationSubscription
-            ? $existing
-            : new NotificationSubscription;
-
-        if (! $existing instanceof NotificationSubscription) {
-            $subscription->forceFill(['id' => Uuid::v7()]);
-        }
-
-        $subscription->forceFill([
-            'organisation_id' => $organisationId,
-            'user_id' => $userId,
-            'project_id' => $projectId,
-            'event' => $event?->value,
-            'channel' => $channel->value,
-            'digest' => $digest->value,
-        ])->save();
-
-        Audit::record(
-            action: 'notification.subscription.set',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $organisationId,
-            actorId: $actorId,
-            subjectType: 'notification_subscription',
-            subjectId: $subscription->id,
             /*
-             * The event, channel and cadence; never the address. §8.22.5 keeps
-             * identifiers and codes in the chain, and §8.18.4 makes a
-             * recipient list personal data with its own retention — an address
-             * in an insert-only log outlives every retention policy that
-             * governs the table it came from.
+             * 🛑 The wildcard resolution the unique index cannot do. Found first
+             * and updated in place, so the two NULL-bearing shapes behave the way
+             * an operator reading the index would expect them to.
              */
-            payload: [
+            $existing = $this->context->acrossAllOrganisations(
+                fn (): ?NotificationSubscription => NotificationSubscription::query()
+                    ->where('organisation_id', $organisationId)
+                    ->where('user_id', $userId)
+                    ->where('channel', $channel->value)
+                    ->when(
+                        $projectId === null,
+                        fn ($query) => $query->whereNull('project_id'),
+                        fn ($query) => $query->where('project_id', $projectId),
+                    )
+                    ->when(
+                        $event === null,
+                        fn ($query) => $query->whereNull('event'),
+                        fn ($query) => $query->where('event', $event?->value),
+                    )
+                    ->first(),
+            );
+
+            $subscription = $existing instanceof NotificationSubscription
+                ? $existing
+                : new NotificationSubscription;
+
+            if (! $existing instanceof NotificationSubscription) {
+                $subscription->forceFill(['id' => Uuid::v7()]);
+            }
+
+            $subscription->forceFill([
+                'organisation_id' => $organisationId,
+                'user_id' => $userId,
+                'project_id' => $projectId,
                 'event' => $event?->value,
                 'channel' => $channel->value,
                 'digest' => $digest->value,
-                'project_scoped' => $projectId !== null,
-            ],
-        );
+            ])->save();
 
-        return $subscription;
+            Audit::record(
+                action: 'notification.subscription.set',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $organisationId,
+                actorId: $actorId,
+                subjectType: 'notification_subscription',
+                subjectId: $subscription->id,
+                /*
+                 * The event, channel and cadence; never the address. §8.22.5 keeps
+                 * identifiers and codes in the chain, and §8.18.4 makes a
+                 * recipient list personal data with its own retention — an address
+                 * in an insert-only log outlives every retention policy that
+                 * governs the table it came from.
+                 */
+                payload: [
+                    'event' => $event?->value,
+                    'channel' => $channel->value,
+                    'digest' => $digest->value,
+                    'project_scoped' => $projectId !== null,
+                ],
+            );
+
+            return $subscription;
+        });
     }
 
     /** Delete one answer, by its own identifier. */
     public function forget(NotificationSubscription $subscription, ?string $actorId = null): void
     {
-        $organisationId = $subscription->organisation_id;
-        $id = $subscription->id;
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        DB::transaction(function () use ($subscription, $actorId): void {
+            $organisationId = $subscription->organisation_id;
+            $id = $subscription->id;
 
-        $subscription->delete();
+            $subscription->delete();
 
-        Audit::record(
-            action: 'notification.subscription.deleted',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $organisationId,
-            actorId: $actorId,
-            subjectType: 'notification_subscription',
-            subjectId: $id,
-        );
+            Audit::record(
+                action: 'notification.subscription.deleted',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $organisationId,
+                actorId: $actorId,
+                subjectType: 'notification_subscription',
+                subjectId: $id,
+            );
+        });
     }
 
     /** @throws SubscriptionRefused */
