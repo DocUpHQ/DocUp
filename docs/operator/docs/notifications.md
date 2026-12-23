@@ -136,27 +136,40 @@ sent as notifications, so they do not carry the header.
 
 ## Bounced email
 
-When the mail server refuses a recipient, DocUp records it, rather than retrying
-for ever or failing the action that caused the email:
+When the mail server refuses a recipient, DocUp stops sending to that address,
+rather than retrying for ever or failing the action that caused the email:
 
-| The server's reply | Recorded as | For how long |
+| The server says about the recipient | Recorded as | For how long |
 |---|---|---|
-| `5xx`, such as "no such mailbox" | A hard bounce | Until someone removes it |
-| `4xx`, such as "mailbox full" or "try later" | A soft bounce | 48 hours |
-| Anything DocUp cannot read | A soft bounce | 48 hours |
+| The address does not exist: `550`, `551` or `553`, or any `5.1.x` code | A hard bounce | Until you clear it |
+| The mailbox cannot take it now: any `4xx`, or a `5.2.x` code such as "mailbox full" | A soft bounce | 48 hours |
 
-SMTP gives no other signal, so DocUp reads the server's own reply. A reply it
-cannot read counts as temporary, because forgetting a mailbox for two days can
-be undone, and abandoning a working address for ever cannot.
+Any other failure records nothing against anybody. A mail server that is down, a
+wrong SMTP password, a refused sender and a blocklist are about your server, so
+the next notification is sent as usual. The one that failed is not sent again.
 
-🛑 A hard bounce or a spam complaint cannot be cancelled by asking DocUp to
-resume. It is the receiving side's statement about the mailbox, and a sender
-that ignored it would damage its domain's reputation. An unsubscribe can be
-withdrawn, because it was the person's own choice.
+DocUp writes every failure to the application log as an `error`, with the
+recipient's identifier rather than their address, and the server's reply. The
+message is `notification.bounced` for a refused recipient and
+`notification.not_sent` for anything else.
 
-DocUp writes every bounce to the application log as an `error`, with
-`notification.bounced`, the recipient's identifier rather than their address,
-and the server's reply.
+### Send to an address again
+
+To see which addresses are held back, and what the server said about each:
+
+```bash
+docker compose exec app php artisan docup:notifications:bounces
+```
+
+If an address works after all, clear it:
+
+```bash
+docker compose exec app php artisan docup:notifications:bounces --clear=sam@example.com
+```
+
+The command does not list or clear spam complaints and unsubscribes. A complaint
+is the recipient's own statement, and a sender that ignores one damages its
+domain's reputation. An unsubscribe is for the person to withdraw.
 
 ## If DocUp cannot send email
 

@@ -29,8 +29,12 @@ use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\Exception\UnexpectedResponseException;
 use Tests\Feature\Access\PolicyLinterTest;
 use Tests\TestCase;
 
@@ -224,7 +228,7 @@ final class DigestAndBounceTest extends TestCase
      */
     public function test_a_permanent_smtp_refusal_records_a_hard_bounce_and_does_not_escape(): void
     {
-        $this->refuseWith('550 5.1.1 <nobody@example.test>: Recipient address rejected');
+        $this->refuseWith(self::reply('250/251/252', '550 5.1.1 <nobody@example.test>: Recipient address rejected'));
 
         $outcome = $this->dispatchBuildFailure();
 
@@ -240,7 +244,7 @@ final class DigestAndBounceTest extends TestCase
     /** A 4xx is the mailbox being full today, not gone. */
     public function test_a_temporary_smtp_refusal_records_a_soft_bounce_that_expires(): void
     {
-        $this->refuseWith('452 4.2.2 Mailbox full, try again later');
+        $this->refuseWith(self::reply('250/251/252', '452 4.2.2 Mailbox full, try again later'));
 
         $this->dispatchBuildFailure();
 
@@ -253,23 +257,84 @@ final class DigestAndBounceTest extends TestCase
     }
 
     /**
-     * 🛑 An unrecognisable reply is treated as temporary.
+     * 🛑 RM-472: only a refused recipient says anything about the recipient.
      *
-     * The permanent/temporary split is a string match on the server's own
-     * sentence because Symfony reports no structured code. Getting it wrong in
-     * the safe direction forgets a mailbox for the soft-bounce window; getting
-     * it wrong the other way abandons a working address for ever.
+     * Symfony's own messages, whole, as it writes them.
+     *
+     * @return array<string, array{\Throwable}>
      */
-    public function test_an_unreadable_refusal_is_treated_as_temporary(): void
+    public static function failuresThatAreNotTheRecipients(): array
     {
-        $this->refuseWith('Connection could not be established with host');
+        return [
+            'the server is down, on port 587' => [new TransportException('Connection could not be established with host "smtp.example.com:587": stream_socket_client(): Unable to connect to smtp.example.com:587 (Connection refused)')],
+            'the server does not answer, on port 587' => [new TransportException('Connection to "smtp.example.com:587" timed out.')],
+            'the password is wrong' => [new TransportException('Failed to authenticate on SMTP server with username "docup" using the following authenticators: "LOGIN". Authenticator "LOGIN" returned "Expected response code "235" but got code "535", with message "535 5.7.8 Authentication failed".".', 535)],
+            'the sender is refused' => [self::reply('250', '550 5.7.1 Sender not allowed')],
+            'the message is refused' => [self::reply('250', '554 5.7.1 Message contains spam')],
+            'this server is on a blocklist' => [self::reply('250/251/252', '554 5.7.1 Client host blocked')],
+            'this server may not relay' => [self::reply('250/251/252', '550 5.7.1 Relaying denied')],
+            'every server of a group is down' => [new TransportException('All transports failed.')],
+        ];
+    }
+
+    #[DataProvider('failuresThatAreNotTheRecipients')]
+    public function test_a_failure_that_is_not_the_recipients_silences_nobody(\Throwable $failure): void
+    {
+        $channel = \Mockery::spy(LoggerInterface::class);
+        Log::shouldReceive('channel')->andReturn($channel);
+        $this->refuseWith($failure);
 
         $this->dispatchBuildFailure();
 
-        $row = NotificationSuppression::query()->where('address', $this->owner->email)->first();
+        $this->assertSame(0, NotificationSuppression::query()->where('address', $this->owner->email)->count());
+        $channel->shouldHaveReceived('error')->with('notification.not_sent', \Mockery::type('array'))->once();
+    }
 
-        $this->assertInstanceOf(NotificationSuppression::class, $row);
-        $this->assertSame(SuppressionReason::SoftBounce, $row->reason);
+    /** RFC 3463: 5.2.x is the mailbox and not the address, so it may come back. */
+    public function test_a_full_or_closed_mailbox_is_not_given_up_for_good(): void
+    {
+        $this->refuseWith(self::reply('250/251/252', '552 5.2.2 Mailbox full'));
+
+        $this->dispatchBuildFailure();
+
+        $this->assertSame(SuppressionReason::SoftBounce, NotificationSuppression::query()->where('address', $this->owner->email)->sole()->reason);
+    }
+
+    /** RM-472: an operator can see what bounced, and say that an address works after all. */
+    public function test_an_operator_lists_the_bounces_and_clears_one(): void
+    {
+        $this->refuseWith(self::reply('250/251/252', '550 5.1.1 No such user'));
+        $this->dispatchBuildFailure();
+        app(Suppressions::class)->record($this->owner->email, SuppressionReason::Complaint);
+
+        $this->assertSame(0, Artisan::call('docup:notifications:bounces', ['--json' => true]));
+        $listed = json_decode(Artisan::output(), true, 16, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($listed);
+        $this->assertContains([$this->owner->email, 'hard_bounce'], array_map(
+            static fn (array $bounce): array => [$bounce['address'], $bounce['reason']],
+            $listed['bounces'],
+        ));
+
+        $this->assertSame(0, Artisan::call('docup:notifications:bounces', ['--clear' => $this->owner->email]));
+
+        $this->assertSame([SuppressionReason::Complaint], NotificationSuppression::query()->where('address', $this->owner->email)->pluck('reason')->all(), 'a complaint is not an operator’s to withdraw');
+        $this->assertSame(1, DB::table('audit_events')->where('action', 'notification.bounce_cleared')->count());
+        $this->assertSame(1, Artisan::call('docup:notifications:bounces', ['--clear' => $this->owner->email]), 'nothing left to clear');
+    }
+
+    /** The upgrade that frees the addresses an outage silenced. */
+    public function test_the_upgrade_forgets_what_was_never_a_bounce(): void
+    {
+        $suppressions = app(Suppressions::class);
+        $suppressions->record('outage@example.test', SuppressionReason::HardBounce, detail: 'Connection could not be established with host "smtp.example.com:587": refused');
+        $suppressions->record('gone@example.test', SuppressionReason::HardBounce, detail: self::reply('250/251/252', '550 5.1.1 No such user')->getMessage());
+        $suppressions->record('left@example.test', SuppressionReason::Unsubscribed);
+
+        $upgrade = [require database_path('migrations/2026_12_23_080000_forget_bounces_that_were_not_the_recipients.php'), 'up'];
+        $this->assertIsCallable($upgrade);
+        $upgrade();
+
+        $this->assertSame(['gone@example.test', 'left@example.test'], NotificationSuppression::query()->whereIn('address', ['outage@example.test', 'gone@example.test', 'left@example.test'])->orderBy('address')->pluck('address')->all());
     }
 
     // ----------------------------------------------------------------- helpers
@@ -292,11 +357,17 @@ final class DigestAndBounceTest extends TestCase
     }
 
     /** Make the mailer refuse, the way an SMTP server does. */
-    private function refuseWith(string $reply): void
+    private function refuseWith(\Throwable $failure): void
     {
-        Event::listen(MessageSending::class, static function () use ($reply): void {
-            throw new TransportException($reply);
+        Event::listen(MessageSending::class, static function () use ($failure): void {
+            throw $failure;
         });
+    }
+
+    /** The exception Symfony makes of a reply it did not expect: `SmtpTransport::assertResponseCode()`. */
+    private static function reply(string $expected, string $said): UnexpectedResponseException
+    {
+        return new UnexpectedResponseException(sprintf('Expected response code "%s" but got code "%s", with message "%s".', $expected, substr($said, 0, 3), $said), (int) $said);
     }
 
     private function defer(int $count): void

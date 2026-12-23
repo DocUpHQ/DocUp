@@ -541,31 +541,27 @@ final class Notifications
     /**
      * §8.18.4's bounce handling, for the half of it SMTP tells us about.
      *
-     * 🛑 **Recorded and logged, never swallowed.** A `TransportException`
-     * from the mailer is the SMTP server refusing the recipient, and before
-     * this the exception travelled up into whatever was building a project —
-     * so a dead mailbox could fail a build, and a caught-and-ignored one would
-     * be §8.18.5's silent failure exactly. The suppression is what stops the
-     * next twenty notifications hammering the same dead address.
-     *
-     * 🛑 **The permanent/temporary split is a string match on the SMTP reply,
-     * and that is the only signal there is.** Symfony reports the server's
-     * sentence, not a structured code; a 5xx is permanent and a 4xx is worth
-     * retrying, and getting it wrong in the safe direction means a full
-     * mailbox is forgotten for {@see SuppressionReason::SoftBounce}'s window
-     * rather than for ever. So anything that is not recognisably 5xx is soft.
+     * 🛑 **Logged always, never swallowed, and recorded only when it is about
+     * the recipient.** The exception used to travel up into whatever was
+     * building a project, so a dead mailbox could fail a build, and a
+     * caught-and-ignored one would be §8.18.5's silent failure exactly. The
+     * suppression is what stops the next twenty notifications hammering the
+     * same dead address, and {@see MailRefusal} is what tells that address from
+     * every other when the mail server is down.
      */
     private function bounced(User $user, NotificationEvent $event, \Throwable $failure): void
     {
         $reply = $failure->getMessage();
 
-        $permanent = preg_match('/\b5\d\d\b/', $reply) === 1;
+        $reason = MailRefusal::reasonFrom($failure);
 
-        $this->suppressions->record(
-            address: $user->email,
-            reason: $permanent ? SuppressionReason::HardBounce : SuppressionReason::SoftBounce,
-            detail: mb_substr($reply, 0, 512),
-        );
+        if ($reason !== null) {
+            $this->suppressions->record(
+                address: $user->email,
+                reason: $reason,
+                detail: mb_substr($reply, 0, 512),
+            );
+        }
 
         /*
          * §8.18.5's requirement one layer down from `docup:doctor`: the
@@ -574,11 +570,11 @@ final class Notifications
          * own sentence because that is the only thing that says *why*.
          */
         Log::channel(config()->string('docup.notifications.log_channel', 'stack'))->error(
-            'notification.bounced',
+            $reason === null ? 'notification.not_sent' : 'notification.bounced',
             [
                 'event' => $event->value,
                 'recipient_id' => bin2hex($user->id),
-                'permanent' => $permanent,
+                'permanent' => $reason === SuppressionReason::HardBounce,
                 'reply' => mb_substr($reply, 0, 512),
             ],
         );

@@ -11,6 +11,7 @@ use App\Audit\AnchorDigest;
 use App\Audit\Audit;
 use App\Audit\AuditRetention;
 use App\Audit\CanonicalJson;
+use App\Support\StreamedRows;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -244,11 +245,12 @@ final class AuditVerifyCommand extends Command
         $before = [];
 
         /*
-         * Cursored rather than loaded: a 400-day log is large by design, and a
+         * Streamed rather than loaded: a 400-day log is large by design, and a
          * verification command that needs the whole chain in memory is one that
-         * stops being runnable exactly when it matters.
+         * stops being runnable exactly when it matters. 🛑 So nothing in the
+         * loop may query; the checkpoints it asks about were read before it.
          */
-        $rows = DB::cursor(
+        $rows = StreamedRows::of(
             'SELECT BIN_TO_UUID(`id`) AS id_text, `id`, `occurred_at`, `organisation_id`, `chain_key`,
                     `sequence`, `actor_id`, `actor_type`, `action`, `subject_type`, `subject_id`,
                     `reason_code`, `rule_id`, `payload`, `prev_hash`, `hash`

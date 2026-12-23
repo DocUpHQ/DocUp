@@ -65,6 +65,35 @@ final class DumpRoundTripTest extends TestCase
     }
 
     /**
+     * 🛑 RM-471: a table larger than PHP's memory is dumped. 40 MB of rows here,
+     * in far less than 40 MB, because at 128 MB the backup of a real
+     * installation stopped, and every one after it.
+     */
+    public function test_a_table_is_dumped_without_being_held_in_memory(): void
+    {
+        foreach (range(1, 40) as $row) {
+            DB::insert(
+                'INSERT INTO `'.self::TABLE.'` (`id`, `label`, `body`) VALUES (UUID_TO_BIN(UUID()), ?, REPEAT(?, 1048576))',
+                ['row '.$row, 'x'],
+            );
+        }
+
+        $file = tmpfile();
+        $this->assertIsResource($file);
+        gc_collect_cycles();
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+
+        $skip = array_values(array_diff(app(DatabaseDump::class)->tables((string) DB::getDatabaseName()), [self::TABLE]));
+        $result = app(DatabaseDump::class)->writeTo($file, $skip);
+
+        $this->assertSame(40, $result['tables'][self::TABLE] ?? null);
+        $this->assertGreaterThan(40 * 1_048_576, fstat($file)['size'] ?? 0);
+        $this->assertLessThan(16 * 1_048_576, memory_get_peak_usage() - $before);
+        $this->assertSame(1, DB::scalar('SELECT 1'), 'the connection is left as it was');
+    }
+
+    /**
      * 🛑 Dump, drop, restore, and every byte is where it was.
      *
      * The comparison is database state against database state, read back with

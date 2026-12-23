@@ -52,7 +52,8 @@ Two-step sign-in asks for a code from an authenticator app after your password,
 so a stolen password is not enough on its own.
 
 1. On **Your account**, under **Two-step sign-in**, select **Turn on two-step
-   sign-in**, then **Start**.
+   sign-in**. If you signed in more than five minutes ago, DocUp asks for your
+   password first. Then select **Start**.
 2. Scan the code with your authenticator app. If you cannot scan it, enter the
    key shown under it by hand.
 3. Enter the six-digit code your app shows, then select **Confirm**.

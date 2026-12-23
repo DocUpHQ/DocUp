@@ -9,6 +9,7 @@ vi.mock('@inertiajs/vue3', () => ({
   router: { visit: vi.fn() },
 }))
 
+const { router } = await import('@inertiajs/vue3')
 const { default: TwoFactorEnrol } = await import('../../resources/js/Pages/Auth/TwoFactorEnrol.vue')
 
 /*
@@ -95,6 +96,57 @@ describe('TwoFactorEnrol', () => {
     await settle()
 
     expect(page.el.textContent).toContain('Too many attempts.')
+  })
+
+  it('goes to confirm the password when the server asks for it (RM-474)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ message: 'Password confirmation required.' }, 423)),
+    )
+
+    page = await mount(TwoFactorEnrol, { t })
+    page.el.querySelector('[data-testid="begin"]').click()
+    await settle()
+
+    expect(router.visit).toHaveBeenCalledWith('/account/two-factor')
+  })
+
+  it('turns the second step on only once it holds the recovery codes', async () => {
+    const asked = []
+    let codes = json({ message: 'Server Error' }, 500)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        asked.push(url)
+        if (url === '/user/two-factor-qr-code') return json({ svg: '<svg></svg>' })
+        if (url === '/user/two-factor-secret-key') return json({ secretKey: 'JBSWY3DPEHPK3PXP' })
+        if (url === '/user/two-factor-recovery-codes') return codes
+        return json({})
+      }),
+    )
+
+    page = await mount(TwoFactorEnrol, { t })
+    page.el.querySelector('[data-testid="begin"]').click()
+    await settle()
+
+    const input = page.el.querySelector('input[name="code"]')
+    input.value = '123456'
+    input.dispatchEvent(new Event('input'))
+    await settle()
+    page.el.querySelector('[data-testid="confirm"]').click()
+    await settle()
+
+    expect(page.el.textContent).toContain('Server Error')
+    expect(asked).not.toContain('/user/confirmed-two-factor-authentication')
+
+    codes = json(['aaaa-bbbb'])
+    page.el.querySelector('[data-testid="confirm"]').click()
+    await settle()
+
+    expect(asked).toContain('/user/confirmed-two-factor-authentication')
+    expect(page.el.querySelector('[data-testid="recovery-codes"]').textContent).toContain(
+      'aaaa-bbbb',
+    )
   })
 })
 
