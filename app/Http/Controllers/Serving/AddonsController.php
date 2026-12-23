@@ -634,7 +634,7 @@ final readonly class AddonsController
      */
     private function refusalToDescribe(SnapshotMount $mount, ReaderContext $reader): ?Response
     {
-        $default = $mount->project->defaultVersion();
+        $default = $mount->defaultVersion();
 
         if (! $default instanceof SnapshotVersion) {
             /*

@@ -841,7 +841,7 @@ final class DocumentController
                 $this->siblingsReadableBy($mount, $audience),
             ),
             $location->origin,
-            $mount->project->defaultVersion()?->language,
+            $mount->defaultVersion()?->language,
         );
     }
 

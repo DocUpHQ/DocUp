@@ -148,7 +148,7 @@ final class ProvenanceController
              * cannot tell a private project's builds from builds that do not
              * exist.
              */
-            $version = $mount->project->defaultVersion();
+            $version = $mount->defaultVersion();
 
             if (! $version instanceof SnapshotVersion) {
                 return $this->notFound();

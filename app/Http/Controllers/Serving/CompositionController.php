@@ -344,7 +344,7 @@ final class CompositionController
     private function nothingToDescribe(RoutingSnapshot $snapshot, array $readers): Response
     {
         $mount = $snapshot->mounts[0];
-        $version = $mount->project->defaultVersion();
+        $version = $mount->defaultVersion();
         $reader = $readers[$mount->project->id] ?? null;
 
         if (! $version instanceof SnapshotVersion || ! $reader instanceof EstablishedReader) {

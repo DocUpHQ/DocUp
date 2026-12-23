@@ -105,7 +105,7 @@ final class CrossReferenceController
         }
 
         $mount = $snapshot->mounts[0];
-        $version = $mount->project->defaultVersion();
+        $version = $mount->defaultVersion();
 
         if (! $version instanceof SnapshotVersion || $version->publishedManifestId === null) {
             return $this->notFound();

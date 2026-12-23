@@ -61,7 +61,7 @@ final readonly class Notifications
     private function oldVersion(AddonsContext $context): ?Banner
     {
         $version = $context->version;
-        $default = $context->mount->project->defaultVersion();
+        $default = $context->mount->defaultVersion();
 
         if ($version === null || ! $default instanceof SnapshotVersion || $default->id === $version->id) {
             return null;
