@@ -113,7 +113,9 @@ jobs:
   baseline:
     name: baseline gate (${{ matrix.php }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # RM-815: 11 to 17 minutes on most runners. A slow one took the same
+    # tests 60 percent longer, and 20 cut them off in the last class.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
