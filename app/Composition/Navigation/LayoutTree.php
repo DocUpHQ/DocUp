@@ -54,7 +54,7 @@ final readonly class LayoutTree
      *
      * @param  mixed  $layout  `project_versions.layout_json`, or null for none
      * @param  array<array-key, NavFragment>  $fragments  component key => its fragment,
-     *                                                 already prefixed with that mount's path
+     *                                                    already prefixed with that mount's path
      * @param  array<array-key, bool>  $required  component key => whether the mount is required
      * @param  array<array-key, string>  $roots  component key => its mount path, '' at the version root
      * @return list<NavNode>
