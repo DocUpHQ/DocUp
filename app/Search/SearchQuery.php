@@ -264,8 +264,8 @@ final readonly class SearchQuery
         $readable = $this->scopes->readable($candidates, $reader);
 
         /*
-         * 🛑 One wider fetch, and only when path rules cost the reader part of
-         * a full page. Nothing withheld means the engines see exactly the
+         * 🛑 One wider fetch, and only when path rules, or a page that is gone
+         * since the index was read, cost the reader part of a full page. Nothing withheld means the engines see exactly the
          * query they always did. Withheld hits on a page the engine filled
          * mean there may be readable matches beyond it, so the query runs once
          * more at {@see self::REFILL_LIMIT} and every hit is decided again.
@@ -275,7 +275,7 @@ final readonly class SearchQuery
          * A refusal on the second fetch keeps the first answer, which was
          * already decided and is still correct, only shorter.
          */
-        if (count($readable) < $limit && count($readable) < count($candidates) && count($hits) >= $limit) {
+        if (count($readable) < $limit && count($readable) < max(count($candidates), count($hits)) && count($hits) >= $limit) {
             try {
                 $wider = $this->hits($query, $scope, self::REFILL_LIMIT);
                 $candidates = $this->urls->candidates($wider, $scope);

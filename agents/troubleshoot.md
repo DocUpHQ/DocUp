@@ -56,6 +56,7 @@ docker compose exec -T app php artisan docup:doctor </dev/null | grep -E 'FAIL|w
 | `401` from the API | The token is missing, expired or mistyped | Create a new one |
 | `403` from the API | The token lacks a capability | The error names it. Create a token that has it |
 | `503` with `search.busy` from search, or the search box says search is busy | The default engine is already running as many searches as `DOCUP_SEARCH_CONCURRENCY` allows (8 unless set) | Wait the `Retry-After` seconds and ask again. If `docker compose logs app` shows `Searches are being answered busy` every minute, tell the person. Raising the setting costs MySQL memory, about 0.7 KB for each section a search matches, so they decide. `docs/operator/docs/search.md` in the checkout has the arithmetic. Then set it in `.env` and `docker compose up -d` |
+| A search does not find a page that was just published, or finds nothing at all after a change of search engine | The page is indexed after the publish, usually within a minute, and later if a build is running. A new engine starts empty | Run `docker compose exec app php artisan docup:search-index`. It names any project it could not index, and why |
 
 ## A command refuses
 

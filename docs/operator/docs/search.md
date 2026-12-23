@@ -160,6 +160,11 @@ Run `docker compose up -d`, then index everything:
 docker compose exec app php artisan docup:search-index
 ```
 
+The command reads every build again, because the new engine has none of them, so
+it takes as long as the first time. Until it has finished, search finds nothing
+in the projects it has not reached. The same command does the same when you
+switch back, or when Meilisearch has lost its data.
+
 The key never leaves DocUp. DocUp sends every search to Meilisearch itself, and
 gives the browser no search token of any kind: a Meilisearch tenant token is a
 signed JWT that a browser can read, and that cannot be revoked before it
@@ -245,12 +250,29 @@ is where to look when a page appears in search and should not.
 
 ## When the index is updated
 
-DocUp indexes every hour. A page published between two runs is readable at
-once, and searchable after the next run.
+DocUp indexes a project when one of its versions is published, usually within a
+minute. The `worker` does it, so it waits for a build that is running. Until it is
+done, search answers from the previous index: a page that was there before is found
+with its old wording, a page that has gone is left out, and a new page is not
+found yet.
+
+DocUp also indexes every project once an hour. That catches everything else, such
+as a changed `stable` version or an indexing run that failed.
+
+A project that cannot be indexed does not stop the others. The command names it,
+says why, and ends with an error after it has done the rest:
+
+```text
+ ERROR  my-docs was not indexed: …
+```
+
+Two things are cut to fit the index: a heading longer than 512 characters, and a
+heading together with the ones above it longer than 1,024. A page whose path is
+longer than 512 characters is left out, and counted as skipped.
 
 🛑 **One exception, deliberately.** When a project's reader policy changes, its
 search index is older than its access rules, so DocUp **switches search off** for
-that project until the next indexing run, rather than answer from the old
+that project until the next hourly run, rather than answer from the old
 index. An old index would return sections the new policy refuses, and a
 disclosure cannot be undone, while an hour without search can. The project's
 **Search** page says so, and `docup:doctor` counts the projects affected:

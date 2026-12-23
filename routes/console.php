@@ -371,20 +371,18 @@ Schedule::command('docup:policy:lint')
 /*
 | §8.16's indexing pass.
 |
-| 🛑 Hourly, and scheduled rather than hooked onto publish. `SearchIndexCommand`
-| gives the three reasons at length; the short one is §8.16.5: a build is shared
-| by every project that mounts it, so indexing is per **project** and a publish
-| into one project changes what two others should serve. A hook on publish would
-| run the wrong pass.
+| Hourly, for every project. A publish asks for a pass over its own project as
+| well (`IndexPublishedProject`), so this is what finds everything else: a
+| version pointer that moved, a changed policy, a new extractor, and a pass that
+| was lost or failed.
 |
-| 🛑 What makes an hourly pass safe rather than merely convenient is §8.12.21:
-| "a project's search MUST be **disabled** while its search generation lags its
+| 🛑 What makes a late pass safe rather than merely tolerable is §8.12.21: "a
+| project's search MUST be **disabled** while its search generation lags its
 | policy generation". So an index that has not caught up with a policy change is
-| an outage of search, never a disclosure — which is the whole reason indexing
-| is allowed to be asynchronous. A content change without a policy change is
-| served from the previous generation until the next pass, which is staleness of
-| the kind §10.8 permits: no reader sees anything they may not read, they see
-| yesterday's wording.
+| an outage of search, never a disclosure. A content change without a policy
+| change is answered from the previous generation until the pass, for the pages
+| that are still published (`SearchUrls`): no reader sees a page they may not
+| read, they see yesterday's wording of it.
 |
 | `withoutOverlapping` because a pass writes a generation and swaps it, and two
 | passes over one project would interleave their generations. `onOneServer`

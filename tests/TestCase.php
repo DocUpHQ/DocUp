@@ -12,8 +12,10 @@ use App\Egress\PinnedCurlTransport;
 use App\Egress\Transport;
 use App\Listeners\StampAuthenticatedSession;
 use App\Previews\PreviewAnnouncer;
+use App\Search\Jobs\IndexPublishedProject;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Session;
 use Tests\Support\FakeTransport;
 use Tests\Support\RefusingTransport;
@@ -42,6 +44,13 @@ abstract class TestCase extends BaseTestCase
         parent::setUp();
 
         $this->app->instance(Transport::class, new RefusingTransport);
+
+        /*
+         * §8.16.5: a publish asks for an indexing pass. On the `sync` queue it
+         * would run inside every test that publishes, before the test has set
+         * up what it is about to index. `IndexAfterPublishTest` runs it.
+         */
+        Bus::fake([IndexPublishedProject::class]);
     }
 
     /**

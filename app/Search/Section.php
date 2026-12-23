@@ -26,6 +26,18 @@ namespace App\Search;
 final readonly class Section
 {
     /**
+     * The widths of the columns a section is kept in, in characters, under both
+     * engines. {@see self::fitted()} is what holds a section to them.
+     */
+    public const int MAX_PATH = 512;
+
+    public const int MAX_ANCHOR = 190;
+
+    public const int MAX_TITLE = 512;
+
+    public const int MAX_HEADING_PATH = 1_024;
+
+    /**
      * @param  string  $path  relative to the build's `html/` root, e.g.
      *                        `guide/index.html`
      * @param  string|null  $anchor  the heading's own `id`, or null for the
@@ -103,6 +115,35 @@ final readonly class Section
             markdown: $this->markdown,
             removedCodePoints: $this->removedCodePoints + $removed,
             flaggedCodePoints: $this->flaggedCodePoints + $flagged,
+        );
+    }
+
+    /**
+     * This section as it can be stored, or null for one that cannot be.
+     *
+     * 🛑 Every writer goes through here. MySQL refuses a value longer than its
+     * column, and text that is not UTF-8, with an error that used to end the
+     * pass for every later project of the installation (RM-467). Text is cut. A
+     * path is not, because a shorter one is another page.
+     */
+    public function fitted(): ?self
+    {
+        if (mb_strlen($this->path) > self::MAX_PATH || ! mb_check_encoding($this->path, 'UTF-8')) {
+            return null;
+        }
+
+        return new self(
+            path: $this->path,
+            anchor: $this->anchor === null ? null : mb_substr(mb_scrub($this->anchor), 0, self::MAX_ANCHOR),
+            title: mb_substr(mb_scrub($this->title), 0, self::MAX_TITLE),
+            headingPath: mb_substr(mb_scrub($this->headingPath), 0, self::MAX_HEADING_PATH),
+            pageTitle: mb_substr(mb_scrub($this->pageTitle), 0, self::MAX_TITLE),
+            content: mb_scrub($this->content),
+            rank: $this->rank,
+            position: $this->position,
+            markdown: mb_scrub($this->markdown),
+            removedCodePoints: $this->removedCodePoints,
+            flaggedCodePoints: $this->flaggedCodePoints,
         );
     }
 

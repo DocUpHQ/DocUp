@@ -302,7 +302,7 @@ final readonly class MaterialIndexReader
         $path = substr($manifestPath, strlen(BuildFiles::HTML_PREFIX));
 
         if ($anchor !== null) {
-            $anchor = substr(trim($anchor), 0, 180);
+            $anchor = mb_substr(trim($anchor), 0, 180);
 
             if ($anchor === '') {
                 $anchor = null;

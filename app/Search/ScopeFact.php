@@ -77,6 +77,13 @@ final readonly class ScopeFact
          * same as it did before federation existed.
          */
         public string $mountPrefix = '',
+        /**
+         * Where the build was mounted in its version when it was indexed. After
+         * a publish the live manifest no longer names that build, and this is
+         * how {@see SearchUrls} finds the same page in the one that replaced it
+         * (RM-469). Null on a row written before the column existed.
+         */
+        public ?string $mountPath = null,
         /*
          * 🛑 The mount, the version and §8.12.21's generation this fact was
          * authorised under, so that every hit under it can be decided again
