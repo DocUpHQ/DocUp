@@ -17,6 +17,8 @@ use App\Models\ApiToken;
 use App\Models\ComponentSource;
 use App\Models\Repository;
 use App\Models\RepositoryCredential;
+use App\Models\VersionPreview;
+use App\Previews\PreviewVersions;
 use App\Source\GitUrlPolicy;
 use App\Source\Provider;
 use App\Source\RepositoryConnector;
@@ -162,6 +164,15 @@ final class RepositoryController
                     'error' => 'source.still_in_use',
                     'component_sources' => $sources,
                 ], 422);
+            }
+
+            /*
+             * 🛑 Its pull requests can send no closure after this, so their
+             * open previews close now rather than stay public for ever
+             * (RM-792, B18-15).
+             */
+            foreach (VersionPreview::query()->where('repository_id', $resolved->id)->where('state', 'open')->get() as $preview) {
+                app(PreviewVersions::class)->close($preview);
             }
 
             $resolved->delete();

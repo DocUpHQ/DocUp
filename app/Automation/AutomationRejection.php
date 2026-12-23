@@ -50,6 +50,17 @@ enum AutomationRejection: string
     /** A path glob that is empty, absolute or escapes the repository root. */
     case PathGlobUnusable = 'automation.path_glob_unusable';
 
+    /**
+     * A filter no event this trigger sees can satisfy (RM-792, B23-7).
+     *
+     * `pr_label` is matched against labels that no delivery carries: a push
+     * has none, and a pull request makes a preview without asking the rules.
+     * `path_globs` on `version_disappeared` is matched against a deletion
+     * push's changed paths, of which there are none. Either rule was
+     * accepted and never fired, which is worse than refusing it here.
+     */
+    case FilterNeverMatches = 'automation.filter_never_matches';
+
     /** §8.6.8: another rule of the project holds this position (RM-616). */
     case PositionTaken = 'automation.position_taken';
 

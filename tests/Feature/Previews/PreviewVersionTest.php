@@ -553,6 +553,31 @@ final class PreviewVersionTest extends TestCase
     }
 
     /**
+     * 🛑 Reopening clears the first purge's date with the rest of the
+     * closure, so a second closure is purged too. It was kept, and the sweep
+     * skips a row that has one, so the files of a pull request closed twice
+     * were kept for ever (RM-792, B18-5).
+     */
+    public function test_a_reopened_preview_can_be_purged_again(): void
+    {
+        $previews = new PreviewVersions;
+        $opened = $previews->openOrUpdate($this->project, $this->request(), $this->base);
+
+        $previews->close($opened->preview, Carbon::parse('2026-12-01 09:00:00'));
+        $opened->preview->refresh()->forceFill(['artifacts_purged_at' => Carbon::parse('2026-12-08 09:00:00')])->save();
+
+        $previews->openOrUpdate($this->project, $this->request(), $this->base);
+        self::assertNull($opened->preview->refresh()->artifacts_purged_at, 'reopening kept the first purge\'s date');
+
+        $previews->close($opened->preview->refresh(), Carbon::parse('2026-12-10 09:00:00'));
+        $preview = $opened->preview->refresh();
+
+        self::assertSame('closed', $preview->state);
+        self::assertSame('2026-12-17', $preview->artifacts_purge_after?->toDateString());
+        self::assertNull($preview->artifacts_purged_at, 'the sweep would skip the second closure');
+    }
+
+    /**
      * 🛑 Two repositories, one project, the same pull-request number.
      *
      * §8.7 exists so one project can compose several repositories, and

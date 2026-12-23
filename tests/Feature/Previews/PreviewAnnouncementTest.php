@@ -32,6 +32,7 @@ use App\Previews\PreviewVersions;
 use App\Source\Provider;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\Builds\UntrustedSourceTest;
 use Tests\Support\FakeDnsResolver;
 use Tests\Support\FakeTransport;
@@ -285,6 +286,55 @@ final class PreviewAnnouncementTest extends TestCase
     }
 
     /**
+     * 🛑 A refused status check is recorded as a degraded announcement, and
+     * the comment is still posted. A token that could comment but not set
+     * statuses left no check and an audit saying `preview.announced`
+     * (RM-792, B18-18).
+     */
+    public function test_a_refused_status_check_is_recorded_even_when_the_comment_posts(): void
+    {
+        $this->transport->json(self::STATUS_URL, ['message' => 'Not Found'], 404);
+        $this->transport->json(self::COMMENT_URL, ['id' => 778], 201);
+
+        $preview = $this->preview();
+        $outcome = app(PreviewAnnouncer::class)->announce($preview, $this->repository, AnnouncementState::Pending);
+
+        self::assertSame(AnnouncementOutcome::Posted, $outcome);
+        self::assertSame(1, $this->transport->callsFor(self::COMMENT_URL), 'the comment was not posted');
+
+        $event = DB::table('audit_events')->where('subject_id', $preview->id)->orderByDesc('id')->first();
+        self::assertNotNull($event);
+        self::assertSame('preview.announcement_degraded', $event->action);
+        self::assertSame(404, json_decode((string) $event->payload, true)['status_check_refused'] ?? null);
+    }
+
+    /**
+     * 🛑 A deleted comment is posted again. Each push edited a comment that
+     * was gone, recorded a refusal, and the link never came back (RM-792,
+     * B18-19).
+     */
+    public function test_a_deleted_comment_is_posted_again(): void
+    {
+        $this->transport->json(self::STATUS_URL, [], 201);
+        $this->transport->json(self::COMMENT_URL, ['id' => 777], 201);
+
+        $preview = $this->preview();
+        $announcer = app(PreviewAnnouncer::class);
+        $announcer->announce($preview, $this->repository, AnnouncementState::Pending);
+
+        $edit = 'https://api.github.com/repos/acme/platform/issues/comments/777';
+        $this->transport->json($edit, ['message' => 'Not Found'], 404);
+        $this->transport->json(self::COMMENT_URL, ['id' => 901], 201);
+
+        $outcome = $announcer->announce($preview->refresh(), $this->repository, AnnouncementState::Ready);
+
+        self::assertSame(AnnouncementOutcome::Posted, $outcome);
+        self::assertSame(1, $this->transport->callsFor($edit));
+        self::assertSame(2, $this->transport->callsFor(self::COMMENT_URL), 'exactly one new comment follows the refused edit');
+        self::assertSame('901', (string) $preview->refresh()->comment_external_ref);
+    }
+
+    /**
      * 🛑 An egress refusal cannot reach the caller.
      *
      * No stub for the host at all, so `AddressGuard` refuses on an
@@ -354,6 +404,11 @@ final class PreviewAnnouncementTest extends TestCase
 
         self::assertSame(AnnouncementOutcome::NoCredential, $outcome);
         self::assertSame([], $this->transport->requests);
+
+        // The kind says why nothing was posted (RM-792, B18-18).
+        $event = DB::table('audit_events')->where('action', 'preview.announcement_degraded')->orderByDesc('id')->first();
+        self::assertNotNull($event);
+        self::assertSame('deploy_key', json_decode((string) $event->payload, true)['credential_kind'] ?? null);
     }
 
     /** With no credential at all, nothing is sent and nothing throws. */

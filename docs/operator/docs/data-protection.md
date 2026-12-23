@@ -250,6 +250,7 @@ The defaults are below. The report shows what your settings put in force.
 | `build_artifacts_retained` | 3 retained per version | at least 1 copies | `docup:purge` | — |
 | `build_artifacts_failed` | immediately, at the terminal state | fixed | `docup:purge` | — |
 | `preview_artifacts` | 7 days | 1 – 90 days | `docup:previews:purge` | `version_previews` |
+| `preview_idle` | 30 days | 7 – 365 days | `docup:previews:purge` | `version_previews` |
 | `quarantined_objects` | 14 days | 7 – 90 days | `docup:purge` | `gc_candidates` |
 | `manifest_revisions` | last 20 revisions | at least 2 revisions | `docup:purge` | `project_version_manifests` |
 | `domain_verification_events` | 400 days | at least 90 days | `docup:domains:verify --purge` | `domain_verification_events` |

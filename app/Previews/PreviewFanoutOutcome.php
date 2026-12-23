@@ -25,17 +25,20 @@ final readonly class PreviewFanoutOutcome
      * @param  list<PreviewOutcome>  $acted  previews opened, re-pointed or closed
      * @param  list<Project>  $declined  consuming projects whose policy said no
      * @param  list<Project>  $capped  consuming projects the cap excluded
+     * @param  list<array{project: Project, reason: string}>  $failed  consuming projects whose preview was
+     *                                                                 refused, each with `preview.<reason>`'s second half
      */
     public function __construct(
         public array $acted = [],
         public array $declined = [],
         public array $capped = [],
         public ?string $refused = null,
+        public array $failed = [],
     ) {}
 
     /** Projects considered, whatever the answer. */
     public function considered(): int
     {
-        return count($this->acted) + count($this->declined) + count($this->capped);
+        return count($this->acted) + count($this->declined) + count($this->capped) + count($this->failed);
     }
 }

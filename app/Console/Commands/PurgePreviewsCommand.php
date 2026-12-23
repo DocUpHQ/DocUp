@@ -37,7 +37,17 @@ final class PurgePreviewsCommand extends Command
     /** Discard the artifacts of previews closed more than 7 days ago (§8.20.4). */
     public function handle(PreviewPurge $purge): int
     {
-        $purged = $purge->sweep();
+        // RM-792 (B18-15): idle previews first, so a missed closure still reaches the purge.
+        $idle = $purge->closeIdle();
+        ['purged' => $purged, 'failed' => $failed] = $purge->sweepReporting();
+
+        // RM-792 (B18-14): the ones that failed are named, and the command fails after doing the rest.
+        $failures = array_map(static fn (array $failure): array => [
+            'preview' => Uuid::toText($failure['preview']->id),
+            'repository' => $failure['preview']->repository_full_name,
+            'number' => $failure['preview']->number,
+            'error' => $failure['error'],
+        ], $failed);
 
         $rows = array_map(static fn (VersionPreview $preview): array => [
             'preview' => Uuid::toText($preview->id),
@@ -51,9 +61,11 @@ final class PurgePreviewsCommand extends Command
                 'purged' => count($rows),
                 'retention_days' => app(Retention::class)->days(RetentionClass::PreviewArtifacts),
                 'previews' => $rows,
+                'closed_idle' => count($idle),
+                'failed' => $failures,
             ], JSON_THROW_ON_ERROR));
 
-            return self::SUCCESS;
+            return $failures === [] ? self::SUCCESS : self::FAILURE;
         }
 
         $this->info(sprintf(
@@ -67,6 +79,19 @@ final class PurgePreviewsCommand extends Command
             $this->line(sprintf('  %s#%d', $row['repository'], $row['number']));
         }
 
-        return self::SUCCESS;
+        if ($idle !== []) {
+            $this->info(sprintf(
+                '%d open preview%s closed after %d days with no delivery.',
+                count($idle),
+                count($idle) === 1 ? '' : 's',
+                app(Retention::class)->days(RetentionClass::PreviewIdle),
+            ));
+        }
+
+        foreach ($failures as $failure) {
+            $this->error(sprintf('  %s#%d could not be purged: %s', $failure['repository'], $failure['number'], $failure['error']));
+        }
+
+        return $failures === [] ? self::SUCCESS : self::FAILURE;
     }
 }

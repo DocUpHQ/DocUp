@@ -75,6 +75,21 @@ DocUp reports each preview on the pull request as a status check called
 because several projects use the repository, each project's check is called
 `docup/preview/<project>` instead, so one cannot overwrite another.
 
+### When a preview closes
+
+A pull request's preview stops being served when the pull request is closed or
+merged. DocUp also closes it in two cases where no closing message can arrive:
+
+- **No delivery for 30 days.** If DocUp was down when a pull request closed,
+  the provider does not send the message again. `docup:previews:purge` closes
+  any open preview that has heard nothing for `DOCUP_PREVIEW_IDLE_DAYS` days, 30
+  by default. A later push to a pull request that is still open opens its
+  preview again.
+- **The repository is disconnected.** Its open previews close at once.
+
+A closed preview's files are deleted `DOCUP_PREVIEW_ARTIFACT_DAYS` days later,
+7 by default. Previews do not count towards `DOCUP_QUOTA_VERSIONS_PER_PROJECT`.
+
 ### Pull requests from forks
 
 🛑 **A pull request from a fork is not built, and gets no preview.** Anybody can
@@ -228,6 +243,12 @@ needs what the action needs when you take it by hand:
 Give each rule of a project a `position` of its own. Rules are tried in that
 order, and the first one that matches is the only one that acts, unless it has
 `continue_matching`.
+
+A rule can narrow what it matches by `ref_kind`, `ref_pattern`, `path_globs`
+and `commit_message_pattern`. Two filters are refused with
+`automation.filter_never_matches`, because nothing could ever satisfy them:
+`pr_label`, since rules do not see pull requests, and `path_globs` on a
+`version_disappeared` rule, since a deleted branch or tag changes no files.
 
 ## Connect your own git server
 

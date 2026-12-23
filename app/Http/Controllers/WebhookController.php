@@ -128,6 +128,8 @@ final class WebhookController extends Controller
                 'previews' => count($outcome->acted),
                 'declined' => count($outcome->declined),
                 'capped' => count($outcome->capped),
+                // RM-792 (B18-13): projects whose preview was refused, the rest still served.
+                'failed' => array_map(static fn (array $failure): string => 'preview.'.$failure['reason'], $outcome->failed),
                 'refused' => $outcome->refused,
             ], 202);
         }

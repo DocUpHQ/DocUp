@@ -423,6 +423,35 @@ final class PreviewDeliveryTest extends TestCase
     }
 
     /**
+     * 🛑 One project's refused preview does not stop the next project's. The
+     * refusal escaped the loop, so a `pr-41` deleted in the first project
+     * left every later project on the previous commit (RM-792, B18-13).
+     */
+    public function test_one_projects_refusal_does_not_stop_the_next_projects_preview(): void
+    {
+        $component = ComponentSource::query()->where('repository_id', $this->repository->id)->firstOrFail()->component_id;
+        $sibling = Project::query()->create(['slug' => 'sibling-'.bin2hex(random_bytes(3)), 'name' => 'Sibling', 'visibility' => 'public']);
+        $version = $this->channel('main', $sibling);
+        $sibling->forceFill(['default_version_id' => $version->id])->save();
+        $this->mount($version, $component);
+
+        $this->deliver('opened')->assertStatus(202)->assertJson(['previews' => 2]);
+
+        $previews = VersionPreview::query()->orderBy('id')->get();
+        self::assertCount(2, $previews);
+
+        // The first project's preview version is deleted underneath it.
+        ProjectVersion::query()->whereKey($previews[0]->project_version_id)->firstOrFail()->delete();
+
+        $moved = str_repeat('c', 40);
+        $this->deliver('synchronize', sha: $moved, delivery: 'after-delete')
+            ->assertStatus(202)
+            ->assertJson(['previews' => 1, 'failed' => ['preview.version_vanished']]);
+
+        self::assertSame($moved, $previews[1]->refresh()->head_sha, 'the second project stayed on the previous commit');
+    }
+
+    /**
      * 🛑 A pull-request payload whose repository is not this integration's is
      * refused, exactly as a push is.
      *
