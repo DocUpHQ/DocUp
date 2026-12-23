@@ -7,8 +7,10 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Support;
 
+use Pest\Arch\Factories\ObjectDescriptionFactory;
 use Pest\Arch\Repositories\ObjectsRepository;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\SharedSyntaxTrees;
 
 /**
  * The two things that keep the full suite inside phpunit.xml's memory_limit.
@@ -54,5 +56,31 @@ final class SuiteOrderTest extends TestCase
             $property->isStatic(),
             'pest-plugin-arch keeps its parsed trees in ObjectsRepository::$instance; tests/Arch/PresetsTest.php releases them there',
         );
+    }
+
+    /**
+     * The Laravel preset asks for `App` both with PHP's own functions and
+     * without. Each way must give the same trees, or the presets hold the
+     * whole source twice and die at the memory_limit.
+     */
+    public function test_a_file_asked_for_in_two_ways_is_held_once(): void
+    {
+        SharedSyntaxTrees::install();
+
+        try {
+            $file = dirname(__DIR__, 3).'/app/Auth/AccessLevel.php';
+            $one = ObjectDescriptionFactory::make($file, true);
+            $other = ObjectDescriptionFactory::make($file, false);
+
+            $this->assertNotNull($one);
+            $this->assertNotNull($other);
+            $this->assertNotSame([], $one->stmts);
+            $this->assertSame($one->stmts, $other->stmts);
+
+            SharedSyntaxTrees::release();
+            $this->assertNotSame($one->stmts, ObjectDescriptionFactory::make($file, true)?->stmts, 'and it is let go when the presets are done');
+        } finally {
+            SharedSyntaxTrees::release();
+        }
     }
 }

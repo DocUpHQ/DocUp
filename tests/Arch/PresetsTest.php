@@ -6,6 +6,7 @@
 declare(strict_types=1);
 use Illuminate\Console\Command;
 use Pest\Arch\Repositories\ObjectsRepository;
+use Tests\Support\SharedSyntaxTrees;
 
 /*
 | SPEC 9.4 baseline gate: the four named architecture presets.
@@ -36,6 +37,7 @@ use Pest\Arch\Repositories\ObjectsRepository;
 */
 $release = static function (): void {
     (new ReflectionProperty(ObjectsRepository::class, 'instance'))->setValue(null, null);
+    SharedSyntaxTrees::release();
 
     // The trees hold a few dozen reference cycles; collect them now rather
     // than whenever the collector's adaptive threshold next comes round.
@@ -48,6 +50,12 @@ $release = static function (): void {
     // against a 256 MiB budget), and the suite died two tests after it.
     gc_mem_caches();
 };
+
+// One copy of each file's tree, where the Laravel preset held two. Loaded as
+// the gate loads it, this file peaked at 869 MiB before and 517 MiB after.
+beforeEach(function (): void {
+    SharedSyntaxTrees::install();
+});
 
 afterAll($release);
 
@@ -62,8 +70,8 @@ afterAll($release);
 |
 | A rule over what was released parses it again, so the budget is above the
 | 360 MB that the whole of App takes once, and the file is no slower. The
-| Laravel preset alone needs two copies, 757 MB, which is now the peak: the
-| next saving has to come from that preset, not from here.
+| Laravel preset asks for App in two ways, and SharedSyntaxTrees gives it one
+| copy for both.
 */
 const PRESET_TREES_BUDGET_BYTES = 512 * 1024 * 1024;
 

@@ -97,6 +97,11 @@
             so the invariant above still holds with a gap; the next rise is
             the one this comment says not to make.
 
+            HELD LESS INSTEAD (2026-12-22): the source grew until the
+            presets passed 896M in the gate's one process. They held every
+            tree twice; tests/Support/SharedSyntaxTrees.php holds each once,
+            and the peak went from 869 MiB to 517 MiB.
+
         -->
         <ini name="memory_limit" value="896M"/>
 
