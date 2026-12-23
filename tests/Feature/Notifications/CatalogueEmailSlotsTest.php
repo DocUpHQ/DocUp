@@ -10,12 +10,14 @@ namespace Tests\Feature\Notifications;
 use App\Auth\OrganisationContext;
 use App\Branding\CascadeLevel;
 use App\Branding\ThemeRevisions;
+use App\Branding\TokenRefused;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
 use App\Notifications\CatalogueNotification;
 use App\Notifications\NotificationEvent;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -90,6 +92,33 @@ final class CatalogueEmailSlotsTest extends TestCase
 
         // The catalogue's own content is still there: the slots frame it.
         $this->assertStringContainsString('Event: '.NotificationEvent::BuildFailed->value, $html);
+    }
+
+    /**
+     * 🛑 RM-664 (§8.14.13): a greeting with a link the slot syntax does not
+     * read is refused, and one stored before is never an image in the mail.
+     * The mail template parses Markdown again, so `![x]( https://… )` was a
+     * tracking pixel in DocUp's own mail.
+     */
+    public function test_a_link_the_slot_syntax_does_not_read_never_reaches_the_mail(): void
+    {
+        $pixel = '![x]( https://evil.example/p.png )';
+
+        try {
+            $this->publishAt(CascadeLevel::Project, (string) $this->project->id, ['greeting' => $pixel]);
+            $this->fail('🛑 a slot with an unread link was accepted');
+        } catch (TokenRefused) {
+            // Refused on the way in.
+        }
+
+        $this->publishAt(CascadeLevel::Project, (string) $this->project->id, ['greeting' => 'Hello']);
+        DB::table('theme_revisions')
+            ->where('scope_id', $this->project->id)
+            ->update(['email' => json_encode(['greeting' => $pixel])]);
+
+        $html = $this->render($this->project);
+
+        $this->assertStringNotContainsString('<img', $html, '🛑 a tenant put an image in DocUp\'s mail');
     }
 
     /** Without slots the catalogue's own greeting is the mail's. */

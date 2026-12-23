@@ -54,7 +54,7 @@ the period you will want to look at later.
 |---|---|---|
 | `docup_resolution_duration_seconds` | Histogram | How long working out a page's address takes. Budget: under 15 ms for 95% of requests. |
 | `docup_authorisation_duration_seconds` | Histogram | How long one access decision takes. Budget: under 10 ms for 95% of requests. |
-| `docup_publish_lag_seconds` | Gauge | How old the oldest build is that succeeded without being published to readers. |
+| `docup_publish_lag_seconds` | Gauge | How old the oldest build is that succeeded without being published to readers, and that no later build of the same version has replaced. |
 | `docup_queue_wait_seconds` | Gauge | How long the oldest waiting build has waited, by organisation. |
 | `docup_build_duration_seconds` | Histogram | How long builds take, by kind of failure (`none` when they succeed). |
 | `docup_certificate_issuance_attempts_total` | Counter | Attempts to obtain a certificate, by source and result. |

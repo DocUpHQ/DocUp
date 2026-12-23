@@ -64,6 +64,7 @@ use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Mail\Markdown;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
@@ -246,6 +247,15 @@ final class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        /*
+         * 🛑 RM-664, RM-679 (§8.14.13, §8.18.2): every value a mail template
+         * prints has its Markdown link syntax escaped. The template parses
+         * Markdown after Blade, so a project named `[sign in](https://…)`,
+         * or a tenant's greeting, became a working link or image in DocUp's
+         * own mail to installation owners.
+         */
+        Markdown::withSecuredEncoding();
+
         // §8.13.3: regenerate and stamp on every authentication path.
         Event::listen(Login::class, StampAuthenticatedSession::class);
 

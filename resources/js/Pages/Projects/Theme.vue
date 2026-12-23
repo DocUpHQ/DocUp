@@ -411,7 +411,9 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
         >
           <strong class="font-semibold">{{ asset.label }}</strong>
           <span class="text-muted-foreground">{{ asset.kind }}, {{ asset.media_type }}</span>
-          <code class="font-mono text-xs break-all">{{ asset.content_hash }}</code>
+          <code class="font-mono text-xs break-all" data-testid="asset-token-value">{{
+            asset.kind === 'font' ? `asset:${asset.id}` : asset.id
+          }}</code>
         </li>
       </ul>
     </PagePanel>

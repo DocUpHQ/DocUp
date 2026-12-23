@@ -9,6 +9,7 @@ namespace App\Branding\Email;
 
 use App\Branding\TokenRefused;
 use App\Branding\TokenRejection;
+use Illuminate\Support\Facades\Log;
 
 /**
  * §8.14.13's slot overrides for one theme revision.
@@ -85,10 +86,33 @@ final readonly class EmailSlots
         return new self($slots);
     }
 
-    /** @param array<array-key, mixed> $stored */
+    /**
+     * Rebuild from a stored revision, leaving out any slot that no longer
+     * validates.
+     *
+     * 🛑 Slot by slot, never the whole set (RM-664, §8.14.13). A rule that
+     * narrows after a revision was stored, such as refusing an unread link,
+     * made every mail that read the revision fail to build. A slot dropped
+     * here is the catalogue's own text in that mail, and the log says why.
+     *
+     * @param  array<array-key, mixed>  $stored
+     */
     public static function fromStorage(array $stored): self
     {
-        return self::parse($stored);
+        $kept = [];
+
+        foreach ($stored as $name => $value) {
+            try {
+                $kept += self::parse([$name => $value])->slots;
+            } catch (TokenRefused $refused) {
+                Log::warning('A stored e-mail slot no longer validates and is left out.', [
+                    'slot' => (string) $name,
+                    'refusal' => $refused->identifier(),
+                ]);
+            }
+        }
+
+        return new self($kept);
     }
 
     /** @return array<string, string> */

@@ -1156,7 +1156,7 @@ return [
         'overridden' => '(overridden)',
         'preview' => 'Preview',
         'assets' => 'Assets',
-        'assets_intro' => 'Uploads are sniffed and re-encoded, SVG is sanitised, and the file\'s own name is discarded. The stored hash is the value an asset token takes.',
+        'assets_intro' => 'Uploads are sniffed and re-encoded, SVG is sanitised, and the file\'s own name is discarded. An asset token takes the asset\'s id, shown beside each one; a font stack names a font as asset:<id>.',
         'kind' => 'Kind',
         'label' => 'Label',
         'file' => 'File',
@@ -1164,7 +1164,7 @@ return [
         'not_json' => 'The tokens must be a JSON object of token names and values.',
         'unreadable' => 'The upload could not be read.',
         'published' => 'Revision :number is live. Readers receive it on their next page load.',
-        'uploaded' => 'Stored as :hash. Use that hash as the value of an asset token.',
+        'uploaded' => 'Stored. Use :value as the value of the asset token.',
     ],
 
     /*

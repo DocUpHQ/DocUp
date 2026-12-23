@@ -90,7 +90,22 @@ final class SentryEvents
         }
 
         foreach ($event->getExceptions() as $exception) {
-            $exception->setValue(self::text($redactor, $exception->getValue()));
+            /*
+             * 🛑 A database exception's text is its statement's values and
+             * MySQL's quotation of them (RM-667, §15.1): only its SQLSTATE
+             * leaves for Sentry, as SecretRedactor writes it to the log.
+             */
+            $type = $exception->getType();
+
+            if (class_exists($type) && is_a($type, \PDOException::class, true)) {
+                $exception->setValue(
+                    preg_match('/SQLSTATE\[[0-9A-Z]{5}\]/', $exception->getValue(), $state) === 1
+                        ? $state[0].' (statement and values withheld)'
+                        : 'database error (statement and values withheld)',
+                );
+            } else {
+                $exception->setValue(self::text($redactor, $exception->getValue()));
+            }
 
             foreach ($exception->getStacktrace()?->getFrames() ?? [] as $frame) {
                 $frame->setVars([]);

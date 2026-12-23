@@ -12,6 +12,8 @@ use App\Auth\ApiTokens;
 use App\Auth\Capability;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Branding\CascadeLevel;
+use App\Branding\ThemeRevisions;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -309,6 +311,64 @@ final class ThemeJourneyTest extends TestCase
         $this->actingAs($this->administrator())->get($this->screen())
             ->assertInertia(static fn (AssertableInertia $page): AssertableInertia => $page
                 ->where('assets.0.content_hash', $hash));
+    }
+
+    /**
+     * 🛑 RM-661 (§8.14.3): a token edit on the Theme page keeps the live
+     * revision's chrome, e-mail slots and locks. A draft from the page held
+     * none of them, so publishing it deleted what the API had published.
+     */
+    public function test_a_dashboard_edit_keeps_the_live_chrome_email_and_locks(): void
+    {
+        $revisions = ThemeRevisions::make($this->project->organisation_id, $this->project->id);
+        $live = $revisions->draft(
+            level: CascadeLevel::Project,
+            scopeId: $this->project->id,
+            organisationId: $this->project->organisation_id,
+            tokens: [],
+            locks: ['color.brand.primary'],
+            chrome: ['navigation' => [['label' => 'Guide', 'href' => '/en/v1/']], 'not_found' => ['heading' => 'Lost?', 'body' => 'Try the guide.']],
+            email: ['greeting' => 'Hello from the team'],
+        );
+        $revisions->publish($live);
+
+        $this->actingAs($this->administrator())->post($this->screen(), ['tokens' => (string) json_encode($this->draftTokens())])
+            ->assertSessionHasNoErrors();
+
+        $draft = DB::table('theme_revisions')->where('scope_id', $this->project->id)->where('state', 'draft')->first();
+        $this->assertNotNull($draft);
+        $this->assertSame(['color.brand.primary'], json_decode((string) $draft->locks, true), '🛑 the locks were dropped');
+        $this->assertSame('Lost?', json_decode((string) $draft->chrome, true)['not_found']['heading'] ?? null, '🛑 the chrome was dropped');
+        $this->assertSame('Hello from the team', json_decode((string) $draft->email, true)['greeting'] ?? null, '🛑 the e-mail slots were dropped');
+    }
+
+    /**
+     * 🛑 RM-659 (§8.14.7): the value the dashboard gives after an upload is
+     * one a token accepts. It said to use the content hash, which the
+     * grammar refuses as unknown_asset, and showed the id nowhere.
+     */
+    public function test_the_value_the_upload_gives_is_accepted_by_a_token(): void
+    {
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>';
+        $administrator = $this->administrator();
+
+        $this->actingAs($administrator)->from($this->screen())->post($this->screen().'/assets', [
+            'file' => UploadedFile::fake()->createWithContent('logo.svg', $svg),
+            'kind' => 'logo',
+            'label' => 'Logo',
+        ])->assertSessionHasNoErrors();
+
+        $status = session('status');
+        $this->assertIsString($status);
+        $this->assertSame(1, preg_match('/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/', $status, $match), 'the message names no asset id: '.$status);
+        $value = $match[0] ?? '';
+
+        $this->actingAs($administrator)->from($this->screen())
+            ->post($this->screen(), ['tokens' => (string) json_encode(['asset.logo' => $value])])
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($administrator)->get($this->screen())
+            ->assertInertia(static fn (AssertableInertia $page): AssertableInertia => $page->where('assets.0.id', $value));
     }
 
     /**

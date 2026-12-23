@@ -207,6 +207,16 @@ final class SlotMarkdown
 
         $escaped = $withLinks ?? $escaped;
 
+        /*
+         * 🛑 A link this parser did not take is refused, not left for the next
+         * one (RM-664, §8.14.13). The mail template parses Markdown again, and
+         * `[x]( https://… )`, which the pattern above does not match, was an
+         * unchecked link or image there.
+         */
+        if (str_contains($escaped, '](')) {
+            throw TokenRefused::of(TokenRejection::MarkupRefused, $path, 'a link this syntax does not read; write [label](https://…)');
+        }
+
         /* Bold then italic, longest delimiter first. */
         $escaped = (string) preg_replace('/\*\*([^*]{1,200})\*\*/', '<strong>$1</strong>', $escaped);
 
