@@ -83,6 +83,7 @@ final class AuthProbeCommand extends Command
                 'type' => $target['type'],
                 'passed' => $result->passed,
                 'summary' => $result->summary,
+                'detail' => $result->detail,
                 'state_before' => $before,
                 'state_after' => is_string($after) ? $after : $before,
             ];
@@ -102,6 +103,17 @@ final class AuthProbeCommand extends Command
 
                 $this->line($icon.' '.str_pad($row['name'], 24).' <fg=gray>'.$row['type'].'</>');
                 $this->line('        <fg=gray>'.$row['summary'].'</>');
+
+                /*
+                 * RM-809: what a SAML provider has to be given, for comparing
+                 * with what was registered there. A wrong one passes every
+                 * probe and shows only as a reader's failed sign-in.
+                 */
+                foreach (['acs_url' => 'ACS URL', 'sp_entity_id' => 'Entity ID'] as $key => $label) {
+                    if (isset($row['detail'][$key])) {
+                        $this->line('        '.$label.': '.$row['detail'][$key]);
+                    }
+                }
 
                 if ($row['state_before'] !== $row['state_after']) {
                     /*

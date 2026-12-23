@@ -70,13 +70,19 @@ docker compose exec app php artisan docup:auth:create handbook saml "Engineering
     --config=provisioning=create_reader
 ```
 
-The binding starts as `draft`. Then:
+The binding starts as `draft`. The command prints its ID. Then:
 
-1. Move it to `verifying`, with `docup:auth:transition`.
-2. Probe it:
+1. Move it to `verifying`:
 
     ```bash
-    docker compose exec app php artisan docup:auth:probe "Engineering sign-in"
+    docker compose exec app php artisan docup:auth:transition <binding-id> verifying
+    ```
+
+2. Probe it, and compare the ACS URL and entity ID it prints with what you
+   registered:
+
+    ```bash
+    docker compose exec app php artisan docup:auth:probe <binding-id>
     ```
 
 3. Start a test login, and open the address it prints. Sign in there yourself:
@@ -85,7 +91,13 @@ The binding starts as `draft`. Then:
     docker compose exec app php artisan docup:auth:test-login <binding-id> --as=you@example.com
     ```
 
-4. Move it to `active`, with `docup:auth:transition`.
+4. Move it to `active`:
+
+    ```bash
+    docker compose exec app php artisan docup:auth:transition <binding-id> active
+    ```
+
+    DocUp refuses this until the test login has passed.
 
 Neither the probe nor the test login is enough alone. A provider set up against
 the wrong directory passes every probe.
