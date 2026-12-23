@@ -1587,7 +1587,21 @@ jobs:
         id: scope
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: php .github/scripts/mutation-scope.php "$BASE" HEAD
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          # 🛑 RM-729: a tag push has no `before`, so the release's own gate
+          # scored the permanent groups only, and a changed class outside them
+          # that scored 40% on the release pull request was never run again.
+          # On a tag, the changes since the previous release are the scope.
+          if [ "$REF_TYPE" = tag ] && { [ -z "$BASE" ] || [ -z "${BASE//0/}" ]; }; then
+            # The first release has no previous tag: the permanent groups only.
+            if previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null)"; then
+              BASE="$(git rev-parse "${previous}^{commit}")"
+              echo "a release: mutating the changes since ${previous}"
+            fi
+          fi
+          php .github/scripts/mutation-scope.php "$BASE" HEAD
 
   mutation:
     name: mutation score (${{ matrix.group.name }})
@@ -1789,6 +1803,28 @@ jobs:
   # edge jobs: it needs a service the shipped compose file does not start, and a
   # failure here should name the integration rather than the suite.
   # ---------------------------------------------------------------------------
+  # 🛑 RM-729: one fixed name for the whole mutation matrix. Each group's
+  # check is named at run time from the diff, so no ruleset can require one,
+  # and a red group left the pull request into `main` mergeable. This job's
+  # name is the one the ruleset requires. `always()` so it reports a failure
+  # rather than being skipped when a group fails: a skipped required check
+  # reads as a pass.
+  mutation-result:
+    name: every mutation group passed
+    needs: [mutation-scope, mutation]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every mutation group passed
+        env:
+          SCOPE: ${{ needs.mutation-scope.result }}
+          MUTATION_GROUPS: ${{ needs.mutation.result }}
+        run: |
+          set -euo pipefail
+          echo "scope: ${SCOPE}; groups: ${MUTATION_GROUPS}"
+          [ "$SCOPE" = success ] && [ "$MUTATION_GROUPS" = success ]
+
   ldap:
     name: LDAP against a real OpenLDAP
     runs-on: ubuntu-latest

@@ -193,6 +193,27 @@ final class SecretScanTest extends TestCase
         $this->assertCount(1, array_unique($images), 'the two scans run different gitleaks releases');
     }
 
+    /**
+     * 🛑 RM-731 (§9.3.6): both scans read each merge's own resolution. `git
+     * log -p` prints nothing for a merge, so a credential pasted while
+     * resolving a conflict passed the pull request scan and every weekly
+     * scan after it.
+     */
+    public function test_both_scans_read_what_each_merge_resolution_changed(): void
+    {
+        foreach (['pull-request' => '"${BASE}..${HEAD}"', 'history' => '--all'] as $id => $range) {
+            $script = self::script(self::job($id));
+
+            $this->assertStringContainsString("git log --merges --diff-merges=remerge -p --format='commit %H' {$range} > \"\$RUNNER_TEMP/merges.patch\"", $script, "{$id}: merge resolutions are not scanned");
+            $this->assertStringContainsString('< "$RUNNER_TEMP/merges.patch"', $script, "{$id}: the merge patch never reaches gitleaks");
+
+            $stdin = strpos($script, ' stdin --config ');
+            $this->assertNotFalse($stdin, "{$id}: gitleaks does not read the merge patch");
+            $this->assertLessThan(strpos($script, 'echo "::${token}::"'), $stdin, "{$id}: the merge findings print with workflow commands on");
+            $this->assertSame(substr_count($script, 'docker run'), substr_count($script, 'docker run --rm --network none') + substr_count($script, 'docker run --rm -i --network none'), "{$id}: a scanner has the network");
+        }
+    }
+
     /** 🛑 A failing scheduled scan opens or updates an issue, so a person hears of it. */
     public function test_a_failing_history_scan_opens_or_updates_an_issue(): void
     {
