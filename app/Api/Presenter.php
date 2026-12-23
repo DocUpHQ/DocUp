@@ -1295,6 +1295,7 @@ final class Presenter
             'to' => $report['to'],
             'days' => $report['days'],
             'analytics_enabled' => $report['analytics_enabled'],
+            'broken_link_reports_enabled' => $report['broken_link_reports_enabled'],
             'installation_enabled' => $report['installation_enabled'],
             'k_anonymity' => $report['k_anonymity'],
             'suppressed_queries' => $report['suppressed_queries'],

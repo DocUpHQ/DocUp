@@ -536,6 +536,11 @@ Route::prefix('api/v3')
             ->middleware('token.can:'.Capability::ProjectUpdate->value)
             ->name('api.v3.projects.analytics.show');
 
+        // RM-634: the dashboard's analytics switches, by script (§8.19.1).
+        Route::patch('projects/{project}/analytics', [ProjectAnalyticsController::class, 'update'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.analytics.update');
+
         Route::get('audit-events', [AuditEventController::class, 'index'])
             ->middleware('token.can:'.Capability::AuditRead->value)
             ->name('api.v3.audit-events.index');

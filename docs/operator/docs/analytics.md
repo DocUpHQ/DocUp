@@ -36,6 +36,13 @@ Analytics needs two switches, and both must be on:
    **Analytics**, and under **Measurement**, select **Record page views,
    searches and page feedback.** Select **Save**.
 
+    Or by script, with a token that holds `project.update`. Send both
+    switches:
+
+    ```bash
+    curl -X PATCH https://docs-admin.example.com/api/v3/projects/$PROJECT/analytics -H "Authorization: Bearer $DOCUP_TOKEN" -H 'Content-Type: application/json' -d '{"analytics_enabled": true, "broken_link_reports_enabled": false}'
+    ```
+
 🛑 **Broken links have a separate switch**, **Record broken links.**, on the
 same page, and the two do not follow each other. Turning measurement off leaves
 broken-link reports running, and turning measurement on does not start them. To
