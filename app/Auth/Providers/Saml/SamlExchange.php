@@ -113,7 +113,7 @@ final readonly class SamlExchange
             'domain_id' => $domainId,
             'project_id' => $projectId,
             'handoff_challenge' => $handoffChallenge,
-            'return_path' => mb_substr($returnPath, 0, 512),
+            'return_path' => $returnPath,
         ], $now);
     }
 
@@ -240,6 +240,22 @@ final readonly class SamlExchange
         unset($row['expires_at']);
 
         return $row;
+    }
+
+    /**
+     * How many sign-ins through a binding are still in progress: unspent and
+     * unexpired. Deleting the binding waits for these (RM-782, B36-7); spent
+     * and expired rows are only kept for investigation and may go.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     */
+    public function inProgress(string $bindingId): int
+    {
+        return DB::table('saml_auth_requests')
+            ->where('binding_id', $bindingId)
+            ->whereNull('consumed_at')
+            ->where('expires_at', '>', now()->format('Y-m-d H:i:s.v'))
+            ->count();
     }
 
     /**

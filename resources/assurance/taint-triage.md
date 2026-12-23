@@ -228,9 +228,10 @@ DocUp's own detail.
   detail, which is the same string the message holds. Asserted by
   `SharedOriginTest::test_doctor_fails_on_a_shared_hostname_that_mixes_levels`.
 
-The run then reports no flow beyond the baseline. The scanner stack runs only
-on a pull request that changes it, so a flow that application code opens
-waits for the next such pull request or the weekly run.
+The run then reports no flow beyond the baseline. The scanner stack runs on
+each release pull request into `main`, weekly and on a tag, and on no other
+pull request (RM-374). So a flow that application code opens on a branch into
+`development` waits for the weekly run or the next release.
 
 ## Compensated
 
@@ -393,13 +394,13 @@ summary.
 
 ## Owed
 
-- 🛑 **The TLS prober's guard is untested where it is used.** `AddressGuardTest`
-  covers the guard and `TlsProberTest` fakes the handshake, so nothing fails if
-  `TlsHandshakeProbe::probe()` stops calling `inspect()` or ignores its
-  refusal. And `test_only_the_egress_namespace_makes_outbound_requests` does not
-  list `stream_socket_client(`, so a second raw socket outside `app/Egress`
-  would pass it. Not a vulnerability today: the only such call outside
-  `app/Egress` is the runner's Unix socket (`CredentialChannel.php:157`).
+- ~~🛑 **The TLS prober's guard is untested where it is used.**~~ **Closed
+  2026-12-23 (RM-783).** The guard is tested where it is used:
+  `TlsHandshakeProbeTest::test_a_private_address_is_refused_unless_it_is_asked_for`
+  fails if `TlsHandshakeProbe::probe()` stops calling `inspect()` or ignores
+  its refusal. And `test_only_the_egress_namespace_makes_outbound_requests`
+  now refuses `stream_socket_client(` outside `app/Egress` for anything but a
+  literal `unix://` address, which is the runner's credential channel.
 - 27 of the 61 flows baselined on 2026-12-10 were the `Uuid` artefact; how
   many of the 29 left still are has not been counted. Marking `App\Support\Uuid`'s
   helpers `@psalm-taint-specialize` should let Psalm follow them per call site,

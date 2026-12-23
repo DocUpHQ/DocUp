@@ -369,6 +369,38 @@ final class CustomDomainTest extends TestCase
         $this->assertSame(1, DomainTombstone::query()->where('host', 'docs.acme.example')->count());
     }
 
+    /**
+     * 🛑 The quarantine outlives the organisation. The purge removes it at 30
+     * days, and the tombstone's key cascaded, so the hostname came free 60
+     * days early (RM-782, B35-6).
+     */
+    public function test_a_tombstone_outlives_its_purged_organisation(): void
+    {
+        $gone = $this->otherOrganisation();
+
+        $tombstone = new DomainTombstone;
+        $tombstone->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $gone->id,
+            'host' => 'docs.gone.example',
+            'released_at' => now()->subDays(30),
+            'expires_at' => now()->addDays(60),
+        ])->save();
+
+        DB::table('organisations')->where('id', $gone->id)->delete();
+
+        $kept = DomainTombstone::query()->whereKey($tombstone->id)->first();
+        $this->assertNotNull($kept, 'the purge took the tombstone with it');
+        $this->assertNull($kept->organisation_id, 'nobody may reclaim it now');
+
+        try {
+            $this->domains->add($this->organisation->id, 'docs.gone.example');
+            $this->fail('a quarantined hostname was claimed once its owner was purged');
+        } catch (DomainRefused $refused) {
+            $this->assertSame(DomainRejection::Tombstoned, $refused->rejection);
+        }
+    }
+
     /** Once the tombstone lapses, anybody may claim the hostname. */
     public function test_a_lapsed_tombstone_releases_the_hostname(): void
     {

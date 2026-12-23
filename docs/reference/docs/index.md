@@ -499,7 +499,7 @@ Limits: at most 128 entries, each entry at most 512 characters.
 
 ## `sparse`
 
-The directories to check out, for a repository that holds more than your documentation. DocUp uses git's sparse checkout, and fails the build if it cannot, rather than checking out the whole repository. A push that changes nothing under these paths does not start a build.
+The directories to check out, for a repository that holds more than your documentation. DocUp uses git's sparse checkout, and fails the build if it cannot, rather than checking out the whole repository. It decides what a build checks out, not which pushes start one: to skip a push that changes nothing under your documentation, a project administrator sets the source's path filters.
 
 | Accepts | Default | Required |
 |---|---|---|
@@ -509,7 +509,7 @@ Limits: at least 1 entry, at most 64 entries.
 
 ## `suggested_mount_path`
 
-Where you suggest a project places this repository, such as `reference`. DocUp reads it once, when the repository is first added to a project, and never again. The project's administrators decide where it actually goes.
+Where you suggest a project places this repository, such as `reference`. DocUp checks it and does not yet use it: the project's administrators choose where the repository goes when they add it.
 
 | Accepts | Default | Required |
 |---|---|---|

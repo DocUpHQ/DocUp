@@ -46,6 +46,7 @@ final class OpenApiSources
      *   refusal, never a value. Custom tags stay off, so `!foo` is refused.
      */
     private const int YAML_FLAGS = Yaml::PARSE_OBJECT_FOR_MAP
+        | Yaml::PARSE_EXCEPTION_ON_ALIAS
         | Yaml::PARSE_DATETIME
         | Yaml::PARSE_EXCEPTION_ON_INVALID_TYPE;
 
@@ -168,6 +169,11 @@ final class OpenApiSources
         try {
             return self::dates(Yaml::parse($bytes, self::YAML_FLAGS));
         } catch (ParseException $exception) {
+            // 🛑 §8.23.2: an alias is refused by the parser, before it is expanded (RM-594).
+            if (str_contains($exception->getMessage(), 'Aliases are disabled')) {
+                throw IngestRejected::because(self::translate(ConfigRejection::AliasesForbidden), $entry, 'line '.$exception->getParsedLine());
+            }
+
             throw IngestRejected::because(RejectionCode::OpenApiUnparseable, $entry, $exception->getMessage());
         }
     }

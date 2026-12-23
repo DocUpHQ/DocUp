@@ -239,6 +239,22 @@ final class ConfigContractTest extends TestCase
         $this->assertCount(3, $config->commands());
     }
 
+    /**
+     * 🛑 RM-595 (§8.4.9): a command continued on the next line with `&&`, or
+     * a line holding a letter of two bytes, is one valid file. The line scan
+     * took the continuation for an anchor and refused it, and split lines
+     * inside a multi-byte letter.
+     */
+    public function test_a_continued_command_and_a_multi_byte_letter_are_accepted(): void
+    {
+        $yaml = "version: 2\nbuild:\n  commands:\n"
+            ."    - pip install -r requirements.txt\n"
+            ."      && make html\n"
+            ."    - echo 'Å *only* here'\n";
+
+        $this->assertCount(2, ConfigParser::parse($yaml, '.docup.yaml')->commands());
+    }
+
     // ------------------------------------------------------------ contract
 
     public function test_an_unknown_key_is_refused_with_its_name(): void

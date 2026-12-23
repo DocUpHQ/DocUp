@@ -114,14 +114,13 @@ return new class extends Migration
              * these two classifications is here in the migration and the note is
              * the summary of it.
              *
-             * Both cascade with the account (`platform` erasure, via the
-             * `user_id` foreign key), which means the record of an override does
-             * NOT survive the person who opened it in this table. That is
-             * correct and it is also why §8.12.20 requires the activation
-             * **audited**: §8.22.5's chain is append-only, carries the actor
-             * and the reason in its own payload, and is the reviewable copy.
-             * Pointing a review at a row that can be erased would be the
-             * requirement satisfied in form only.
+             * Erasure overwrites the `users` row and never deletes it, so the
+             * foreign key's cascade never fires: the grant and its `user_id`
+             * are kept as a security record, and only `reason` is overwritten
+             * (PersonalDataRegister). The notes below said the opposite; a
+             * later migration corrects the stored rows (RM-782, B36-10).
+             * §8.12.20 still requires the activation **audited**: §8.22.5's
+             * chain is append-only and is the reviewable copy.
              */
             ['user_id', 'personal', 'platform', 'audit_events', 'cascades with the account; the audit chain is the reviewable copy (§8.22.5)'],
             ['reason', 'personal', 'platform', 'audit_events', 'operator prose, may name a person; chain holds the reviewable copy'],

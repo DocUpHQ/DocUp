@@ -360,6 +360,24 @@ final class SearchEndpointTest extends TestCase
     }
 
     /**
+     * 🛑 RM-622 (§8.11.8): `/_/search/`, with a trailing slash, is limited as
+     * `/_/search` is. It reached the same search and was neither limited nor
+     * counted, so one source could search as fast as it liked.
+     */
+    public function test_a_trailing_slash_is_limited_as_well(): void
+    {
+        $this->holdTheLimiterStill();
+        $statuses = [];
+
+        for ($i = 0; $i <= PenaltyBox::FREE_PER_MINUTE; $i++) {
+            $status = $this->read(SearchContract::PATH.'/', [SearchContract::QUERY => 'x'.$i], [], ['REMOTE_ADDR' => '198.51.100.22'])->getStatusCode();
+            $statuses[$status] = ($statuses[$status] ?? 0) + 1;
+        }
+
+        $this->assertArrayHasKey(429, $statuses, '🛑 a trailing slash skipped the search limiter');
+    }
+
+    /**
      * 🛑 Retry-After counts down by the application's clock, and the penalty lapses when it says.
      *
      * With the wall clock in the box, a held clock would still read the

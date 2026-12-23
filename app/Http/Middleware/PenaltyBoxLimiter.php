@@ -112,7 +112,8 @@ final readonly class PenaltyBoxLimiter
             return $next($request);
         }
 
-        $isSearch = $request->getPathInfo() === SearchContract::PATH;
+        // 🛑 Either spelling (RM-622): `/_/search/` reaches the same search, and was neither limited nor counted.
+        $isSearch = rtrim($request->getPathInfo(), '/') === SearchContract::PATH;
 
         if ($isSearch && $this->box->isPenalised($source)) {
             return $this->refuse($source);

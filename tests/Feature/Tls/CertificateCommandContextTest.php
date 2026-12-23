@@ -81,6 +81,46 @@ final class CertificateCommandContextTest extends TestCase
         $this->assertFalse($this->context->isDeclared(), 'the command left an organisation declared behind it');
     }
 
+    /**
+     * 🛑 RM-613 (§8.10.13): an upload is not ACME, so an open breaker does not
+     * refuse it, and a wrong upload does not open the breaker. An operator who
+     * bought a certificate because ACME kept failing was refused, and a file
+     * for the wrong host blocked ACME for the host.
+     */
+    public function test_an_upload_ignores_the_acme_breaker_and_never_trips_it(): void
+    {
+        $host = 'docs.tenant-'.bin2hex(random_bytes(4)).'.example';
+        $this->domainFor($host);
+        $this->context->spanAllOrganisations();
+        Domain::query()->where('host', $host)->update(['issuance_blocked_until' => now()->addDay()]);
+
+        [$chain, $key] = Csr::selfSigned($host, Csr::key(), 30);
+        [$wrongChain, $wrongKey] = Csr::selfSigned('elsewhere.example', Csr::key(), 30);
+        $files = [...$this->write($chain, $key), ...$this->write($wrongChain, $wrongKey)];
+        $this->context->forget();
+
+        try {
+            /** @var PendingCommand $upload */
+            $upload = $this->artisan('docup:tls:certificate', ['host' => $host, '--source' => 'upload', '--chain' => $files[0], '--key' => $files[1]]);
+            $upload->assertSuccessful();
+            $upload->run();
+
+            $this->context->spanAllOrganisations();
+            Domain::query()->where('host', $host)->update(['issuance_blocked_until' => null]);
+            $this->context->forget();
+
+            /** @var PendingCommand $wrong */
+            $wrong = $this->artisan('docup:tls:certificate', ['host' => $host, '--source' => 'upload', '--chain' => $files[2], '--key' => $files[3]]);
+            $wrong->assertFailed();
+            $wrong->run();
+        } finally {
+            array_map(unlink(...), $files);
+        }
+
+        $blocked = $this->context->acrossAllOrganisations(static fn () => Domain::query()->where('host', $host)->value('issuance_blocked_until'));
+        $this->assertNull($blocked, '🛑 a wrong upload opened the ACME breaker');
+    }
+
     public function test_an_unknown_host_is_refused_with_no_organisation_declared(): void
     {
         /** @var PendingCommand $command */

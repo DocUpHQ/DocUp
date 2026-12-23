@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace Tests\Feature\Oidc;
 
 use App\Auth\OrganisationContext;
+use App\Auth\Providers\BindingRefused;
+use App\Auth\Providers\BindingRejection;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\BindingState;
 use App\Auth\Providers\Oidc\AuthorisationRequest;
@@ -23,6 +25,7 @@ use App\Models\User;
 use App\Support\SecretToken;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -153,6 +156,79 @@ final class OidcExchangeTest extends TestCase
     // -------------------------------------- §8.12.18's single-use `nonce`
 
     /**
+     * An operator's test sign-in goes an hour after it expires, with its PKCE
+     * verifier. Nothing swept the table (RM-782, B36-9).
+     */
+    public function test_a_finished_test_login_is_swept(): void
+    {
+        $operator = User::query()->create([
+            'name' => 'Tester',
+            'email' => 'sweep-'.bin2hex(random_bytes(4)).'@example.test',
+            'password' => 'x',
+        ]);
+
+        $row = fn (string $expires): array => [
+            'id' => Uuid::toBytes(Uuid::v7()),
+            'organisation_id' => $this->organisation->id,
+            'binding_id' => $this->bindingId,
+            'operator_id' => $operator->id,
+            'state_hash' => bin2hex(random_bytes(32)),
+            'state_hash_prefix' => bin2hex(random_bytes(6)),
+            'code_verifier' => str_repeat('v', 64),
+            'expires_at' => $expires,
+        ];
+
+        DB::table('binding_test_logins')->insert([
+            $row(now()->subHours(2)->format('Y-m-d H:i:s.v')),
+            $row(now()->addMinutes(5)->format('Y-m-d H:i:s.v')),
+        ]);
+
+        Artisan::call('docup:readers:maintain', ['--no-rotate' => true]);
+
+        $this->assertStringContainsString('test_logins_swept=1', Artisan::output());
+        $this->assertSame(1, DB::table('binding_test_logins')->where('binding_id', $this->bindingId)->count(), 'the live one stays');
+    }
+
+    /**
+     * 🛑 A binding with a sign-in in progress is refused in words, and once
+     * the attempt is spent it deletes. The exchange row's key restricted the
+     * delete, so both were a 500 for an hour (RM-782, B36-7).
+     */
+    public function test_a_binding_deletes_past_its_spent_sign_ins(): void
+    {
+        $exchange = app(OidcExchange::class);
+        $opened = $this->open($exchange);
+
+        try {
+            app(Bindings::class)->delete($this->bindingId);
+            $this->fail('a binding with a sign-in in progress was deleted');
+        } catch (BindingRefused $refused) {
+            $this->assertSame(BindingRejection::StillReferenced, $refused->rejection);
+            $this->assertStringContainsString('in progress', $refused->getMessage());
+        }
+
+        $exchange->consume($opened['state']);
+        app(Bindings::class)->delete($this->bindingId);
+
+        $this->assertFalse(DB::table('auth_provider_bindings')->where('id', $this->bindingId)->exists());
+        $this->assertFalse(DB::table('oidc_authorisation_requests')->where('binding_id', $this->bindingId)->exists());
+    }
+
+    /**
+     * 🛑 The whole return path survives the exchange. It was cut to 512
+     * characters, so a reader came back to part of a long address and got a
+     * 404 (RM-782, B36-8). This one is 800: 88 encoded Japanese characters.
+     */
+    public function test_a_long_return_path_comes_back_whole(): void
+    {
+        $exchange = app(OidcExchange::class);
+        $path = '/ja/v1/'.str_repeat('%E6%97%A5', 88).'/';
+
+        $this->assertGreaterThan(512, strlen($path));
+        $this->assertSame($path, $exchange->consume($this->open($exchange, $path)['state'])['return_path']);
+    }
+
+    /**
      * 🛑 §17: "a reused `nonce` … rejected with distinct audit events".
      *
      * The latch is on the exchange rather than on the nonce itself, and that is
@@ -233,8 +309,8 @@ final class OidcExchangeTest extends TestCase
 
         sort($surface);
 
-        // `openForAgent` (§8.24.8) opens a row for a second destination; it releases nothing.
-        $this->assertSame(['consume', 'forgetBinding', 'nonceMatches', 'open', 'openForAgent', 'presentedNonce', 'sweep'], $surface);
+        // `openForAgent` (§8.24.8) opens a row for a second destination, and `inProgress` counts; neither releases anything.
+        $this->assertSame(['consume', 'forgetBinding', 'inProgress', 'nonceMatches', 'open', 'openForAgent', 'presentedNonce', 'sweep'], $surface);
     }
 
     public function test_the_nonce_is_compared_against_a_stored_digest(): void
@@ -465,7 +541,7 @@ final class OidcExchangeTest extends TestCase
     // ---------------------------------------------------------- fixtures
 
     /** @return array{state: string, nonce: string, verifier: string} */
-    private function open(OidcExchange $exchange): array
+    private function open(OidcExchange $exchange, string $returnPath = '/en/v1/'): array
     {
         return $exchange->open(
             organisationId: (string) $this->organisation->id,
@@ -473,7 +549,7 @@ final class OidcExchangeTest extends TestCase
             domainId: (string) $this->domain->id,
             projectId: (string) $this->project->id,
             handoffChallenge: self::CHALLENGE,
-            returnPath: '/en/v1/',
+            returnPath: $returnPath,
         );
     }
 
