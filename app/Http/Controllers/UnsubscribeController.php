@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Branding\CredentialPageBranding;
 use App\Models\User;
 use App\Notifications\NotificationEvent;
 use App\Notifications\SuppressionReason;
@@ -15,6 +16,8 @@ use App\Notifications\UnsubscribeLinks;
 use App\Support\Uuid;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
 
 /**
  * §8.18.4's unsubscribe handling.
@@ -28,13 +31,13 @@ use Illuminate\Http\Request;
  * everybody. {@see UnsubscribeLinks} signs the URL; the
  * `signed` middleware is the whole authorisation.
  *
- * 🛑 **GET acts, and the reason is RFC 8058 rather than REST.** A mail client
- * following `List-Unsubscribe` with a `mailto:` is not available here, and the
- * one-click `List-Unsubscribe-Post` header makes a POST — so both verbs reach
- * this and both record the stop. A GET that only showed a confirmation page
- * would be an unsubscribe that silently does nothing for every client that
- * prefetches the link, because the prefetch would consume the confirmation and
- * the person would never see it.
+ * 🛑 **Only POST acts** (RM-630, RFC 8058). A mail gateway fetches every URL
+ * in a message, headers included, before delivery, and a GET that acted let it
+ * unsubscribe the person for good. So a GET shows a page naming the
+ * notification, with a button that posts to the same signed address, and the
+ * one-click `List-Unsubscribe-Post` a mailbox provider makes is the POST. An
+ * earlier note here argued that a prefetch would "consume" a confirmation
+ * page; a page with a button is not consumed by being fetched.
  */
 final class UnsubscribeController extends Controller
 {
@@ -45,7 +48,7 @@ final class UnsubscribeController extends Controller
      * Unsubscribe from a mail's link, with no session: the link's signature is the whole
      * authorisation (§8.18.4).
      */
-    public function __invoke(Request $request, string $user, ?string $event = null): JsonResponse
+    public function __invoke(Request $request, string $user, ?string $event = null): JsonResponse|Response
     {
         $bytes = Uuid::tryToBytes($user);
 
@@ -80,12 +83,21 @@ final class UnsubscribeController extends Controller
          * precisely because they appear in places like this that outlive a
          * release.
          */
+        if ($request->isMethod('GET')) {
+            return $this->page($request, $narrowed, done: false);
+        }
+
         $this->suppressions->record(
             address: $address,
             reason: SuppressionReason::Unsubscribed,
             event: $narrowed,
             detail: 'unsubscribe link',
         );
+
+        // A person who pressed the page's button sees the page again; a mailbox provider's one-click POST gets JSON.
+        if (! $request->expectsJson() && $request->input('List-Unsubscribe') !== 'One-Click') {
+            return $this->page($request, $narrowed, done: true);
+        }
 
         return new JsonResponse([
             'unsubscribed' => true,
@@ -94,6 +106,21 @@ final class UnsubscribeController extends Controller
             'message' => $narrowed === null
                 ? 'You will not receive notification email from this installation.'
                 : 'You will not receive email about '.$narrowed->value.' from this installation.',
+        ]);
+    }
+
+    /** The page a link opens, or the one shown after its button was pressed (RM-630). */
+    private function page(Request $request, ?NotificationEvent $event, bool $done): Response
+    {
+        $key = ($done ? 'auth.unsubscribe.done_' : 'auth.unsubscribe.intro_').($event === null ? 'all' : 'one');
+
+        return Inertia::render('Auth/Unsubscribe', [
+            'installationName' => config('app.name', 'DocUp'),
+            'branding' => CredentialPageBranding::resolve()->toProps(),
+            'action' => $done ? '' : $request->fullUrl(),
+            'intro' => (string) __($key, ['event' => $event->value ?? '']),
+            'done' => $done,
+            't' => __('auth.unsubscribe'),
         ]);
     }
 }

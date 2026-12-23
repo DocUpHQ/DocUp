@@ -286,6 +286,32 @@ final class AccountSecurityTest extends TestCase
         $this->assertGuest();
     }
 
+    /**
+     * 🛑 RM-628 (§8.13.3): a session waiting at ANOTHER account's code page
+     * does not make guesses at this account uncounted. Any half-signed-in
+     * session did, and marked the guesser as a known client of the victim.
+     */
+    public function test_another_accounts_pending_sign_in_does_not_exempt_guesses(): void
+    {
+        $attacker = User::factory()->create();
+        $victim = User::factory()->create();
+
+        for ($address = 1; $address <= FortifyServiceProvider::ACCOUNT_FAILURES_PER_HOUR; $address++) {
+            $this->withSession(['login.id' => $attacker->getKey()])
+                ->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.$address])
+                ->from('/login')
+                ->post('/login', ['email' => $victim->email, 'password' => 'wrong-'.$address])
+                ->assertSessionHasErrors('email');
+        }
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.9'])
+            ->from('/login')
+            ->post('/login', ['email' => $victim->email, 'password' => 'password'])
+            ->assertSessionHasErrors('email');
+
+        $this->assertGuest();
+    }
+
     public function test_a_client_that_signed_in_before_is_not_held_by_the_account_limit(): void
     {
         $person = User::factory()->create();
