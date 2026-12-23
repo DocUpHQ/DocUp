@@ -25,6 +25,11 @@ virtualenv: true
 environment:
   LANG: C.UTF-8
   PYTHONDONTWRITEBYTECODE: "1"
+  # MkDocs writes the build date into sitemap.xml and its default theme into
+  # the home page. It takes that date from SOURCE_DATE_EPOCH when it is set,
+  # so two builds of one commit on different days match (RM-783, B42-9). The
+  # same fixed date as the Sphinx, mdBook and Antora presets.
+  SOURCE_DATE_EPOCH: "315532800"
 
 steps:
   create_environment: []
@@ -206,7 +211,9 @@ formats:
     - cd "$DOCUP_OUTPUT" && zip -q -r -X htmlzip/document.zip html
 
 determinism: >-
-  Deterministic for a fixed theme and plugin set. mkdocs-material's
+  Deterministic for a fixed theme and plugin set, with SOURCE_DATE_EPOCH set,
+  which this preset sets: without it the build date in sitemap.xml and the
+  default theme's home page is the day of the build. mkdocs-material's
   `git-revision-date-localized` plugin reads git history, which a `.git`-less
   checkout (SPEC 8.5.7 removes it before the build stage) makes unavailable -
   that plugin fails rather than varying, which is the better of the two.

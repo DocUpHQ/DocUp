@@ -10,8 +10,10 @@ namespace App\Http\Controllers\Health;
 use App\Builds\Runner\Spool;
 use App\Builds\Sandbox\SandboxPolicy;
 use App\Http\Controllers\Controller;
+use App\Metrics\MetricsToken;
 use App\Readers\Containment;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 /**
  * §8.1.10's "trust-zone … assertions", from §8.5.12's own verdict.
@@ -42,7 +44,7 @@ final class SelfTestController extends Controller
      * The last verdict of the trust-zone self-tests; it reports them rather than running them
      * (§8.1.10).
      */
-    public function __invoke(Spool $spool, SandboxPolicy $policy, Containment $containment): JsonResponse
+    public function __invoke(Request $request, Spool $spool, SandboxPolicy $policy, Containment $containment, MetricsToken $token): JsonResponse
     {
         $verdict = $spool->readSelfTest();
         $containmentState = $containment->state();
@@ -75,11 +77,21 @@ final class SelfTestController extends Controller
          * internet. Included only when the test failed, where it is the
          * difference between a red light and a fix.
          */
-        if ($verdict !== null && ! $verdict['passed']) {
+        /*
+         * 🛑 And only to a caller with the metrics token (RM-617, §8.1.10).
+         * Sent to anybody, a failed containment check named the private path
+         * that was answering with no credentials, which told a stranger what
+         * to fetch while it was open; doctor and the owner's Health page say
+         * the same to the people who can fix it.
+         */
+        $presented = (string) $request->header('Authorization', '');
+        $operator = str_starts_with($presented, 'Bearer ') && $token->matches(substr($presented, 7));
+
+        if ($operator && $verdict !== null && ! $verdict['passed']) {
             $body['detail'] = $verdict['summary'];
         }
 
-        if ($containmentVerdict !== null && ! $containmentVerdict['passed']) {
+        if ($operator && $containmentVerdict !== null && ! $containmentVerdict['passed']) {
             $body['containment_detail'] = $containmentVerdict['summary'];
         }
 

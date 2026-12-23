@@ -149,12 +149,15 @@ requirements:
     disposition: test
     claim: >-
       The quota is per build rather than per user, and the number of builds a
-      project may run is itself governed - which is the shape this requirement
-      asks for in a system where a human never uploads a file by hand.
+      project may run is itself governed. An upload from CI is one build's
+      artifact and is held to the same caps. The files a person uploads by
+      hand are branding assets, each refused over its byte cap before it is
+      read.
     tests:
       - tests/Feature/Artifacts/ArtifactIngestorTest.php::test_it_refuses_a_tree_over_the_total_size_cap
       - tests/Feature/Builds/FairAdmissionTest.php::test_fifty_builds_from_one_organisation_do_not_delay_another
       - tests/Feature/Artifacts/GarbageCollectorTest.php::test_the_newest_copies_are_retained_per_component_and_older_ones_are_not
+      - tests/Feature/Branding/ThemeJourneyTest.php::test_an_oversized_upload_is_refused_before_it_is_read
 
   - req: V5.2.5
     level: 3
@@ -263,10 +266,10 @@ requirements:
       🛑 What this does NOT cover: an operator who serves documentation whose
       repository was compromised is serving whatever that repository contained.
       An operator for whom that risk is unacceptable should scan at the
-      storage layer - the artifact disk is ordinary object storage and a
-      bucket-level scanner sees every tree before any reader does. That is the
-      recommendation, and it is in the operator documentation rather than only
-      here.
+      storage layer: built documentation is a Docker volume, or a bucket with
+      `DOCUP_ARTIFACT_DRIVER=s3`, and a scanner on either sees every tree.
+      That recommendation is in the operator guide's storage page,
+      "Scan built documentation for malware".
     accepted_on: '2026-12-09'
     accepted_in: 8a7a9db
 
@@ -966,7 +969,7 @@ requirements:
       No DTLS endpoint of any kind exists in the product: there is nothing that
       speaks a datagram transport, so there is no cipher-suite selection to
       get wrong. 🛑 The analogous decision DocUp does make - which TLS
-      versions and cipher suites the edge negotiates - is a V3 row and is
+      versions and cipher suites the edge negotiates - is V12.1.1 and V12.1.2, and is
       measured by a real handshake against the running proxy rather than by
       reading configuration, because a protocol floor asserted from a config
       file is a floor nobody tested.
@@ -1002,8 +1005,8 @@ requirements:
       DocUp has one real-time surface - the build-log stream over
       WebSocket - and it is not WebRTC signalling. It is covered where it
       belongs: by the named rate-limiter registry, by
-      `BuildLogBroadcastTest`, and by the build-log authorisation rows at
-      V8.2.3.
+      `BuildLogBroadcastTest`, and by the channel authorisation rows at
+      V4.4.1 to V4.4.4.
 
   - req: V17.3.2
     level: 2
@@ -1052,7 +1055,8 @@ requirements:
     level: 2
     disposition: test
     claim: >-
-      🛑 DocUp implements no cryptographic primitive. Encryption is libsodium
+      🛑 DocUp implements no cryptographic primitive. Encryption is libsodium's
+      XChaCha20-Poly1305, called directly by the envelope cipher rather than
       through Laravel's Crypt, hashing is PHP's Argon2id, signatures are
       OpenSSL, and randomness is `random_bytes`. An architecture test refuses
       any hand-rolled comparison or digest on a secret path.
@@ -1341,7 +1345,9 @@ requirements:
       What is in place for each half of the requirement:
 
       - **Not in source, not in a build artifact.** Asserted, not asserted-ish:
-        the secret-scanning gate runs on every push, the first-run corpus
+        gitleaks scans the commits of every pull request, and the whole
+        history weekly, so a commit pushed without a pull request waits for
+        the weekly run; the first-run corpus
         refuses a release whose provenance envelope does not match, and no
         fixture or seed in this repository carries a real credential.
       - **Created, stored, access-controlled and destroyed.** Credentials
@@ -1641,8 +1647,8 @@ requirements:
     level: 1
     disposition: test
     claim: >-
-      🛑 Positive validation, and the corpus is how it is proven: 397 hostile
-      inputs, each with the identifier it must be refused with, and a CI gate
+      🛑 Positive validation, and the corpus is how it is proven: every
+      hostile input carries the identifier it must be refused with, and a CI gate
       that fails when a case has no test driving it. An allowlist is only a
       control if something has tried to get past it.
     tests:
@@ -2119,6 +2125,7 @@ requirements:
     tests:
       - tests/Arch/PresetsTest.php
       - tests/Unit/Readers/HandoffSafetyTest.php::test_the_attempt_counter_is_read_numerically
+      - tests/Feature/UuidKeyTest.php::test_find_and_where_in_resolve_canonical_strings
     note: >-
       🛑 `tests/Arch/PresetsTest.php` is cited as a WHOLE FILE and that is the
       second legal citation form. A Pest architecture file is a list of
@@ -2128,7 +2135,6 @@ requirements:
       repository. `docup:asvs --check` resolves a citation without `::` by
       requiring the file to exist and to contain at least one `arch()`
       expectation.
-      - tests/Feature/UuidKeyTest.php::test_find_and_where_in_resolve_canonical_strings
 
   - req: V15.3.6
     level: 2
@@ -2243,12 +2249,14 @@ requirements:
     level: 1
     disposition: test
     claim: >-
-      🛑 Eloquent throughout, and the architecture tests enforce the seam
-      rather than trusting it: a UUIDv7 BINARY(16) key is resolved through
-      canonical binding rather than string concatenation, tenancy is a scope
-      no query may escape, and no permitted exception selects a secret column.
-      The one raw statement in the schema is the audit log's append-only
-      trigger, which takes no input at all.
+      🛑 Values reach the database as bindings: through Eloquent, through the
+      query builder, or as the bindings of a raw statement, which takes its
+      identifiers from code and never from input. The architecture tests
+      enforce the seams rather than trusting them: a UUIDv7 BINARY(16) key is
+      resolved through canonical binding rather than string concatenation,
+      tenancy is a scope no query may escape, and no permitted exception
+      selects a secret column. The taint scan on each release pull request
+      follows input into every query.
     tests:
       - tests/Feature/UuidKeyTest.php::test_find_and_where_in_resolve_canonical_strings
       - tests/Arch/TenancyTest.php::test_organisation_scoped_models_apply_the_global_scope
@@ -2347,7 +2355,6 @@ requirements:
     tests:
       - tests/Arch/PresetsTest.php
       - tests/Arch/ArchitectureTest.php::test_every_registered_driver_is_classified_exactly_once
-      - tests/Arch/ArchitectureTest.php::test_every_registered_driver_is_classified_exactly_once
 
   - req: V1.3.3
     level: 2
@@ -2437,9 +2444,13 @@ requirements:
     reason: >-
       Valkey is the only cache, reached through a client library
       with a binary protocol rather than the text protocol memcache injection
-      exploits. The cache key grammar is still asserted, because a key built
-      from unvalidated input is a tenancy bug even where it is not an
-      injection one - see V8's cache rows.
+      exploits. Cache keys are still built from canonical identifiers rather
+      than request text, because a key built from unvalidated input is a
+      tenancy bug even where it is not an injection one: the routing cache is
+      keyed on the host alone, and V14.2.2 keeps private content out of
+      shared caches.
+    tests:
+      - tests/Feature/Serving/RoutingSnapshotLoaderTest.php::test_the_cache_key_is_the_hosts_alone
 
   - req: V1.3.10
     level: 2
@@ -2599,11 +2610,10 @@ requirements:
     level: 2
     disposition: test
     claim: >-
-      The `__Host-` prefix where the cookie belongs to one host, and the
-      deliberate exception stated rather than hidden: the handoff grant must
-      reach a custom domain, so it cannot carry a prefix that forbids a
-      Domain attribute - and that is why a grant is single-use, expires inside
-      ten minutes, and is refused on any other domain.
+      The `__Host-` prefix on every reader cookie, the handoff grant included:
+      the custom domain sets the grant itself on the way back from the
+      dashboard, so it needs no Domain attribute. A grant is also single-use,
+      expires inside ten minutes, and is refused on any other domain.
     tests:
       - tests/Feature/Readers/ReaderSessionTest.php::test_every_reader_cookie_satisfies_the_host_prefix_rules
       - tests/Unit/Readers/HandoffSafetyTest.php::test_the_grant_cookie_expires_within_ten_minutes
@@ -3546,9 +3556,9 @@ requirements:
       Nothing presents a scope list to an end user because nothing asks an end
       user to delegate authority. 🛑 The adjacent thing DocUp DOES owe a
       reader is knowing why they were refused, and that is answered rather
-      than skipped: fifteen decision reason codes, documented exhaustively in
-      the operator guide, with a test that iterates the enum so a sixteenth
-      cannot be added without documenting it.
+      than skipped: every decision reason code is documented in the
+      operator guide, with a test that iterates the enum so a new one cannot
+      be added without documenting it.
     tests:
       - tests/Feature/Docs/AccessPageTest.php::test_the_page_documents_every_reason_code
 

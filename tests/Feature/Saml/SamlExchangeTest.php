@@ -158,6 +158,16 @@ final class SamlExchangeTest extends TestCase
         parent::tearDown();
     }
 
+    /** 🛑 The whole return path survives the exchange, as for OIDC (RM-782, B36-8). */
+    public function test_a_long_return_path_comes_back_whole(): void
+    {
+        $exchange = app(SamlExchange::class);
+        $path = '/ja/v1/'.str_repeat('%E6%97%A5', 88).'/';
+
+        $this->assertGreaterThan(512, strlen($path));
+        $this->assertSame($path, $exchange->consume($this->open($exchange, 'request-long', $path))['return_path']);
+    }
+
     /**
      * 🛑 A `RelayState` is consumable exactly once.
      *
@@ -322,7 +332,7 @@ final class SamlExchangeTest extends TestCase
         sort($surface);
 
         $this->assertSame(
-            ['consume', 'forgetBinding', 'open', 'openForAgent', 'sweep'],
+            ['consume', 'forgetBinding', 'inProgress', 'open', 'openForAgent', 'sweep'],
             $surface,
             '🛑 a SAML exchange has no retry that could succeed; see MAX_ATTEMPTS',
         );
@@ -357,7 +367,7 @@ final class SamlExchangeTest extends TestCase
         $this->assertSame(0, $mine->count(), 'the sweep left an expired exchange behind');
     }
 
-    private function open(SamlExchange $exchange, string $requestId): string
+    private function open(SamlExchange $exchange, string $requestId, string $returnPath = '/'): string
     {
         return $exchange->open(
             organisationId: (string) $this->organisation->id,
@@ -366,7 +376,7 @@ final class SamlExchangeTest extends TestCase
             projectId: $this->project->id,
             requestId: $requestId,
             handoffChallenge: self::CHALLENGE,
-            returnPath: '/',
+            returnPath: $returnPath,
         );
     }
 }

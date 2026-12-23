@@ -11,7 +11,6 @@ use App\Auth\MfaEnforcement;
 use App\Auth\Role;
 use App\Http\Middleware\RequireMfaEnrolment;
 use App\Models\User;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -38,7 +37,7 @@ use Inertia\Response;
 final class MfaEnrolmentController
 {
     /** The page where someone who must use two-factor authentication sets it up first (§8.13.4). */
-    public function __invoke(Request $request, MfaEnforcement $enforcement): Response|RedirectResponse
+    public function __invoke(Request $request, MfaEnforcement $enforcement): Response
     {
         /** @var User $user */
         $user = $request->user();
@@ -46,15 +45,11 @@ final class MfaEnrolmentController
         $required = $enforcement->isRequiredFor($user);
 
         /*
-         * 🛑 Somebody already enrolled, or not obliged to be, is sent on rather
-         * than shown a page about a problem they do not have. They can still
-         * enrol voluntarily through the profile surface — §8.13.4 makes MFA
-         * *enforceable*, never exclusive to the enforced.
+         * 🛑 Rendered for somebody already enrolled too (RM-619): Account links
+         * here to manage it, and the page says they are enrolled. It
+         * redirected to a route that does not exist, so every enrolled person
+         * the role rules do not oblige got an error page.
          */
-        if (! $required && MfaEnforcement::isEnrolled($user)) {
-            return redirect()->route('projects.index');
-        }
-
         return Inertia::render('Auth/TwoFactorEnrol', [
             'required' => $required,
             'enrolled' => MfaEnforcement::isEnrolled($user),

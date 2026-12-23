@@ -29,9 +29,20 @@ that from happening.
 
 Every one is marked *no-dsa, minor issue* by the Debian security team. That
 means it will be fixed in a point release, not in a security update. In every
-container DocUp runs, all capabilities are dropped and `no-new-privileges` is
-set (`compose.yaml`, `x-app-hardening`). So a setuid program there gains
-nothing.
+container DocUp runs except two, all capabilities are dropped and
+`no-new-privileges` is set (`compose.yaml`, `x-app-hardening`), so a setuid
+program there gains nothing. The two exceptions:
+
+- **`runner`** (`compose.builds.yaml`) runs as root with `CHOWN`,
+  `DAC_OVERRIDE` and `FOWNER`, beside the Docker socket. It has
+  `no-new-privileges` and no `SYS_ADMIN`. Its rows below give their own
+  reason where the general one does not hold.
+- **The warden**, started by the runner for each build, runs as root with
+  `NET_ADMIN` only. It is an Alpine image, so none of the Debian packages
+  below is in it.
+
+A service that adds a capability is named here: CodeScanningTriageTest
+fails on one that is not.
 
 | Package | CVE | Why DocUp is not exposed |
 |---|---|---|
@@ -40,7 +51,7 @@ nothing.
 | libxml2 | CVE-2026-86138, CVE-2026-86143 | Need strings or output over 2 GB. A SAML response is capped at 512 KiB, and a logo at the branding upload limit. |
 | libxml2 | CVE-2026-86140 | In DTD validation, which DocUp never runs: no DTD reaches the parser. |
 | libxml2 | CVE-2026-86142, CVE-2026-86144 | XPointer and XInclude. DocUp calls neither. |
-| util-linux and the packages built from it (mount, login, bsdutils, libblkid1, libmount1, libsmartcols1, libuuid1, liblastlog2-2) | CVE-2026-76642, CVE-2026-78408, CVE-2026-78409, CVE-2026-78410 | Each needs a local user to run setuid `mount` or `nsenter` against an fstab entry. No container has such an entry, and with no capabilities and `no-new-privileges` the setuid bit gives nothing. |
+| util-linux and the packages built from it (mount, login, bsdutils, libblkid1, libmount1, libsmartcols1, libuuid1, liblastlog2-2) | CVE-2026-76642, CVE-2026-78408, CVE-2026-78409, CVE-2026-78410 | Each needs a local user to run setuid `mount` or `nsenter` against an fstab entry. No container has such an entry, and with no capabilities and `no-new-privileges` the setuid bit gives nothing. The `runner` is already root, so a setuid bit gives it nothing either, and mounting needs `SYS_ADMIN`, which it does not have. |
 | curl, libcurl4t64 | CVE-2026-8458 | Connection reuse with Negotiate (Kerberos) authentication. DocUp never asks for it. |
 | curl, libcurl4t64 | CVE-2026-12064 | The `curl` command with `--proto-default sftp`. DocUp never runs the command. |
 | libsqlite3-0 | CVE-2026-119373, CVE-2026-119374, CVE-2026-119379 | FTS5 and the session extension, reached through a database file an attacker supplies. DocUp keeps its data in MySQL and opens no SQLite file from outside. |
@@ -50,7 +61,7 @@ nothing.
 | libx11-6, libx11-data | CVE-2026-88806 | Needs a malicious X server. GD loads the library for XPM. DocUp opens no X connection. |
 | ncurses-bin, ncurses-base, libtinfo6 | CVE-2025-69720 | The `infocmp` command. Never run. |
 | libsystemd0, libudev1 | CVE-2026-16742 | In `systemd-homed`, which is not in the image. Only the client libraries are. |
-| libacl1 | CVE-2026-54369 | A privileged process following a symbolic link it was handed. No process in the container is privileged. |
+| libacl1 | CVE-2026-54369 | A privileged process following a symbolic link it was handed, while setting or reading an ACL. In the hardened containers no process is privileged. The `runner` is: it is root with `DAC_OVERRIDE` and `FOWNER`, and it handles files from the build spool. But it sets and reads no ACL: it runs only the `docker` client, and it copies a build's output as a tar stream that a separate container writes as uid 10001 with no capabilities. |
 | dpkg | CVE-2026-91094 | Unpacking a Debian source package. Only the image build runs dpkg, and it unpacks no source package. |
 
 ## A Go module in FrankenPHP with no fix
@@ -70,10 +81,10 @@ code.
 | Branch protection | The same: a rule requiring approval would block every merge. The ruleset on `main` requires a pull request, signed commits and the CI checks, and refuses deletion and force-pushes. |
 | Maintained | Scorecard does not score a repository under 90 days old. This clears itself in February 2027. |
 | Dependency update tool | Wrong: `.github/dependabot.yml` exists and Dependabot opens pull requests (#159). |
-| SAST | The taint scan runs weekly, on tags and when the scanner set changes, not on every commit (§9.4). The architecture tests and Larastan run on every commit. |
+| SAST | The taint scan and the rest of the scanner stack run on each release pull request into `main`, weekly and on tags, not on every commit (§9.4, RM-374). The architecture tests and Larastan run on every pull request. |
 | Fuzzing | No fuzzer. The abuse corpus (`tests/Fixtures/AbuseCorpus`, §9.4) feeds hand-written hostile inputs to every parser instead. |
 | CII Best Practices | No badge has been applied for. Applying needs the maintainer's own account, and the badge is a public claim. |
-| Pinned dependencies, `pip` and `npm` in the build images | Open, not marked: RM-309 pins them by hash. |
+| Pinned dependencies, `pip` and `npm` in the build images | Fixed by RM-309: the Python images install with `--require-hashes`, and the Node image with `npm ci` from a lockfile that carries each package's integrity hash. |
 
 ## CodeQL
 

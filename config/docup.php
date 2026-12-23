@@ -23,6 +23,17 @@ return [
     | The sole exception is DOCUP_UNSAFE_SINGLE_ORIGIN (SPEC 8.1.5), which forces
     | every project public and disables private sharing and tenant CSS.
     */
+    /*
+     * The installation's security.txt (RFC 9116). Empty keeps the shipped
+     * contact, DocUp's own, and the shipped expiry, which is a year from the
+     * release. An installation that answers for its own security sets both,
+     * and renews the expiry before it passes (RM-783, B42-7).
+     */
+    'security_txt' => [
+        'contact' => env('DOCUP_SECURITY_CONTACT'),
+        'expires' => env('DOCUP_SECURITY_TXT_EXPIRES'),
+    ],
+
     'origins' => [
         'app' => env('DOCUP_APP_HOST'),
         'docs' => env('DOCUP_DOCS_APEX'),
@@ -146,7 +157,7 @@ return [
              * thresholds job green (RM-780, B71-1). CorpusCoverageTest holds
              * the two equal, so adding a case means raising this with it.
              */
-            'corpus_min_cases' => 568,
+            'corpus_min_cases' => 570,
 
             /*
              * The floor under how many test files defend corpus cases

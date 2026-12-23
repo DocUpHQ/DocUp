@@ -87,7 +87,20 @@ final class TlsIssuanceCheck implements DoctorCheck
             return;
         }
 
-        if (AcmeAccount::query()->count() === 0) {
+        // 🛑 Registered, for this directory (RM-614): a pending row cannot issue anything.
+        if (AcmeAccount::query()->where('state', 'pending')->where('directory_url', $directory)->exists()
+            && AcmeAccount::query()->where('state', 'registered')->where('directory_url', $directory)->doesntExist()) {
+            $report->fail(
+                'ACME account',
+                "The ACME account for {$directory} is still pending: its registration did not finish, so "
+                .'every issuance will fail. Run `php artisan docup:tls:account` again with the same label.',
+                'SPEC 8.10.14',
+            );
+
+            return;
+        }
+
+        if (AcmeAccount::query()->where('state', 'registered')->where('directory_url', $directory)->doesntExist()) {
             $report->fail(
                 'ACME account',
                 "DOCUP_ACME_DIRECTORY is set to {$directory} but no ACME account is registered, so "

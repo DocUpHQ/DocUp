@@ -120,6 +120,8 @@ final class AsvsCommand extends Command
             'unreasoned' => $this->unreasonedExclusions($rows),
             'stale' => $this->staleIdentifiers($index),
             'malformed' => $this->malformedRows($rows),
+            'prose' => $this->citationsInProse($rows),
+            'repeated' => $this->repeatedCitations($rows),
         ];
 
         // RM-72: existing is not passing. With the gate's JUnit reports, a
@@ -359,6 +361,56 @@ final class AsvsCommand extends Command
     }
 
     /**
+     * A test named in a row's prose rather than under `tests:`.
+     *
+     * Only `tests:` is resolved and run, so a test named in a claim or a
+     * reason can be renamed or deleted and the row still reads as evidenced
+     * (RM-783, B41-11). Cite it under `tests:`, or describe it in words.
+     *
+     * @param  array<string, array<string, mixed>>  $rows
+     * @return list<string>
+     */
+    private function citationsInProse(array $rows): array
+    {
+        $found = [];
+
+        foreach ($rows as $id => $row) {
+            foreach (['claim', 'control', 'reason', 'note'] as $field) {
+                $text = $row[$field] ?? null;
+
+                if (is_string($text) && preg_match('~\btests/[\w/.-]+\.php::~', $text) === 1) {
+                    $found[] = $id.' -> '.$field;
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * A row that cites the same test twice, which counts one piece of evidence
+     * as two (RM-783, B41-11).
+     *
+     * @param  array<string, array<string, mixed>>  $rows
+     * @return list<string>
+     */
+    private function repeatedCitations(array $rows): array
+    {
+        $found = [];
+
+        foreach ($rows as $id => $row) {
+            /** @var list<string> $tests */
+            $tests = $row['tests'] ?? [];
+
+            foreach (array_keys(array_filter(array_count_values($tests), static fn (int $n): bool => $n > 1)) as $citation) {
+                $found[] = $id.' -> '.$citation;
+            }
+        }
+
+        return $found;
+    }
+
+    /**
      * 🛑 Any identifier that is not in the 5.0.0 index (§9.3.1).
      *
      * 5.0.0 renumbered every chapter, so a 4.x identifier does not merely look
@@ -503,6 +555,8 @@ final class AsvsCommand extends Command
             'unreasoned' => 'Not-applicable rows with no reason',
             'stale' => 'ASVS identifiers not in the 5.0.0 index (SPEC 9.3.1)',
             'malformed' => 'Rows whose shape is wrong',
+            'prose' => 'Tests cited in prose, where nothing checks them',
+            'repeated' => 'Rows that cite one test twice',
         ];
 
         foreach ($problems as $key => $entries) {

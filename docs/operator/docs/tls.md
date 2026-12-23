@@ -276,6 +276,12 @@ two files into the container first:
 docker compose exec app php artisan docup:tls:certificate docs.example.com --source=upload --chain=/run/docup/import-chain.pem --key=/run/docup/import-key.pem
 ```
 
+The chain and the key can be one file. DocUp stores only the certificates from
+the chain file, and the key sealed. An import works while ACME is failing for
+the host, and a failed import does not hold up ACME. When the domain is
+removed, its certificate goes out of service with it, and DocUp hands the edge
+a certificate only for a host it serves.
+
 Or end TLS in front of DocUp, at your own proxy, load balancer or tunnel. The
 certificate is then your proxy's job, and DocUp's certificate path is never
 used. The trusted-proxy settings then decide every reader's address, as the

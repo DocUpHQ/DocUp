@@ -89,6 +89,28 @@ final class HealthEndpointsTest extends TestCase
         $response->assertJson(['sandbox_isolation' => 'never_run']);
     }
 
+    /**
+     * 🛑 RM-617 (§8.1.10): a failed verdict's detail goes only to a caller
+     * with the metrics token. Sent to anybody, a failed containment check
+     * named the private path that was answering with no credentials.
+     */
+    public function test_a_failed_verdicts_detail_is_only_for_the_metrics_token(): void
+    {
+        config()->set('builds.enabled', true);
+        config()->set('builds.spool', sys_get_temp_dir().'/docup-health-'.bin2hex(random_bytes(6)));
+        config()->set('docup.metrics.token', str_repeat('m', 40));
+        $this->app->forgetInstance(Spool::class);
+        app(Spool::class)->writeSelfTest(false, 'MARKER-internal-service-reachable');
+
+        $anonymous = $this->get('/_/health/self-test');
+        $anonymous->assertStatus(503)->assertJson(['sandbox_isolation' => 'failed']);
+        $this->assertStringNotContainsString('MARKER', (string) $anonymous->getContent(), '🛑 a failed self-test told the internet why');
+
+        $this->get('/_/health/self-test', ['Authorization' => 'Bearer '.str_repeat('m', 40)])
+            ->assertStatus(503)
+            ->assertJsonPath('detail', 'MARKER-internal-service-reachable');
+    }
+
     /** ...and `not_applicable` in hosting-only mode, which is a 200. */
     public function test_the_self_test_endpoint_is_200_in_hosting_only_mode(): void
     {
