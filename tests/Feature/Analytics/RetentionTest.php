@@ -150,31 +150,39 @@ final class RetentionTest extends TestCase
     /**
      * 🛑 The day boundary is UTC, whatever the installation's own timezone is.
      *
-     * Frozen at 23:30 UTC on a day when a westward installation is still on the
-     * day before. If the boundary were computed in the application's timezone
-     * the two would disagree by a day — which §8.17.4 forbids, because an
-     * installation that changed its timezone would silently shift every
-     * historical figure by a day and break comparability.
+     * Frozen at 02:00 UTC on 2 March, which in Los Angeles is still 1 March,
+     * with PHP's own default timezone set there too: setting `app.timezone`
+     * at run time changes neither, and the old instant (23:30 UTC on 1 March)
+     * was the same date in both places, so it could not fail (RM-766, B50-3).
+     * If the boundary were computed in the installation's timezone the two
+     * would disagree by a day, which §8.17.4 forbids: an installation that
+     * changed its timezone would shift every historical figure.
      */
     public function test_the_day_boundary_is_utc_and_not_the_installations_timezone(): void
     {
+        $timezone = date_default_timezone_get();
         config()->set('app.timezone', 'America/Los_Angeles');
+        date_default_timezone_set('America/Los_Angeles');
 
-        CarbonImmutable::setTestNow(CarbonImmutable::parse('2027-03-01 23:30:00', 'UTC'));
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2027-03-02 02:00:00', 'UTC'));
 
         try {
+            $this->assertSame('2027-03-01', CarbonImmutable::now()->toDateString(), 'the premise: the local date is a day behind');
+
             /*
-             * Counting back from 2027-03-01 in UTC: 2026-12-02 is the 90th day
-             * and is kept; 2026-12-01 is the 91st and is not.
+             * Counting back from 2027-03-02 in UTC: 2026-12-03 is the 90th day
+             * and is kept; 2026-12-02 is the 91st and is not. Counted from the
+             * local date, 2026-12-02 would be kept.
              */
-            $this->seedView(CarbonImmutable::parse('2026-12-02', 'UTC'), '/kept/');
-            $this->seedView(CarbonImmutable::parse('2026-12-01', 'UTC'), '/purged/');
+            $this->seedView(CarbonImmutable::parse('2026-12-03', 'UTC'), '/kept/');
+            $this->seedView(CarbonImmutable::parse('2026-12-02', 'UTC'), '/purged/');
 
             app(AnalyticsRetention::class)->run();
 
             $this->assertSame(['/kept/'], $this->remainingPaths());
         } finally {
             CarbonImmutable::setTestNow();
+            date_default_timezone_set($timezone);
         }
     }
 

@@ -83,19 +83,22 @@ final class UploadLimitsPageTest extends TestCase
         );
 
         foreach ([
-            'artifacts.caps.file_bytes' => '1 GB',
-            'artifacts.caps.total_bytes' => '5 GB',
-            'artifacts.caps.archive_bytes' => '1 GB',
-        ] as $key => $stated) {
+            'artifacts.caps.file_bytes' => 1,
+            'artifacts.caps.total_bytes' => 5,
+            'artifacts.caps.archive_bytes' => 1,
+        ] as $key => $gigabytes) {
             $bytes = (int) config($key);
-            $gigabytes = intdiv($bytes, 1024 ** 3);
 
+            /*
+             * Exactly, not to the nearest whole GiB below: intdiv() read a
+             * 5.5 GiB cap as "5 GB" and passed (RM-766, B57-5).
+             */
             $this->assertSame(
-                $stated,
-                $gigabytes.' GB',
-                $key.' is now '.$bytes.' bytes; the page says '.$stated,
+                $gigabytes * 1024 ** 3,
+                $bytes,
+                $key.' is now '.$bytes.' bytes; the page says '.$gigabytes.' GB',
             );
-            $this->assertStringContainsString($stated, $page);
+            $this->assertStringContainsString($gigabytes.' GB', $page);
         }
 
         $ratio = (float) config('artifacts.caps.compression_ratio');

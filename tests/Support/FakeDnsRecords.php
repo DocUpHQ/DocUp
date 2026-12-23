@@ -37,6 +37,9 @@ final class FakeDnsRecords implements DnsRecords
     /** @var array<string, list<string>|null> */
     private array $wildcards = [];
 
+    /** Whether the resolver is down: every lookup answers null, not "no record". */
+    private bool $down = false;
+
     public function __construct(private readonly string $label = 'fake') {}
 
     public function name(): string
@@ -92,18 +95,25 @@ final class FakeDnsRecords implements DnsRecords
         return $this;
     }
 
-    /** Answer nothing at all, for every name: a resolver outage. */
+    /**
+     * Answer nothing at all, for every name: a resolver outage. Null from
+     * every lookup, which is "could not ask" (RM-766, B72-0): clearing the
+     * scripts, as this once did, made every name answer "no record", the
+     * opposite of an outage.
+     */
     public function down(): self
     {
-        $this->txt = [];
-        $this->cname = [];
-        $this->addresses = [];
+        $this->down = true;
 
         return $this;
     }
 
     public function txt(string $name): ?array
     {
+        if ($this->down) {
+            return null;
+        }
+
         /*
          * An unscripted name answers with an empty list rather than null:
          * "this name has no TXT record" is the normal case in these tests,
@@ -115,11 +125,19 @@ final class FakeDnsRecords implements DnsRecords
 
     public function cname(string $name): ?string
     {
+        if ($this->down) {
+            return null;
+        }
+
         return array_key_exists($name, $this->cname) ? $this->cname[$name] : '';
     }
 
     public function addresses(string $name): ?array
     {
+        if ($this->down) {
+            return null;
+        }
+
         if (array_key_exists($name, $this->addresses)) {
             return $this->addresses[$name];
         }

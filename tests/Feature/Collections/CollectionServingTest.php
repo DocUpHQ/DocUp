@@ -169,11 +169,22 @@ final class CollectionServingTest extends TestCase
 
         $this->publishEverything();
 
-        // One domain, four documents.
-        $this->getExactly("http://{$this->host}/en/v1/")->assertOk();
-        $this->getExactly("http://{$this->host}/ja/v1/")->assertOk();
-        $this->getExactly("http://{$this->host}/projects/api/en/v1/")->assertOk();
-        $this->getExactly("http://{$this->host}/projects/sdk/en/v1/")->assertOk();
+        /*
+         * One domain, four documents, and four different files. Documents
+         * are handed to the edge with an empty body, so the file each URL
+         * names is the X-Accel-Redirect it carries; a 200 alone passed with
+         * every URL serving the same file (RM-766, B55-4).
+         */
+        $files = [];
+
+        foreach (['/en/v1/', '/ja/v1/', '/projects/api/en/v1/', '/projects/sdk/en/v1/'] as $path) {
+            $response = $this->getExactly("http://{$this->host}{$path}");
+            $response->assertOk();
+            $files[$path] = (string) $response->headers->get('X-Accel-Redirect');
+            $this->assertNotSame('', $files[$path], $path.' handed nothing to the edge');
+        }
+
+        $this->assertCount(4, array_unique($files), 'two URLs served the same file: '.json_encode($files));
 
         /*
          * 🛑 §8.21.2's URL shape, literally. A Read the Docs subproject lives
@@ -687,8 +698,17 @@ final class CollectionServingTest extends TestCase
             (string) $response->headers->get('Vary'),
         );
 
-        $japanese = $this->getExactly("http://{$this->host}/ja/v1/")->getContent();
-        $this->assertSame($japanese, $response->getContent(), 'the header changed the bytes');
+        /*
+         * The file handed to the edge, since the body is empty either way:
+         * the Japanese file with the header and without it, and not the
+         * English one (RM-766, B55-4).
+         */
+        $japanese = (string) $this->getExactly("http://{$this->host}/ja/v1/")->headers->get('X-Accel-Redirect');
+        $english = (string) $this->getExactly("http://{$this->host}/en/v1/")->headers->get('X-Accel-Redirect');
+
+        $this->assertNotSame('', $japanese);
+        $this->assertNotSame($english, $japanese, 'the premise: the two languages are different files');
+        $this->assertSame($japanese, (string) $response->headers->get('X-Accel-Redirect'), 'the header changed which file is served');
     }
 
     // ------------------------------------------------------- exit criterion 4

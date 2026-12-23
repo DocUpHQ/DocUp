@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Access\PolicySimulator;
 use App\Access\SimulationRefused;
 use App\Auth\ApiTokens;
 use App\Auth\Capability;
@@ -25,9 +26,13 @@ use Tests\TestCase;
  * required.
  *
  * The contract shape is {@see OpenApiTest}'s business; this is the behaviour
- * around it — the gate, the refusal identifier, the audit trail, and the one
- * thing an operator relies on: that the answer the API gives and the answer
- * the dashboard gives are the same answer.
+ * around it — the gate, the refusal identifier and the audit trail.
+ *
+ * The API and the dashboard give the same answer because both ask the one
+ * {@see PolicySimulator}; this file does not call the dashboard, and once
+ * said it compared them (RM-766, B50-5).
+ * {@see self::test_the_api_and_the_dashboard_ask_the_same_simulator()} holds
+ * the shared call.
  */
 final class PolicySimulationApiTest extends TestCase
 {
@@ -82,6 +87,24 @@ final class PolicySimulationApiTest extends TestCase
      * pages — that is a map of the organisation's membership, assembled one
      * 200 at a time.
      */
+    /**
+     * Both surfaces answer through PolicySimulator::simulate(), which is
+     * what makes them agree: a second implementation in either controller
+     * would be a second answer.
+     */
+    public function test_the_api_and_the_dashboard_ask_the_same_simulator(): void
+    {
+        foreach ([
+            'app/Http/Controllers/Api/PolicySimulationController.php',
+            'app/Http/Controllers/PolicySimulatorController.php',
+        ] as $controller) {
+            $source = (string) file_get_contents(base_path($controller));
+
+            $this->assertStringContainsString('use App\\Access\\PolicySimulator;', $source, $controller);
+            $this->assertMatchesRegularExpression('/simulator->simulate\(/', $source, $controller.' answers without PolicySimulator::simulate()');
+        }
+    }
+
     public function test_a_token_without_the_capability_cannot_simulate(): void
     {
         [$project, $token] = $this->tenant([Capability::ProjectView]);

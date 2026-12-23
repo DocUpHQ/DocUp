@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Docs;
 
 use App\Access\AccessLeaf;
+use App\Access\ReaderContext;
 use App\Access\Requirement;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
@@ -213,6 +214,29 @@ final class DogfoodPublicationTest extends TestCase
             $requirement->usesLeaf(AccessLeaf::Public),
             'A public leaf anywhere in the tree would make the gate decorative.',
         );
+
+        /*
+         * And asked, which is the claim: inspecting which leaves the tree
+         * uses passed a tree that admitted an unbound reader beside its
+         * binding leaf (RM-766, B56-5). Anonymous and signed in through
+         * another binding are refused; the manual's own binding is admitted.
+         */
+        $bound = $requirement->bindingIds();
+        $this->assertNotSame([], $bound, 'the premise: the rule names a binding');
+
+        $this->assertFalse($requirement->satisfiedBy(ReaderContext::anonymous()), 'an anonymous reader satisfies the manual\'s rule');
+        $this->assertFalse($requirement->satisfiedBy(new ReaderContext(
+            level: AccessLevel::Authenticated,
+            satisfiedLeaves: [AccessLeaf::Public, AccessLeaf::Binding],
+            satisfiedBindings: ['some-other-binding'],
+            subject: 'someone-else',
+        )), 'a reader signed in through another binding satisfies the manual\'s rule');
+        $this->assertTrue($requirement->satisfiedBy(new ReaderContext(
+            level: AccessLevel::Authenticated,
+            satisfiedLeaves: [AccessLeaf::Public, AccessLeaf::Binding],
+            satisfiedBindings: [$bound[0]],
+            subject: 'operator',
+        )), 'the control: the manual\'s own binding is admitted');
     }
 
     /**

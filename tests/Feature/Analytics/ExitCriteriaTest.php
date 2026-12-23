@@ -503,7 +503,12 @@ final class ExitCriteriaTest extends TestCase
     {
         $files = [];
 
-        foreach (['docker', '.'] as $directory) {
+        /*
+         * deploy/ is where every Dockerfile and the scripts they copy live;
+         * this read `docker/`, which does not exist, so no Dockerfile was
+         * ever checked (RM-766, B50-2).
+         */
+        foreach (['deploy', '.'] as $directory) {
             foreach ((array) glob(base_path($directory).'/*') as $path) {
                 if (is_string($path) && is_file($path) && $this->isBuildInput($path)) {
                     $files[] = $path;
@@ -511,7 +516,11 @@ final class ExitCriteriaTest extends TestCase
             }
         }
 
-        $this->assertNotSame([], $files, 'the test found no image definitions, which means it checked nothing');
+        $read = array_map(static fn (string $path): string => str_replace([base_path().DIRECTORY_SEPARATOR, '\\'], ['', '/'], $path), $files);
+
+        foreach (['deploy/Dockerfile', 'deploy/Dockerfile.fpm'] as $image) {
+            $this->assertContains($image, $read, 'the test did not read '.$image);
+        }
 
         return $files;
     }
@@ -522,7 +531,9 @@ final class ExitCriteriaTest extends TestCase
 
         return str_contains($name, 'dockerfile')
             || str_starts_with($name, 'compose')
-            || str_starts_with($name, 'docker-compose');
+            || str_starts_with($name, 'docker-compose')
+            // The entrypoints and setup scripts the Dockerfiles copy and run.
+            || (str_contains($path, DIRECTORY_SEPARATOR.'deploy'.DIRECTORY_SEPARATOR) && str_ends_with($name, '.sh'));
     }
 
     /** @return list<string> */
