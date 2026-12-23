@@ -89,5 +89,10 @@ return [
         'action_old_version' => 'Go to the current version',
         'action_page_untranslated' => 'Read it in another language',
         'action_default' => 'Go there',
+        // RM-786 (B40-12): the version list's note and the API reference notices.
+        'version_page_absent' => 'page not in this version',
+        'api_viewer_unavailable' => 'The API reference viewer is not available. The document above describes every operation.',
+        'api_document_unavailable' => 'The API document could not be loaded.',
+        'api_try_it_out' => 'Try it out sends requests from your browser to :origins. Whether they succeed is up to that API\'s own CORS settings. Anything you type stays in this page.',
     ],
 ];

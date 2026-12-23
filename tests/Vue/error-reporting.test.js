@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   EMAIL,
   REDACTED,
+  TOKEN_PATTERNS,
   scrubEvent,
   scrubText,
   startErrorReporting,
@@ -159,6 +162,41 @@ describe('error reporting: what an event may carry', () => {
     )
     expect(event.exception.values[0].value).toBe(`pushed with ${REDACTED}; ${REDACTED}`)
     expect(event.extra.nested.note).toBe(`owner ${EMAIL}`)
+  })
+
+  /*
+   * RM-786 (B70-4): one sample of each shape the server redacts, and the
+   * two lists the same length, so a shape added to one is added to the other.
+   */
+  it('redacts every credential shape the server does', () => {
+    const php = readFileSync(
+      join(__dirname, '..', '..', 'app', 'Credentials', 'SecretRedactor.php'),
+      'utf8',
+    )
+    const block = php.slice(
+      php.indexOf('PATTERNS = ['),
+      php.indexOf('];', php.indexOf('PATTERNS = [')),
+    )
+    expect(TOKEN_PATTERNS).toHaveLength(block.match(/^\s*'\//gm).length)
+
+    const gone = `pushed with ${REDACTED}`
+    const samples = [
+      ['ghp_' + 'a'.repeat(36), gone],
+      ['github_pat_' + 'b'.repeat(30), gone],
+      ['glpat-' + 'c'.repeat(20), gone],
+      ['ATBB' + 'd'.repeat(20), gone],
+      ['docup_pat_' + 'e'.repeat(20), gone],
+      ['-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----', gone],
+      [
+        'https://user:s3cret@10.0.0.5:3000/x.git',
+        `pushed with https://${REDACTED}@10.0.0.5:3000/x.git`,
+      ],
+      ['token abcdefghijklmnop', gone],
+    ]
+
+    for (const [sample, expected] of samples) {
+      expect(scrubText(`pushed with ${sample}`), sample).toBe(expected)
+    }
   })
 
   it('leaves ordinary sentences alone', () => {

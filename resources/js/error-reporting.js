@@ -36,16 +36,20 @@ export const EMAIL = '[email]'
 export const REDACTED = '[redacted]'
 
 /**
- * Credential shapes, mirroring `App\Credentials\SecretRedactor::PATTERNS`.
- * A shape added there belongs here too.
+ * Credential shapes, mirroring `App\Credentials\SecretRedactor::PATTERNS`, in
+ * its order. A shape added there belongs here too: error-reporting.test.js
+ * counts both lists and scrubs one sample of each shape (RM-786, B70-4).
  */
-const TOKEN_PATTERNS = [
+export const TOKEN_PATTERNS = [
   /\bgh[pousr]_[A-Za-z0-9]{16,255}\b/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,255}\b/g,
   /\bgl(?:pat|rt|dt|ft|soat|agent)-[A-Za-z0-9_-]{16,255}\b/g,
   /\bAT(?:BB|CTT)[A-Za-z0-9_\-=]{8,255}\b/g,
   /\bdocup(?:_[a-z]+)?_[A-Za-z0-9_-]{16,255}\b/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  // A credential in a URL authority, which an IP or a bare host name leaves
+  // the email pattern blind to. The scheme and host stay.
+  /(?<=:\/\/)[^/\s:@]+:[^/\s@]+(?=@)/g,
   /\b(?:Bearer|Basic|token)\s+[A-Za-z0-9_\-.=+/]{12,}/gi,
 ]
 
@@ -58,13 +62,15 @@ const QUERY_PATTERN = /\?[^\s"'<>]+/g
 export function scrubText(text) {
   if (typeof text !== 'string') return text
 
-  let scrubbed = text.replace(EMAIL_PATTERN, EMAIL).replace(QUERY_PATTERN, `?${REDACTED}`)
+  // The credential shapes first, as the server applies them: the email pattern
+  // would otherwise take `password@host` and leave the user name beside it.
+  let scrubbed = text
 
   for (const pattern of TOKEN_PATTERNS) {
     scrubbed = scrubbed.replace(pattern, REDACTED)
   }
 
-  return scrubbed
+  return scrubbed.replace(EMAIL_PATTERN, EMAIL).replace(QUERY_PATTERN, `?${REDACTED}`)
 }
 
 /** Any value, its strings scrubbed at every depth. */

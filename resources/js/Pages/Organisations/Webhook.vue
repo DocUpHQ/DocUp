@@ -15,9 +15,9 @@
 -->
 <script setup>
 import { Head, Link, router } from '@inertiajs/vue3'
-import { ArrowLeft, Copy } from '@lucide/vue'
-import { ref } from 'vue'
+import { ArrowLeft } from '@lucide/vue'
 import ConfirmButton from '@/Components/ConfirmButton.vue'
+import CopyValue from '@/Components/CopyValue.vue'
 import PageBody from '@/Components/PageBody.vue'
 import PageHeader from '@/Components/PageHeader.vue'
 import PageNotice from '@/Components/PageNotice.vue'
@@ -58,13 +58,6 @@ function remove() {
 function replay(delivery) {
   router.post(`${base}/deliveries/${delivery.id}/replay`, {}, { preserveScroll: true })
 }
-
-const copied = ref(false)
-
-async function copy() {
-  await navigator.clipboard?.writeText(props.secret)
-  copied.value = true
-}
 </script>
 
 <template>
@@ -90,14 +83,13 @@ async function copy() {
     <PageNotice v-if="secret" tone="warning" :title="t.secret_title" data-testid="webhook-secret">
       <span class="flex flex-col gap-3">
         <span>{{ t.secret_body }}</span>
-        <span class="flex flex-wrap items-center gap-3">
-          <code class="text-foreground font-mono break-all">{{ secret }}</code>
-          <Button type="button" variant="outline" size="sm" data-secret-copy @click="copy">
-            <Copy aria-hidden="true" />
-            {{ t.copy }}
-          </Button>
-          <span role="status">{{ copied ? t.copied : '' }}</span>
-        </span>
+        <CopyValue
+          :value="secret"
+          :copy="t.copy"
+          :copied="t.copied"
+          :by-hand="t.copy_by_hand"
+          data-secret-copy
+        />
       </span>
     </PageNotice>
 

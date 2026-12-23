@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace Tests\Feature\Installation;
 
 use App\Auth\OrganisationContext;
+use App\Branding\CredentialPageBranding;
+use App\Branding\DocUpMark;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -183,6 +185,43 @@ final class ProjectIndexTest extends TestCase
         $this->aProject('public', 'members');
 
         $this->assertSame([], $this->entries());
+    }
+
+    /**
+     * 🛑 A fixed default scheme is honoured whichever it is, and DocUp's mark
+     * follows it. Only `dark` was written, so a `light` default turned dark
+     * for a visitor whose system is dark, and a `dark` page carried the ink
+     * mark to a visitor on a light system (RM-786, B42-6).
+     */
+    public function test_a_fixed_scheme_is_honoured_and_the_mark_follows_it(): void
+    {
+        $page = function (?string $scheme): string {
+            $branding = (new \ReflectionClass(CredentialPageBranding::class))->newInstanceWithoutConstructor();
+            (new \ReflectionMethod(CredentialPageBranding::class, '__construct'))->invoke(
+                $branding,
+                $scheme === null ? [] : ['scheme.default' => ['light' => $scheme, 'dark' => $scheme]],
+                'DocUp',
+                null,
+                null,
+                '/_/theme.css',
+            );
+
+            return view('installation.index', ['branding' => $branding, 'entries' => [], 'canonical' => '', 'indexable' => false])->render();
+        };
+
+        $light = $page('light');
+        $this->assertStringContainsString('<html lang="en" data-docup-scheme="light">', $light);
+        $this->assertStringNotContainsString('<picture>', $light);
+        $this->assertStringContainsString('src="'.e(DocUpMark::logo()).'"', $light);
+
+        $dark = $page('dark');
+        $this->assertStringContainsString('<html lang="en" data-docup-scheme="dark">', $dark);
+        $this->assertStringNotContainsString('<picture>', $dark);
+        $this->assertStringContainsString('src="'.e(DocUpMark::logoDark()).'"', $dark);
+
+        $system = $page('system');
+        $this->assertStringContainsString('<html lang="en">', $system);
+        $this->assertStringContainsString('<picture>', $system);
     }
 
     /**

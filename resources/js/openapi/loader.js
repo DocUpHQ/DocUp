@@ -354,6 +354,29 @@ export function loadScript(src) {
   })
 }
 
+/*
+ * §9.5.3: the notices are in the documentation's language, from the chrome
+ * payload's strings, which lang/<locale>/reader.php writes. They were fixed in
+ * English (RM-786, B40-12). English stands in only when the payload itself
+ * could not be read.
+ */
+const NOTICES = {
+  api_viewer_unavailable:
+    'The API reference viewer is not available. The document above describes every operation.',
+  api_document_unavailable: 'The API document could not be loaded.',
+  api_try_it_out:
+    "Try it out sends requests from your browser to :origins. Whether they succeed is up to that API's own CORS settings. Anything you type stays in this page.",
+}
+
+export function say(payload, key, values = {}) {
+  const given = payload?.strings?.[key]
+  const template = typeof given === 'string' ? given : (NOTICES[key] ?? '')
+
+  return template.replace(/:([a-z_]+)/g, (match, name) =>
+    Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : match,
+  )
+}
+
 async function fetchPayload() {
   const response = await fetch(PAYLOAD_PATH + '?path=' + encodeURIComponent(location.pathname), {
     headers: { Accept: 'application/json' },
@@ -511,10 +534,7 @@ export async function boot() {
   const adapter = renderer ? adapters[renderer] : null
 
   if (!settings || !files || !adapter) {
-    notice(
-      main,
-      'The API reference viewer is not available. The document above describes every operation.',
-    )
+    notice(main, say(payload, 'api_viewer_unavailable'))
 
     return
   }
@@ -526,7 +546,7 @@ export async function boot() {
   const spec = response.ok ? await response.json() : null
 
   if (spec === null) {
-    notice(main, 'The API document could not be loaded.')
+    notice(main, say(payload, 'api_document_unavailable'))
 
     return
   }
@@ -561,9 +581,7 @@ export async function boot() {
   if (renderer === 'swagger_ui' && (settings.try_it_out_origins ?? []).length > 0) {
     notice(
       main,
-      'Try it out sends requests from your browser to ' +
-        settings.try_it_out_origins.join(', ') +
-        ". Whether they succeed is up to that API's own CORS settings. Anything you type stays in this page.",
+      say(payload, 'api_try_it_out', { origins: settings.try_it_out_origins.join(', ') }),
     )
   }
 

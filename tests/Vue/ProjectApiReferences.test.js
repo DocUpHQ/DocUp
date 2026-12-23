@@ -120,6 +120,35 @@ describe('Projects/ApiReferences', () => {
     )
   })
 
+  // RM-786 (B40-15): "Saved" goes when a save starts and stays away when one is refused.
+  it('shows saved for the last save alone', async () => {
+    view = await render()
+    view.el.querySelector('form').dispatchEvent(new Event('submit'))
+    const options = router.put.mock.calls[0][2]
+
+    options.onSuccess()
+    await settle()
+    expect(view.el.querySelector('[data-testid="api-references-saved"]')).not.toBeNull()
+
+    options.onStart()
+    options.onError()
+    await settle()
+    expect(view.el.querySelector('[data-testid="api-references-saved"]')).toBeNull()
+  })
+
+  // RM-786 (B40-14): two components may each have a reference of one name.
+  it('gives every field its own id when two references share a name', async () => {
+    view = await render({
+      references: [petstore, { ...petstore, component: '01a29400-0000-7000-8000-000000000002' }],
+    })
+
+    const ids = [...view.el.querySelectorAll('[id]')].map((element) => element.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    for (const label of view.el.querySelectorAll('label[for^="try-it-out-"]')) {
+      expect(view.el.querySelectorAll(`[id="${label.htmlFor}"]`)).toHaveLength(1)
+    }
+  })
+
   it('says what to do when there is nothing to choose for', async () => {
     view = await render({ references: [] })
 
