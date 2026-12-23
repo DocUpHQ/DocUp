@@ -1192,9 +1192,13 @@ final class Publisher
              * was checked, so a version loosened after a members-only
              * component was mounted was refused for an upload and accepted
              * for a reuse (RM-790, B11-21). Not for a rollback, which returns
-             * to a manifest this check passed when it was published.
+             * to a manifest this check passed when it was published. Not for
+             * a version with no mounts at all either: that is the degenerate
+             * case, whose one build is its root (see recordManifestBuilds()),
+             * and a reuse reaches it before any upload has given the version
+             * its mount.
              */
-            if ($reason !== 'rollback') {
+            if ($reason !== 'rollback' && ComponentMount::query()->where('project_version_id', $locked->id)->exists()) {
                 $this->mounts->assertPublishable($locked);
             }
 

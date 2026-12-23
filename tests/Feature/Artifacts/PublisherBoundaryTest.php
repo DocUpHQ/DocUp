@@ -238,16 +238,16 @@ final class PublisherBoundaryTest extends TestCase
     }
 
     /**
-     * 🛑 A reused build gets the publish-time checks an upload gets. With no
-     * primary mount, an upload was refused and a reuse of the same build was
-     * accepted (RM-790, B11-21).
+     * 🛑 A reused build gets the publish-time checks an upload gets. With its
+     * only mount below the root, an upload was refused and a reuse of the
+     * same build was accepted (RM-790, B11-21).
      */
     public function test_a_reused_build_is_held_to_the_same_checks_as_an_upload(): void
     {
         $this->publisher()->publishUpload($this->fresh(), $this->tree('first'));
         $build = Build::query()->where('project_version_id', $this->version->id)->firstOrFail();
 
-        ComponentMount::query()->where('project_version_id', $this->version->id)->delete();
+        ComponentMount::query()->where('project_version_id', $this->version->id)->update(['is_primary' => false]);
 
         try {
             $this->publisher()->publishExistingBuild($this->fresh(), $build, actorId: null);

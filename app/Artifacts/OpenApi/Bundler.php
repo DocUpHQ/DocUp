@@ -353,7 +353,7 @@ final class Bundler
         foreach (get_object_vars($mapping) as $name => $value) {
             $name = (string) $name;
 
-            if (! is_string($value) || ! preg_match('~[/#]|\.(ya?ml|json)$~i', $value)) {
+            if (! is_string($value) || ! preg_match('~(?:[/#])|(?:\.(?:ya?ml|json)$)~i', $value)) {
                 $out->{$name} = $value;
 
                 continue;
