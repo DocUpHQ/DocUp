@@ -209,7 +209,7 @@ final class GateIntegrityTest extends TestCase
             ],
         ],
         'mutation-result' => [
-            'Every mutation group passed' => ['[ "$SCOPE" = success ] && [ "$GROUPS" = success ]'],
+            'Every mutation group passed' => ['[ "$SCOPE" = success ] && [ "$MUTATION_GROUPS" = success ]'],
         ],
         'mutation' => [
             'SPEC 9.4\'s mutation score' => [

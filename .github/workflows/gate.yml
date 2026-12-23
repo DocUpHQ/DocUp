@@ -1819,11 +1819,11 @@ jobs:
       - name: Every mutation group passed
         env:
           SCOPE: ${{ needs.mutation-scope.result }}
-          GROUPS: ${{ needs.mutation.result }}
+          MUTATION_GROUPS: ${{ needs.mutation.result }}
         run: |
           set -euo pipefail
-          echo "scope: ${SCOPE}; groups: ${GROUPS}"
-          [ "$SCOPE" = success ] && [ "$GROUPS" = success ]
+          echo "scope: ${SCOPE}; groups: ${MUTATION_GROUPS}"
+          [ "$SCOPE" = success ] && [ "$MUTATION_GROUPS" = success ]
 
   ldap:
     name: LDAP against a real OpenLDAP
