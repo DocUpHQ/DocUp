@@ -172,6 +172,29 @@ final class RegexGuardTest extends TestCase
      * writing a redirect means, and is how a rule intended for one section
      * silently captures another.
      */
+    /**
+     * 🛑 RM-527 (§8.11.4): a top-level alternation is anchored as a whole.
+     * `\A/old|/legacy\z` matched anything starting `/old` or ending
+     * `/legacy`, and a forced rule wins over a page that exists.
+     */
+    public function test_a_top_level_alternation_matches_only_its_branches(): void
+    {
+        $this->assertNotNull(RegexGuard::match('/old|/legacy', '/old'));
+        $this->assertNotNull(RegexGuard::match('/old|/legacy', '/legacy'));
+        $this->assertNull(RegexGuard::match('/old|/legacy', '/old-but-current/page'));
+        $this->assertNull(RegexGuard::match('/old|/legacy', '/en/v2/not/legacy'));
+        $this->assertSame(['/en/v2/x', 'x'], RegexGuard::match('/en/v2/(x)|/en/v3/(y)', '/en/v2/x'), 'the wrapper captures nothing of its own');
+    }
+
+    /** RM-527: a tilde the operator escaped is accepted, and an unbalanced `)` cannot close the wrapper. */
+    public function test_an_escaped_tilde_compiles_and_a_stray_bracket_does_not(): void
+    {
+        $this->assertTrue(RegexGuard::compiles('/a\~b'));
+        $this->assertNotNull(RegexGuard::match('/a\~b', '/a~b'));
+        $this->assertNotNull(RegexGuard::match('/a~b', '/a~b'));
+        $this->assertFalse(RegexGuard::compiles('/a)|(/b'), 'the bare pattern does not compile, whatever the wrapper makes of it');
+    }
+
     public function test_patterns_are_anchored(): void
     {
         $this->assertNotNull(RegexGuard::match('/guide/.*', '/guide/page.html'));

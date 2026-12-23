@@ -1013,6 +1013,7 @@ return [
         // RM-368 : la visibilité du projet, modifiée sur sa propre page.
         'change_visibility' => 'Modifier la visibilité',
         'change_visibility_help' => 'Qui peut lire la documentation de ce projet.',
+        'change_visibility_cdn' => 'Un CDN conserve les pages publiques : après avoir rendu le projet privé, purgez-le par son étiquette, :tag.',
         'save_visibility' => 'Enregistrer la visibilité',
         'visibility_changed' => 'Visibilité modifiée : :level.',
         'open_simulator' => 'Ouvrir le simulateur de politique',

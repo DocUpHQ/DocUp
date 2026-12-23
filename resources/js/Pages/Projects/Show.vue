@@ -60,6 +60,9 @@ const props = defineProps({
   // the level it was just changed to, for the notice after a change.
   mayChangeVisibility: { type: Boolean, default: false },
   visibilityChanged: { type: String, default: null },
+  // RM-526: the operator lets a CDN keep public pages, so a change to private
+  // needs a purge there as well.
+  cdnPurgeTag: { type: String, default: null },
 
   // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
   t: { type: Object, required: true },
@@ -333,7 +336,11 @@ function wait(seconds) {
           <LabelledField
             v-slot="{ field }"
             :label="t.change_visibility"
-            :help="t.change_visibility_help"
+            :help="
+              cdnPurgeTag
+                ? `${t.change_visibility_help} ${fill(t.change_visibility_cdn, { tag: cdnPurgeTag })}`
+                : t.change_visibility_help
+            "
             :error="visibilityForm.errors.visibility"
             class="min-w-0 flex-[1_1_12rem]"
           >

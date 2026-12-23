@@ -13,6 +13,7 @@ use App\Models\Component;
 use App\Models\ComponentSource;
 use App\Models\Repository;
 use App\Models\RepositoryCredential;
+use Illuminate\Support\Facades\DB;
 
 /**
  * §8.3.2: "A repository MUST be connectable once and attachable to many
@@ -63,82 +64,85 @@ final readonly class RepositoryConnector
         bool $enforceAddressPolicy = true,
         ?string $actorId = null,
     ): Repository {
-        $address = RepositoryUrl::parse($url);
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($organisationId, $url, $provider, $providerRepoId, $credential, $submodulesEnabled, $enforceAddressPolicy, $actorId): Repository {
+            $address = RepositoryUrl::parse($url);
 
-        /*
-         * 🛑 DocUp has no ssh transport: a plan reads the branches over HTTPS,
-         * and the fetch's only way out is an HTTPS proxy. An ssh address was
-         * once stored as it was typed, and nothing could ever build it
-         * (RM-287). Changed before the address is checked, so that the
-         * address DocUp checks is the address git is given.
-         */
-        if ($address->scheme === 'ssh') {
-            $url = $address->httpsAddress($provider ?? $credential?->provider);
-        }
+            /*
+             * 🛑 DocUp has no ssh transport: a plan reads the branches over HTTPS,
+             * and the fetch's only way out is an HTTPS proxy. An ssh address was
+             * once stored as it was typed, and nothing could ever build it
+             * (RM-287). Changed before the address is checked, so that the
+             * address DocUp checks is the address git is given.
+             */
+            if ($address->scheme === 'ssh') {
+                $url = $address->httpsAddress($provider ?? $credential?->provider);
+            }
 
-        $inspected = $this->policy->inspect($url, $enforceAddressPolicy);
+            $inspected = $this->policy->inspect($url, $enforceAddressPolicy);
 
-        /*
-         * 🛑 Before anything is stored. git sends the credential to whatever
-         * host the clone URL names, so this comparison is what keeps a
-         * github.com token away from a server somebody else runs.
-         */
-        if ($credential instanceof RepositoryCredential && $credential->provider_host !== $inspected->url->host) {
-            throw new SourceRefused(SourceRejection::CredentialForAnotherHost, $inspected->url->host);
-        }
+            /*
+             * 🛑 Before anything is stored. git sends the credential to whatever
+             * host the clone URL names, so this comparison is what keeps a
+             * github.com token away from a server somebody else runs.
+             */
+            if ($credential instanceof RepositoryCredential && $credential->provider_host !== $inspected->url->host) {
+                throw new SourceRefused(SourceRejection::CredentialForAnotherHost, $inspected->url->host);
+            }
 
-        // A self-hosted server's name says nothing about what runs on it, and
-        // whoever stored a credential for it did.
-        $provider ??= $credential instanceof RepositoryCredential ? $credential->provider : $inspected->provider;
+            // A self-hosted server's name says nothing about what runs on it, and
+            // whoever stored a credential for it did.
+            $provider ??= $credential instanceof RepositoryCredential ? $credential->provider : $inspected->provider;
 
-        /*
-         * 🛑 Canonicalise before storing or comparing. `{A1B2…}` and `a1b2…`
-         * are one Bitbucket repository, `042` and `42` are one GitHub
-         * repository, and a column that stores whichever spelling arrived has
-         * a uniqueness constraint that does not constrain (ADR 0009). A value
-         * that does not fit the provider's shape becomes null and the §8.3.8
-         * URL fallback carries the row, because storing an uninterpretable
-         * identifier is worse than storing none.
-         */
-        $canonicalId = $providerRepoId === null ? null : $provider->canonicaliseIdentifier($providerRepoId);
+            /*
+             * 🛑 Canonicalise before storing or comparing. `{A1B2…}` and `a1b2…`
+             * are one Bitbucket repository, `042` and `42` are one GitHub
+             * repository, and a column that stores whichever spelling arrived has
+             * a uniqueness constraint that does not constrain (ADR 0009). A value
+             * that does not fit the provider's shape becomes null and the §8.3.8
+             * URL fallback carries the row, because storing an uninterpretable
+             * identifier is worse than storing none.
+             */
+            $canonicalId = $providerRepoId === null ? null : $provider->canonicaliseIdentifier($providerRepoId);
 
-        $existing = Repository::locate(
-            $provider,
-            $inspected->url->host,
-            $canonicalId,
-            $inspected->url->normalised,
-        );
+            $existing = Repository::locate(
+                $provider,
+                $inspected->url->host,
+                $canonicalId,
+                $inspected->url->normalised,
+            );
 
-        if ($existing instanceof Repository) {
-            return $this->reconcile($existing, $inspected, $canonicalId, $credential);
-        }
+            if ($existing instanceof Repository) {
+                return $this->reconcile($existing, $inspected, $canonicalId, $credential);
+            }
 
-        $repository = new Repository;
-        $repository->organisation_id = $organisationId;
-        $repository->provider = $provider;
-        $repository->provider_host = $inspected->url->host;
-        $repository->provider_repo_id = $canonicalId;
-        $repository->normalised_url = $inspected->url->normalised;
-        $repository->clone_url = $inspected->url->canonical;
-        $repository->submodules_enabled = $submodulesEnabled;
-        $repository->credential_id = $credential?->id;
-        $repository->save();
+            $repository = new Repository;
+            $repository->organisation_id = $organisationId;
+            $repository->provider = $provider;
+            $repository->provider_host = $inspected->url->host;
+            $repository->provider_repo_id = $canonicalId;
+            $repository->normalised_url = $inspected->url->normalised;
+            $repository->clone_url = $inspected->url->canonical;
+            $repository->submodules_enabled = $submodulesEnabled;
+            $repository->credential_id = $credential?->id;
+            $repository->save();
 
-        Audit::record(
-            action: 'repository.connected',
-            actorType: ActorType::User,
-            organisationId: $organisationId,
-            actorId: $actorId,
-            subjectType: 'repository',
-            subjectId: $repository->id,
-            payload: [
-                'provider' => $provider->value,
-                'has_stable_identifier' => $canonicalId !== null,
-                'submodules_enabled' => $submodulesEnabled,
-            ],
-        );
+            Audit::record(
+                action: 'repository.connected',
+                actorType: ActorType::User,
+                organisationId: $organisationId,
+                actorId: $actorId,
+                subjectType: 'repository',
+                subjectId: $repository->id,
+                payload: [
+                    'provider' => $provider->value,
+                    'has_stable_identifier' => $canonicalId !== null,
+                    'submodules_enabled' => $submodulesEnabled,
+                ],
+            );
 
-        return $repository;
+            return $repository;
+        });
     }
 
     /**
@@ -150,23 +154,26 @@ final readonly class RepositoryConnector
      */
     public function attach(Repository $repository, Component $component, string $sourcePath = ''): ComponentSource
     {
-        $source = new ComponentSource;
-        $source->organisation_id = $repository->organisation_id;
-        $source->component_id = $component->id;
-        $source->repository_id = $repository->id;
-        $source->source_path = trim($sourcePath, '/');
-        $source->save();
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($repository, $component, $sourcePath): ComponentSource {
+            $source = new ComponentSource;
+            $source->organisation_id = $repository->organisation_id;
+            $source->component_id = $component->id;
+            $source->repository_id = $repository->id;
+            $source->source_path = trim($sourcePath, '/');
+            $source->save();
 
-        Audit::record(
-            action: 'repository.attached',
-            actorType: ActorType::User,
-            organisationId: $repository->organisation_id,
-            subjectType: 'component_source',
-            subjectId: $source->id,
-            payload: ['repository_id' => bin2hex($repository->id)],
-        );
+            Audit::record(
+                action: 'repository.attached',
+                actorType: ActorType::User,
+                organisationId: $repository->organisation_id,
+                subjectType: 'component_source',
+                subjectId: $source->id,
+                payload: ['repository_id' => bin2hex($repository->id)],
+            );
 
-        return $source;
+            return $source;
+        });
     }
 
     /**

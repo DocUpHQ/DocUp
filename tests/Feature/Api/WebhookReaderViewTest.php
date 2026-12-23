@@ -7,6 +7,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Audit\ActorType;
+use App\Audit\Audit;
+use App\Audit\Exceptions\AuditKeyMissing;
 use App\Auth\ApiTokens;
 use App\Auth\Capability;
 use App\Auth\OrganisationContext;
@@ -101,6 +104,76 @@ final class WebhookReaderViewTest extends TestCase
         DB::table('role_assignments')->where('subject_id', $holder->id)->update(['role' => Role::OrgMember->value]);
 
         $this->assertReaderView($token);
+    }
+
+    /**
+     * 🛑 RM-515, abuse corpus `api-037`: the audit log never shows a chat
+     * hook's address, to an auditor's page or an `audit.read` token. A new
+     * row records the host and a fingerprint; a row written before records
+     * the address, and is shown with the host in its place.
+     */
+    public function test_the_audit_log_shows_an_auditor_the_host_and_never_the_address(): void
+    {
+        $this->assertSame('200', AbuseCorpus::expect('api-037'));
+
+        Audit::record(
+            action: 'webhook.endpoint.created',
+            actorType: ActorType::System,
+            organisationId: $this->organisation->id,
+            payload: ['url' => self::HOOK.'-recorded-before', 'events' => ['build.failed']],
+        );
+
+        [$token, $auditor] = $this->tokenFor(Role::OrgAuditor, [Capability::AuditRead]);
+
+        $api = $this->withToken($token)->getJson('/api/v3/audit-events?action=webhook.endpoint.created')->assertOk();
+        $this->assertStringNotContainsString('made-up-path', (string) $api->getContent());
+        $this->assertStringContainsString('hooks.slack.test', (string) $api->getContent());
+        $this->assertStringContainsString('url_fingerprint', (string) $api->getContent(), 'a new row tells endpoints on one host apart');
+
+        // The corpus job builds no assets, so the app shell renders without Vite.
+        $this->withoutVite();
+        $page = $this->actingAs($auditor)->get('/o/'.$this->organisation->slug.'/audit?action=webhook.endpoint')->assertOk();
+        $this->assertStringNotContainsString('made-up-path', (string) $page->getContent());
+
+        $stored = DB::table('audit_events')->where('organisation_id', $this->organisation->id)
+            ->where('action', 'webhook.endpoint.created')->orderBy('sequence')->value('payload');
+        $this->assertStringNotContainsString('made-up-path', (string) $stored, '🛑 a new row wrote the address into the chain');
+    }
+
+    /**
+     * 🛑 RM-521 (§8.22.4): a change whose audit event cannot be written does
+     * not happen. Before, the endpoint was saved, the audit write threw, and
+     * the change stood with no record; a rotated secret had never been shown
+     * to anybody and replaced the one the receiver held.
+     */
+    public function test_a_change_whose_audit_write_fails_is_not_made(): void
+    {
+        $before = (array) DB::table('webhook_endpoints')->where('id', $this->endpoint->id)->first();
+        config(['docup.audit.key' => null]);
+
+        foreach ([
+            'create' => fn (): mixed => app(Endpoints::class)->create(
+                organisationId: $this->organisation->id,
+                url: 'https://hooks.slack.test/services/T000/B000/never-recorded',
+                events: ['build.failed'],
+                shape: WebhookShape::Slack,
+            ),
+            'rotate' => fn (): mixed => app(Endpoints::class)->rotate($this->endpoint),
+            'update' => fn (): mixed => app(Endpoints::class)->update($this->endpoint, label: 'renamed'),
+            'delete' => function (): void {
+                app(Endpoints::class)->delete($this->endpoint);
+            },
+        ] as $change => $make) {
+            try {
+                $make();
+                $this->fail($change.' succeeded with no audit key');
+            } catch (AuditKeyMissing) {
+                // The refusal the caller sees; what matters is below.
+            }
+        }
+
+        $this->assertSame(1, DB::table('webhook_endpoints')->where('organisation_id', $this->organisation->id)->count(), '🛑 an endpoint was created with no audit event');
+        $this->assertEquals($before, (array) DB::table('webhook_endpoints')->where('id', $this->endpoint->id)->first(), '🛑 the endpoint changed with no audit event');
     }
 
     /** A manager's token is given the whole address and every body, as before. */

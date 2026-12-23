@@ -34,12 +34,18 @@ final class SubjectLookup
     /**
      * Find a subject by email address or canonical UUID.
      *
-     * @return array{id: string, email: string|null}|null the raw 16-byte key, and the address where the
-     *                                                    subject has one
+     * An address that was invited and never made an account is found too
+     * (RM-523), with `invited_only` set and a key that names no row, so the
+     * register's rules by address reach its invitations and its rules by key
+     * touch nothing. Such a subject cannot be queued, because the job looks
+     * its subject up again by that key.
+     *
+     * @return array{id: string, email: string|null, invited_only?: bool}|null the raw 16-byte key, and the
+     *                                                                         address where the subject has one
      */
     public function find(DataSubject $subject, string $needle): ?array
     {
-        /** @var array{id: string, email: string|null}|null $found */
+        /** @var array{id: string, email: string|null, invited_only?: bool}|null $found */
         $found = $this->context->acrossAllOrganisations(
             fn (): ?array => match ($subject) {
                 DataSubject::User => $this->user($needle),
@@ -52,9 +58,10 @@ final class SubjectLookup
     }
 
     /**
-     * A dashboard account, by address or key, soft-deleted included.
+     * A dashboard account, by address or key, soft-deleted included; or an
+     * address that only invitations hold.
      *
-     * @return array{id: string, email: string|null}|null
+     * @return array{id: string, email: string|null, invited_only?: bool}|null
      */
     private function user(string $needle): ?array
     {
@@ -63,6 +70,10 @@ final class SubjectLookup
         $row = $bytes === null
             ? DB::table('users')->where('email', $needle)->first(['id', 'email'])
             : DB::table('users')->where('id', $bytes)->first(['id', 'email']);
+
+        if ($row === null && $bytes === null && DB::table('invitations')->where('email', $needle)->exists()) {
+            return ['id' => Uuid::v7(), 'email' => $needle, 'invited_only' => true];
+        }
 
         if ($row === null) {
             return null;

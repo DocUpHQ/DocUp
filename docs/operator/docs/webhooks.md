@@ -70,7 +70,9 @@ too, and Slack and Teams ignore the signature.
 🛑 A Slack or Teams incoming-webhook address **is** the password for its
 channel: anyone who has it can post there. So DocUp shows the full address only
 to people with the webhook permission, as [Who sees an endpoint's
-address](#who-sees-an-endpoints-address) describes.
+address](#who-sees-an-endpoints-address) describes. The audit log records only
+the host and a fingerprint of the address. If you added the endpoint before
+upgrading from 0.0.1, [replace its address](upgrading.md#replace-slack-and-teams-addresses-added-before-this-upgrade).
 
 ## Verify a delivery
 

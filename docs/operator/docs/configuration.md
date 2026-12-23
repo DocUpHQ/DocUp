@@ -182,6 +182,7 @@ setting that does not exist.
 | `DOCUP_BUILD_PIDS` | `512` | `config/builds.php` |
 | `DOCUP_BUILD_TMPFS_MB` | `512` (commented out) | `config/builds.php` |
 | `DOCUP_BUILD_WALL_CLOCK` | `1800` | `config/builds.php` |
+| `DOCUP_CDN_MAX_AGE` | `60` (commented out) | `config/docup.php` |
 | `DOCUP_CGROUP_ROOT` | `/hostcg` (commented out) | `config/builds.php` |
 | `DOCUP_CHROME_MAX_HTML_BYTES` | `4194304` (commented out) | `config/artifacts.php` |
 | `DOCUP_CLIENT_CERTIFICATE_FORMAT` | `escaped_pem` | `config/docup.php` |
@@ -218,12 +219,14 @@ setting that does not exist.
 | `DOCUP_IMAGE_SPHINX_DIGEST` | *empty* (commented out) | `config/builds.php` |
 | `DOCUP_IMAGE_WARDEN` | `docup/warden:1` (commented out) | `config/builds.php` |
 | `DOCUP_INGRESS_ADDRESSES` | *empty* | `config/domains.php` |
+| `DOCUP_INVITATION_RETENTION_DAYS` | `30` (commented out) | `config/retention.php` |
 | `DOCUP_LIMIT_MCP_ANONYMOUS` | `60` (commented out) | `config/docup.php` |
 | `DOCUP_LIMIT_MCP_CLIENT` | `1200` (commented out) | `config/docup.php` |
 | `DOCUP_LIMIT_MCP_PRINCIPAL` | `120` (commented out) | `config/docup.php` |
 | `DOCUP_LIMIT_OAUTH_AUTHORIZE` | `30` (commented out) | `config/docup.php` |
 | `DOCUP_LIMIT_OAUTH_TOKEN` | `60` (commented out) | `config/docup.php` |
 | `DOCUP_LIMIT_OAUTH_TOKEN_CLIENT` | `120` (commented out) | `config/docup.php` |
+| `DOCUP_LIMIT_READER_SIGN_IN` | `60` (commented out) | `config/docup.php` |
 | `DOCUP_LOG_FORMAT` | `json` | `config/docup.php` |
 | `DOCUP_LOG_RETENTION_DAYS` | `90` (commented out) | `config/retention.php` |
 | `DOCUP_MAINTENANCE_WINDOW` | *empty* | `config/docup.php` |

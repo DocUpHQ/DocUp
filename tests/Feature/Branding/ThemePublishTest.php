@@ -148,6 +148,13 @@ final class ThemePublishTest extends TestCase
          */
         $this->assertTrue($this->audited('branding.theme.published', (string) $published->id));
         $this->assertTrue($this->audited('branding.theme.contrast_overridden', (string) $published->id));
+
+        // §8.22.5 (RM-520): the typed reason stays on the revision, out of the chain.
+        $this->assertStringNotContainsString(
+            'ACME-4120',
+            (string) DB::table('audit_events')->where('action', 'branding.theme.contrast_overridden')
+                ->where('subject_id', (string) $published->id)->value('payload'),
+        );
     }
 
     /** A 4.0:1 pair publishes, with the warning recorded on the revision. */

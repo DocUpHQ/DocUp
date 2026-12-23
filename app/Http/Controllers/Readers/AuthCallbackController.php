@@ -13,6 +13,7 @@ use App\Models\Project;
 use App\Models\ReaderIdentity;
 use App\Models\User;
 use App\Readers\HandoffRefused;
+use App\Readers\HandoffRejection;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderHandoff;
 use App\Readers\ReaderHandoffState;
@@ -148,15 +149,23 @@ final readonly class AuthCallbackController
              * 🛑 §8.22's chain gets the reason; the reader gets §8.12.23's
              * default and nothing else. The organisation is known because the
              * snapshot resolved, so the event has a chain to append to.
+             *
+             * 🛑 Except for a code that matches nothing (RM-511). A made-up
+             * code with a home-made state cookie wrote a permanent row into
+             * the organisation's own chain on every request, so one tenant
+             * could be singled out; this route, on the documentation host,
+             * has no limiter of its own to stop it.
              */
-            Audit::record(
-                action: 'reader.handoff.refused',
-                actorType: ActorType::System,
-                organisationId: $match->mount->project->organisationId,
-                subjectType: 'project',
-                subjectId: $projectId,
-                payload: ['reason' => $refused->rejection->value],
-            );
+            if ($refused->rejection !== HandoffRejection::UnknownCode) {
+                Audit::record(
+                    action: 'reader.handoff.refused',
+                    actorType: ActorType::System,
+                    organisationId: $match->mount->project->organisationId,
+                    subjectType: 'project',
+                    subjectId: $projectId,
+                    payload: ['reason' => $refused->rejection->value],
+                );
+            }
 
             return ReaderRejection::notFound();
         }

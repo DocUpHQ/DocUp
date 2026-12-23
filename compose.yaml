@@ -176,6 +176,7 @@ x-app-environment: &app-environment
   DOCUP_BUILD_PIDS:
   DOCUP_BUILD_TMPFS_MB:
   DOCUP_BUILD_WALL_CLOCK:
+  DOCUP_CDN_MAX_AGE:
   DOCUP_CHROME_MAX_HTML_BYTES:
   DOCUP_CLIENT_CERTIFICATE_FORMAT:
   DOCUP_CLIENT_CERTIFICATE_HEADER:
@@ -206,12 +207,14 @@ x-app-environment: &app-environment
   DOCUP_IMAGE_SPHINX: ${DOCUP_IMAGE_SPHINX:-ghcr.io/docuphq/docup-build-sphinx:${DOCUP_VERSION:-unreleased}}
   DOCUP_IMAGE_SPHINX_DIGEST:
   DOCUP_IMAGE_WARDEN: ${DOCUP_IMAGE_WARDEN:-ghcr.io/docuphq/docup-warden:${DOCUP_VERSION:-unreleased}}
+  DOCUP_INVITATION_RETENTION_DAYS:
   DOCUP_LIMIT_MCP_ANONYMOUS:
   DOCUP_LIMIT_MCP_CLIENT:
   DOCUP_LIMIT_MCP_PRINCIPAL:
   DOCUP_LIMIT_OAUTH_AUTHORIZE:
   DOCUP_LIMIT_OAUTH_TOKEN:
   DOCUP_LIMIT_OAUTH_TOKEN_CLIENT:
+  DOCUP_LIMIT_READER_SIGN_IN:
   DOCUP_LOG_FORMAT:
   DOCUP_LOG_RETENTION_DAYS:
   DOCUP_MAINTENANCE_WINDOW:
@@ -337,6 +340,11 @@ services:
       # Where `docup:backup` writes. A volume on this host survives a mistake
       # and not a drive: the operator guide mounts a second disk here.
       - backups:/var/lib/docup/backups
+      # The independent audit anchor digest (SPEC 8.22.1, RM-518): written by
+      # the scheduler's docup:audit:anchor, read here by docup:audit:verify.
+      # The root filesystem is read-only, so without a volume neither could
+      # reach the path the operator guide gives.
+      - audit-digest:/var/lib/docup/audit
       # The SPEC 8.5.13 spool. The application mounts it because the pipeline
       # runs wherever a build is driven from - a dashboard request, an API
       # call, or the test suite - and all three live here.
@@ -560,6 +568,8 @@ services:
     volumes:
       - storage:/app/storage
       - artifacts:/var/lib/docup/artifacts
+      # Where docup:audit:anchor writes the independent digest (RM-518).
+      - audit-digest:/var/lib/docup/audit
       - /tmp
       - ./deploy/egress-allowlist.conf:/app/deploy/egress-allowlist.conf:ro
       - ./deploy/internal-destinations.conf:/app/deploy/internal-destinations.conf:ro
@@ -640,6 +650,9 @@ volumes:
   storage:
   artifacts:
   backups:
+  # SPEC 8.22.1's anchor digest. Copy it off the host: on this host it is
+  # one obstacle, not two (docs/operator/docs/audit.md).
+  audit-digest:
   caddy:
   # The SPEC 8.5.13 exchange between the application and the runner, where
   # compose.builds.yaml adds one. Nothing else mounts it.

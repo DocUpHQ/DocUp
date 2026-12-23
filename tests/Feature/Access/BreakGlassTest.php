@@ -430,14 +430,20 @@ final class BreakGlassTest extends TestCase
             $grant->expires_at->getTimestamp() - $grant->opened_at->getTimestamp(),
         );
 
-        /* 🛑 Audited (§8.12.20), with the reason in the chain and not only in the row. */
+        /*
+         * 🛑 Audited (§8.12.20), naming the grant, and with the typed reason in
+         * the grant row only (§8.22.5, RM-520): it is free text that may name
+         * a person, and in the insert-only chain erasure could never reach it.
+         */
         $event = DB::table('audit_events')
             ->where('action', 'authz.break_glass.opened')
             ->orderByDesc('id')
             ->first();
 
         $this->assertNotNull($event);
-        $this->assertStringContainsString($this->reason(), (string) ($event->payload ?? ''));
+        $this->assertSame($grant->id, $event->subject_id);
+        $this->assertStringNotContainsString($this->reason(), (string) ($event->payload ?? ''));
+        $this->assertSame($this->reason(), $grant->reason);
 
         /* 🛑 And alerted (§8.12.20). */
         Notification::assertSentTo($this->owner, BreakGlassOpened::class);

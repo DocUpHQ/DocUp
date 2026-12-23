@@ -142,7 +142,16 @@ final readonly class OidcCallbackController
             /* 1. Consume the state. Nothing before this, nothing twice. */
             $exchange = $this->exchange->consume($state);
         } catch (OidcRefused $refused) {
-            OidcAudit::refused($refused, null, null);
+            /*
+             * 🛑 Not recorded when it names nothing DocUp opened (RM-511):
+             * anyone can send a made-up value, and each one wrote a permanent,
+             * hash-chained audit row and took its chain's lock. A refusal that
+             * names a real exchange is still recorded, and the address is held
+             * to `reader_sign_in`'s limit.
+             */
+            if ($refused->rejection !== OidcRejection::StateUnknown) {
+                OidcAudit::refused($refused, null, null);
+            }
 
             return ReaderRejection::notFound();
         }

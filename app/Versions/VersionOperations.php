@@ -19,6 +19,7 @@ use App\Automation\AutomationAction;
 use App\Automation\AutomationEngine;
 use App\Builds\RebuildAfterMove;
 use App\Domains\DomainRefused;
+use App\Domains\Domains;
 use App\Domains\SharedOrigin;
 use App\Models\Build;
 use App\Models\Project;
@@ -270,6 +271,7 @@ final readonly class VersionOperations
 
             $policies->followRename($version, $previous, $actorId);
             app(ReaderCredentials::class)->followRename($version, $previous);
+            app(Domains::class)->followVersionRename($version->project_id, $previous, $normalised, $actorId);
             self::renameInOrder($version, $previous);
 
             /*

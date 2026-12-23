@@ -1025,6 +1025,7 @@ return [
         // RM-368: the project's visibility, changed on its own page.
         'change_visibility' => 'Change visibility',
         'change_visibility_help' => 'Who may read this project’s documentation.',
+        'change_visibility_cdn' => 'A CDN keeps public pages: after making the project private, purge it there by its tag, :tag.',
         'save_visibility' => 'Save visibility',
         'visibility_changed' => 'Visibility changed to :level.',
         'open_simulator' => 'Open the policy simulator',

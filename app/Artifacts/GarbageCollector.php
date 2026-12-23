@@ -518,6 +518,11 @@ final readonly class GarbageCollector
      * `ROW_NUMBER()` rather than a per-mount query, so the ranking is one
      * consistent read.
      *
+     * 🛑 Never a build with no version (RM-516). Its version is gone, so
+     * there is nothing to keep copies for, and ranked together the orphans
+     * of every deleted version of a component kept their newest three for
+     * ever. One another project still serves is kept by {@see LiveBuilds}.
+     *
      * @return list<string>
      */
     private function withinRetainedCopies(): array
@@ -535,6 +540,7 @@ final readonly class GarbageCollector
                     FROM builds
                     WHERE state IN ('published', 'success_unpublished')
                       AND artifacts_removed_at IS NULL
+                      AND project_version_id IS NOT NULL
                 ) ranked
                 WHERE copy_rank <= ?
                 SQL,

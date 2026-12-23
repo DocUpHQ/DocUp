@@ -286,6 +286,7 @@ RUN setcap -r /usr/local/bin/frankenphp
 RUN mkdir -p \
         /var/lib/docup/artifacts \
         /var/lib/docup/backups \
+        /var/lib/docup/audit \
         /var/lib/docup/spool/tmp \
         /var/lib/docup/spool/inbox \
         /var/lib/docup/spool/claimed \

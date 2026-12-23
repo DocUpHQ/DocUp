@@ -278,6 +278,70 @@ final class AuditAnchorDigestTest extends TestCase
     }
 
     /**
+     * 🛑 RM-519: a digest set up after anchoring began. The next anchor run
+     * writes the earlier anchor into it, marked backfilled, and verify passes
+     * with a note instead of failing until retention retires the anchor.
+     */
+    public function test_a_digest_set_up_later_is_caught_up_and_verify_notes_it(): void
+    {
+        $this->recordYesterday($this->organisation);
+        config()->set('docup.audit.anchor_digest', null);
+        $this->assertSame(0, $this->anchor());
+        config()->set('docup.audit.anchor_digest', $this->digestPath);
+
+        [$exit, $output] = $this->verify();
+        $this->assertSame(1, $exit, $output);
+        $this->assertStringContainsString('anchor not in the digest', $output);
+
+        $this->assertSame(0, $this->anchor(), 'the run that catches up must pass');
+        $reference = bin2hex($this->organisation->id).':'.now('UTC')->subDay()->format('Y-m-d');
+        $entry = app(AnchorDigest::class)->entries()[$reference] ?? null;
+        $this->assertNotNull($entry, 'the earlier anchor was not written to the digest');
+        $this->assertTrue($entry['backfilled']);
+        $this->assertSame([], app(AnchorDigest::class)->brokenLines());
+
+        [$exit, $output] = $this->verify();
+        $this->assertSame(0, $exit, '🛑 a second run in one process reported the first run\'s findings:'.PHP_EOL.$output);
+        $this->assertStringContainsString('written to the digest late', $output);
+    }
+
+    /**
+     * 🛑 RM-518: a digest that cannot be written stops no chain being
+     * anchored; the run fails at the end, and the next good run fills the
+     * gap rather than skipping the day as already anchored.
+     */
+    public function test_an_unwritable_digest_still_anchors_every_chain_and_a_later_run_fills_the_gap(): void
+    {
+        $other = Organisation::query()->create(['name' => 'Second', 'slug' => 'second-'.bin2hex(random_bytes(4))]);
+        $this->recordYesterday($this->organisation);
+        $this->recordYesterday($other);
+
+        // A path whose folder is a file: no user can create it.
+        file_put_contents($this->digestPath, 'not a folder');
+        config()->set('docup.audit.anchor_digest', $this->digestPath.'/anchors.jsonl');
+
+        $this->assertSame(1, $this->anchor(), 'a digest that cannot be written must fail the run');
+        $day = now('UTC')->subDay()->format('Y-m-d');
+        foreach ([$this->organisation, $other] as $organisation) {
+            $this->assertNotNull(
+                DB::selectOne('SELECT 1 AS present FROM `audit_anchors` WHERE `chain_key` = ? AND `anchored_on` = ?', [$organisation->id, $day]),
+                '🛑 a broken digest left a chain unanchored',
+            );
+        }
+
+        unlink($this->digestPath);
+        config()->set('docup.audit.anchor_digest', $this->digestPath);
+
+        $this->assertSame(0, $this->anchor());
+        $entries = app(AnchorDigest::class)->entries();
+        $this->assertArrayHasKey(bin2hex($this->organisation->id).':'.$day, $entries);
+        $this->assertArrayHasKey(bin2hex($other->id).':'.$day, $entries);
+
+        [$exit, $output] = $this->verify();
+        $this->assertSame(0, $exit, $output);
+    }
+
+    /**
      * 🛑 The direction that means an anchor was DELETED.
      *
      * `audit_anchors` refuses DELETE for the application, and does not refuse

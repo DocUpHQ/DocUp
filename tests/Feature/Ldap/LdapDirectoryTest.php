@@ -380,6 +380,42 @@ final class LdapDirectoryTest extends TestCase
     }
 
     /**
+     * 🛑 RM-510: under the default `create_reader`, which maps no groups, a
+     * deleted entry ends the reader's sessions too. No entry was on record
+     * for such a binding, so nothing ever asked.
+     */
+    public function test_a_deleted_entry_ends_sessions_under_the_default_mode(): void
+    {
+        $binding = $this->binding(['provisioning' => 'create_reader']);
+        $identity = app(LdapAuthenticator::class)->authenticate($binding, self::DANA, self::DANA_PASSWORD);
+        $this->assertNotNull($this->fresh($identity)->sealed_directory_dn, 'the entry is on record for every mode');
+        $session = app(ReaderSessions::class)->establish($this->project, $this->domainId, $identity, combinedEpoch: 0)['session'];
+
+        $gone = 'uid=no-longer-here,ou=people,'.$this->env('DOCUP_LDAP_BASE_DN', 'dc=docup,dc=test');
+        DB::table('reader_identities')->where('id', $identity->id)->update(['sealed_directory_dn' => (new EnvelopeEncrypter(EnvelopeCipher::directoryEntryAad($identity->id)))->encrypt($gone)]);
+
+        app(LdapAuthenticator::class)->reconfirm($binding, $this->fresh($identity));
+
+        $this->assertSame(AbuseCorpus::expect('provider-028'), DB::table('docs_sessions')->where('id', $session->id)->value('revoked_reason'));
+    }
+
+    /**
+     * 🛑 RM-510: an entry that is still there but no longer matches the
+     * binding's `active_filter`, as a disabled account does, ends the
+     * reader's sessions as a deleted one does.
+     */
+    public function test_an_entry_outside_the_active_filter_ends_sessions(): void
+    {
+        $binding = $this->binding(['active_filter' => '(uid=somebody-else)']);
+        $identity = $this->authenticate(self::DANA, self::DANA_PASSWORD);
+        $session = app(ReaderSessions::class)->establish($this->project, $this->domainId, $identity, combinedEpoch: 0)['session'];
+
+        app(LdapAuthenticator::class)->reconfirm($binding, $this->fresh($identity));
+
+        $this->assertSame(AbuseCorpus::expect('provider-028'), DB::table('docs_sessions')->where('id', $session->id)->value('revoked_reason'));
+    }
+
+    /**
      * 🛑 The same, through the serving path's own entry point: not asked while
      * the confirmation is fresh, asked once it is due, and the removal
      * reconciled with no password and no sign-in.

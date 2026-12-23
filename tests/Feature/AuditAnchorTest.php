@@ -11,6 +11,7 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Models\Organisation;
+use App\Support\Uuid;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
@@ -214,6 +215,43 @@ final class AuditAnchorTest extends TestCase
         $this->assertSame(1, $exit, 'a mismatched anchor verified clean:
 '.$output);
         $this->assertStringContainsString('anchor head changed', $output);
+    }
+
+    /**
+     * 🛑 RM-522: a chain whose every event was deleted, its anchors left. The
+     * chain used to be absent from the list verify walked, so it passed.
+     * Here the organisation has an anchor and no events, which is exactly
+     * what that deletion leaves; retention never does, because it always
+     * leaves a checkpoint event behind.
+     */
+    public function test_a_chain_with_anchors_and_no_events_fails(): void
+    {
+        $wiped = Organisation::query()->create(['name' => 'Wiped', 'slug' => 'wiped-'.bin2hex(random_bytes(4))]);
+        $head = random_bytes(32);
+        $anchoredOn = now('UTC')->subDays(3)->format('Y-m-d');
+
+        DB::insert(
+            'INSERT INTO `audit_anchors`
+                (`id`, `chain_key`, `anchored_on`, `head_hash`, `head_sequence`, `event_count`,
+                 `signature`, `created_at`, `updated_at`)
+             VALUES (UUID_TO_BIN(UUID()), ?, ?, ?, ?, ?, ?, NOW(3), NOW(3))',
+            [$wiped->id, $anchoredOn, $head, 4, 4, Audit::anchorSignature($head, $wiped->id, $anchoredOn, Audit::key())],
+        );
+
+        $exit = Artisan::call('docup:audit:verify');
+        $output = Artisan::output();
+        $this->assertSame(1, $exit, 'a wiped chain verified clean:'.PHP_EOL.$output);
+        $this->assertStringContainsString('anchor orphaned', $output);
+
+        $this->assertSame(1, Artisan::call('docup:audit:verify', ['--organisation' => Uuid::toText($wiped->id)]));
+        $this->assertStringContainsString('anchor orphaned', Artisan::output());
+    }
+
+    /** RM-522: an organisation with neither events nor anchors has verified nothing, and says so. */
+    public function test_verifying_an_organisation_with_nothing_fails(): void
+    {
+        $this->assertSame(1, Artisan::call('docup:audit:verify', ['--organisation' => '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b']));
+        $this->assertStringContainsString('nothing to verify', Artisan::output());
     }
 
     /** The application cannot remove an anchor to hide a mismatch. */

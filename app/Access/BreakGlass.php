@@ -181,14 +181,15 @@ final readonly class BreakGlass
                 subjectType: 'break_glass_grant',
                 subjectId: $grant->id,
                 /*
-                 * 🛑 The reason goes in the chain as well as in the row, and
-                 * the duplication is deliberate: the row cascades away with the
-                 * account (§20's platform erasure) and §8.22.5 makes the chain
-                 * append-only. The reviewable copy is the chain's.
+                 * 🛑 §8.22.5 (RM-520): the grant, never its typed reason. The
+                 * reason is free text written under pressure and may name a
+                 * person; in the insert-only chain it could never be erased.
+                 * The grant row keeps it, and survives erasure as a security
+                 * record with the reason overwritten, so the subject id here
+                 * leads a review to it for as long as it may be read.
                  */
                 payload: [
                     'project' => bin2hex($project->id),
-                    'reason' => $reason,
                     'window_minutes' => self::WINDOW_MINUTES,
                 ],
             );

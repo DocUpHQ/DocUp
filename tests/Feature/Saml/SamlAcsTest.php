@@ -381,28 +381,31 @@ final class SamlAcsTest extends TestCase
      * looked at, so a replayed or invented POST is one indexed read. A
      * controller that parsed first would let anybody make DocUp do the
      * expensive half.
+     *
+     * 🛑 And it writes nothing (RM-511): every made-up value was a permanent,
+     * hash-chained audit row and a lock on the chain.
      */
     public function test_a_forged_relay_state_is_refused(): void
     {
+        $before = DB::table('audit_events')->count();
+
         $response = $this->acs($this->idp->valid('whatever'), 'not-a-relay-state-docup-issued');
 
         $this->assertSame(404, $response->getStatusCode());
-        $this->assertAudited([SamlRejection::RelayStateUnknown->auditAction()]);
+        $this->assertSame($before, DB::table('audit_events')->count(), '🛑 a made-up relay state wrote an audit row');
+        $this->assertDatabaseMissing('audit_events', ['action' => SamlRejection::RelayStateUnknown->auditAction()]);
 
         /*
          * And with bytes that are not XML at all: a controller that parsed
-         * before consuming the RelayState would answer response_malformed.
-         * A valid document gave the same answer either way (RM-765, B63-7).
+         * before consuming the RelayState would answer response_malformed,
+         * and write it. A valid document gave the same answer either way
+         * (RM-765, B63-7).
          */
-        $malformed = static fn (): int => DB::table('audit_events')->where('action', SamlRejection::ResponseMalformed->auditAction())->count();
-        $before = $malformed();
-
         $this->assertSame(404, $this->acs('this is not XML <<<', 'another-relay-state-nobody-issued')->getStatusCode());
-        $this->assertAudited([SamlRejection::RelayStateUnknown->auditAction()]);
         $this->assertSame(
             $before,
-            $malformed(),
-            '🛑 the document was parsed before the RelayState was looked up',
+            DB::table('audit_events')->count(),
+            '🛑 the document was parsed before the RelayState was looked up, or the refusal was written',
         );
     }
 

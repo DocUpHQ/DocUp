@@ -20,6 +20,7 @@ use App\Source\RepositoryConnector;
 use App\Support\Uuid;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The sources a component collects from (§8.7.2, §8.19.1).
@@ -114,30 +115,33 @@ final class ComponentSourceController
      */
     public function destroy(Request $request, string $component, string $source): JsonResponse
     {
-        $resolvedComponent = $this->locate(Component::class, $component);
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($request, $component, $source): JsonResponse {
+            $resolvedComponent = $this->locate(Component::class, $component);
 
-        $resolvedSource = $this->locateWithin(
-            ComponentSource::class,
-            $source,
-            'component_id',
-            $resolvedComponent->id,
-        );
+            $resolvedSource = $this->locateWithin(
+                ComponentSource::class,
+                $source,
+                'component_id',
+                $resolvedComponent->id,
+            );
 
-        $resolvedSource->delete();
+            $resolvedSource->delete();
 
-        Audit::record(
-            action: 'component.source_detached',
-            actorType: ActorType::User,
-            organisationId: $resolvedSource->organisation_id,
-            actorId: $this->actor($request),
-            subjectType: 'component_source',
-            subjectId: $resolvedSource->id,
-            payload: [
-                'component' => $resolvedComponent->key,
-                'module' => $resolvedSource->module,
-            ],
-        );
+            Audit::record(
+                action: 'component.source_detached',
+                actorType: ActorType::User,
+                organisationId: $resolvedSource->organisation_id,
+                actorId: $this->actor($request),
+                subjectType: 'component_source',
+                subjectId: $resolvedSource->id,
+                payload: [
+                    'component' => $resolvedComponent->key,
+                    'module' => $resolvedSource->module,
+                ],
+            );
 
-        return new JsonResponse(null, 204);
+            return new JsonResponse(null, 204);
+        });
     }
 }

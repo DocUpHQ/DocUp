@@ -9,6 +9,7 @@ namespace App\Api;
 
 use App\Access\SimulationAnswer;
 use App\Analytics\AnalyticsReports;
+use App\Audit\AuditPayloads;
 use App\Auth\MfaEnforcement;
 use App\Auth\Providers\Oidc\AuthorisationRequest;
 use App\Branding\BrandingToken;
@@ -1317,6 +1318,8 @@ final class Presenter
     {
         $hex = static fn (mixed $value): ?string => is_string($value) ? bin2hex($value) : null;
         $payload = is_string($row->payload ?? null) ? json_decode($row->payload, true) : null;
+        // RM-515: an old row's chat-hook address is reduced to its host.
+        $payload = is_array($payload) ? AuditPayloads::forReader((string) $row->action, $payload) : null;
 
         return [
             'id' => Uuid::toText((string) $row->id),

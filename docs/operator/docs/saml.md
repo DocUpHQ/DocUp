@@ -227,7 +227,7 @@ attack do not look alike:
 | `saml.in_response_to_unknown.refused` | IdP-initiated sign-on, or a response for a login DocUp did not start |
 | `saml.conditions_expired.refused` | Clock skew beyond 120 s, or a reader who took too long |
 | `saml.assertion_replayed.refused` | A browser re-POSTed — or a captured assertion is being reused |
-| `saml.relay_state_unknown.refused` | A POST naming no login DocUp started |
+| `saml.relay_state_unknown.refused` | Never recorded. A POST naming no login DocUp started gets a 404 and no event, so anyone posting made-up values cannot fill your audit log |
 | `saml.relay_state_expired.refused` | The back button, a retry, or a replay |
 | `saml.entity_declaration_refused.refused` | 🛑 An XXE payload. Not a configuration error |
 | `saml.comment_in_value_refused.refused` | 🛑 A comment-truncation payload. Not a configuration error |

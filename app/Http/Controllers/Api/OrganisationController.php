@@ -17,6 +17,7 @@ use App\Models\ApiToken;
 use App\Models\Organisation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The organisation a token belongs to (§8.2.1, §8.19.1).
@@ -59,71 +60,74 @@ final class OrganisationController
      */
     public function update(Request $request): JsonResponse
     {
-        $organisation = $this->organisation($request);
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($request): JsonResponse {
+            $organisation = $this->organisation($request);
 
-        $validated = $request->validate([
-            'name' => ['sometimes', 'string', 'min:1', 'max:255'],
-            'default_timezone' => ['sometimes', 'string', 'timezone'],
-            'mfa_required' => ['sometimes', 'boolean'],
-        ]);
+            $validated = $request->validate([
+                'name' => ['sometimes', 'string', 'min:1', 'max:255'],
+                'default_timezone' => ['sometimes', 'string', 'timezone'],
+                'mfa_required' => ['sometimes', 'boolean'],
+            ]);
 
-        $changed = [];
+            $changed = [];
 
-        foreach (['name', 'default_timezone'] as $field) {
-            if (! array_key_exists($field, $validated)) {
-                continue;
+            foreach (['name', 'default_timezone'] as $field) {
+                if (! array_key_exists($field, $validated)) {
+                    continue;
+                }
+
+                if ($organisation->getAttribute($field) === $validated[$field]) {
+                    continue;
+                }
+
+                $organisation->setAttribute($field, $validated[$field]);
+                $changed[$field] = $validated[$field];
             }
 
-            if ($organisation->getAttribute($field) === $validated[$field]) {
-                continue;
+            if ($changed !== []) {
+                $organisation->save();
             }
 
-            $organisation->setAttribute($field, $validated[$field]);
-            $changed[$field] = $validated[$field];
-        }
+            /*
+             * 🛑 The MFA switch goes through {@see MfaEnforcement}, never through
+             * this model, and the loop above deliberately does not carry it.
+             * §8.13.4 gives the ordering rule — the installation switch dominates —
+             * one home, and an architecture test greps `app/` for a direct
+             * `->mfa_required` to keep it that way. It caught this controller's
+             * first draft, which set the attribute in the loop and presented the
+             * column: an API that would have answered `"mfa_required": false` to an
+             * operator whose installation requires it.
+             */
+            if (array_key_exists('mfa_required', $validated)
+                && MfaEnforcement::organisationRequires($organisation) !== (bool) $validated['mfa_required']) {
+                MfaEnforcement::setForOrganisation($organisation, (bool) $validated['mfa_required']);
+                $changed['mfa_required'] = (bool) $validated['mfa_required'];
+            }
 
-        if ($changed !== []) {
-            $organisation->save();
-        }
+            if ($changed !== []) {
 
-        /*
-         * 🛑 The MFA switch goes through {@see MfaEnforcement}, never through
-         * this model, and the loop above deliberately does not carry it.
-         * §8.13.4 gives the ordering rule — the installation switch dominates —
-         * one home, and an architecture test greps `app/` for a direct
-         * `->mfa_required` to keep it that way. It caught this controller's
-         * first draft, which set the attribute in the loop and presented the
-         * column: an API that would have answered `"mfa_required": false` to an
-         * operator whose installation requires it.
-         */
-        if (array_key_exists('mfa_required', $validated)
-            && MfaEnforcement::organisationRequires($organisation) !== (bool) $validated['mfa_required']) {
-            MfaEnforcement::setForOrganisation($organisation, (bool) $validated['mfa_required']);
-            $changed['mfa_required'] = (bool) $validated['mfa_required'];
-        }
+                Audit::record(
+                    action: 'organisation.updated',
+                    actorType: ActorType::User,
+                    organisationId: $organisation->id,
+                    actorId: $this->actor($request),
+                    subjectType: 'organisation',
+                    subjectId: $organisation->id,
+                    /*
+                     * The MFA switch's VALUE is recorded; the rest only by name.
+                     * §8.22.5 makes an audit payload uneditable, so it should carry
+                     * what an incident review needs and no more — and "somebody
+                     * turned MFA enforcement off at 02:14" is the whole question.
+                     */
+                    payload: array_key_exists('mfa_required', $changed)
+                        ? ['fields' => array_keys($changed), 'mfa_required' => $changed['mfa_required']]
+                        : ['fields' => array_keys($changed)],
+                );
+            }
 
-        if ($changed !== []) {
-
-            Audit::record(
-                action: 'organisation.updated',
-                actorType: ActorType::User,
-                organisationId: $organisation->id,
-                actorId: $this->actor($request),
-                subjectType: 'organisation',
-                subjectId: $organisation->id,
-                /*
-                 * The MFA switch's VALUE is recorded; the rest only by name.
-                 * §8.22.5 makes an audit payload uneditable, so it should carry
-                 * what an incident review needs and no more — and "somebody
-                 * turned MFA enforcement off at 02:14" is the whole question.
-                 */
-                payload: array_key_exists('mfa_required', $changed)
-                    ? ['fields' => array_keys($changed), 'mfa_required' => $changed['mfa_required']]
-                    : ['fields' => array_keys($changed)],
-            );
-        }
-
-        return new JsonResponse(['data' => Presenter::organisation($organisation)]);
+            return new JsonResponse(['data' => Presenter::organisation($organisation)]);
+        });
     }
 
     /**

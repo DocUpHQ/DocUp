@@ -83,7 +83,7 @@ final class Purgeable
         ],
         Project::class => [
             'action' => 'project.purged',
-            'note' => 'cascades its remaining rows; the slug reservation is already in place from Deletions',
+            'note' => 'cascades its remaining rows, after their builds\' files go; both deletions reserved the slug (SlugReservations)',
         ],
         Organisation::class => [
             'action' => 'organisation.purged',

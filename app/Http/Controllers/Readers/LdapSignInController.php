@@ -243,10 +243,18 @@ final readonly class LdapSignInController
             return $this->refuse($request);
         }
 
+        // RM-511: and one address cannot walk the directory a username at a time.
+        if (! $this->throttle->permitsAddress($binding->id, $credentialKey, $request->ip())) {
+            LdapAudit::throttled($binding, $this->throttle->secondsUntilAddressRetry($binding->id, $request->ip()));
+
+            return $this->refuse($request);
+        }
+
         try {
             $identity = $this->authenticator->authenticate($binding, $username, $password);
         } catch (LdapRefused $refused) {
             $this->throttle->fail($credentialKey, $request->ip());
+            $this->throttle->failAddress($binding->id, $request->ip());
             LdapAudit::refused($refused, $binding);
 
             return $this->refuse($request);

@@ -9,6 +9,7 @@ namespace App\Webhooks\Outgoing;
 
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Audit\AuditPayloads;
 use App\Auth\OrganisationContext;
 use App\Credentials\SecretString;
 use App\Egress\HardenedEgressClient;
@@ -16,6 +17,7 @@ use App\Models\Project;
 use App\Models\WebhookEndpoint;
 use App\Notifications\NotificationEvent;
 use App\Support\Uuid;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The one write path for §8.19.4's outgoing-webhook endpoints.
@@ -80,55 +82,60 @@ final readonly class Endpoints
         ?WebhookShape $shape = null,
         ?string $actorId = null,
     ): array {
-        $this->assertUrlUsable($url);
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($organisationId, $url, $events, $projectId, $label, $shape, $actorId): array {
+            $this->assertUrlUsable($url);
 
-        $subscribed = $this->assertEventsUsable($events);
+            $subscribed = $this->assertEventsUsable($events);
 
-        if ($projectId !== null) {
-            $this->assertProjectVisible($projectId, $organisationId);
-        }
+            if ($projectId !== null) {
+                $this->assertProjectVisible($projectId, $organisationId);
+            }
 
-        $endpoint = new WebhookEndpoint;
+            $endpoint = new WebhookEndpoint;
 
-        $endpoint->forceFill([
-            'id' => Uuid::v7(),
-            'organisation_id' => $organisationId,
-            'project_id' => $projectId,
-            'url' => $url,
-            'label' => $label,
-            'events' => $subscribed,
-            'shape' => ($shape ?? WebhookShape::Docup)->value,
-            'state' => 'active',
-            'consecutive_failures' => 0,
-        ]);
-
-        $secret = $this->secrets->mint($endpoint);
-
-        $endpoint->save();
-
-        Audit::record(
-            action: 'webhook.endpoint.created',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $organisationId,
-            actorId: $actorId,
-            subjectType: 'webhook_endpoint',
-            subjectId: $endpoint->id,
-            /*
-             * The URL is recorded because §8.22.4 wants the action
-             * reconstructable, and "somebody pointed our events at a host" is
-             * the fact an incident responder needs. The secret is not: §8.22.5
-             * hashes only opaque identifiers into the chain, and a signing key
-             * in an insert-only log is a key that outlives its rotation.
-             */
-            payload: [
+            $endpoint->forceFill([
+                'id' => Uuid::v7(),
+                'organisation_id' => $organisationId,
+                'project_id' => $projectId,
                 'url' => $url,
+                'label' => $label,
                 'events' => $subscribed,
                 'shape' => ($shape ?? WebhookShape::Docup)->value,
-                'project_scoped' => $projectId !== null,
-            ],
-        );
+                'state' => 'active',
+                'consecutive_failures' => 0,
+            ]);
 
-        return [$endpoint, $secret];
+            $secret = $this->secrets->mint($endpoint);
+
+            $endpoint->save();
+
+            Audit::record(
+                action: 'webhook.endpoint.created',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $organisationId,
+                actorId: $actorId,
+                subjectType: 'webhook_endpoint',
+                subjectId: $endpoint->id,
+                /*
+                 * The host is recorded because §8.22.4 wants the action
+                 * reconstructable, and "somebody pointed our events at a host" is
+                 * the fact an incident responder needs. The address is not
+                 * (RM-515): a chat hook's address is the credential that posts to
+                 * the channel, and in an insert-only log it would outlive the
+                 * endpoint, readable by every auditor. Nor is the secret: §8.22.5
+                 * hashes only opaque identifiers into the chain.
+                 */
+                payload: [
+                    ...AuditPayloads::destination($url),
+                    'events' => $subscribed,
+                    'shape' => ($shape ?? WebhookShape::Docup)->value,
+                    'project_scoped' => $projectId !== null,
+                ],
+            );
+
+            return [$endpoint, $secret];
+        });
     }
 
     /**
@@ -152,63 +159,66 @@ final readonly class Endpoints
         ?string $state = null,
         ?string $actorId = null,
     ): WebhookEndpoint {
-        $changes = [];
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($endpoint, $url, $events, $label, $state, $actorId): WebhookEndpoint {
+            $changes = [];
 
-        if ($url !== null) {
-            $this->assertUrlUsable($url);
-            $changes['url'] = $url;
-        }
-
-        if ($events !== null) {
-            $changes['events'] = $this->assertEventsUsable($events);
-        }
-
-        if ($label !== null) {
-            $changes['label'] = $label;
-        }
-
-        if ($state !== null) {
-            /*
-             * 🛑 Validated here and not only in the request rules, which is
-             * the whole argument of this class: the controller restricts the
-             * field, and the dashboard, the importer and the CLI would each
-             * have to remember to.
-             */
-            if (! in_array($state, self::SETTABLE_STATES, true)) {
-                throw EndpointRefused::of(EndpointRejection::StateNotSettable, $state);
+            if ($url !== null) {
+                $this->assertUrlUsable($url);
+                $changes['url'] = $url;
             }
 
-            $changes['state'] = $state;
-
-            /*
-             * Re-enabling clears the failure counter, so an operator who
-             * fixed the receiver is not auto-disabled again on the next
-             * failure. Without this, `consecutive_failures` would still be at
-             * the auto-disable threshold and the endpoint would survive
-             * exactly one delivery.
-             */
-            if ($state === 'active') {
-                $changes['consecutive_failures'] = 0;
+            if ($events !== null) {
+                $changes['events'] = $this->assertEventsUsable($events);
             }
-        }
 
-        if ($changes === []) {
+            if ($label !== null) {
+                $changes['label'] = $label;
+            }
+
+            if ($state !== null) {
+                /*
+                 * 🛑 Validated here and not only in the request rules, which is
+                 * the whole argument of this class: the controller restricts the
+                 * field, and the dashboard, the importer and the CLI would each
+                 * have to remember to.
+                 */
+                if (! in_array($state, self::SETTABLE_STATES, true)) {
+                    throw EndpointRefused::of(EndpointRejection::StateNotSettable, $state);
+                }
+
+                $changes['state'] = $state;
+
+                /*
+                 * Re-enabling clears the failure counter, so an operator who
+                 * fixed the receiver is not auto-disabled again on the next
+                 * failure. Without this, `consecutive_failures` would still be at
+                 * the auto-disable threshold and the endpoint would survive
+                 * exactly one delivery.
+                 */
+                if ($state === 'active') {
+                    $changes['consecutive_failures'] = 0;
+                }
+            }
+
+            if ($changes === []) {
+                return $endpoint;
+            }
+
+            $endpoint->forceFill($changes)->save();
+
+            Audit::record(
+                action: 'webhook.endpoint.updated',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $endpoint->organisation_id,
+                actorId: $actorId,
+                subjectType: 'webhook_endpoint',
+                subjectId: $endpoint->id,
+                payload: ['changed' => array_keys($changes)],
+            );
+
             return $endpoint;
-        }
-
-        $endpoint->forceFill($changes)->save();
-
-        Audit::record(
-            action: 'webhook.endpoint.updated',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $endpoint->organisation_id,
-            actorId: $actorId,
-            subjectType: 'webhook_endpoint',
-            subjectId: $endpoint->id,
-            payload: ['changed' => array_keys($changes)],
-        );
-
-        return $endpoint;
+        });
     }
 
     /**
@@ -218,38 +228,44 @@ final readonly class Endpoints
      */
     public function rotate(WebhookEndpoint $endpoint, ?string $actorId = null): SecretString
     {
-        $secret = $this->secrets->rotate($endpoint);
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($endpoint, $actorId): SecretString {
+            $secret = $this->secrets->rotate($endpoint);
 
-        Audit::record(
-            action: 'webhook.endpoint.secret_rotated',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $endpoint->organisation_id,
-            actorId: $actorId,
-            subjectType: 'webhook_endpoint',
-            subjectId: $endpoint->id,
-            payload: ['overlap_hours' => EndpointSecrets::OVERLAP_HOURS],
-        );
+            Audit::record(
+                action: 'webhook.endpoint.secret_rotated',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $endpoint->organisation_id,
+                actorId: $actorId,
+                subjectType: 'webhook_endpoint',
+                subjectId: $endpoint->id,
+                payload: ['overlap_hours' => EndpointSecrets::OVERLAP_HOURS],
+            );
 
-        return $secret;
+            return $secret;
+        });
     }
 
     /** Remove a destination, and with it its delivery log (cascade). */
     public function delete(WebhookEndpoint $endpoint, ?string $actorId = null): void
     {
-        $organisationId = $endpoint->organisation_id;
-        $endpointId = $endpoint->id;
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        DB::transaction(function () use ($endpoint, $actorId): void {
+            $organisationId = $endpoint->organisation_id;
+            $endpointId = $endpoint->id;
 
-        $endpoint->delete();
+            $endpoint->delete();
 
-        Audit::record(
-            action: 'webhook.endpoint.deleted',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $organisationId,
-            actorId: $actorId,
-            subjectType: 'webhook_endpoint',
-            subjectId: $endpointId,
-            payload: [],
-        );
+            Audit::record(
+                action: 'webhook.endpoint.deleted',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $organisationId,
+                actorId: $actorId,
+                subjectType: 'webhook_endpoint',
+                subjectId: $endpointId,
+                payload: [],
+            );
+        });
     }
 
     /** @throws EndpointRefused */

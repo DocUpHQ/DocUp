@@ -3297,6 +3297,19 @@
       "note": "The other half of the same fix, and the reason the first half is not simply 'stop checking derived rules'. /guide/page.html -> /guide/page/ -> /guide/page.html is a real loop that burns the hop cap on every request to any page under the scope, and the literal cycle graph structurally cannot see it: neither rule stores the path it will produce. So the refusal has to compare the two scopes instead of the two targets, both directions, because a prefix overlap is not symmetric as written. A disjoint pair is allowed, because a site that serves one subtree with extensions and another without is a configuration and not a mistake."
     },
     {
+        "id": "redirect-009",
+        "category": "redirect",
+        "defends": "8.11.2",
+        "input": {
+            "rule_kind": "regex",
+            "from": "/blog(/.*)",
+            "to": "/$1",
+            "request": "/blog/evil.example/login"
+        },
+        "expect": "no-redirect",
+        "note": "RM-524. The template passed every save-time check and expanded to //evil.example/login, which a browser reads as another host: an open redirect past the verified-domain check. A prefix rule with an empty :splat did the same. The expanded target is now checked, and a rule whose target would leave the host does not fire."
+    },
+    {
       "id": "data_protection-001",
       "category": "data_protection",
       "defends": "8.22.11",
@@ -4095,6 +4108,14 @@
       "input": "GET /api/v3/webhook-endpoints, /webhook-endpoints/{id} and its deliveries with a token carrying organisation.view and not organisation.webhook.manage, for a slack endpoint",
       "expect": "200",
       "note": "RM-326. The reads published the endpoint's whole address, and a Slack or Teams incoming-hook address is the credential that posts to the channel, to every member's token; and every delivery's body, which Presenter::webhookDelivery() said only a manager may read. The answer is still a 200, because seeing that notifications fail is useful to every member; what changes is its content: such a token is given the host and nothing after it as `url`, and null as `body`. A token that carries the capability but whose holder no longer holds it is treated the same (§8.13.6)."
+    },
+    {
+        "id": "api-037",
+        "category": "api",
+        "defends": "8.19.4",
+        "input": "GET /api/v3/audit-events and /o/{org}/audit with org_auditor's audit.read and no organisation.webhook.manage, after a Slack endpoint was registered",
+        "expect": "200",
+        "note": "RM-515. RM-326 hid a chat hook's address from the webhook reads and left the audit log, whose webhook.endpoint.created row held the whole address, which is the credential that posts to the channel, for every auditor and every audit.read token, for the life of the chain. New rows record the host and a keyed fingerprint; rows written before are shown with the host in place of the address. An export is unchanged, because its hashes must verify."
     },
     {
       "id": "sandbox-011",

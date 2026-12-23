@@ -109,8 +109,13 @@ administrator who can drop a trigger.
 So keep a second copy of each day's signature somewhere else:
 
 ```dotenv
-DOCUP_AUDIT_ANCHOR_DIGEST=/var/lib/docup/audit-anchors.jsonl
+DOCUP_AUDIT_ANCHOR_DIGEST=/var/lib/docup/audit/anchors.jsonl
 ```
+
+Use that path, or another inside `/var/lib/docup/audit`. The containers' root
+filesystem is read-only, and that folder is the `audit-digest` volume, which
+both the scheduler (which writes the file) and `app` (where you run
+`docup:audit:verify`) mount.
 
 `docup:audit:anchor` then writes each day's signed head to that file, as well
 as to the database. Each line is short JSON that names the hash of the line
@@ -121,8 +126,16 @@ then compares the two copies, in both directions:
 |---|---|
 | `anchor disagrees with the digest` | The same day was signed with two different heads, so one of the two copies was rewritten. |
 | `anchor missing from the database` | The file has a signature the database no longer does, so a signature was deleted. |
-| `anchor not in the digest` | Either the file was not set up that day, or a row was added straight into the table. |
+| `anchor not in the digest` | Either the file was not set up or not writable that day, or a row was added straight into the table. The next nightly `docup:audit:anchor` writes it into the file, marked as late, and it stops failing. |
 | `digest chain broken` | Someone edited the file itself. |
+
+If you set up the file after DocUp has been running, or it could not be written
+for a while, the next `docup:audit:anchor` writes the missing days into it and
+marks those lines as late. `docup:audit:verify` then passes and adds a note with
+the number of late lines. A late line records the database as it was when the
+line was written, not as it was on the day it names, so it cannot show a change
+made before then. If the file cannot be written, `docup:audit:anchor` still
+anchors every chain in the database, then fails, and the next run fills the gap.
 
 🛑 **Put the file where the database server cannot write to it, and copy it off
 the host.** On a single host, the database and the file share a disk, and

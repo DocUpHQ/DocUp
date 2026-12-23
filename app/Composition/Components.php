@@ -58,47 +58,50 @@ final readonly class Components
         string $defaultBaseUrlMode = 'relative',
         ?string $actorId = null,
     ): Component {
-        $component = new Component;
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($organisationId, $key, $name, $minAccess, $ownerTeamId, $defaultBaseUrlMode, $actorId): Component {
+            $component = new Component;
 
-        try {
-            $component->forceFill([
-                'id' => Uuid::v7(),
-                'organisation_id' => $organisationId,
-                'key' => $key,
-                'owner_team_id' => $ownerTeamId,
-                'name' => $name,
+            try {
+                $component->forceFill([
+                    'id' => Uuid::v7(),
+                    'organisation_id' => $organisationId,
+                    'key' => $key,
+                    'owner_team_id' => $ownerTeamId,
+                    'name' => $name,
 
-                /*
-                 * 🛑 `members` by default, not `public`. §8.7.7 makes this a
-                 * confidentiality ceiling owned by the source, and a default
-                 * of `public` would mean every component registered without
-                 * a thought could be mounted on a public project. Defaults
-                 * decide what most installations end up with; this one is
-                 * the restrictive direction on purpose, and loosening it is
-                 * §8.7.7's "separate audited action".
-                 */
-                'min_access' => $minAccess->value,
-                'default_base_url_mode' => $defaultBaseUrlMode,
-                'state' => 'active',
-            ])->save();
-        } catch (UniqueConstraintViolationException) {
-            throw CompositionRefused::of(
-                CompositionRejection::ComponentKeyTaken,
-                '"'.$key.'" is already a component key in this organisation',
+                    /*
+                     * 🛑 `members` by default, not `public`. §8.7.7 makes this a
+                     * confidentiality ceiling owned by the source, and a default
+                     * of `public` would mean every component registered without
+                     * a thought could be mounted on a public project. Defaults
+                     * decide what most installations end up with; this one is
+                     * the restrictive direction on purpose, and loosening it is
+                     * §8.7.7's "separate audited action".
+                     */
+                    'min_access' => $minAccess->value,
+                    'default_base_url_mode' => $defaultBaseUrlMode,
+                    'state' => 'active',
+                ])->save();
+            } catch (UniqueConstraintViolationException) {
+                throw CompositionRefused::of(
+                    CompositionRejection::ComponentKeyTaken,
+                    '"'.$key.'" is already a component key in this organisation',
+                );
+            }
+
+            Audit::record(
+                action: 'component.registered',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $organisationId,
+                actorId: $actorId,
+                subjectType: 'component',
+                subjectId: $component->id,
+                payload: ['key' => $key, 'min_access' => $minAccess->value],
             );
-        }
 
-        Audit::record(
-            action: 'component.registered',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $organisationId,
-            actorId: $actorId,
-            subjectType: 'component',
-            subjectId: $component->id,
-            payload: ['key' => $key, 'min_access' => $minAccess->value],
-        );
-
-        return $component;
+            return $component;
+        });
     }
 
     /**
@@ -116,48 +119,51 @@ final readonly class Components
         ?array $pathFilters = null,
         ?string $actorId = null,
     ): ComponentSource {
-        $source = new ComponentSource;
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($component, $repository, $sourcePath, $module, $pathFilters, $actorId): ComponentSource {
+            $source = new ComponentSource;
 
-        $source->forceFill([
-            'id' => Uuid::v7(),
-            'organisation_id' => $component->organisation_id,
-            'component_id' => $component->id,
-            'repository_id' => $repository->id,
-            'source_path' => $sourcePath,
-            'module' => $module,
-            'priority' => 100,
-
-            /*
-             * §8.5.4's changed-path gating, held per SOURCE rather than per
-             * project. A monorepo's three components each have their own
-             * subtree, and "did this push touch my subtree?" is a question
-             * about the source, not about whoever happens to mount it —
-             * which is what lets one push rebuild exactly the components it
-             * changed however many projects consume them.
-             *
-             * Null means "derive from `source_path`", which is the right
-             * answer for the overwhelming majority: a component rooted at
-             * `docs/api` is dirty when `docs/api/**` changes.
-             */
-            'path_filters' => $pathFilters,
-            'state' => 'active',
-        ])->save();
-
-        Audit::record(
-            action: 'component.source.attached',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $component->organisation_id,
-            actorId: $actorId,
-            subjectType: 'component_source',
-            subjectId: $source->id,
-            payload: [
-                'component' => $component->key,
-                'repository' => Uuid::toText($repository->id),
+            $source->forceFill([
+                'id' => Uuid::v7(),
+                'organisation_id' => $component->organisation_id,
+                'component_id' => $component->id,
+                'repository_id' => $repository->id,
                 'source_path' => $sourcePath,
-            ],
-        );
+                'module' => $module,
+                'priority' => 100,
 
-        return $source;
+                /*
+                 * §8.5.4's changed-path gating, held per SOURCE rather than per
+                 * project. A monorepo's three components each have their own
+                 * subtree, and "did this push touch my subtree?" is a question
+                 * about the source, not about whoever happens to mount it —
+                 * which is what lets one push rebuild exactly the components it
+                 * changed however many projects consume them.
+                 *
+                 * Null means "derive from `source_path`", which is the right
+                 * answer for the overwhelming majority: a component rooted at
+                 * `docs/api` is dirty when `docs/api/**` changes.
+                 */
+                'path_filters' => $pathFilters,
+                'state' => 'active',
+            ])->save();
+
+            Audit::record(
+                action: 'component.source.attached',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $component->organisation_id,
+                actorId: $actorId,
+                subjectType: 'component_source',
+                subjectId: $source->id,
+                payload: [
+                    'component' => $component->key,
+                    'repository' => Uuid::toText($repository->id),
+                    'source_path' => $sourcePath,
+                ],
+            );
+
+            return $source;
+        });
     }
 
     /**
@@ -192,36 +198,39 @@ final readonly class Components
         ?string $sourcePath = null,
         ?string $actorId = null,
     ): ComponentSource {
-        $from = [
-            'repository' => Uuid::toText($source->repository_id),
-            'source_path' => $source->source_path,
-        ];
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($source, $destination, $sourcePath, $actorId): ComponentSource {
+            $from = [
+                'repository' => Uuid::toText($source->repository_id),
+                'source_path' => $source->source_path,
+            ];
 
-        $source->forceFill([
-            'repository_id' => $destination->id,
-            'source_path' => $sourcePath ?? $source->source_path,
-        ])->save();
+            $source->forceFill([
+                'repository_id' => $destination->id,
+                'source_path' => $sourcePath ?? $source->source_path,
+            ])->save();
 
-        Audit::record(
-            action: 'component.source.moved',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $source->organisation_id,
-            actorId: $actorId,
-            subjectType: 'component_source',
-            subjectId: $source->id,
-            payload: [
-                'from' => $from,
-                'to' => [
-                    'repository' => Uuid::toText($destination->id),
-                    'source_path' => $source->source_path,
+            Audit::record(
+                action: 'component.source.moved',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $source->organisation_id,
+                actorId: $actorId,
+                subjectType: 'component_source',
+                subjectId: $source->id,
+                payload: [
+                    'from' => $from,
+                    'to' => [
+                        'repository' => Uuid::toText($destination->id),
+                        'source_path' => $source->source_path,
+                    ],
+                    // The number a reader of the audit log actually wants: how
+                    // many consumers this did NOT disturb.
+                    'mounts_unchanged' => $this->mountCountFor($source->component_id),
                 ],
-                // The number a reader of the audit log actually wants: how
-                // many consumers this did NOT disturb.
-                'mounts_unchanged' => $this->mountCountFor($source->component_id),
-            ],
-        );
+            );
 
-        return $source;
+            return $source;
+        });
     }
 
     /**

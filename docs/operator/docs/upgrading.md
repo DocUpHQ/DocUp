@@ -396,6 +396,30 @@ dashboard:
   removes those marks. An address that really is gone is marked again by the next
   notification to it.
 
+## Replace Slack and Teams addresses added before this upgrade
+
+Releases up to 0.0.1 wrote a new webhook endpoint's whole address into the
+audit log. For a Slack or Teams endpoint that address is the password for the
+channel, and the audit log keeps it for 400 days, so anyone who could read the
+log, or an audit export, could post to the channel.
+
+The audit page and the API now show only the host for those entries, and new
+entries never hold the address. Entries already written cannot be changed. So,
+for each Slack or Teams endpoint added before you upgraded:
+
+1. In Slack or Teams, make a new incoming webhook for the channel and remove the
+   old one.
+2. In DocUp, delete the endpoint and add it again with the new address.
+
+## Check the audit anchor file after an upgrade
+
+If you set `DOCUP_AUDIT_ANCHOR_DIGEST` to the path the guide gave before,
+`/var/lib/docup/audit-anchors.jsonl`, it could not be written, and the nightly
+anchoring stopped after the first organisation. Change it to
+`/var/lib/docup/audit/anchors.jsonl`, the `audit-digest` volume, as [the audit
+guide](audit.md) describes. The next nightly `docup:audit:anchor` then writes
+every day the file missed.
+
 ## From an installation that ran its own checkout
 
 Before DocUp published images, its containers ran the code in the directory you

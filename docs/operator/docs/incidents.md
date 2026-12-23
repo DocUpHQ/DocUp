@@ -101,9 +101,9 @@ below stops requests further out than the last:
 2. **Cache 404 answers for longer at the edge, for now.** DocUp sends
    `Cache-Control: max-age=15, public`, with a 60-second CDN lifetime, for a
    missing page. Raising the edge lifetime to a few minutes during an incident
-   is safe. A path that does not exist does not start existing, and each
-   publish changes DocUp's routing epoch, so a page published later is not
-   held back by a cached 404.
+   keeps the flood off DocUp. The cost: a page published during that time
+   stays a 404 at the CDN until its cached 404 runs out, because the CDN keys
+   on the address alone. Lower the lifetime again afterwards.
 3. **Refuse `/_/search` at the CDN or proxy for the duration**, if the flood is
    searches. DocUp has no setting for this. Search is the one place where a
    single request can be made expensive by what it contains. Readers lose a

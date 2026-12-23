@@ -256,6 +256,10 @@ final class NotFoundTest extends TestCase
         // Nor under a component mount, which breaks them identically.
         $this->assertFalse(NotFoundChain::mayServeBuildPage('', '/reference', true));
 
+        // Nor under a language and version, which the caller now passes (RM-534).
+        $this->assertFalse(NotFoundChain::mayServeBuildPage('/en/latest/', '', true));
+        $this->assertTrue(NotFoundChain::mayServeBuildPage('/', '', true), 'a single_version site at its root');
+
         // A page with no root-absolute references works at any depth.
         $this->assertTrue(NotFoundChain::mayServeBuildPage('/docs', '/reference', false));
     }

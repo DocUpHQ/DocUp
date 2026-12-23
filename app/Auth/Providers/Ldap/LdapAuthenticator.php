@@ -125,17 +125,17 @@ final readonly class LdapAuthenticator
         );
 
         /*
-         * 🛑 C-15: the entry this sign-in read, and that its groups are current
-         * as of now — so {@see DirectoryGroups} can ask again before the reader
-         * signs in again, and knows when it last did.
+         * 🛑 C-15: the entry this sign-in read, and that it is current as of
+         * now, so {@see DirectoryGroups} can ask again before the reader signs
+         * in again, and knows when it last did.
          *
-         * Only for a binding that maps groups. One that does not has no group
-         * for the directory to take away, and the DN is personal data: kept
-         * where it buys nothing, it is only something to lose.
+         * For every LDAP binding, not only one that maps groups (RM-510).
+         * The same re-read ends the sessions of an entry gone from the
+         * directory (RM-223), and a leaver under the default `create_reader`
+         * kept reading for up to a day because no entry was on record to ask
+         * about. The DN is personal data, sealed, and now it buys something.
          */
-        if ($mode->mapsGroups()) {
-            $this->recordConfirmation($identity, $entry['dn'], time());
-        }
+        $this->recordConfirmation($identity, $entry['dn'], time());
 
         return $identity;
     }
@@ -298,16 +298,13 @@ final readonly class LdapAuthenticator
         $mode = ProvisioningMode::fromConfig($binding->string('provisioning'));
 
         /*
-         * 🛑 A binding that no longer maps groups has none for the directory
-         * to confirm, so nothing is read and nothing is recorded. Recording a
-         * confirmation here would vouch for whatever the column still holds
-         * from when it did map them, for as long as the directory answered;
-         * left unconfirmed, those groups lapse instead.
+         * 🛑 Read for every mode (RM-510): whether the entry is still there,
+         * and still matches `active_filter`, decides whether the reader's
+         * sessions go on, groups or not. A binding that maps no groups holds
+         * none: {@see ReaderProvisioning::reconcileBetweenSignIns()} clears
+         * whatever the column still holds from when it did, so the
+         * confirmation recorded below vouches for no stale group.
          */
-        if (! $mode->mapsGroups()) {
-            return;
-        }
-
         $dn = self::openEntry($identity);
 
         if ($dn === null) {
@@ -324,7 +321,16 @@ final readonly class LdapAuthenticator
         );
 
         try {
-            $attributes = $connection->read($dn, array_values(array_unique([$subjectAttribute, $groupsAttribute])));
+            /*
+             * 🛑 RM-510: with the binding's `active_filter`, an entry that is
+             * still there but disabled (Active Directory's flag, a locked
+             * account) reads as gone, and its sessions end like a deleted one's.
+             */
+            $attributes = $connection->read(
+                $dn,
+                array_values(array_unique([$subjectAttribute, $groupsAttribute])),
+                $binding->string('active_filter') ?? '(objectClass=*)',
+            );
         } finally {
             $connection->close();
         }

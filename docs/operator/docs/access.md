@@ -477,9 +477,17 @@ which moves its change counter and refuses every outstanding grant.
 
 ### Caching
 
-DocUp never lets a shared cache keep a private response. A rule can declare
-itself publicly cacheable only when its requirement is the `public` condition,
-and DocUp refuses any other rule that tries.
+DocUp never sends a private response as cacheable. A rule can declare itself
+publicly cacheable only when its requirement is the `public` condition, and
+DocUp refuses any other rule that tries.
+
+🛑 **A page that was public may still be in a CDN.** DocUp lets a CDN keep a
+public page for 60 seconds, the same as a browser, and purges nothing itself.
+If you raise that with `DOCUP_CDN_MAX_AGE`, then when you make a project
+private, or find something confidential in a public page, purge the project
+from your CDN straight away: every page of a project carries the tag
+`p-<project id>` in `Cache-Tag`. Until you do, the CDN goes on serving what
+it holds.
 
 🛑 **There is no fast path for public projects.** A public project goes through
 exactly the same decision as a private one. A cached "this project is public"

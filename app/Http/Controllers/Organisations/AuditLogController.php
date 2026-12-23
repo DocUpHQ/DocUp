@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Organisations;
 
+use App\Audit\AuditPayloads;
 use App\Auth\Capability;
 use App\Models\Organisation;
 use App\Models\User;
@@ -107,9 +108,7 @@ final class AuditLogController
                 'action' => (string) $row->action,
                 'subject_type' => $row->subject_type === null ? null : (string) $row->subject_type,
                 'reason_code' => $row->reason_code === null ? null : (string) $row->reason_code,
-                'payload' => is_string($row->payload ?? null) && $row->payload !== '[]' && $row->payload !== '{}'
-                    ? (string) json_encode(json_decode($row->payload), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
-                    : null,
+                'payload' => self::payload((string) $row->action, $row->payload ?? null),
             ], $page),
             'filters' => [
                 'from' => $filters['from'] ?? '',
@@ -121,5 +120,27 @@ final class AuditLogController
             'paged' => isset($filters['before']),
             't' => __('dashboard.audit_log', ['organisation' => (string) $organisation->name]),
         ]);
+    }
+
+    /**
+     * The payload as the page shows it: pretty-printed, with an old row's
+     * chat-hook address reduced to its host (RM-515), or null when empty.
+     */
+    private static function payload(string $action, mixed $stored): ?string
+    {
+        if (! is_string($stored) || $stored === '[]' || $stored === '{}') {
+            return null;
+        }
+
+        $decoded = json_decode($stored, true);
+
+        if (! is_array($decoded)) {
+            return null;
+        }
+
+        return (string) json_encode(
+            (object) AuditPayloads::forReader($action, $decoded),
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+        );
     }
 }

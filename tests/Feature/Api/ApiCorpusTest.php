@@ -83,6 +83,7 @@ final class ApiCorpusTest extends TestCase
         'api-034' => [InstallationOwnerTest::class, 'test_the_installer_grants_the_role_to_the_account_it_creates'],
         'api-035' => [InstallationOwnerTest::class, 'test_the_installer_grants_the_role_to_the_account_it_creates'],
         'api-036' => [WebhookReaderViewTest::class, 'test_a_members_token_is_given_the_host_and_no_body'],
+        'api-037' => [WebhookReaderViewTest::class, 'test_the_audit_log_shows_an_auditor_the_host_and_never_the_address'],
     ];
 
     /**
@@ -158,6 +159,13 @@ final class ApiCorpusTest extends TestCase
          * channel, and with every delivery's body.
          */
         'api-036',
+
+        /*
+         * RM-515: RM-326 closed the webhook reads and left the audit log,
+         * whose `webhook.endpoint.created` rows held the whole address for
+         * every auditor and every `audit.read` token.
+         */
+        'api-037',
     ];
 
     /**

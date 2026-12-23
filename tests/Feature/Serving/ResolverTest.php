@@ -379,6 +379,37 @@ final class ResolverTest extends TestCase
         $this->assertSame('/docs/', $outcome->redirectTo);
     }
 
+    /**
+     * 🛑 RM-531 (§8.9.7): every root asked for without its slash is
+     * redirected to it. `/docs` for a prefixed `single_version` site, a
+     * single_version site mounted at `docs`, and a component mounted at
+     * `reference` were each served at the bare address, so relative links
+     * resolved one level too high.
+     */
+    public function test_every_root_without_its_slash_is_redirected(): void
+    {
+        $prefixed = $this->snapshot([
+            $this->mount($this->project([$this->version()], urlPrefix: 'docs', scheme: 'single_version')),
+        ]);
+        $outcome = $this->resolver->resolveRoute($prefixed, '/docs');
+        $this->assertSame(RouteKind::Redirect, $outcome->kind);
+        $this->assertSame('/docs/', $outcome->redirectTo);
+        $this->assertSame(RouteKind::Resolved, $this->resolver->resolveRoute($prefixed, '/docs/')->kind);
+
+        $mounted = $this->snapshot([
+            $this->mount($this->project([$this->version()], scheme: 'single_version'), pathPrefix: 'docs'),
+        ]);
+        $outcome = $this->resolver->resolveRoute($mounted, '/docs');
+        $this->assertSame(RouteKind::Redirect, $outcome->kind);
+        $this->assertSame('/docs/', $outcome->redirectTo);
+        $this->assertSame(RouteKind::Resolved, $this->resolver->resolveRoute($mounted, '/docs/')->kind);
+
+        $mounts = [['mount_path' => '', 'build_id' => 'build-1'], ['mount_path' => 'reference', 'build_id' => 'build-2']];
+        $files = $this->files('html/index.html');
+        $this->assertSame(FileKind::Directory, $this->resolveFile($mounts, $files, 'reference')->kind);
+        $this->assertSame(FileKind::File, $this->resolveFile($mounts, $files, 'reference/')->kind);
+    }
+
     public function test_a_mount_root_without_a_default_version_is_rejected(): void
     {
         $snapshot = $this->snapshot([
@@ -781,7 +812,7 @@ final class ResolverTest extends TestCase
      */
     public function test_a_precompressed_sidecar_is_not_a_file(): void
     {
-        foreach (['guide.html.gz', 'guide.html.br', 'GUIDE.HTML.GZ'] as $sidecar) {
+        foreach (['guide.html.gz', 'guide.html.br', 'guide.html.GZ'] as $sidecar) {
             $outcome = $this->resolveFile(
                 [['mount_path' => '', 'build_id' => 'build-1']],
                 $this->files('html/guide.html', 'html/'.$sidecar),
@@ -790,6 +821,26 @@ final class ResolverTest extends TestCase
 
             $this->assertSame(FileKind::Rejected, $outcome->kind, $sidecar);
             $this->assertSame(RejectionReason::FileNotFound, $outcome->reason, $sidecar);
+        }
+    }
+
+    /**
+     * 🛑 RM-532 (§8.9.11, §8.9.13): a compressed download is a file. A
+     * sidecar is one only beside the document it compresses, and
+     * `_downloads/example.tar.gz` compresses nothing in the site, so it was a
+     * 404 that nothing reported.
+     */
+    public function test_a_compressed_download_with_no_original_is_a_file(): void
+    {
+        foreach (['_downloads/example.tar.gz', 'files/data.csv.gz', 'GUIDE.HTML.GZ'] as $download) {
+            $outcome = $this->resolveFile(
+                [['mount_path' => '', 'build_id' => 'build-1']],
+                $this->files('html/guide.html', 'html/'.$download),
+                $download,
+            );
+
+            $this->assertSame(FileKind::File, $outcome->kind, $download);
+            $this->assertSame('html/'.$download, $outcome->key, $download);
         }
     }
 

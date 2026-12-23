@@ -411,6 +411,18 @@ return [
             'note' => 'including replay payloads, which is why the maximum is 90 days and not 400',
         ],
 
+        // RM-523: counted from acceptance, revocation or expiry, whichever came.
+        'invitations' => [
+            'days' => env('DOCUP_INVITATION_RETENTION_DAYS'),
+            'default' => 30,
+            'min' => 1,
+            'max' => 400,
+            'variable' => 'DOCUP_INVITATION_RETENTION_DAYS',
+            'tables' => ['invitations'],
+            'owner' => 'docup:purge',
+            'note' => 'each holds the address it was sent to; the audit chain keeps the events',
+        ],
+
         'agent_usage_hourly' => [
             'days' => env('DOCUP_AGENT_USAGE_RETENTION_DAYS'),
             'default' => 90,

@@ -15,8 +15,8 @@ use App\Models\Domain;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
+use App\Projects\SlugReservations;
 use App\Support\Invalidation;
-use App\Support\Uuid;
 use App\Tls\CertificateStore;
 use Illuminate\Support\Facades\DB;
 
@@ -70,22 +70,8 @@ final class Deletions
     public function deleteProject(Project $project, ?User $actor = null): void
     {
         DB::transaction(function () use ($project, $actor): void {
-            // Idempotent: a double-click must not create two reservations, and
-            // the unique index would otherwise turn that into an error page.
-            $exists = DB::table('project_slug_reservations')
-                ->where('organisation_id', $project->organisation_id)
-                ->where('slug', $project->slug)
-                ->exists();
-
-            if (! $exists) {
-                DB::table('project_slug_reservations')->insert([
-                    'id' => Uuid::v7(),
-                    'organisation_id' => $project->organisation_id,
-                    'slug' => $project->slug,
-                    'former_project_id' => $project->id,
-                    'reserved_at' => now(),
-                ]);
-            }
+            // Idempotent: a double-click must not create two reservations.
+            SlugReservations::reserve($project);
 
             $withdrawn = $this->withdraw([$project->id], $project->organisation_id, $actor);
 
@@ -117,12 +103,7 @@ final class Deletions
      */
     public function slugIsAvailable(Organisation $organisation, string $slug): bool
     {
-        $reserved = DB::table('project_slug_reservations')
-            ->where('organisation_id', $organisation->id)
-            ->where('slug', $slug)
-            ->exists();
-
-        if ($reserved) {
+        if (SlugReservations::isReserved($organisation->id, $slug)) {
             return false;
         }
 

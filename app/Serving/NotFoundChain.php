@@ -52,6 +52,10 @@ final readonly class NotFoundChain
     /**
      * Whether a mount may serve its build's own `404.html`.
      *
+     * @param  string  $pathPrefix  where the version's pages are served from:
+     *                              {@see VersionUrl::root()}, with the
+     *                              language and version in it (RM-534), not
+     *                              only the domain's path prefix
      * @param  bool|null  $rootAbsolute  what the ingestor recorded; **null is
      *                                   treated as true**, because a build
      *                                   that predates the check has no answer

@@ -66,6 +66,36 @@ final class ReaderThrottleTest extends TestCase
         $this->assertFalse($this->throttle->permits($this->credential, '192.0.2.10'));
     }
 
+    /**
+     * 🛑 RM-511: one address trying one password against many usernames. Each
+     * username's own buckets see one failure; the address bucket sees them all.
+     */
+    public function test_one_address_is_stopped_across_usernames_and_a_success_does_not_reopen_it(): void
+    {
+        $scope = 'binding-'.bin2hex(random_bytes(8));
+        $known = $scope.'|known-reader';
+        $this->throttle->succeed($known, '192.0.2.20');
+
+        for ($username = 1; $username <= 20; $username++) {
+            $this->assertTrue($this->throttle->permitsAddress($scope, $scope.'|user'.$username, '192.0.2.20'));
+            $this->throttle->failAddress($scope, '192.0.2.20');
+        }
+
+        $this->assertFalse($this->throttle->permitsAddress($scope, $scope.'|user21', '192.0.2.20'));
+        $this->assertGreaterThan(0, $this->throttle->secondsUntilAddressRetry($scope, '192.0.2.20'));
+
+        // A guesser holding one real account cannot empty the bucket with it.
+        $this->throttle->succeed($known, '192.0.2.20');
+        $this->assertFalse($this->throttle->permitsAddress($scope, $scope.'|user22', '192.0.2.20'));
+
+        $this->assertTrue(
+            $this->throttle->permitsAddress($scope, $known, '192.0.2.20'),
+            'a reader who signs in from this address already must not be locked out by a neighbour',
+        );
+        $this->assertTrue($this->throttle->permitsAddress($scope, $scope.'|user21', '192.0.2.21'), 'another address is untouched');
+        $this->assertTrue($this->throttle->permitsAddress('another-'.$scope, $scope.'|user21', '192.0.2.20'), 'another method is untouched');
+    }
+
     public function test_below_the_credential_limit_everybody_may_try(): void
     {
         $this->spray(19);

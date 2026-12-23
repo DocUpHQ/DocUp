@@ -12,6 +12,7 @@ use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Models\NotificationSuppression;
 use App\Support\Uuid;
+use Illuminate\Support\Facades\DB;
 
 /**
  * §8.18.4's unsubscribe and bounce handling, as the one place a stop is recorded.
@@ -47,71 +48,74 @@ final class Suppressions
         ?string $detail = null,
         ?string $actorId = null,
     ): NotificationSuppression {
-        /*
-         * 🛑 Found and updated rather than inserted, because the unique index
-         * is on `(address, event, reason)` and MySQL treats the NULL `event`
-         * as distinct — so a second "stop everything" would insert rather than
-         * collide, and the first one's expiry would never be refreshed.
-         */
-        $existing = $this->context->acrossAllOrganisations(
-            fn (): ?NotificationSuppression => NotificationSuppression::query()
-                ->where('address', $address)
-                ->where('reason', $reason->value)
-                ->when(
-                    $event === null,
-                    fn ($query) => $query->whereNull('event'),
-                    fn ($query) => $query->where('event', $event?->value),
-                )
-                ->first(),
-        );
-
-        $suppression = $existing instanceof NotificationSuppression
-            ? $existing
-            : new NotificationSuppression;
-
-        if (! $existing instanceof NotificationSuppression) {
-            $suppression->forceFill(['id' => Uuid::v7()]);
-        }
-
-        $suppression->forceFill([
-            'organisation_id' => $organisationId,
-            'address' => $address,
-            'reason' => $reason->value,
-            'event' => $event?->value,
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($address, $reason, $event, $organisationId, $detail, $actorId): NotificationSuppression {
             /*
-             * A soft bounce expires; the other three do not. A mailbox that
-             * was full on Tuesday is not a mailbox to abandon, and a
-             * permanent record of a temporary failure is how a notification
-             * subsystem quietly stops telling somebody about their builds.
+             * 🛑 Found and updated rather than inserted, because the unique index
+             * is on `(address, event, reason)` and MySQL treats the NULL `event`
+             * as distinct — so a second "stop everything" would insert rather than
+             * collide, and the first one's expiry would never be refreshed.
              */
-            'expires_at' => $reason->expires() ? now()->addHours($reason->hours()) : null,
-            'detail' => $detail,
-        ])->save();
+            $existing = $this->context->acrossAllOrganisations(
+                fn (): ?NotificationSuppression => NotificationSuppression::query()
+                    ->where('address', $address)
+                    ->where('reason', $reason->value)
+                    ->when(
+                        $event === null,
+                        fn ($query) => $query->whereNull('event'),
+                        fn ($query) => $query->where('event', $event?->value),
+                    )
+                    ->first(),
+            );
 
-        Audit::record(
-            action: 'notification.suppressed',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $organisationId,
-            actorId: $actorId,
-            subjectType: 'notification_suppression',
-            subjectId: $suppression->id,
-            /*
-             * 🛑 The reason and the event, never the address. §8.18.4 makes a
-             * recipient list personal data with its own retention (§8.22.8),
-             * and the audit chain is insert-only — an address written here
-             * outlives the suppression row that an erasure would delete.
-             * `address_digest` is the join key an incident responder needs
-             * without the mailbox itself.
-             */
-            payload: [
+            $suppression = $existing instanceof NotificationSuppression
+                ? $existing
+                : new NotificationSuppression;
+
+            if (! $existing instanceof NotificationSuppression) {
+                $suppression->forceFill(['id' => Uuid::v7()]);
+            }
+
+            $suppression->forceFill([
+                'organisation_id' => $organisationId,
+                'address' => $address,
                 'reason' => $reason->value,
                 'event' => $event?->value,
-                'address_digest' => hash('sha256', $address),
-                'expires' => $reason->expires(),
-            ],
-        );
+                /*
+                 * A soft bounce expires; the other three do not. A mailbox that
+                 * was full on Tuesday is not a mailbox to abandon, and a
+                 * permanent record of a temporary failure is how a notification
+                 * subsystem quietly stops telling somebody about their builds.
+                 */
+                'expires_at' => $reason->expires() ? now()->addHours($reason->hours()) : null,
+                'detail' => $detail,
+            ])->save();
 
-        return $suppression;
+            Audit::record(
+                action: 'notification.suppressed',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $organisationId,
+                actorId: $actorId,
+                subjectType: 'notification_suppression',
+                subjectId: $suppression->id,
+                /*
+                 * 🛑 The reason and the event, never the address. §8.18.4 makes a
+                 * recipient list personal data with its own retention (§8.22.8),
+                 * and the audit chain is insert-only — an address written here
+                 * outlives the suppression row that an erasure would delete.
+                 * `address_digest` is the join key an incident responder needs
+                 * without the mailbox itself.
+                 */
+                payload: [
+                    'reason' => $reason->value,
+                    'event' => $event?->value,
+                    'address_digest' => hash('sha256', $address),
+                    'expires' => $reason->expires(),
+                ],
+            );
+
+            return $suppression;
+        });
     }
 
     /**
@@ -124,43 +128,46 @@ final class Suppressions
      */
     public function resume(string $address, ?NotificationEvent $event = null, ?string $actorId = null): int
     {
-        $removed = $this->context->acrossAllOrganisations(function () use ($address, $event): int {
-            $deleted = NotificationSuppression::query()
-                ->where('address', $address)
-                ->where('reason', SuppressionReason::Unsubscribed->value)
-                ->when(
-                    $event === null,
-                    fn ($query) => $query->whereNull('event'),
-                    fn ($query) => $query->where('event', $event?->value),
-                )
-                ->delete();
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($address, $event, $actorId): int {
+            $removed = $this->context->acrossAllOrganisations(function () use ($address, $event): int {
+                $deleted = NotificationSuppression::query()
+                    ->where('address', $address)
+                    ->where('reason', SuppressionReason::Unsubscribed->value)
+                    ->when(
+                        $event === null,
+                        fn ($query) => $query->whereNull('event'),
+                        fn ($query) => $query->where('event', $event?->value),
+                    )
+                    ->delete();
 
-            /*
-             * 🛑 `Builder::delete()` is typed `mixed`, and §9.4 runs this
-             * namespace at level 9, which refuses the cast. Not a formality:
-             * the audit row below records `removed` as a count, and a
-             * `->delete()` answering anything else would have it claim a
-             * number nothing measured. The caller decides whether to tell the
-             * user that something happened from exactly this value.
-             */
-            return is_int($deleted) ? $deleted : 0;
+                /*
+                 * 🛑 `Builder::delete()` is typed `mixed`, and §9.4 runs this
+                 * namespace at level 9, which refuses the cast. Not a formality:
+                 * the audit row below records `removed` as a count, and a
+                 * `->delete()` answering anything else would have it claim a
+                 * number nothing measured. The caller decides whether to tell the
+                 * user that something happened from exactly this value.
+                 */
+                return is_int($deleted) ? $deleted : 0;
+            });
+
+            if ($removed > 0) {
+                Audit::record(
+                    action: 'notification.resumed',
+                    actorType: $actorId === null ? ActorType::System : ActorType::User,
+                    actorId: $actorId,
+                    subjectType: 'notification_suppression',
+                    payload: [
+                        'event' => $event?->value,
+                        'address_digest' => hash('sha256', $address),
+                        'removed' => $removed,
+                    ],
+                );
+            }
+
+            return $removed;
         });
-
-        if ($removed > 0) {
-            Audit::record(
-                action: 'notification.resumed',
-                actorType: $actorId === null ? ActorType::System : ActorType::User,
-                actorId: $actorId,
-                subjectType: 'notification_suppression',
-                payload: [
-                    'event' => $event?->value,
-                    'address_digest' => hash('sha256', $address),
-                    'removed' => $removed,
-                ],
-            );
-        }
-
-        return $removed;
     }
 
     /**
@@ -173,24 +180,27 @@ final class Suppressions
      */
     public function forgetBounces(string $address): int
     {
-        $removed = $this->context->acrossAllOrganisations(static function () use ($address): int {
-            $deleted = NotificationSuppression::query()
-                ->where('address', $address)
-                ->whereIn('reason', [SuppressionReason::HardBounce->value, SuppressionReason::SoftBounce->value])
-                ->delete();
+        // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
+        return DB::transaction(function () use ($address): int {
+            $removed = $this->context->acrossAllOrganisations(static function () use ($address): int {
+                $deleted = NotificationSuppression::query()
+                    ->where('address', $address)
+                    ->whereIn('reason', [SuppressionReason::HardBounce->value, SuppressionReason::SoftBounce->value])
+                    ->delete();
 
-            return is_int($deleted) ? $deleted : 0;
+                return is_int($deleted) ? $deleted : 0;
+            });
+
+            if ($removed > 0) {
+                Audit::record(
+                    action: 'notification.bounce_cleared',
+                    actorType: ActorType::System,
+                    subjectType: 'notification_suppression',
+                    payload: ['address_digest' => hash('sha256', $address), 'removed' => $removed],
+                );
+            }
+
+            return $removed;
         });
-
-        if ($removed > 0) {
-            Audit::record(
-                action: 'notification.bounce_cleared',
-                actorType: ActorType::System,
-                subjectType: 'notification_suppression',
-                payload: ['address_digest' => hash('sha256', $address), 'removed' => $removed],
-            );
-        }
-
-        return $removed;
     }
 }
