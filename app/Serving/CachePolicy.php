@@ -480,8 +480,9 @@ final class CachePolicy
      * 🛑 And this does not weaken §8.11.8's other half. The requirement is that
      * an ordinary 404 stays edge-cacheable "throughout" a burst, which
      * {@see self::forAbsence()} keeps doing: what changes here is only the
-     * response a *penalised* source receives, and `NotFoundTest` asserts the
-     * unpenalised directives are byte-identical before, during and after.
+     * response a *penalised* source receives, and `BuildNotFoundPageTest`
+     * asserts, through the kernel, that another source's directives are
+     * byte-identical before and during a burst.
      */
     public static function forPenalty(): CacheDirectives
     {

@@ -22,6 +22,7 @@ use App\Readers\Grants\Grant;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderSessions;
 use App\Serving\ArtifactHandoff;
+use App\Serving\PenaltyBox;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -225,6 +226,45 @@ final class BuildNotFoundPageTest extends TestCase
     }
 
     /**
+     * 🛑 §8.11.8 and §17: a burst of 404s from one address trips the penalty
+     * box, and a 404 from another address stays edge-cacheable throughout,
+     * with the same directives as before the burst. Through the kernel, so
+     * the limiter and the controller are the ones that run (RM-768, B65-1):
+     * the earlier version compared CachePolicy::forAbsence() with itself.
+     */
+    public function test_a_burst_from_one_address_leaves_another_addresss_404_edge_cacheable(): void
+    {
+        $this->publish(null);
+        $miss = "http://{$this->host}/en/latest/gone.html";
+        $scanner = '198.51.100.'.random_int(1, 254);
+        $reader = '203.0.113.'.random_int(1, 254);
+
+        $before = $this->getExactly($miss, server: ['REMOTE_ADDR' => $reader]);
+        $before->assertStatus(404);
+        $this->assertStringContainsString('public', (string) $before->headers->get('Cache-Control'), 'the premise: a public miss is edge-cacheable');
+
+        $refused = null;
+
+        for ($i = 0; $i < PenaltyBox::FREE_PER_MINUTE + 5 && $refused === null; $i++) {
+            $response = $this->getExactly($miss.'?n='.$i, server: ['REMOTE_ADDR' => $scanner]);
+
+            if ($response->getStatusCode() === 429) {
+                $refused = $response;
+            }
+        }
+
+        $this->assertNotNull($refused, 'the burst did not trip the penalty box');
+        $this->assertStringContainsString('private', (string) $refused->headers->get('Cache-Control'), 'a penalised answer is per source, so private');
+
+        $during = $this->getExactly($miss, server: ['REMOTE_ADDR' => $reader]);
+        $during->assertStatus(404);
+
+        foreach (['Cache-Control', 'CDN-Cache-Control'] as $header) {
+            $this->assertSame($before->headers->get($header), $during->headers->get($header), '🛑 "edge-cacheable throughout": '.$header.' changed while another source was penalised');
+        }
+    }
+
+    /**
      * 🛑 Inside a scope whose existence is private the miss is concealed
      * (S2-08), and a project's own page would name the project.
      */
@@ -409,11 +449,12 @@ final class BuildNotFoundPageTest extends TestCase
      * client's helpers rewrite raw paths, and the serving path is about them.
      *
      * @param  array<string, string>  $cookies
+     * @param  array<string, string>  $server
      * @return TestResponse<Response>
      */
-    private function getExactly(string $url, array $cookies = []): TestResponse
+    private function getExactly(string $url, array $cookies = [], array $server = []): TestResponse
     {
-        return TestResponse::fromBaseResponse($this->app->handle(Request::create($url, 'GET', cookies: $cookies)));
+        return TestResponse::fromBaseResponse($this->app->handle(Request::create($url, 'GET', cookies: $cookies, server: $server)));
     }
 
     /**

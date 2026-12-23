@@ -265,6 +265,15 @@ final class SearchHighlighterTest extends TestCase
 
         $this->assertLessThanOrEqual(SearchHighlighter::MAX_MARKS, count($this->marked($segments)));
         $this->assertNotSame([], $this->marked($segments));
+
+        /*
+         * The cap itself, through title(), which has no window: a 200-
+         * character excerpt holds at most 29 matches, below the cap, so the
+         * excerpt alone passed with MAX_MARKS deleted (RM-768, B68-9).
+         */
+        $title = $this->highlighter->title(trim(str_repeat('needle ', 100)), $this->parser->parse('needle'));
+
+        $this->assertCount(SearchHighlighter::MAX_MARKS, $this->marked($title), 'a title with 100 matches is marked exactly MAX_MARKS times');
     }
 
     /**

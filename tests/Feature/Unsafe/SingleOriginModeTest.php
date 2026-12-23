@@ -52,7 +52,9 @@ use Tests\TestCase;
  *
  * A flag read only by the banner, the acknowledgement and the doctor is a
  * banner telling the operator every project is public while nothing makes it
- * so. One test per mechanical effect, each with the flag off as its control.
+ * so. One test per mechanical effect. The request, project and theme tests
+ * run the flag off as their control; the share-link, mount and collection
+ * refusals have none, and this note once said they did (RM-768, B66-5).
  * The banner and the acknowledgement are {@see UnsafeModesTest}'s. Tenant
  * JavaScript needs no test here: §8.14.8 refuses it below installation scope
  * in every mode.

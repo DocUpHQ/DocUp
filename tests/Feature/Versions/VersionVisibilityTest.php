@@ -269,8 +269,18 @@ final class VersionVisibilityTest extends TestCase
     {
         $token = $this->mint([Capability::ProjectUpdate, Capability::ProjectView]);
 
+        /*
+         * Asking for a level the version is not at, so a handler that wrote
+         * before it refused would show: the version starts public and the
+         * request asks for members (RM-768, B66-2). Asking for public, as
+         * this did, could not tell.
+         */
+        $this->context->for($this->organisation->id);
+        $this->assertSame(AccessLevel::Public, $this->version->refresh()->visibility, 'the premise');
+        $this->context->forget();
+
         $this->withToken($token)
-            ->putJson('/api/v3/projects/docs/versions/latest/visibility', ['visibility' => 'public'])
+            ->putJson('/api/v3/projects/docs/versions/latest/visibility', ['visibility' => 'members'])
             ->assertForbidden();
 
         $this->context->for($this->organisation->id);

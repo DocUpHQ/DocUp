@@ -132,13 +132,11 @@ final class NegotiationTest extends TestCase
     }
 
     /**
-     * 🛑 A sidecar carries its **own** ETag, because §8.9.12 derives the
-     * validator from the digest of what is served.
+     * Negotiation hands back the sidecar's own file, with its own digest.
      *
-     * Had they shared one, a cache holding the gzip bytes under the plain file's
-     * validator could answer a client that never asked for gzip — `Vary` being
-     * right and the validator being wrong, and the validator is the one caches
-     * trust.
+     * The ETag that §8.9.12 derives from that digest is DocumentServingTest's
+     * to assert; this note once claimed it here, where only the choice of
+     * file is made (RM-768, B65-5).
      */
     public function test_a_sidecar_has_a_different_digest_from_its_document(): void
     {
@@ -168,6 +166,14 @@ final class NegotiationTest extends TestCase
         yield 'gzip' => ['html/index.html.gz'];
         yield 'brotli' => ['html/index.html.br'];
         yield 'uppercase' => ['html/INDEX.HTML.GZ'];
+
+        // A download a project legitimately ships. §8.9.13 is about sidecars of
+        // documents, and `archive.tar.gz` is not one — but it IS matched by the
+        // extension rule, which is why §8.9.13's sidecar lookup appends the
+        // extension to a resolved path rather than guessing from one. It sat
+        // among the ordinary paths as `html/does-not-exist`, which is neither a
+        // tarball nor matched (RM-768, B65-5).
+        yield 'a tarball is matched by extension' => ['html/archive.tar.gz'];
     }
 
     #[DataProvider('ordinaryPaths')]
@@ -181,11 +187,6 @@ final class NegotiationTest extends TestCase
     {
         yield 'a document' => ['html/index.html'];
         yield 'a stylesheet' => ['html/site.css'];
-
-        // A download a project legitimately ships. §8.9.13 is about sidecars of
-        // documents, and `archive.tar.gz` is not one — but it IS matched by the
-        // extension rule, which is why §8.9.13's sidecar lookup appends the
-        // extension to a resolved path rather than guessing from one.
-        yield 'a tarball is matched by extension' => ['html/does-not-exist'];
+        yield 'a path with no extension' => ['html/does-not-exist'];
     }
 }

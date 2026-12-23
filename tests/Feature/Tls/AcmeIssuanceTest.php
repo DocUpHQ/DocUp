@@ -207,7 +207,16 @@ final class AcmeIssuanceTest extends TestCase
 
         $this->assertSame(CertificateSourceKind::InternalAcme, $internal->kind());
         $this->assertSame(CertificateSourceKind::PublicAcme, $public->kind());
-        $this->assertSame($internal::class, $public::class);
+
+        /*
+         * The class comparison that stood here compared two objects this
+         * test built from one class (RM-768, B65-5). What can drift is the
+         * production code making a second ACME source: both commands that
+         * build one build this class.
+         */
+        foreach (['app/Console/Commands/TlsAccountCommand.php', 'app/Console/Commands/TlsCertificateCommand.php'] as $command) {
+            $this->assertStringContainsString('new AcmeCertificateSource(', (string) file_get_contents(base_path($command)), $command);
+        }
     }
 
     private function account(string $kind = 'internal', ?string $label = null): AcmeAccount

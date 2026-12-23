@@ -133,14 +133,17 @@ final class OutgoingWebhookTest extends TestCase
         );
 
         /*
-         * 🛑 One byte. `substr_replace` on the body's last character, so the
-         * JSON is still JSON and still parses — a tampered body that failed to
-         * parse would be rejected by the parser rather than by the signature,
-         * which is the thing being tested.
+         * 🛑 One byte, inside the first key, so the JSON is still JSON and
+         * still parses — a tampered body that failed to parse would be
+         * rejected by the parser rather than by the signature, which is the
+         * thing being tested. The last byte was replaced before, which
+         * dropped the closing brace and contradicted this note (RM-768,
+         * B66-5).
          */
-        $tampered = substr($body, 0, -1).' ';
+        $tampered = (string) preg_replace('/"([a-z])/', '"X', $body, 1);
 
         $this->assertNotSame($body, $tampered);
+        $this->assertNotNull(json_decode($tampered), 'the tampered body must still parse');
         $this->assertFalse(
             $this->listenerVerifies($tampered, $header, $secret->reveal()),
             'a tampered body verified against the signature of the original',

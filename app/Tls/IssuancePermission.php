@@ -159,11 +159,24 @@ final readonly class IssuancePermission
     /** Drop a cached verdict, so a fixed configuration takes effect at once. */
     public function forget(string $host): void
     {
-        $normalised = $this->normalise($host);
+        self::forgetVerdict($host);
+    }
 
-        if ($normalised !== null) {
-            Cache::forget($this->key($normalised));
+    /**
+     * Drop a host's cached verdict without building the permission check:
+     * a domain's state change calls this, so a domain proved a moment after
+     * a handshake was refused is not refused for the rest of the minute
+     * (RM-768, B66-4).
+     */
+    public static function forgetVerdict(string $host): void
+    {
+        try {
+            $normalised = Hostname::normalise($host);
+        } catch (\Throwable) {
+            return;
         }
+
+        Cache::forget('tls:permit:'.hash('sha256', $normalised));
     }
 
     private function evaluate(string $host): PermissionVerdict

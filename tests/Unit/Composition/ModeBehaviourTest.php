@@ -117,13 +117,26 @@ final class ModeBehaviourTest extends TestCase
 
         $contents = (string) file_get_contents($readme);
 
-        foreach (explode("\n", trim(ModeBehaviour::toMarkdown())) as $row) {
-            $this->assertStringContainsString(
-                $row,
-                $contents,
-                'app/Composition/README.md is generated from ModeBehaviour::table(); re-render it',
-            );
-        }
+        /*
+         * The whole block, from its header row to the next blank line, as the
+         * precedence test below compares its own: row by row as substrings
+         * let a stale extra row or a lost separator through (RM-768, B67-5).
+         */
+        $table = trim(ModeBehaviour::toMarkdown());
+        $header = strtok($table, "\n");
+        $this->assertIsString($header);
+
+        $start = strpos($contents, $header);
+        $this->assertIsInt($start, 'app/Composition/README.md has lost the mode table');
+
+        $end = strpos($contents, "\n\n", $start);
+        $block = $end === false ? substr($contents, $start) : substr($contents, $start, $end - $start);
+
+        $this->assertSame(
+            $table,
+            trim($block),
+            'app/Composition/README.md is generated from ModeBehaviour::table(); re-render it',
+        );
     }
 
     /**

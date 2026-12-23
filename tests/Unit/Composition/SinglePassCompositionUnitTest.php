@@ -105,8 +105,33 @@ final class SinglePassCompositionUnitTest extends TestCase
     {
         $encoded = Yaml::dump($this->generate(), 6, 2);
 
-        $this->assertStringNotContainsString('guides/advanced', $encoded);
         $this->assertStringNotContainsString('mount', $encoded);
+
+        /*
+         * The playbook's whole shape, key by key: a SourceSlot carries no
+         * mount path, so looking for one in the output could not fail, and
+         * a key carrying one under another name would pass (RM-768,
+         * B68-10). `start_path` is the source's own path in its repository.
+         */
+        $keys = [];
+        $walk = static function (array $node, string $prefix) use (&$walk, &$keys): void {
+            foreach ($node as $key => $value) {
+                $name = $prefix.(is_int($key) ? '*' : $key);
+                $keys[$name] = true;
+
+                if (is_array($value)) {
+                    $walk($value, $name.'.');
+                }
+            }
+        };
+        $walk($this->generate(), '');
+
+        $this->assertSame([
+            'site', 'site.start_page',
+            'content', 'content.sources', 'content.sources.*',
+            'content.sources.*.url', 'content.sources.*.branches', 'content.sources.*.start_path',
+            'ui', 'ui.bundle', 'ui.bundle.url', 'ui.bundle.snapshot',
+        ], array_keys($keys), 'the playbook gained or lost a key; if it carries a mount path, §8.7.10 forbids it');
     }
 
     /**
