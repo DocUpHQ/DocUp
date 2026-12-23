@@ -13,6 +13,7 @@ use App\Metrics\Sli;
 use App\Search\SearchContract;
 use App\Serving\CachePolicy;
 use App\Serving\PenaltyBox;
+use App\Support\LimiterAddress;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -99,7 +100,8 @@ final readonly class PenaltyBoxLimiter
      */
     public function handle(Request $request, \Closure $next): Response
     {
-        $source = $request->ip();
+        // An IPv6 /64 is one source (RM-626).
+        $source = $request->ip() === null ? null : LimiterAddress::of($request->ip());
 
         if ($source === null) {
             /*

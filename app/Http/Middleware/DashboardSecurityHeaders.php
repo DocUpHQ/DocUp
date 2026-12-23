@@ -33,10 +33,11 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * 🛑 **Nonce-based, no `unsafe-inline`, for scripts and styles alike.** Vite
  * stamps the nonce on every tag it renders. The dashboard has no inline
- * script, no `<style>` element and no `style="..."` markup; its one bound style
- * (`Analytics.vue`) is applied through the CSSOM, which a CSP does not govern.
- * A Blade view that adds inline markup will be refused by the browser, which
- * is the point.
+ * script and no `style="..."` markup; its one bound style (`Analytics.vue`) is
+ * applied through the CSSOM, which a CSP does not govern. Its one `<style>`
+ * element, the signed-out front page's, carries the nonce (RM-625). A Blade
+ * view that adds inline markup without it will be refused by the browser,
+ * which is the point.
  *
  * 🛑 `X-Frame-Options: DENY` beside `frame-ancestors 'none'`: an older browser
  * that ignores the CSP directive still honours the header.

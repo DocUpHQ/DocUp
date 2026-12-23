@@ -287,6 +287,33 @@ final class ProjectIndexTest extends TestCase
         $this->assertSame('noindex', $dashboard->headers->get('X-Robots-Tag'));
     }
 
+    /**
+     * 🛑 RM-625 (§8.14.16): every inline `<style>` and `<script>` on the
+     * dashboard's signed-out front page carries the nonce its policy names,
+     * so the browser applies the layout. Without it the page lost its whole
+     * layout; the apex copy carries no nonce and no such policy.
+     */
+    public function test_the_dashboard_front_page_styles_carry_the_policy_nonce(): void
+    {
+        // The apex first: Vite keeps a nonce for the rest of the process once one is minted.
+        $apex = (string) $this->get('https://'.$this->apex().'/')->assertOk()->getContent();
+        $this->assertStringNotContainsString('nonce=', $apex, 'the cached apex copy must be the same bytes for everybody');
+
+        $dashboard = $this->get('https://'.$this->appHost().'/')->assertOk();
+
+        $this->assertSame(1, preg_match("/'nonce-([^']+)'/", (string) $dashboard->headers->get('Content-Security-Policy'), $policy));
+        $this->assertGreaterThan(0, preg_match_all('/<(style|script)\b[^>]*>/i', (string) $dashboard->getContent(), $tags));
+
+        foreach ($tags[0] as $tag) {
+            if (str_contains($tag, ' src=')) {
+                continue;
+            }
+
+            $this->assertStringContainsString('nonce="'.($policy[1] ?? '').'"', $tag, '🛑 an inline tag the policy refuses: '.$tag);
+        }
+
+    }
+
     /** §8.2.7's second location, and the same filter. */
     public function test_the_dashboard_root_serves_the_index_to_an_anonymous_visitor(): void
     {

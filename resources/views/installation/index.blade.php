@@ -46,7 +46,10 @@
          name those properties and define nothing of their own. --}}
     <link rel="stylesheet" href="{{ $branding->stylesheetUrl }}">
 
-    <style>
+    {{-- RM-625: the dashboard's nonce-only policy refuses an inline style
+         without the nonce. The documentation apex mints none, so its cached
+         copy stays the same bytes for everybody. --}}
+    <style @if (\Illuminate\Support\Facades\Vite::cspNonce()) nonce="{{ \Illuminate\Support\Facades\Vite::cspNonce() }}" @endif>
         *, *::before, *::after { box-sizing: border-box; }
 
         body {

@@ -253,7 +253,8 @@ $readerRoutes = static function (string $suffix, bool $labelled): void {
      * to fall back on (§8.1.4 gives it no middleware group and no session) —
      * the same argument `LogoutController` makes for its own verb. A POST is
      * not a defence against forgery here, but it does stop a page view being
-     * recorded by a third party embedding a URL.
+     * recorded by a third party embedding a URL. The forgery defence is the
+     * controller's own-origin check on `Sec-Fetch-Site` (RM-670).
      */
     $constrain(Route::post(
         AnalyticsContract::PATH,
