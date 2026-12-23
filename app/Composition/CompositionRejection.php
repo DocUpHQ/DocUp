@@ -130,6 +130,9 @@ enum CompositionRejection: string
     /** §8.7.1: `UNIQUE (organisation_id, key)`. */
     case ComponentKeyTaken = 'composition.component_key_taken';
 
+    /** §10.2: one source per (repository, path, module), already another component's (RM-582). */
+    case SourceTaken = 'composition.source_taken';
+
     /**
      * §8.7.7's loosening: "Loosening a ceiling MUST be a separate audited
      * action that re-validates every existing mount and unpublishes any

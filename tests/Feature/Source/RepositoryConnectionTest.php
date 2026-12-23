@@ -398,6 +398,50 @@ final class RepositoryConnectionTest extends TestCase
         $this->assertSame($credential->id, $repository->credential_id);
     }
 
+    /**
+     * 🛑 RM-581 (§8.3.6): a self-hosted repository first connected with no
+     * account is stored as generic, and connecting it again with one, as the
+     * guide says to, tells DocUp what it is. It stayed generic, so its
+     * webhook expected DocUp's signature, the provider sent its own, and
+     * every push was refused.
+     */
+    public function test_connecting_again_with_an_account_says_what_a_generic_repository_is(): void
+    {
+        $public = $this->connector->connect($this->organisation->id, 'https://git.acme.test/scm/DOCS/handbook');
+        $this->assertSame(Provider::Generic, $public->provider);
+        $public->forceFill(['webhook_state' => 'provisioned'])->save();
+
+        $credential = $this->credentialFor(Provider::BitbucketServer, 'git.acme.test');
+        $again = $this->connector->connect($this->organisation->id, 'https://git.acme.test/scm/DOCS/handbook', credential: $credential);
+
+        $this->assertSame($public->id, $again->id, 'connecting again made a second repository');
+        $this->assertSame(Provider::BitbucketServer, $again->refresh()->provider, '🛑 the repository stayed generic');
+        $this->assertSame('unprovisioned', $again->webhook_state, 'its webhook is set up again for the provider it is');
+        $this->assertSame(1, Repository::query()->count());
+
+        // And a known provider is never changed by a later connection.
+        $other = $this->credentialFor(Provider::GitLab, 'git.acme.test');
+        $this->assertSame(Provider::BitbucketServer, $this->connector->connect($this->organisation->id, 'https://git.acme.test/scm/DOCS/handbook', credential: $other)->refresh()->provider);
+    }
+
+    /**
+     * 🛑 RM-582 (§8.3.2): a disconnected repository can be connected again.
+     * It is only soft-deleted and kept its unique keys, so connecting it
+     * again inserted a second row and failed with a 500 until the purge.
+     */
+    public function test_a_disconnected_repository_is_connected_again(): void
+    {
+        $first = $this->connector->connect($this->organisation->id, 'https://git.acme.test/acme/again');
+        $first->forceFill(['webhook_state' => 'provisioned'])->save();
+        $first->delete();
+
+        $again = $this->connector->connect($this->organisation->id, 'https://git.acme.test/acme/again');
+
+        $this->assertSame($first->id, $again->id, 'a second row was made');
+        $this->assertFalse($again->refresh()->trashed());
+        $this->assertSame('unprovisioned', $again->webhook_state, 'its webhook is set up again');
+    }
+
     private function credentialFor(Provider $provider, string $host): RepositoryCredential
     {
         return app(CredentialVault::class)->store(

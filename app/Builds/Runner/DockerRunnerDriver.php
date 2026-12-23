@@ -42,6 +42,9 @@ final class DockerRunnerDriver implements RunnerDriver
      */
     private const MAX_LINE_BYTES = 16384;
 
+    /** How much of the proxy's log a refused request is looked for in (RM-576). */
+    private const PROXY_LOG_LINES = 20000;
+
     /** §8.5.15: "a stall is ten minutes without output". */
     private const STALL_SECONDS = 600;
 
@@ -384,8 +387,15 @@ final class DockerRunnerDriver implements RunnerDriver
             return null;
         }
 
+        /*
+         * 🛑 The last lines only (RM-576). Read whole, a build that made
+         * millions of refused requests made the runner hold the proxy's log
+         * since it started, past PHP's memory limit; a memory error cannot
+         * be caught, so the job stayed claimed and the restarted runner
+         * removed every build's container.
+         */
         [, $logs] = $this->cli->capture([
-            'logs', '--since', (string) (int) ($since - 1), $proxyId,
+            'logs', '--since', (string) (int) ($since - 1), '--tail', (string) self::PROXY_LOG_LINES, $proxyId,
         ]);
 
         $denied = null;

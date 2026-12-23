@@ -35,6 +35,13 @@ final class Workspace
     /** What one file, directory or link counts as at least: a block, and an inode. */
     private const int ENTRY_BYTES = 4096;
 
+    /**
+     * Directories waiting to be read, at most (RM-576). A directory holding a
+     * million subdirectories put a million paths on the stack, past the
+     * runner's memory limit, before the walk had counted enough to stop.
+     */
+    public const int MAX_PENDING_DIRECTORIES = 131072;
+
     private const float REMOVE_SECONDS = 300.0;
 
     /**
@@ -129,10 +136,15 @@ final class Workspace
      *    host with empty files and still measure nothing.
      *  - A directory that is there and cannot be read, or whose path is longer
      *    than the kernel takes, is over any limit. What is in it is not known.
+     *  - So is a tree with more directories waiting to be read than
+     *    MAX_PENDING_DIRECTORIES (RM-576).
      *
+     * @param  string  $path  the workspace
+     * @param  int  $ceiling  stop counting once past this
+     * @param  int  $maxPending  directories waiting to be read, at most
      * @return int the bytes, or PHP_INT_MAX when part of the tree cannot be measured
      */
-    public static function bytesUsed(string $path, int $ceiling = PHP_INT_MAX): int
+    public static function bytesUsed(string $path, int $ceiling = PHP_INT_MAX, int $maxPending = self::MAX_PENDING_DIRECTORIES): int
     {
         if (! is_dir($path)) {
             return 0;
@@ -189,6 +201,13 @@ final class Workspace
                 }
 
                 if ($kind === 0o040000) {
+                    // More waiting than any build makes: not measured, so over (RM-576).
+                    if (count($stack) >= $maxPending) {
+                        closedir($handle);
+
+                        return PHP_INT_MAX;
+                    }
+
                     $stack[] = $full;
                 }
             }
