@@ -321,7 +321,7 @@ final class OpenApiTest extends TestCase
      * does. It has paths, capabilities and responses, and no request bodies or
      * query parameters, while three guides told integrators and agents it
      * described "every request and response". Once bodies are declared, the
-     * guides may say so again, and this test stops applying.
+     * guides may say so again, and this test stops objecting.
      */
     public function test_no_guide_claims_the_document_describes_what_it_does_not(): void
     {
@@ -331,10 +331,6 @@ final class OpenApiTest extends TestCase
             foreach ((array) $operations as $operation) {
                 $declaresBodies = $declaresBodies || (is_array($operation) && isset($operation['requestBody']));
             }
-        }
-
-        if ($declaresBodies) {
-            $this->markTestSkipped('the document declares request bodies, so a guide may say it describes them');
         }
 
         $claims = [];
@@ -347,7 +343,8 @@ final class OpenApiTest extends TestCase
             }
         }
 
-        $this->assertSame([], $claims, 'these guides say the OpenAPI document describes requests it does not');
+        // Once the document declares request bodies, a guide may say it describes them.
+        $this->assertSame([], $declaresBodies ? [] : $claims, 'these guides say the OpenAPI document describes requests it does not');
     }
 
     // ------------------------------------------------------------- live walk
