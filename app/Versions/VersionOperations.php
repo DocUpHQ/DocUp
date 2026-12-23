@@ -26,6 +26,7 @@ use App\Models\Build;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\VersionPreview;
+use App\Previews\PreviewVersions;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
@@ -694,6 +695,16 @@ final readonly class VersionOperations
      */
     public function delete(ProjectVersion $version, ?string $actorId = null): int
     {
+        /*
+         * 🛑 RM-684 (§8.20.4): a preview cloned from this version closes with
+         * it. It has nothing left to be a preview of, and once the purge took
+         * the base, the closed pull request had no record left to expire it,
+         * so unmerged documentation stayed up.
+         */
+        foreach (VersionPreview::query()->where('base_version_id', $version->id)->where('state', 'open')->get() as $preview) {
+            app(PreviewVersions::class)->close($preview);
+        }
+
         $discarded = $this->wipe($version, $actorId);
 
         $project = $version->project;

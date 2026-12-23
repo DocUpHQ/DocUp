@@ -317,6 +317,27 @@ final class PreviewVersionTest extends TestCase
      * A closed pull request whose documentation stays readable until a cron
      * fires is the requirement not being met for however long that is.
      */
+    /**
+     * 🛑 RM-684 (§8.20.4): deleting a preview's base version closes the
+     * preview, and purging the base keeps the preview's record. The record
+     * went with the base by cascade, so nothing could expire the preview.
+     */
+    public function test_deleting_and_purging_the_base_closes_the_preview_and_keeps_its_record(): void
+    {
+        $opened = (new PreviewVersions)->openOrUpdate($this->project, $this->request(), $this->base);
+
+        app(VersionOperations::class)->delete($this->base);
+
+        $preview = $opened->preview->refresh();
+        self::assertSame('closed', $preview->state, '🛑 the preview of a deleted version stayed open');
+        self::assertFalse(ProjectVersion::query()->findOrFail($preview->project_version_id)->active);
+
+        DB::table('project_versions')->where('id', $this->base->id)->delete();
+
+        self::assertTrue(VersionPreview::query()->whereKey($preview->id)->exists(), '🛑 purging the base took the preview\'s record');
+        self::assertNull($preview->refresh()->base_version_id);
+    }
+
     public function test_closing_a_pull_request_stops_the_preview_immediately(): void
     {
         $previews = new PreviewVersions;
