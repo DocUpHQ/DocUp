@@ -173,7 +173,7 @@ final readonly class WebhookProvisioner
         return new WebhookSetup(
             state: $state,
             address: $address,
-            events: ProviderHosting::dialectFor($repository->provider)?->events() ?? [],
+            events: ProviderHosting::eventsFor($repository->provider),
             refusal: $refusal,
             // 🛑 Only a secret made just now, and only when a person has to
             // paste it. An older one is never shown a second time.

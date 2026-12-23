@@ -94,9 +94,17 @@ final readonly class DomainVerifier
          * machine treats the two completely differently — a withdrawn record
          * starts a seven-day grace, a resolver outage must not.
          */
+        /*
+         * 🛑 A failure only when both lookups were answered (RM-597). One
+         * provider timing out on the CNAME query while both answered the TXT
+         * query with nothing read as "the record is gone": the owners were
+         * mailed that the domain had stopped verifying, and the suspension
+         * clock started, though nothing had changed. Either lookup unanswered
+         * is inconclusive, as both unanswered always was.
+         */
         $outcome = match (true) {
             $cname->outcome === Outcome::Disagreed || $txt->outcome === Outcome::Disagreed => Outcome::Disagreed,
-            $cname->outcome === Outcome::Unresolvable && $txt->outcome === Outcome::Unresolvable => Outcome::Unresolvable,
+            $cname->outcome === Outcome::Unresolvable || $txt->outcome === Outcome::Unresolvable => Outcome::Unresolvable,
             default => Outcome::Answered,
         };
 
@@ -108,7 +116,7 @@ final readonly class DomainVerifier
             ['cname' => $cname->observed, 'txt' => $txt->observed],
             match ($outcome) {
                 Outcome::Disagreed => 'the resolvers disagreed',
-                Outcome::Unresolvable => 'no resolver answered',
+                Outcome::Unresolvable => 'a resolver did not answer',
                 default => 'neither the CNAME nor the TXT record was found',
             },
         );
@@ -117,9 +125,24 @@ final readonly class DomainVerifier
     /** Check an organisation-level parent claim's own TXT record. */
     public function checkClaim(DomainClaim $claim): bool
     {
+        return $this->recheckClaim($claim) === true;
+    }
+
+    /**
+     * Re-check a parent claim's TXT record, telling a missing record from an
+     * unanswered lookup (RM-592), as a domain's check does.
+     *
+     * @return bool|null true when the record is there, false when the resolvers agree it is not, null when they could not say
+     */
+    public function recheckClaim(DomainClaim $claim): ?bool
+    {
         $txt = $this->resolvers->txt(Challenge::txtName($claim->apex));
 
-        return $txt->contains($claim->token);
+        if ($txt->contains($claim->token)) {
+            return true;
+        }
+
+        return $txt->outcome === Outcome::Answered ? false : null;
     }
 
     /**

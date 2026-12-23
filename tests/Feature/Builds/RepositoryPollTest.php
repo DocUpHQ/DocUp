@@ -215,6 +215,12 @@ final class RepositoryPollTest extends TestCase
             Artisan::output(),
             'a poll beside a working webhook is a round trip the provider rate-limits us for',
         );
+
+        // 🛑 RM-588: and once a day, in case the webhook leaves an event out,
+        // as a GitLab hook made by hand without tag pushes did.
+        $this->travel(25)->hours();
+        $this->assertSame(0, Artisan::call('docup:repositories:poll --json'));
+        $this->assertStringContainsString('"polled":1', Artisan::output(), 'a repository with a webhook was never checked again');
     }
 
     /**

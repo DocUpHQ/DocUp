@@ -116,6 +116,12 @@ the organisation holds and which projects each one serves.
 | **DNS check failing** | DocUp checks every live domain each day, and the last checks could not find the record. The domain keeps working for seven days from the first failed check. | Put the record back, then select **Check DNS now**. |
 | **Suspended** | The record was missing for more than seven days, so DocUp stopped serving there. | Put the record back, then select **Check DNS now**. |
 
+An organisation that proved a whole parent domain, such as `example.com`,
+through the API binds hosts beneath it without a record for each. DocUp checks
+that parent's `_docup-challenge` record every day too. If it is missing for more
+than seven days, DocUp withdraws the claim: each domain beneath it must then
+be proved by its own record, and another organisation may claim the parent.
+
 ### Hostnames DocUp refuses
 
 DocUp refuses a hostname that an address bar would show as a different name,

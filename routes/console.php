@@ -255,13 +255,16 @@ Schedule::command('docup:webhooks:deliver')
 | the same hole here is a hostname serving after its owner stopped pointing at
 | us.
 |
-| 04:00 UTC, after the purge and the webhook prune, so three daily jobs do not
-| contend. The `--purge` flag folds §8.10.6's 400-day retention into the same
-| run: it reads one table this job has just written and would otherwise be a
-| fourth entry doing one DELETE.
+| 🛑 Hourly, so that each domain's `next_check_at` decides when it is checked
+| (RM-596). Run once a day, a domain checked a second after the run read its
+| list was not due the next morning, most domains were checked every second
+| day, and the one-hour retry after an inconclusive check waited a day. The
+| `--purge` flag folds §8.10.6's 400-day retention into the same run: it reads
+| one table this job has just written and would otherwise be another entry
+| doing one DELETE.
 */
 Schedule::command('docup:domains:verify --purge')
-    ->dailyAt('04:00')
+    ->hourlyAt(5)
     ->timezone('UTC')
     ->withoutOverlapping()
     ->onOneServer();

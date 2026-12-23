@@ -51,6 +51,27 @@ final readonly class ProviderHosting
     }
 
     /**
+     * The events a repository's webhook must send, by the provider's own names.
+     *
+     * 🛑 For every provider, with an API client or not (RM-588, §8.3.6).
+     * GitLab, Gitea and Forgejo are set up by hand from DocUp's steps, which
+     * named no events, so a GitLab hook was made without "Tag push events":
+     * the first branch push confirmed it, polling stopped, and no tag ever
+     * became a version. Empty only for a generic server, whose events DocUp
+     * cannot name.
+     *
+     * @return list<string>
+     */
+    public static function eventsFor(Provider $provider): array
+    {
+        return self::dialectFor($provider)?->events() ?? match ($provider) {
+            Provider::GitLab => ['Push events', 'Tag push events', 'Merge request events'],
+            Provider::Gitea, Provider::Forgejo => ['Push', 'Create', 'Delete', 'Pull Request'],
+            default => [],
+        };
+    }
+
+    /**
      * The organisations, workspaces or projects a credential can reach.
      *
      * @return list<string>

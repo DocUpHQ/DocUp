@@ -13,6 +13,7 @@ use App\Concerns\BelongsToOrganisation;
 use App\Concerns\HasUuidKey;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 
 /**
  * §8.10.4's organisation-level parent claim (§10.5).
@@ -32,6 +33,9 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $apex
  * @property string $token published in DNS by design
  * @property string $state pending, verified or revoked
+ * @property Carbon|null $verified_at
+ * @property Carbon|null $last_checked_at the last time its record was seen (RM-592)
+ * @property Carbon|null $revoked_at
  */
 #[Tenancy(TenancyPosture::OrganisationScoped)]
 #[Fillable(['apex'])]

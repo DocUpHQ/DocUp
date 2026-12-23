@@ -9,6 +9,7 @@ namespace App\Domains;
 
 use App\Auth\OrganisationContext;
 use App\Models\Domain;
+use App\Models\DomainClaim;
 use App\Notifications\DomainFailing;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
@@ -50,6 +51,16 @@ final readonly class Reverification
     public const MAX_BACKOFF_HOURS = 168;
 
     /**
+     * How early an hourly run takes a domain (RM-596): one due a minute after
+     * this run starts would otherwise wait for the next run, an hour late
+     * every day.
+     */
+    private const LOOKAHEAD_MINUTES = 5;
+
+    /** Batches one run takes at most: 50 of 500, well past §9.2's 2,000 domains. */
+    private const MAX_BATCHES = 50;
+
+    /**
      * @param  DomainVerifier  $verifier  the same check a domain's first proof passed
      * @param  OrganisationContext|null  $context  null for the container's; the
      *                                             sweep reads every organisation's
@@ -71,26 +82,94 @@ final readonly class Reverification
 
         $context = $this->context ?? app(OrganisationContext::class);
 
-        /** @var list<Domain> $due */
+        /*
+         * 🛑 Due as of a few minutes from now, and every batch until none is
+         * left (RM-596). Run daily at 04:00 and read at 04:00:01, a domain
+         * checked at 04:00:02 was not yet due the next morning, so most were
+         * checked every second day, a seven-day grace became ten, and no run
+         * checked more than 500. Now the command runs hourly, so
+         * `next_check_at` alone decides, and the one-hour retry is real.
+         * A check always moves `next_check_at` past the cut-off, so each
+         * domain is taken once.
+         */
+        $cutoff = now()->addMinutes(self::LOOKAHEAD_MINUTES);
+        $batches = 0;
+
+        do {
+            /** @var list<Domain> $due */
+            $due = $context->acrossAllOrganisations(static fn (): array => array_values(
+                Domain::query()
+                    ->whereIn('state', ['verified', 'active', 'failing'])
+                    ->whereIn('kind', ['custom', 'apex'])
+                    ->where(static fn ($query) => $query
+                        ->whereNull('next_check_at')
+                        ->orWhere('next_check_at', '<=', $cutoff))
+                    ->orderByRaw('next_check_at IS NULL DESC')
+                    ->orderBy('next_check_at')
+                    ->limit($limit ?? 500)
+                    ->get()
+                    ->all(),
+            ));
+
+            foreach ($due as $domain) {
+                $tally['checked']++;
+
+                $outcome = $this->check($domain);
+                $tally[$outcome]++;
+            }
+        } while ($due !== [] && $limit === null && ++$batches < self::MAX_BATCHES);
+
+        return $tally;
+    }
+
+    /**
+     * Re-check every verified parent claim whose day has come (RM-592,
+     * §8.10.4, §8.10.6).
+     *
+     * 🛑 A claim stands in for the DNS of every host beneath it, and it was
+     * proven once and never again: an organisation that once proved
+     * `_docup-challenge.corp.com` kept binding hosts under corp.com long after
+     * corp.com's owner removed the record, and the owner's own organisation
+     * was refused the apex for good. Now a claim whose record has been gone
+     * for longer than a domain's grace is revoked, so its hosts must prove
+     * themselves by their own records, and the apex is free. An unanswered
+     * lookup moves nothing, as for a domain.
+     *
+     * @return array{checked: int, revoked: int}
+     */
+    public function recheckClaims(): array
+    {
+        $tally = ['checked' => 0, 'revoked' => 0];
+        $context = $this->context ?? app(OrganisationContext::class);
+
+        /** @var list<DomainClaim> $due */
         $due = $context->acrossAllOrganisations(static fn (): array => array_values(
-            Domain::query()
-                ->whereIn('state', ['verified', 'active', 'failing'])
-                ->whereIn('kind', ['custom', 'apex'])
+            DomainClaim::query()
+                ->where('state', 'verified')
                 ->where(static fn ($query) => $query
-                    ->whereNull('next_check_at')
-                    ->orWhere('next_check_at', '<=', now()))
-                ->orderByRaw('next_check_at IS NULL DESC')
-                ->orderBy('next_check_at')
-                ->limit($limit ?? 500)
+                    ->whereNull('last_checked_at')
+                    ->orWhere('last_checked_at', '<=', now()->subHours(self::INTERVAL_HOURS)->addMinutes(self::LOOKAHEAD_MINUTES)))
+                ->orderBy('last_checked_at')
+                ->limit(self::MAX_BATCHES * 500)
                 ->get()
                 ->all(),
         ));
 
-        foreach ($due as $domain) {
+        foreach ($due as $claim) {
             $tally['checked']++;
+            $present = $this->verifier->recheckClaim($claim);
 
-            $outcome = $this->check($domain);
-            $tally[$outcome]++;
+            if ($present === true) {
+                $claim->forceFill(['last_checked_at' => now()])->save();
+
+                continue;
+            }
+
+            // Absent for longer than a domain's grace, counted from its last good check.
+            if ($present === false && ($claim->last_checked_at === null || $claim->last_checked_at->lessThan(now()->subDays(self::GRACE_DAYS)))) {
+                $context->acrossAllOrganisations(static fn () => app(Domains::class)->revokeClaim($claim));
+                $tally['revoked']++;
+            }
         }
 
         return $tally;

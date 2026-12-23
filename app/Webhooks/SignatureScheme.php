@@ -221,6 +221,18 @@ enum SignatureScheme: string
         $signedPayload = $id.'.'.$timestamp.'.'.$rawBody;
 
         /*
+         * 🛑 The key is the secret's bytes, not its text (RM-590). Standard
+         * Webhooks secrets are `whsec_` and base64, and the HMAC is keyed with
+         * what the base64 decodes to; keyed with the text, no conforming
+         * sender's signature could ever match.
+         */
+        $key = self::standardWebhooksKey($secret);
+
+        if ($key === null) {
+            return WebhookRejection::SignatureInvalid;
+        }
+
+        /*
          * The header is a space-separated list of `v<version>,<signature>` so
          * a sender can rotate secrets without a gap. Any one match is a
          * match; every candidate is compared, and each comparison is
@@ -234,11 +246,27 @@ enum SignatureScheme: string
                 continue;
             }
 
-            $matched = $verifier->matches($signedPayload, $secret, substr($candidate, 3), SignatureEncoding::Base64)
+            $matched = $verifier->matches($signedPayload, $key, substr($candidate, 3), SignatureEncoding::Base64)
                 || $matched;
         }
 
         return $matched ? null : WebhookRejection::SignatureInvalid;
+    }
+
+    /**
+     * The HMAC key of a Standard Webhooks secret: `whsec_` and base64, decoded.
+     *
+     * @return string|null the key's bytes, or null when the secret is not one
+     */
+    public static function standardWebhooksKey(string $secret): ?string
+    {
+        if (! str_starts_with($secret, 'whsec_')) {
+            return null;
+        }
+
+        $key = base64_decode(substr($secret, 6), true);
+
+        return $key === false || strlen($key) < 16 ? null : $key;
     }
 
     /** GitLab below 19.1: the secret itself, in a header. */
