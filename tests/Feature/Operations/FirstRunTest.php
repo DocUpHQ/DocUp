@@ -102,7 +102,8 @@ final class FirstRunTest extends TestCase
      */
     public function test_the_manual_step_reads_the_password_from_the_container(): void
     {
-        foreach ([self::README, 'docs/operator/docs/installing.md'] as $file) {
+        // backup.md too, which carries the same command (RM-770, B60-2).
+        foreach ([self::README, 'docs/operator/docs/installing.md', 'docs/operator/docs/backup.md'] as $file) {
             $text = (string) file_get_contents(base_path($file));
 
             $this->assertStringContainsString(

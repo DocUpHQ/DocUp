@@ -116,11 +116,32 @@ final class TryItOutOriginsTest extends TestCase
         $origins = config('docup.origins');
         $this->assertIsArray($origins);
 
+        /*
+         * And the two that no apex suffix covers (RM-770, B59-3): a verified
+         * custom domain outside both apexes, which only the domains lookup
+         * refuses, and a host under the preview apex.
+         */
+        $custom = 'docs.customer-'.bin2hex(random_bytes(3)).'.example';
+        DB::table('domains')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->fixture->organisation->id,
+            'host' => $custom,
+            'kind' => 'custom',
+            'state' => 'active',
+            'verified_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        config()->set('docup.origins.preview', 'preview.docup-tryitout.test');
+
         foreach ([
             'https://'.$origins['app'],
             'https://'.$origins['assets'],
             'https://'.$this->fixture->host,
             'https://another-project.'.$origins['docs'],
+            'https://'.$custom,
+            'https://pr-12.preview.docup-tryitout.test',
         ] as $own) {
             try {
                 TryItOutOrigins::from([$own]);

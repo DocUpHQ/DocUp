@@ -12,6 +12,7 @@ use App\Projects\ApiReferenceSettings;
 use App\Serving\DocumentationPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -79,6 +80,17 @@ final class ReferenceServingTest extends TestCase
 
         // The bundle beside it is served, authorised, as the page is (§8.23.11).
         $this->read('/en/v1/openapi/petstore/openapi.json')->assertOk();
+
+        /*
+         * Authorised is the claim, so a private version too: the bundle is
+         * refused an anonymous reader as the page is. Only a public project
+         * was ever asked about (RM-770, B59-10).
+         */
+        DB::table('project_versions')->where('project_id', $this->fixture->project->id)->update(['visibility' => 'members']);
+        Cache::flush();
+
+        $this->read('/en/v1/openapi/petstore/openapi.json')->assertNotFound();
+        $this->read('/en/v1/openapi/petstore/')->assertNotFound();
     }
 
     /**

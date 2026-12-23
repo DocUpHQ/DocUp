@@ -10,6 +10,8 @@ namespace Tests\Feature\Metrics;
 use App\Auth\OrganisationContext;
 use App\Metrics\PulledGauges;
 use App\Metrics\Sli;
+use App\Metrics\SwallowedErrors;
+use App\Metrics\SwallowSite;
 use App\Models\Build;
 use App\Models\Component;
 use App\Models\Organisation;
@@ -200,10 +202,30 @@ final class PulledGaugesTest extends TestCase
     /** One failed reading does not take the collectable ones down with it. */
     public function test_a_collector_failure_is_reported_and_isolated(): void
     {
+        $healthy = $this->app->make(PulledGauges::class)->collect();
+        $this->assertSame(0, $healthy['errors'], 'the premise: nothing fails on its own');
+
+        /*
+         * One reading made to fail, at its query: the test used to make none
+         * fail, so collect() without its try/catch passed (RM-770, B59-4).
+         */
+        DB::connection()->beforeExecuting(static function (string $query): void {
+            if (str_contains($query, 'certificate_issuance_attempts')) {
+                throw new \RuntimeException('the issuance reading failed on purpose');
+            }
+        });
+
+        SwallowedErrors::forgetThrottle();
+        $before = SwallowedErrors::count(SwallowSite::PulledGauge);
+
         $collected = $this->app->make(PulledGauges::class)->collect();
 
-        $this->assertSame(0, $collected['errors']);
-        $this->assertNotSame([], $collected['samples']);
+        $this->assertSame(1, $collected['errors'], 'the failed reading is counted');
+        $this->assertSame($before + 1, SwallowedErrors::count(SwallowSite::PulledGauge), 'and reported where an operator can read it');
+
+        $slis = array_unique(array_map(static fn (array $sample): string => $sample['sli']->value, $collected['samples']));
+        $this->assertContains(Sli::PublishLag->value, $slis, 'the other readings are still collected');
+        $this->assertNotContains(Sli::CertificateIssuance->value, $slis, 'the premise: it was the issuance reading that failed');
     }
 
     /**

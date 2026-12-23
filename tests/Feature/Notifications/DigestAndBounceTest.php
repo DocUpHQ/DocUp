@@ -163,6 +163,35 @@ final class DigestAndBounceTest extends TestCase
         Notification::assertSentToTimes($this->owner, DigestNotification::class, 1);
     }
 
+    /**
+     * 🛑 And the claim itself: another tick takes the items between this
+     * one reading them and claiming them, and this one then sends nothing.
+     * Two runs one after the other could not show that, so the claim's
+     * `whereNull('sent_at')` could be dropped with the test above green
+     * (RM-770, B59-10).
+     */
+    public function test_items_another_tick_claimed_meanwhile_are_not_sent_again(): void
+    {
+        Notification::fake();
+
+        $this->defer(2);
+        $this->age(25);
+
+        $stolen = false;
+
+        DB::connection()->beforeExecuting(static function (string $query) use (&$stolen): void {
+            if (! $stolen && str_starts_with(strtolower(ltrim($query)), 'update `notification_digest_items`')) {
+                $stolen = true;
+                DB::table('notification_digest_items')->whereNull('sent_at')->update(['sent_at' => now()]);
+            }
+        });
+
+        $this->digest('daily');
+
+        $this->assertTrue($stolen, 'the premise: the other tick claimed them first');
+        Notification::assertNothingSent();
+    }
+
     public function test_an_unsubscribe_between_the_deferral_and_the_send_stops_the_digest(): void
     {
         Notification::fake();
