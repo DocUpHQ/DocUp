@@ -110,8 +110,10 @@ enum SealedRecord: string
                 .'the chain is stored in plaintext but the private key is not',
             self::AcmeAccounts => 'deactivate nothing and simply register a new account; '
                 .'an ACME account key is not worth recovering and the authority will issue against a new one',
-            self::GrantSigningKeys => 'run docup:readers:rotate, which mints a new keypair; '
-                .'every reader session signed by the lost key is invalidated and readers sign in again',
+            // RM-755: twice. The first run only publishes a pending key and the lost one keeps signing.
+            self::GrantSigningKeys => 'run docup:readers:rotate, wait the JWKS cache window it prints, and run it again, '
+                .'because the first run only publishes the new key; check with --status that it is active. '
+                .'Every reader session signed by the lost key is invalidated and readers sign in again',
             self::AuthProviderBindings => 're-enter the client secret from the identity provider console; '
                 .'the client ID, the realm and the mappings are plaintext and survive',
             self::TwoStepSignIn => 'run docup:users:reset-two-step for each person it concerns; '
