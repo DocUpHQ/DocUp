@@ -388,11 +388,18 @@ requirements:
     disposition: test
     claim: >-
       🛑 A change to what an identity may read takes effect on the next
-      request. DocUp issues no self-contained token, so there is no window in
-      which a revoked grant is still believed - which is why DocUp forbids one.
+      request where the application decides it. DocUp does sign one
+      self-contained token, the Ed25519 reader grant (RM-710): it carries the
+      combined epoch it was minted under and is refused once that epoch moves,
+      and where the edge verifies a grant without asking the application it
+      is believed for at most its ten-minute lifetime. API tokens and every
+      other security token are CSPRNG values stored hashed, refused as soon as
+      they are revoked.
     tests:
       - tests/Feature/Oidc/TwoRealmLoginTest.php::test_a_group_removed_at_the_idp_is_removed_on_next_login
       - tests/Feature/Builds/BuildLogApiTest.php::test_a_revoked_token_is_rejected_rather_than_downgraded
+      - tests/Feature/InvitationAndTokenTest.php::test_a_revoked_token_is_not_found
+      - tests/Feature/Readers/GrantTest.php::test_a_grant_below_the_current_epoch_is_refused
       - tests/Arch/ArchitectureTest.php::test_tokens_are_not_generated_from_uuid_v7
 
   - req: V8.3.3
@@ -454,11 +461,11 @@ requirements:
   # V9 - Self-contained Tokens (L1 and L2)
   # =========================================================================
   #
-  # 🛑 DocUp ISSUES no self-contained token. §9.1.4 requires security tokens to
-  # be CSPRNG values stored hashed, and an architecture test enforces that none
-  # is a UUIDv7. But DocUp CONSUMES them: an OIDC ID token and a SAML assertion
-  # are both self-contained tokens it must validate, and that is what this
-  # chapter governs here.
+  # 🛑 DocUp ISSUES one self-contained token: the reader grant, an Ed25519-signed
+  # token for one domain, one surface and one epoch, valid ten minutes (§8.12.11,
+  # RM-710). Every other security token is a CSPRNG value stored hashed (§9.1.4),
+  # and an architecture test enforces that none is a UUIDv7. DocUp also CONSUMES
+  # self-contained tokens: an OIDC ID token and a SAML assertion.
 
   - req: V9.1.1
     level: 1
@@ -529,14 +536,16 @@ requirements:
 
   - req: V9.2.4
     level: 2
-    disposition: not_applicable
-    claim: DocUp is not a token issuer.
-    reason: >-
-      This requirement governs an issuer that signs tokens for several
-      audiences with one key. DocUp signs none: every security token it mints is a CSPRNG value stored hashed, with no claims and no
-      audience, and an architecture test forbids a self-contained one. The
-      related risk on the consuming side - a token for another audience being
-      accepted - is V9.2.3, which is tested.
+    disposition: test
+    claim: >-
+      DocUp signs reader grants for many audiences with one key (RM-710), and
+      each grant names the domain and the surface it was minted for: a grant
+      for one domain is refused on another, and one for the search surface is
+      refused on the proxy surface. The consuming side, a token for another
+      audience being accepted, is V9.2.3.
+    tests:
+      - tests/Feature/Readers/GrantTest.php::test_a_grant_is_refused_on_another_domain
+      - tests/Feature/Readers/GrantTest.php::test_a_grant_is_refused_on_another_surface
 
   # =========================================================================
   # V12 - Secure Communication (L1 and L2)
@@ -1027,10 +1036,13 @@ requirements:
     claim: >-
       Four key classes, each with a documented lifecycle and an owner: the
       application key, the per-record data keys under a wrapping key, the audit
-      key, and the daily analytics salt. 🛑 The audit key is deliberately NOT
-      held by the application's own database principal - the point of a
-      hash-linked log is that whoever can write rows cannot also forge the
-      chain.
+      key, and the daily analytics salt. 🛑 The audit key is separate from
+      APP_KEY, but the application process holds it, because it computes each
+      event's HMAC (RM-709). What resists rewriting old rows is not the key:
+      the application's database account cannot update or delete them (the
+      append-only grants and triggers), and the daily anchor is copied to an
+      independently configured store, so a rewritten chain no longer matches
+      it.
     tests:
       - tests/Feature/Docs/KeysPageTest.php::test_the_page_documents_every_key
       - tests/Feature/Docs/KeysPageTest.php::test_the_page_lists_every_sealed_family
@@ -1233,9 +1245,11 @@ requirements:
     level: 2
     disposition: compensating
     claim: >-
-      The database, Valkey and the search engine are reached with
-      per-component credentials from the environment, not with short-term
-      tokens or client certificates.
+      The database and the search engine are reached with per-component
+      credentials from the environment, not with short-term tokens or client
+      certificates. 🛑 Valkey has no credential by default (RM-715): it is
+      reached only on the internal `data` network, which has no route off the
+      host, and starts with a password only when REDIS_PASSWORD is set.
     control: >-
       🛑 What this requirement is protecting against is a shared privileged
       account, and that part is met rather than compensated: there are four
@@ -1292,11 +1306,16 @@ requirements:
     level: 2
     disposition: test
     claim: >-
-      🛑 There is no default credential to be left in place. The installation
+      🛑 No default credential is left in place unnoticed. The installation
       generates its own secrets and `docup:doctor` fails on a missing or
       placeholder application key, a weak Argon2 configuration and an
-      installation with no owner - the three states a first run can be left in.
+      installation with no owner. One account does ship a published default
+      (RM-715): the maintenance principal, `docup_maintenance`, whose password
+      is `docup-maintenance` unless DB_MAINTENANCE_PASSWORD is set; the doctor
+      fails in production when that login, or the application's shipped one,
+      is accepted.
     tests:
+      - tests/Feature/Operations/DatabaseCredentialsTest.php::test_the_doctor_fails_when_a_privileged_login_accepts_its_shipped_password
       - tests/Feature/Operations/FirstRunCorpusTest.php::test_firstrun_004_doctor_reports_a_key_the_containers_predate
       - tests/Feature/Operations/FirstRunTest.php::test_the_manual_step_reads_the_password_from_the_container
       - tests/Feature/BedrockTest.php::test_argon2id_parameters_meet_the_owasp_floor
@@ -1397,11 +1416,13 @@ requirements:
 
       What is in place limits the blast radius rather than removing it: data
       keys are per record, so one leaked key opens one record and the wrapping
-      key is the single thing worth protecting; the audit key is held by a
-      different principal, so the log of what happened is not forgeable with
-      the application's own secrets; the daily audit anchor is written to an
-      independently configured store, so tampering is detectable even by
-      somebody who owns the database; and the build sandbox - the one place
+      key is the single thing worth protecting; 🛑 the audit key is also in the
+      application process (RM-709), so code execution there can forge NEW
+      audit events, but not rewrite old ones: the application's database
+      account cannot update or delete audit rows, and the daily audit anchor
+      is written to an independently configured store, so tampering with what
+      was already anchored is detectable even by somebody who owns the
+      database; and the build sandbox - the one place
       untrusted code runs - has no credential and no database reachability at
       all.
 

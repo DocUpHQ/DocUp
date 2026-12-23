@@ -53,7 +53,7 @@ own words instead, so you can check it.
 | V6 Authentication | 35 | 27 | 1 | 5 | 2 |
 | V7 Session Management | 18 | 16 | 0 | 2 | 0 |
 | V8 Authorization | 13 | 10 | 1 | 0 | 2 |
-| V9 Self-contained Tokens | 7 | 6 | 0 | 0 | 1 |
+| V9 Self-contained Tokens | 7 | 7 | 0 | 0 | 0 |
 | V10 OAuth and OIDC | 29 | 12 | 0 | 0 | 17 |
 | V11 Cryptography | 14 | 13 | 0 | 0 | 1 |
 | V12 Secure Communication | 9 | 8 | 1 | 0 | 0 |
@@ -62,7 +62,7 @@ own words instead, so you can check it.
 | V15 Secure Coding and Architecture | 17 | 17 | 0 | 0 | 0 |
 | V16 Security Logging and Error Handling | 17 | 15 | 2 | 0 | 0 |
 | V17 WebRTC | 7 | 0 | 0 | 0 | 7 |
-| **Total** | **269** | **212** | **11** | **7** | **39** |
+| **Total** | **269** | **213** | **11** | **7** | **38** |
 
 ## V1 Encoding and Sanitization
 
@@ -2010,12 +2010,14 @@ The one contextual control DocUp has is evaluated on every request, not only at 
 
 **Tested** · Level 3
 
-🛑 A change to what an identity may read takes effect on the next request. DocUp issues no self-contained token, so there is no window in which a revoked grant is still believed - which is why DocUp forbids one.
+🛑 A change to what an identity may read takes effect on the next request where the application decides it. DocUp does sign one self-contained token, the Ed25519 reader grant (RM-710): it carries the combined epoch it was minted under and is refused once that epoch moves, and where the edge verifies a grant without asking the application it is believed for at most its ten-minute lifetime. API tokens and every other security token are CSPRNG values stored hashed, refused as soon as they are revoked.
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (5)</summary>
 
 - `tests/Feature/Oidc/TwoRealmLoginTest.php::test_a_group_removed_at_the_idp_is_removed_on_next_login`
 - `tests/Feature/Builds/BuildLogApiTest.php::test_a_revoked_token_is_rejected_rather_than_downgraded`
+- `tests/Feature/InvitationAndTokenTest.php::test_a_revoked_token_is_not_found`
+- `tests/Feature/Readers/GrantTest.php::test_a_grant_below_the_current_epoch_is_refused`
 - `tests/Arch/ArchitectureTest.php::test_tokens_are_not_generated_from_uuid_v7`
 
 </details>
@@ -2143,11 +2145,16 @@ The audience and the issuer are both checked, and a token minted for the other c
 
 ### V9.2.4
 
-**Not applicable** · Level 2
+**Tested** · Level 2
 
-DocUp is not a token issuer.
+DocUp signs reader grants for many audiences with one key (RM-710), and each grant names the domain and the surface it was minted for: a grant for one domain is refused on another, and one for the search surface is refused on the proxy surface. The consuming side, a token for another audience being accepted, is V9.2.3.
 
-**Why it does not apply.** This requirement governs an issuer that signs tokens for several audiences with one key. DocUp signs none: every security token it mints is a CSPRNG value stored hashed, with no claims and no audience, and an architecture test forbids a self-contained one. The related risk on the consuming side - a token for another audience being accepted - is V9.2.3, which is tested.
+<details><summary>Evidence (2)</summary>
+
+- `tests/Feature/Readers/GrantTest.php::test_a_grant_is_refused_on_another_domain`
+- `tests/Feature/Readers/GrantTest.php::test_a_grant_is_refused_on_another_surface`
+
+</details>
 
 ## V10 OAuth and OIDC
 
@@ -2529,7 +2536,7 @@ There are no granted consents to review, modify or revoke.
 
 **Tested** · Level 2
 
-Four key classes, each with a documented lifecycle and an owner: the application key, the per-record data keys under a wrapping key, the audit key, and the daily analytics salt. 🛑 The audit key is deliberately NOT held by the application's own database principal - the point of a hash-linked log is that whoever can write rows cannot also forge the chain.
+Four key classes, each with a documented lifecycle and an owner: the application key, the per-record data keys under a wrapping key, the audit key, and the daily analytics salt. 🛑 The audit key is separate from APP_KEY, but the application process holds it, because it computes each event's HMAC (RM-709). What resists rewriting old rows is not the key: the application's database account cannot update or delete them (the append-only grants and triggers), and the daily anchor is copied to an independently configured store, so a rewritten chain no longer matches it.
 
 <details><summary>Evidence (4)</summary>
 
@@ -2857,7 +2864,7 @@ Where an internal CA is used - the internal ACME directory for air-gapped names 
 
 **Compensating control** · Level 2
 
-The database, Valkey and the search engine are reached with per-component credentials from the environment, not with short-term tokens or client certificates.
+The database and the search engine are reached with per-component credentials from the environment, not with short-term tokens or client certificates. 🛑 Valkey has no credential by default (RM-715): it is reached only on the internal `data` network, which has no route off the host, and starts with a password only when REDIS_PASSWORD is set.
 
 **The control instead.** 🛑 What this requirement is protecting against is a shared privileged account, and that part is met rather than compensated: there are four distinct database principals, not one. The application principal cannot UPDATE, DELETE, ALTER or DROP the audit tables, and holds no privilege that changes any table's definition; the maintenance principal that can purge a partition runs in the scheduler, the only service compose gives its password to; the runner has no database reachability whatsoever, enforced by nftables and self-tested at boot; and the search engine holds a key scoped to its own indexes. No container mounts the project directory, so none can read another's credential out of `.env`. ASVS 13.2.2's least-privilege property is therefore tested, not accepted. What is compensated is the credential *form*. A short-term token or a client certificate per component needs an issuer, a rotation path and a renewal failure mode - which on a single-host deployment means a vault daemon this product does not ship or bundle. The credentials are long-lived secrets in the environment, scoped per component. Mitigations in place: no credential is in source or in a build artifact (asserted by the secret-scanning gate and the first-run corpus); the first-run flow generates them rather than shipping defaults, and `docup:doctor` fails on a default or absent one; nothing crosses a physical network on the supported profile; and envelope encryption means a credential stored by DocUp for a third-party system is never a plaintext row even to the database principal. The residual risk is an attacker with the application container's environment, who holds those credentials until the operator rotates them. The keys documentation states the rotation procedure for each.
 
@@ -2884,10 +2891,11 @@ The database, Valkey and the search engine are reached with per-component creden
 
 **Tested** · Level 2
 
-🛑 There is no default credential to be left in place. The installation generates its own secrets and `docup:doctor` fails on a missing or placeholder application key, a weak Argon2 configuration and an installation with no owner - the three states a first run can be left in.
+🛑 No default credential is left in place unnoticed. The installation generates its own secrets and `docup:doctor` fails on a missing or placeholder application key, a weak Argon2 configuration and an installation with no owner. One account does ship a published default (RM-715): the maintenance principal, `docup_maintenance`, whose password is `docup-maintenance` unless DB_MAINTENANCE_PASSWORD is set; the doctor fails in production when that login, or the application's shipped one, is accepted.
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (4)</summary>
 
+- `tests/Feature/Operations/DatabaseCredentialsTest.php::test_the_doctor_fails_when_a_privileged_login_accepts_its_shipped_password`
 - `tests/Feature/Operations/FirstRunCorpusTest.php::test_firstrun_004_doctor_reports_a_key_the_containers_predate`
 - `tests/Feature/Operations/FirstRunTest.php::test_the_manual_step_reads_the_password_from_the_container`
 - `tests/Feature/BedrockTest.php::test_argon2id_parameters_meet_the_owasp_floor`
@@ -2954,7 +2962,7 @@ Backend secrets live in the environment and in envelope-encrypted database rows,
 
 Cryptographic operations run in the application process, not in an isolated security module. There is no HSM and no vault.
 
-**The control instead.** 🛑 This one is recorded as **not met**, with its consequence stated, rather than argued away - which is the only honest disposition available and the reason this matrix distinguishes a compensating control from a pass. An attacker with code execution in the application container can read the wrapping key and therefore open every sealed row. No control listed here changes that. What is in place limits the blast radius rather than removing it: data keys are per record, so one leaked key opens one record and the wrapping key is the single thing worth protecting; the audit key is held by a different principal, so the log of what happened is not forgeable with the application's own secrets; the daily audit anchor is written to an independently configured store, so tampering is detectable even by somebody who owns the database; and the build sandbox - the one place untrusted code runs - has no credential and no database reachability at all. For an installation that needs this requirement met: terminate the wrapping key in an external KMS. The envelope-encryption seam is where that plugs in, and `app/Credentials` has one call site for sealing and one for opening, which is what makes that a change rather than a rewrite. DocUp does not ship it, and this row says so.
+**The control instead.** 🛑 This one is recorded as **not met**, with its consequence stated, rather than argued away - which is the only honest disposition available and the reason this matrix distinguishes a compensating control from a pass. An attacker with code execution in the application container can read the wrapping key and therefore open every sealed row. No control listed here changes that. What is in place limits the blast radius rather than removing it: data keys are per record, so one leaked key opens one record and the wrapping key is the single thing worth protecting; 🛑 the audit key is also in the application process (RM-709), so code execution there can forge NEW audit events, but not rewrite old ones: the application's database account cannot update or delete audit rows, and the daily audit anchor is written to an independently configured store, so tampering with what was already anchored is detectable even by somebody who owns the database; and the build sandbox - the one place untrusted code runs - has no credential and no database reachability at all. For an installation that needs this requirement met: terminate the wrapping key in an external KMS. The envelope-encryption seam is where that plugs in, and `app/Credentials` has one call site for sealing and one for opening, which is what makes that a change rather than a rewrite. DocUp does not ship it, and this row says so.
 
 *Accepted 2026-12-09 in cf2a77b.*
 
