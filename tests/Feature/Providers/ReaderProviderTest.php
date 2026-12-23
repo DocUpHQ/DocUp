@@ -309,8 +309,12 @@ final class ReaderProviderTest extends TestCase
      * 🛑 A single-use link admits one reader, and the count is atomic.
      *
      * `max_uses` is enforced by the `UPDATE`'s own `WHERE`, so two concurrent
-     * requests cannot both see the last use available — which for a
+     * openings cannot both see the last use available — which for a
      * single-use link is the whole of its value.
+     *
+     * 🛑 RM-503: the use is counted when the link is **opened**, not on every
+     * request, so the reader who opened it reads the page, its assets and the
+     * next page, and a second opening is refused.
      */
     public function test_a_single_use_link_admits_one_reader(): void
     {
@@ -318,9 +322,62 @@ final class ReaderProviderTest extends TestCase
         $this->ruleFor($binding, versionSlugs: ['v1', 'v2'], leaf: 'share');
 
         $link = $this->issueLink($binding, expiresIn: 3600, maxUses: 1);
+        $opening = "https://{$this->host}/en/v1/?".ConvertShareLink::PARAMETER.'='.$link;
+
+        $opened = $this->fetch($opening);
+        $opened->assertStatus(302);
+        $this->assertContains(ReaderCookies::SHARE, array_map(
+            static fn ($cookie): string => $cookie->getName(),
+            $opened->baseResponse->headers->getCookies(),
+        ), 'the first opening sets the cookie');
 
         $this->read('v1', share: $link)->assertOk();
-        $this->assertNotFound($this->read('v1', share: $link));
+        $this->read('v1', share: $link)->assertOk();
+        $this->read('v1', path: '/missing-asset.css', share: $link)->assertNotFound();
+        $this->assertSame(1, (int) DB::table('reader_credentials')->where('binding_id', $binding)->value('uses'), 'one opening, one use');
+
+        $second = $this->fetch($opening);
+        $this->assertNotContains(ReaderCookies::SHARE, array_map(
+            static fn ($cookie): string => $cookie->getName(),
+            $second->baseResponse->headers->getCookies(),
+        ), 'a second opening is refused');
+    }
+
+    /**
+     * 🛑 RM-505: a share link with a password is opened through its own page.
+     * The reader is sent there from sign-in, types the password once, and
+     * reads with the cookie alone; a wrong password is refused and the old
+     * query-string password no longer opens anything.
+     */
+    public function test_a_share_link_with_a_password_is_opened_through_its_page(): void
+    {
+        $binding = $this->activeBinding('shared_link', 'the board pack', shareable: true);
+        $this->ruleFor($binding, versionSlugs: ['v1'], leaf: 'share');
+        $link = $this->issueLink($binding, password: 'open sesame');
+
+        $this->fetch("https://{$this->host}/en/v1/?".ConvertShareLink::PARAMETER.'='.$link)->assertStatus(302);
+        $this->assertNotSame(200, $this->read('v1', share: $link)->getStatusCode(), 'refused until the password is typed');
+        $this->assertNotSame(200, $this->read('v1', share: $link, password: 'open sesame')->getStatusCode(), 'never from the address');
+
+        $start = $this->send('GET', "https://{$this->host}/_/auth/start?return=/en/v1/", [ReaderCookies::SHARE => $link]);
+        $start->assertStatus(302);
+        $this->assertStringStartsWith('/_/auth/share?return=', (string) $start->headers->get('Location'));
+
+        $this->send('GET', "https://{$this->host}/_/auth/share?return=/en/v1/", [ReaderCookies::SHARE => $link])->assertOk();
+        $this->send('POST', "https://{$this->host}/_/auth/share", [ReaderCookies::SHARE => $link], ['return' => '/en/v1/', 'password' => 'wrong'])->assertStatus(401);
+
+        $unlocked = $this->send('POST', "https://{$this->host}/_/auth/share", [ReaderCookies::SHARE => $link], ['return' => '/en/v1/', 'password' => 'open sesame']);
+        $unlocked->assertOk();
+        $this->assertStringContainsString('href="/en/v1/"', (string) $unlocked->getContent());
+
+        $cookie = null;
+        foreach ($unlocked->baseResponse->headers->getCookies() as $set) {
+            $cookie = $set->getName() === ReaderCookies::SHARE ? (string) $set->getValue() : $cookie;
+        }
+
+        $this->assertNotNull($cookie);
+        $this->read('v1', share: $cookie)->assertOk();
+        $this->assertNotSame(200, $this->read('v1', share: $link.'.forged')->getStatusCode(), 'a proof that is not this link\'s opens nothing');
     }
 
     /**
@@ -353,6 +410,49 @@ final class ReaderProviderTest extends TestCase
                 '🛑 a bearer reader establishes no session (§8.12.24)',
             );
         }
+    }
+
+    /**
+     * 🛑 RM-504: a reader token takes no use limit, unless it is for agents
+     * (whose MCP requests are counted). On a documentation request nothing
+     * counted it, and a limit of one used to work for ever.
+     */
+    public function test_a_reader_token_with_a_use_limit_is_refused(): void
+    {
+        $binding = $this->activeBinding('reader_token', 'the limited token');
+        $this->context->for($this->organisation->id);
+
+        try {
+            app(ReaderCredentials::class)->issue(
+                project: $this->project,
+                bindingId: $binding,
+                kind: 'reader_token',
+                label: 'one export',
+                maxUses: 1,
+                actorId: $this->operator->id,
+            );
+            $this->fail('a reader token was issued with a use limit');
+        } catch (BindingRefused $refused) {
+            $this->assertSame(BindingRejection::ConfigInvalid, $refused->rejection);
+        } finally {
+            $this->context->forget();
+        }
+    }
+
+    /**
+     * 🛑 RM-506: a token issued on an organisation-wide binding serves the
+     * project it was issued for. Only a project binding carries a project, so
+     * every such token used to be refused.
+     */
+    public function test_a_token_on_an_organisation_wide_binding_serves_its_project(): void
+    {
+        $binding = $this->activeBinding('reader_token', 'the organisation CI token', scope: 'organisation');
+        $this->ruleFor($binding, versionSlugs: ['v1'], leaf: 'bearer');
+
+        $token = $this->issueToken($binding, versionSlugs: ['v1']);
+
+        $this->read('v1', bearer: $token)->assertOk();
+        $this->assertNotSame(200, $this->read('v1', bearer: $token.'x')->getStatusCode(), 'a token that is not issued reads nothing');
     }
 
     /** 🛑 A malformed `Authorization` header is nothing, not an error. */
@@ -691,6 +791,53 @@ final class ReaderProviderTest extends TestCase
     }
 
     /**
+     * 🛑 RM-487: a rule naming a binding blocks its deletion even when no
+     * reader has used it, and the refusal names the rule.
+     */
+    public function test_a_binding_a_rule_names_cannot_be_deleted(): void
+    {
+        // No link issued: nothing but the rule refers to it.
+        $binding = $this->activeBinding('shared_link', 'the named one', shareable: true);
+        $this->ruleFor($binding, versionSlugs: ['v1'], leaf: 'share');
+
+        try {
+            app(Bindings::class)->delete($binding);
+            $this->fail('a binding a rule names was deleted');
+        } catch (BindingRefused $refused) {
+            $this->assertSame(BindingRejection::StillReferenced, $refused->rejection);
+            $this->assertStringContainsString($this->project->slug.' rule 1', $refused->getMessage());
+        }
+
+        $this->assertTrue(DB::table('auth_provider_bindings')->where('id', $binding)->exists());
+    }
+
+    /**
+     * 🛑 RM-487: a binding that has been used can be retired. Disabled, it
+     * deletes with its readers' credentials; in service it is refused with
+     * that way out.
+     */
+    public function test_a_disabled_binding_is_deleted_with_its_readers(): void
+    {
+        $binding = $this->activeBinding('shared_link', 'the retired one', shareable: true);
+        $this->issueLink($binding, expiresIn: 3600);
+
+        try {
+            app(Bindings::class)->delete($binding);
+            $this->fail('a binding in service with readers was deleted');
+        } catch (BindingRefused $refused) {
+            $this->assertStringContainsString('disable it first', $refused->getMessage());
+        }
+
+        $this->context->spanAllOrganisations();
+        app(Bindings::class)->transition($binding, BindingState::Disabled);
+        app(Bindings::class)->delete($binding);
+        $this->context->forget();
+
+        $this->assertFalse(DB::table('auth_provider_bindings')->where('id', $binding)->exists());
+        $this->assertSame(0, DB::table('reader_credentials')->where('binding_id', $binding)->count());
+    }
+
+    /**
      * 🛑 §8.12.4: "`ldap`, `mtls` and `header_trust` MUST be installation-scope
      * only."
      *
@@ -960,6 +1107,7 @@ final class ReaderProviderTest extends TestCase
      *
      * @param  array<string, mixed>  $config
      * @param  array<string, string>  $secrets
+     * @param  'project'|'organisation'|'installation'  $scope
      * @return string raw 16 bytes
      */
     private function activeBinding(
@@ -968,8 +1116,9 @@ final class ReaderProviderTest extends TestCase
         array $config = [],
         array $secrets = [],
         bool $shareable = false,
+        string $scope = 'project',
     ): string {
-        $id = $this->binding($type, $name, $config, $secrets, $shareable);
+        $id = $this->binding($type, $name, $config, $secrets, $shareable, $scope);
 
         $this->context->spanAllOrganisations();
 
@@ -998,6 +1147,7 @@ final class ReaderProviderTest extends TestCase
      *
      * @param  array<string, mixed>  $config
      * @param  array<string, string>  $secrets
+     * @param  'project'|'organisation'|'installation'  $scope
      * @return string raw 16 bytes
      */
     private function binding(
@@ -1006,12 +1156,13 @@ final class ReaderProviderTest extends TestCase
         array $config = [],
         array $secrets = [],
         bool $shareable = false,
+        string $scope = 'project',
     ): string {
         $this->context->spanAllOrganisations();
 
         $id = app(Bindings::class)->create(
-            scopeType: 'project',
-            scopeId: $this->project->id,
+            scopeType: $scope,
+            scopeId: $scope === 'project' ? $this->project->id : $this->organisation->id,
             type: $type,
             name: $name,
             config: $config,
@@ -1180,6 +1331,18 @@ final class ReaderProviderTest extends TestCase
         }
 
         return TestResponse::fromBaseResponse($this->app->handle($request));
+    }
+
+    /**
+     * @param  array<string, string>  $cookies
+     * @param  array<string, string>  $parameters
+     * @return TestResponse<Response>
+     */
+    private function send(string $method, string $url, array $cookies = [], array $parameters = []): TestResponse
+    {
+        return TestResponse::fromBaseResponse($this->app->handle(
+            Request::create($url, $method, $parameters, $cookies, [], ['REMOTE_ADDR' => '127.0.0.1']),
+        ));
     }
 
     /** @return TestResponse<Response> */

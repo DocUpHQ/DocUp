@@ -13,6 +13,7 @@ use App\Analytics\AnalyticsGate;
 use App\Analytics\AnalyticsRecorder;
 use App\Analytics\AnalyticsTarget;
 use App\Auth\OrganisationContext;
+use App\Auth\Providers\DegradedResponse;
 use App\Http\Middleware\PenaltyBoxLimiter;
 use App\Metrics\SwallowedErrors;
 use App\Metrics\SwallowSite;
@@ -173,6 +174,15 @@ final readonly class SearchController
             $mount->project,
             AccessSurface::Search,
         );
+
+        /*
+         * 🛑 §8.12.19 on this surface too (RM-483): with a sign-in method
+         * degraded nobody's identity can be checked, and answering as the
+         * public is the fallback §8.12.19 forbids.
+         */
+        if ($reader->isDegraded()) {
+            return DegradedResponse::for((string) $reader->degradedBinding);
+        }
 
         /*
          * 🛑 The tenant is declared before the query, for the reason

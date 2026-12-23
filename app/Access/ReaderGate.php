@@ -283,6 +283,8 @@ final readonly class ReaderGate
             now: $now,
             policyGeneration: $project->policyGeneration,
             searchGeneration: $searchGeneration,
+            // §8.12.19 (RM-483): an outage refuses on every surface, and is logged.
+            bindingDegraded: $reader->bindingDegraded,
             /*
              * 🛑 §8.12.23's case (b), and **both** halves of it: a challenge is
              * permitted when "the resource's **existence is already public**,

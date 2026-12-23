@@ -10,6 +10,7 @@ namespace App\Actions\Fortify;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Models\User;
+use App\Readers\ReaderSessions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -49,6 +50,14 @@ final class UpdateUserPassword implements UpdatesUserPasswords
                 subjectType: 'user',
                 subjectId: $user->id,
             );
+
+            /*
+             * 🛑 §8.12.15 (RM-491): and every documentation session the
+             * account holds. The dashboard's own sessions end on a password
+             * change; these did not, so whoever had the old password kept
+             * reading as this person for up to a day.
+             */
+            app(ReaderSessions::class)->revokeUser($user, 'password_changed', $user->id);
         });
     }
 }

@@ -64,7 +64,10 @@ final readonly class ProviderMetadata
         if (! hash_equals($expectedIssuer, $issuer)) {
             throw OidcRefused::of(
                 OidcRejection::DiscoveryFailed,
-                'the discovery document declares a different issuer than the binding is configured for',
+                rtrim($expectedIssuer, '/') === rtrim($issuer, '/')
+                    // RM-501: the commonest mismatch, said plainly. Compared exactly, so it must match.
+                    ? 'the discovery document declares the issuer '.$issuer.', which differs from the configured one only by a final slash; set the issuer to exactly that'
+                    : 'the discovery document declares a different issuer than the binding is configured for',
             );
         }
 

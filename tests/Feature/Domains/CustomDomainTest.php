@@ -320,6 +320,7 @@ final class CustomDomainTest extends TestCase
         $originalToken = (string) $domain->verification_token;
 
         $tombstone = $this->domains->release($domain);
+        $this->assertNotNull($tombstone, 'a proved hostname is tombstoned');
 
         $this->assertSame(
             DomainTombstone::DAYS,
@@ -354,6 +355,7 @@ final class CustomDomainTest extends TestCase
     {
         $domain = $this->verifiedDomain('docs.acme.example');
         $tombstone = $this->domains->release($domain);
+        $this->assertNotNull($tombstone, 'a proved hostname is tombstoned');
 
         $tombstone->forceFill(['expires_at' => now()->subDay()])->save();
 
@@ -1045,6 +1047,7 @@ final class CustomDomainTest extends TestCase
         // Released with a mount still on it: the project is routed away at once.
         $epoch = $this->routingEpochOf($this->project);
         $tombstone = $this->domains->release($this->refreshed($successor->domain ?? $proved), $actor);
+        $this->assertNotNull($tombstone, 'a proved hostname is tombstoned');
 
         $this->assertGreaterThan($epoch, $this->routingEpochOf($this->project), 'released, and routed at once');
         $this->assertSame(
@@ -1069,6 +1072,7 @@ final class CustomDomainTest extends TestCase
         $this->domains->release($this->verifiedDomain('twice.acme.example'));
         $this->travel(app(Retention::class)->days(RetentionClass::DomainTombstones) + 1)->days();
         $second = $this->domains->release($this->verifiedDomain('twice.acme.example'));
+        $this->assertNotNull($second, 'a proved hostname is tombstoned');
 
         $this->assertSame([$second->id], DomainTombstone::query()->where('host', 'twice.acme.example')->pluck('id')->all());
     }

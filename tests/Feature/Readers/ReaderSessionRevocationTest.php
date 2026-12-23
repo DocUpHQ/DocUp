@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Readers;
 
+use App\Actions\Fortify\ResetUserPassword;
 use App\Auth\ApiTokens;
 use App\Auth\Capability;
 use App\Auth\OrganisationContext;
@@ -124,6 +125,29 @@ final class ReaderSessionRevocationTest extends TestCase
 
         $this->assertSame(1, $this->live($this->project), 'the other reader keeps reading');
         $this->assertSame(0, $this->live($this->other));
+    }
+
+    /**
+     * 🛑 RM-491: a dashboard user's documentation sessions end when their
+     * password is reset or changed, on every project, and nobody else's do.
+     * The command ends them by the person's email address too.
+     */
+    public function test_a_password_change_ends_the_users_documentation_sessions(): void
+    {
+        $user = $this->userWithRole(Role::OrgMember);
+        $this->openUserSession($this->project, $user);
+        $this->openUserSession($this->other, $user);
+        $before = $this->live($this->project);
+
+        app(ResetUserPassword::class)->reset($user, ['password' => 'Fresh-password-42!', 'password_confirmation' => 'Fresh-password-42!']);
+
+        $this->assertSame(0, DB::table('docs_sessions')->where('user_id', $user->id)->whereNull('revoked_at')->count());
+        $this->assertSame($before - 1, $this->live($this->project), 'the readers stay signed in');
+        $this->assertTrue(DB::table('audit_events')->where('action', 'reader.session.revoked_user')->where('subject_id', $user->id)->exists());
+
+        $this->openUserSession($this->project, $user);
+        $this->revoke(['--user' => $user->email])->expectsOutput('sessions_revoked=1')->assertSuccessful();
+        $this->assertSame(0, DB::table('docs_sessions')->where('user_id', $user->id)->whereNull('revoked_at')->count());
     }
 
     /** The command ends an identity's sessions by its id too, and refuses what it cannot match. */
@@ -259,6 +283,25 @@ final class ReaderSessionRevocationTest extends TestCase
             'project_id' => $project->id,
             'domain_id' => $this->domainFor($project),
             'reader_identity_id' => $reader->id,
+            'handle_hash' => SecretToken::hash($handle),
+            'handle_hash_prefix' => SecretToken::prefix($handle),
+            'idle_expires_at' => now()->addHour()->format('Y-m-d H:i:s.v'),
+            'absolute_expires_at' => now()->addDay()->format('Y-m-d H:i:s.v'),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
+    private function openUserSession(Project $project, User $user): void
+    {
+        $handle = SecretToken::generate('docup_rsess');
+
+        DB::table('docs_sessions')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'project_id' => $project->id,
+            'domain_id' => $this->domainFor($project),
+            'user_id' => $user->id,
             'handle_hash' => SecretToken::hash($handle),
             'handle_hash_prefix' => SecretToken::prefix($handle),
             'idle_expires_at' => now()->addHour()->format('Y-m-d H:i:s.v'),

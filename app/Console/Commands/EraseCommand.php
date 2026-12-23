@@ -12,6 +12,7 @@ use App\DataProtection\ErasureBoundary;
 use App\DataProtection\Erasures;
 use App\DataProtection\Jobs\EraseSubject;
 use App\DataProtection\SubjectLookup;
+use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
 
@@ -68,6 +69,19 @@ final class EraseCommand extends Command
 
         if ($found === null) {
             $this->components->error(sprintf('No %s matches %s.', $subject->value, $needle));
+
+            return self::FAILURE;
+        }
+
+        /*
+         * 🛑 RM-498: erasure takes away the account's roles, so erasing the
+         * last installation owner would leave nobody able to run the
+         * installation. Refused before anything is rehearsed or queued.
+         */
+        $user = $subject === DataSubject::User ? User::query()->find($found['id']) : null;
+
+        if ($user instanceof User && Erasures::isLastOwner($user)) {
+            $this->components->error('This is the last installation owner. Make someone else an owner first, with docup:roles:assign.');
 
             return self::FAILURE;
         }

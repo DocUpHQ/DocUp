@@ -182,14 +182,15 @@ final class IdTokenVerifierTest extends TestCase
         $this->assertSame('reader-subject-1', $claims['sub']);
     }
 
-    /** 🛑 A missing or wrong `at_hash`, which §8.12.18 makes mandatory. */
-    public function test_a_missing_at_hash_is_refused(): void
+    /**
+     * 🛑 A wrong `at_hash` is refused; a missing one is accepted in the code
+     * flow, as OIDC Core allows and Entra ID needs (§8.12.18 as amended,
+     * RM-507).
+     */
+    public function test_a_wrong_at_hash_is_refused_and_a_missing_one_accepted(): void
     {
-        $this->assertRefusal(
-            OidcRejection::AtHashInvalid,
-            $this->provider->idToken(self::ISSUER, self::CLIENT, self::NONCE, accessToken: null),
-            '🛑 §8.12.18 requires `at_hash` even for the code flow',
-        );
+        $claims = $this->verify($this->provider->idToken(self::ISSUER, self::CLIENT, self::NONCE, accessToken: null));
+        $this->assertSame('reader-subject-1', $claims['sub'], 'a code-flow token without at_hash');
 
         $this->assertRefusal(
             OidcRejection::AtHashInvalid,

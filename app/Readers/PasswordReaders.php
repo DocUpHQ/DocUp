@@ -150,15 +150,8 @@ final readonly class PasswordReaders
      */
     public function endSessions(string $bindingId, string $reason = 'password_changed'): int
     {
-        $identities = $this->context->acrossAllOrganisations(
-            static fn () => ReaderIdentity::query()->where('binding_id', $bindingId)->get(),
-        );
-
-        $ended = 0;
-
-        foreach ($identities as $identity) {
-            $ended += $this->sessions->revokeIdentity($identity, $reason);
-        }
+        // RM-494: one statement, not one per identity (ReaderSessions::revokeBinding()).
+        $ended = $this->sessions->revokeBinding($bindingId, $reason);
 
         if ($ended > 0) {
             Audit::record(
@@ -171,6 +164,42 @@ final readonly class PasswordReaders
         }
 
         return $ended;
+    }
+
+    /**
+     * Forget the identities shared-password sign-ins left behind (RM-494).
+     *
+     * Each sign-in makes a new identity with a random subject, so one with
+     * no live session will never be used again: nothing can sign in as it.
+     * Kept for a day after it was last seen, so a sign-in that is still
+     * completing keeps its row, and never while an agent connection or an
+     * authorization in flight still names it.
+     *
+     * @return int the number of identities removed
+     */
+    public function sweep(?int $now = null): int
+    {
+        $cutoff = date('Y-m-d H:i:s.v', ($now ?? time()) - 86_400);
+
+        $bindings = Bindings::idsOfType(PasswordDriver::type());
+
+        if ($bindings === []) {
+            return 0;
+        }
+
+        return $this->context->acrossAllOrganisations(static fn (): int => DB::table('reader_identities')
+            ->whereIn('binding_id', $bindings)
+            ->where('last_seen_at', '<', $cutoff)
+            ->whereNotExists(static fn ($query) => $query->selectRaw('1')->from('docs_sessions')
+                ->whereColumn('docs_sessions.reader_identity_id', 'reader_identities.id')
+                ->whereNull('docs_sessions.revoked_at'))
+            ->whereNotExists(static fn ($query) => $query->selectRaw('1')->from('oauth_grants')
+                ->whereColumn('oauth_grants.reader_identity_id', 'reader_identities.id'))
+            ->whereNotExists(static fn ($query) => $query->selectRaw('1')->from('oauth_authorization_codes')
+                ->whereColumn('oauth_authorization_codes.reader_identity_id', 'reader_identities.id'))
+            ->whereNotExists(static fn ($query) => $query->selectRaw('1')->from('oauth_pending_authorizations')
+                ->whereColumn('oauth_pending_authorizations.reader_identity_id', 'reader_identities.id'))
+            ->delete());
     }
 
     /**

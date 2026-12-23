@@ -9,6 +9,7 @@ namespace Tests\Feature\Oidc;
 
 use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\BindingRejection;
+use App\Auth\Providers\Drivers\OidcDriver;
 use App\Auth\Providers\Federation\GroupMappings;
 use App\Auth\Providers\Oidc\Discovery;
 use App\Auth\Providers\Oidc\OidcRefused;
@@ -51,7 +52,7 @@ final class OidcCorpusTest extends TestCase
         'oidc-002' => [IdTokenVerifierTest::class, 'test_a_symmetric_algorithm_is_refused'],
         'oidc-003' => [IdTokenVerifierTest::class, 'test_a_wrong_issuer_is_refused'],
         'oidc-004' => [IdTokenVerifierTest::class, 'test_a_wrong_audience_is_refused'],
-        'oidc-005' => [IdTokenVerifierTest::class, 'test_a_missing_at_hash_is_refused'],
+        'oidc-005' => [IdTokenVerifierTest::class, 'test_a_wrong_at_hash_is_refused_and_a_missing_one_accepted'],
         'oidc-006' => [IdTokenVerifierTest::class, 'test_an_unknown_kid_does_not_buy_an_unbounded_refresh'],
         'oidc-007' => [IdTokenVerifierTest::class, 'test_an_unpinned_kid_is_refused'],
         'oidc-008' => [OidcExchangeTest::class, 'test_a_state_is_consumable_exactly_once'],
@@ -279,6 +280,19 @@ final class OidcCorpusTest extends TestCase
                 );
             }
         }
+    }
+
+    /**
+     * 🛑 RM-501: an issuer ending in a slash is accepted and kept exactly as
+     * typed. Refusing it left Auth0 and authentik with no accepted value.
+     */
+    public function test_an_issuer_ending_in_a_slash_is_kept_as_typed(): void
+    {
+        $this->app->instance(DnsResolver::class, new FakeDnsResolver);
+
+        $config = app(OidcDriver::class)->validate(['issuer' => 'https://tenant.idp.example.test/', 'client_id' => 'docup']);
+
+        $this->assertSame('https://tenant.idp.example.test/', $config['issuer'] ?? null);
     }
 
     // ---------------------------------------------------------- fixtures

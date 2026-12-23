@@ -11,6 +11,8 @@ use App\Access\ReaderContext;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
+use App\Auth\Providers\Bindings;
+use App\Auth\Providers\BindingState;
 use App\Auth\Providers\Federation\ReaderProvisioning;
 use App\Auth\Providers\Federation\ReaderSubject;
 use App\Auth\Providers\Ldap\DirectoryGroups;
@@ -245,7 +247,7 @@ final readonly class ReaderSessions
      * right trade: §8.12.14's own argument is that the fast path and the slow
      * path should be the same path.
      *
-     * @return array{binding_id?: string, reader_groups?: string, directory_checked_at?: string}
+     * @return array{binding_id?: string, reader_groups?: string, directory_checked_at?: string, binding_state?: string}
      */
     private function identityFor(SessionRecord $session): array
     {
@@ -282,6 +284,10 @@ final readonly class ReaderSessions
             if (is_string($row->directory_checked_at)) {
                 $identity['directory_checked_at'] = $row->directory_checked_at;
             }
+
+            if (is_string($row->binding_id)) {
+                $identity['binding_state'] = Bindings::stateOf($row->binding_id)->value;
+            }
         }
 
         return $identity;
@@ -295,7 +301,7 @@ final readonly class ReaderSessions
      * {@see DirectoryGroups}; this only passes the one column it needs from the
      * row {@see self::identityFor()} already fetched.
      *
-     * @param  array{binding_id?: string, reader_groups?: string, directory_checked_at?: string}  $identity
+     * @param  array{binding_id?: string, reader_groups?: string, directory_checked_at?: string, binding_state?: string}  $identity
      * @param  int  $now  unix seconds: the request's, or the instant a
      *                    simulation asks about (RM-217)
      */
@@ -326,7 +332,7 @@ final readonly class ReaderSessions
      * `restricted` still requires a rule naming the resource explicitly — so
      * this admits a mapped reader to `members` content and no further.
      *
-     * @param  array{binding_id?: string, reader_groups?: string, directory_checked_at?: string}  $identity
+     * @param  array{binding_id?: string, reader_groups?: string, directory_checked_at?: string, binding_state?: string}  $identity
      */
     private static function hasGroups(array $identity): bool
     {
@@ -486,6 +492,21 @@ final readonly class ReaderSessions
     {
         $identity = $this->identityFor($session);
 
+        /*
+         * 🛑 §8.12.19 (RM-484): a session is only as good as the sign-in
+         * method that vouched for it. An operator disables a binding because
+         * its provider cannot be trusted, and the readers it signed in kept
+         * reading for up to a day. A binding that is out of service, or gone,
+         * vouches for nobody, so the session reads as anonymous from the next
+         * request; disabling it already moves the authorisation epoch, so no
+         * grant minted before outlives it. `degraded` is still in service:
+         * that is an outage, answered with §8.12.19's 503, not a withdrawal.
+         */
+        if (isset($identity['binding_state'])
+            && ! (BindingState::tryFrom($identity['binding_state']) ?? BindingState::Disabled)->isInService()) {
+            return ReaderContext::anonymous();
+        }
+
         return $session->groupsVouched && self::hasGroups($identity) && self::groupsStillConfirmed($identity, $now ?? time())
             ? ReaderContext::member($session->id)
             : ReaderContext::authenticated($session->id);
@@ -557,6 +578,61 @@ final readonly class ReaderSessions
     }
 
     /**
+     * End every documentation session a dashboard user holds, on every
+     * project (§8.12.15, RM-491).
+     *
+     * 🛑 Called when the password changes or is reset. A person whose
+     * password was taken would otherwise go on reading every private host
+     * the taker had opened, at the victim's own level, until each session ran
+     * out a day later; the dashboard's own sessions ended and these did not.
+     * Each project's `identity_epoch` moves once, so no grant minted from
+     * those sessions outlives them.
+     *
+     * @return int the number of sessions ended
+     */
+    public function revokeUser(User $user, string $reason, ?string $actorId = null): int
+    {
+        $live = DB::table('docs_sessions')
+            ->where('user_id', $user->id)
+            ->whereNull('revoked_at')
+            ->distinct()
+            ->get(['project_id', 'organisation_id']);
+
+        if ($live->isEmpty()) {
+            return 0;
+        }
+
+        $affected = DB::table('docs_sessions')
+            ->where('user_id', $user->id)
+            ->whereNull('revoked_at')
+            ->update([
+                'revoked_at' => now()->format('Y-m-d H:i:s.v'),
+                'revoked_reason' => $reason,
+                'updated_at' => now()->format('Y-m-d H:i:s.v'),
+            ]);
+
+        foreach ($live as $row) {
+            Invalidation::bumpIdentity(
+                projectId: (string) $row->project_id,
+                cause: 'session revoke',
+                organisationId: (string) $row->organisation_id,
+                actorId: $actorId,
+            );
+        }
+
+        Audit::record(
+            action: 'reader.session.revoked_user',
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
+            actorId: $actorId,
+            subjectType: 'user',
+            subjectId: $user->id,
+            payload: ['reason' => $reason, 'sessions' => (string) $affected, 'projects' => (string) $live->count()],
+        );
+
+        return $affected;
+    }
+
+    /**
      * Revoke every live session for a project — §8.12.26's deprovisioning
      * primitive and the dashboard's "sign everyone out".
      *
@@ -597,6 +673,51 @@ final readonly class ReaderSessions
             subjectId: $project->id,
             payload: ['reason' => $reason, 'sessions' => (string) $affected],
         );
+
+        return $affected;
+    }
+
+    /**
+     * End every session a binding's readers hold, in one statement
+     * (RM-494).
+     *
+     * 🛑 A shared password makes a new reader identity at every sign-in, so
+     * a busy portal holds tens of thousands of them. Walking them one at a
+     * time on a password change ran six figures of statements in the request
+     * that changed the password, and a timeout part way left an arbitrary
+     * part of the old readers signed in. Each project's `identity_epoch`
+     * moves once.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     * @return int the number of sessions ended
+     */
+    public function revokeBinding(string $bindingId, string $reason, ?int $now = null): int
+    {
+        $stamp = date('Y-m-d H:i:s.v', $now ?? time());
+        $identities = DB::table('reader_identities')->select('id')->where('binding_id', $bindingId);
+
+        $projects = DB::table('docs_sessions')
+            ->whereIn('reader_identity_id', $identities)
+            ->whereNull('revoked_at')
+            ->distinct()
+            ->get(['project_id', 'organisation_id']);
+
+        if ($projects->isEmpty()) {
+            return 0;
+        }
+
+        $affected = DB::table('docs_sessions')
+            ->whereIn('reader_identity_id', DB::table('reader_identities')->select('id')->where('binding_id', $bindingId))
+            ->whereNull('revoked_at')
+            ->update(['revoked_at' => $stamp, 'revoked_reason' => $reason, 'updated_at' => $stamp]);
+
+        foreach ($projects as $row) {
+            Invalidation::bumpIdentity(
+                projectId: (string) $row->project_id,
+                cause: 'identity '.$reason,
+                organisationId: is_string($row->organisation_id) ? $row->organisation_id : null,
+            );
+        }
 
         return $affected;
     }

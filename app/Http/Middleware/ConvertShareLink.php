@@ -110,6 +110,17 @@ final readonly class ConvertShareLink
 
         $credential = $this->credentials->resolve($secret, 'shared_link', $match->mount->project->id);
 
+        /*
+         * 🛑 The one place a use is counted (RM-503): the opening, when the
+         * secret in the address becomes this browser's cookie. Atomic, with
+         * the guard in the UPDATE's own WHERE, so a one-use link opens once
+         * even under concurrency; a second browser opening it is refused, and
+         * the browser that opened it reads every page and asset it may.
+         */
+        if ($credential !== null && ! $this->credentials->countUse($credential['id'])) {
+            $credential = null;
+        }
+
         if ($credential === null) {
             /*
              * 🛑 Redirect **without setting a cookie**. A junk or revoked

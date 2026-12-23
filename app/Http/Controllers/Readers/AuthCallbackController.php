@@ -76,6 +76,23 @@ final readonly class AuthCallbackController
      */
     public function __invoke(Request $request): Response
     {
+        $response = $this->answer($request);
+
+        /*
+         * 🛑 §8.12.10 and §14.1 (RM-490): the window this lands in loses its
+         * opener, so script on this documentation host that opened the
+         * handoff cannot read the code from the address. Set here, not by
+         * middleware, because a documentation route runs its group's fixed
+         * middleware and nothing else (§8.9.6); the dashboard's steps use
+         * {@see \App\Http\Middleware\SeverOpener}.
+         */
+        $response->headers->set('Cross-Origin-Opener-Policy', 'same-origin');
+
+        return $response;
+    }
+
+    private function answer(Request $request): Response
+    {
         $snapshot = $this->snapshots->load((string) $request->getHost());
 
         if (! $snapshot->servable || $snapshot->domainId === null) {
@@ -92,7 +109,16 @@ final readonly class AuthCallbackController
              * loop breaker gives rather than a 404. There is nothing to probe
              * here: reaching this point with no cookie reveals only that the
              * endpoint exists, which §20.2 publishes.
+             *
+             * 🛑 And a code that arrives here without its verifier is spent
+             * (RM-490). It is in a browser that did not ask for it, which is
+             * exactly where script that chose the challenge would want it;
+             * the reader who did ask signs in again.
              */
+            if (is_string($code) && $code !== '') {
+                $this->handoff->spend($code);
+            }
+
             return ReaderRejection::cookiesBlocked();
         }
 

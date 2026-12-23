@@ -156,20 +156,15 @@ final class OidcDriver implements AuthComponent
             );
         }
 
-        if (str_ends_with($issuer, '/')) {
-            /*
-             * 🛑 Refused rather than trimmed, which is what "refusing rather
-             * than correcting" means here. OIDC Discovery §4.3 requires the
-             * document's `issuer` to equal the configured one **exactly**, so a
-             * silent trim would store a value that differs from what the
-             * operator typed — and the one screen where they could check their
-             * own configuration would be showing them something else.
-             */
-            throw BindingRefused::of(
-                BindingRejection::ConfigInvalid,
-                '`issuer` must not end in a slash; it is compared exactly',
-            );
-        }
+        /*
+         * 🛑 A trailing slash is accepted and kept exactly as typed (RM-501).
+         * OIDC Discovery §4 allows an issuer to end in one, and Auth0 and
+         * authentik publish theirs that way; refusing it left such a provider
+         * no accepted value at all, because the slashless form then failed
+         * §4.3's exact comparison with the document. Nothing is trimmed, so
+         * what the operator typed is what is compared: {@see \App\Auth\Providers\Oidc\Discovery}
+         * removes the slash only to build the well-known address, as §4 says.
+         */
 
         $clientId = $config['client_id'] ?? null;
 

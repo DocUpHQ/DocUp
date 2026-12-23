@@ -9,13 +9,22 @@ namespace App\DataProtection;
 
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Auth\ApiTokens;
+use App\Auth\InstallationOwners;
 use App\Auth\OrganisationContext;
+use App\Auth\Role;
+use App\Auth\RoleAssignments;
+use App\Auth\RoleResolver;
+use App\Models\User;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
 use App\OAuth\Grants;
+use App\Organisations\Teams;
+use App\Support\SecretToken;
 use App\Support\Uuid;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 
 /**
  * Applies §8.22.9's erasure, from §8.22.7's register.
@@ -136,6 +145,10 @@ final class Erasures
             DataSubject::Installation => 0,
         };
 
+        if ($subject === DataSubject::User) {
+            $this->withdrawAccess($subjectId, $actorId);
+        }
+
         foreach (PersonalDataRegister::tablesFor($subject) as $table) {
             $entry = PersonalDataRegister::table($table, $subject);
             $outcome = ['deleted' => 0, 'overwritten' => 0];
@@ -246,6 +259,54 @@ final class Erasures
             'values_overwritten' => $overwritten,
             'tombstone' => $tombstone,
         ];
+    }
+
+    /**
+     * 🛑 §8.13.6 and §8.22.9 (RM-498): an erased account can do nothing.
+     *
+     * The `users` row survives erasure as the opaque identifier the audit
+     * chain points at, so nothing that hangs off it went away: an API token
+     * kept working with the person's roles for up to a year, and the password
+     * hash, the two-step secret and the roles stayed on the row. The address
+     * is replaced with one derived from the account id, which the person's
+     * own export shows, so the old password could sign in again. So the
+     * tokens are revoked, the roles and team memberships removed, each
+     * through the service that owns it and so audited, and the credentials
+     * on the row replaced with nothing usable.
+     *
+     * @throws \LogicException for the last installation owner, which
+     *                         `docup:erase` refuses before it gets here
+     */
+    private function withdrawAccess(string $userId, ?string $actorId): void
+    {
+        $user = User::query()->find($userId);
+
+        if (! $user instanceof User) {
+            return;
+        }
+
+        if (self::isLastOwner($user)) {
+            throw new \LogicException('the last installation owner cannot be erased: make someone else an owner first');
+        }
+
+        app(ApiTokens::class)->revokeAllFor($user, 'user_erased', $actorId);
+        app(RoleAssignments::class)->revokeAllFor($user, $actorId);
+        app(Teams::class)->removeFromAll($user, $actorId);
+
+        $user->forceFill([
+            'password' => Hash::make(SecretToken::generate('docup_erased')),
+            'remember_token' => null,
+            'two_factor_secret' => null,
+            'two_factor_recovery_codes' => null,
+            'two_factor_confirmed_at' => null,
+        ])->save();
+    }
+
+    /** Whether erasing this user would leave the installation with no owner (RM-498). */
+    public static function isLastOwner(User $user): bool
+    {
+        return in_array(Role::InstallationOwner, app(RoleResolver::class)->rolesAnywhere($user), true)
+            && app(InstallationOwners::class)->count() <= 1;
     }
 
     /**

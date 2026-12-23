@@ -163,6 +163,22 @@ final readonly class ReaderCredentials
         }
 
         /*
+         * 🛑 Nor a use limit, unless the token is for agents (RM-504). On a
+         * documentation request a token is presented on every request and
+         * nothing counts it, so a token issued with a limit of one worked
+         * for ever while the Access page showed "0 / 1". Over MCP each agent
+         * request is one use (§8.24.8, `ReaderTokenResolver`), so there the
+         * limit means something and holds. Bound any other token by its
+         * expiry and by revoking it.
+         */
+        if ($kind === 'reader_token' && $maxUses !== null && ! $forAgents) {
+            throw BindingRefused::of(
+                BindingRejection::ConfigInvalid,
+                'a reader token takes a maximum number of uses only when it is for AI agents, whose every request is a use; give it an expiry, or revoke it (§8.12.16)',
+            );
+        }
+
+        /*
          * 🛑 §8.24.8: only a reader token can carry the `mcp` audience. A
          * share link is a browser's cookie, and an agent that held one would
          * be reading as whoever the link was sent to.
@@ -284,8 +300,14 @@ final readonly class ReaderCredentials
      * A caller that checked three would be a caller that serves a revoked link
      * until it expires, or an expired one until it is revoked.
      *
+     * 🛑 `$opened` (RM-503): a share link's uses are counted once, when it
+     * is opened and becomes the reader's cookie, so a cookie presented later
+     * is not refused because its own opening used the last one. Revocation,
+     * expiry and the binding still hold on every request.
+     *
      * @param  'shared_link'|'reader_token'  $kind
      * @param  string  $projectId  raw 16 bytes, from the resolved snapshot
+     * @param  bool  $opened  true for a link this browser already opened, whose use is counted
      * @return array{id: string, bindingId: string, scope: CredentialScope, passworded: bool, expiresIn: int}|null
      */
     public function resolve(
@@ -293,6 +315,7 @@ final readonly class ReaderCredentials
         string $kind,
         string $projectId,
         ?int $now = null,
+        bool $opened = false,
     ): ?array {
         $now ??= time();
 
@@ -341,7 +364,7 @@ final readonly class ReaderCredentials
                 return null;
             }
 
-            if ($row->max_uses !== null && (int) $row->uses >= (int) $row->max_uses) {
+            if (! $opened && $row->max_uses !== null && (int) $row->uses >= (int) $row->max_uses) {
                 return null;
             }
 
@@ -480,6 +503,41 @@ final readonly class ReaderCredentials
     }
 
     /**
+     * The proof that this browser typed a share link's password (RM-505),
+     * carried in the share cookie beside the secret.
+     *
+     * 🛑 A keyed digest of the credential and its own secret, so it proves
+     * nothing for any other link and cannot be made without the application
+     * key. It replaces a password read from the query string on every
+     * request, which no page sent and which reached every proxy log. Nothing
+     * about the credential is decided by it: {@see self::resolve()} still
+     * checks revocation, expiry and the binding on every request.
+     *
+     * @param  string  $credentialId  raw 16 bytes
+     */
+    public static function passwordProof(string $credentialId, string $secret): string
+    {
+        $key = config('app.key');
+
+        return rtrim(strtr(base64_encode(hash_hmac(
+            'sha256',
+            'share-password|'.bin2hex($credentialId).'|'.$secret,
+            is_string($key) ? $key : '',
+            true,
+        )), '+/', '-_'), '=');
+    }
+
+    /**
+     * Whether a presented proof is this link's own (RM-505).
+     *
+     * @param  string  $credentialId  raw 16 bytes
+     */
+    public static function passwordProven(string $credentialId, string $secret, ?string $proof): bool
+    {
+        return $proof !== null && $proof !== '' && hash_equals(self::passwordProof($credentialId, $secret), $proof);
+    }
+
+    /**
      * Check a share link's own password.
      *
      * 🛑 §8.12.16: "Share-link password attempts MUST be rate-limited with
@@ -551,11 +609,11 @@ final readonly class ReaderCredentials
      * Revoke a credential.
      *
      * 🛑 No epoch bump. A credential is checked against the database on the
-     * request that presents it — there is no grant minted from it that could
-     * outlive the revocation, because `ReaderResolver` mints a grant from the
-     * *session*, and a share link establishes one of those only after this
-     * check passes. The next presentation of a revoked secret resolves to
-     * nothing.
+     * request that presents it, and no grant is minted where it admitted the
+     * reader (RM-489): `ReaderResolver` refuses to mint when the satisfying
+     * leaf carries a scope, so nothing derived from the credential can
+     * outlive the revocation. The next presentation of a revoked secret
+     * resolves to nothing.
      */
     public function revoke(string $credentialId, string $reason, ?string $actorId = null): bool
     {

@@ -8,9 +8,12 @@ declare(strict_types=1);
 namespace App\Auth\Providers;
 
 use App\Access\PolicyLinter;
+use App\Access\ReaderPolicies;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\Providers\Oidc\AuthorisationRequest;
+use App\Auth\Providers\Oidc\OidcExchange;
+use App\Auth\Providers\Saml\SamlExchange;
 use App\Auth\RoleResolver;
 use App\Auth\Scope;
 use App\Credentials\EnvelopeCipher;
@@ -728,35 +731,110 @@ final readonly class Bindings
     }
 
     /**
-     * Delete a binding, refusing if anything references it.
+     * A binding's state, read alone: for a reader session that has to know
+     * whether the method that signed it in still vouches for it (RM-484).
      *
-     * 🛑 §8.12.19: "A referenced binding MUST NOT be deletable." The database
-     * refuses it too — `reader_credentials.binding_id` and
-     * `reader_identities.binding_id` are both `RESTRICT` — and this is the half
-     * that gives the operator a sentence instead of a constraint violation.
+     * 🛑 A binding that is gone, or a state this code has not been taught,
+     * reads as `disabled`, which vouches for nobody.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     */
+    public static function stateOf(string $bindingId): BindingState
+    {
+        $state = DB::table('auth_provider_bindings')->where('id', $bindingId)->value('state');
+
+        return BindingState::tryFrom(is_string($state) ? $state : '') ?? BindingState::Disabled;
+    }
+
+    /**
+     * The names of every binding in one state, across the installation: for
+     * doctor's sign-in methods check (RM-500).
+     *
+     * @return list<string>
+     */
+    public static function namesIn(BindingState $state): array
+    {
+        return array_values(array_filter(
+            DB::table('auth_provider_bindings')->where('state', $state->value)->orderBy('name')->pluck('name')->all(),
+            'is_string',
+        ));
+    }
+
+    /**
+     * Every binding of one type, by id, across the installation: for
+     * housekeeping that belongs to a driver (RM-494).
+     *
+     * @return list<string> raw 16 bytes each
+     */
+    public static function idsOfType(string $type): array
+    {
+        return array_values(array_filter(
+            DB::table('auth_provider_bindings')->where('type', $type)->pluck('id')->all(),
+            'is_string',
+        ));
+    }
+
+    /**
+     * Delete a binding, refusing while a policy rule names it.
+     *
+     * 🛑 §8.12.19: "A referenced binding MUST NOT be deletable." A rule names
+     * a binding inside its JSON requirement, which no foreign key covers, so
+     * this is the only check there is (RM-487). Without it a binding nobody
+     * had signed in through yet, or one of the types that leave no row, was
+     * deleted and the rule naming it refused its readers for ever, with
+     * nothing said until the nightly linter ran.
+     *
+     * 🛑 Readers are a different matter. Every sign-in leaves a reader
+     * identity, and nothing else removes one, so a used binding could never
+     * be deleted and the message told the operator to revoke what revoking
+     * does not remove. So a binding still in use is refused with the way out:
+     * disable it, which signs its readers out at once, and then delete it,
+     * which removes its readers' identities, their sessions and their
+     * credentials in the same transaction. The audit log keeps when each was
+     * issued and revoked.
      *
      * @throws BindingRefused
      */
     public function delete(string $bindingId, ?string $actorId = null): void
     {
-        $credentials = DB::table('reader_credentials')->where('binding_id', $bindingId)->count();
-        $identities = DB::table('reader_identities')->where('binding_id', $bindingId)->count();
+        $naming = app(ReaderPolicies::class)->rulesNamingBinding($bindingId);
 
-        if ($credentials > 0 || $identities > 0) {
+        if ($naming !== []) {
             throw BindingRefused::of(
                 BindingRejection::StillReferenced,
-                'this binding has '.$credentials.' credential(s) and '.$identities
-                .' identity(ies); revoke them first (§8.12.19)',
+                count($naming).' policy rule(s) name this binding ('.implode(', ', $naming)
+                .'); remove or change them first (§8.12.19)',
             );
         }
 
-        $organisationId = DB::table('auth_provider_bindings')
-            ->where('id', $bindingId)
-            ->value('organisation_id');
+        $row = DB::table('auth_provider_bindings')->where('id', $bindingId)->first(['organisation_id', 'state']);
+        $organisationId = $row?->organisation_id;
+        $disabled = $row !== null && $row->state === BindingState::Disabled->value;
 
-        DB::transaction(static function () use ($bindingId, $actorId): void {
+        $credentials = DB::table('reader_credentials')->where('binding_id', $bindingId)->count();
+        $identities = DB::table('reader_identities')->where('binding_id', $bindingId)->count();
+
+        if (($credentials > 0 || $identities > 0) && ! $disabled) {
+            throw BindingRefused::of(
+                BindingRejection::StillReferenced,
+                'this binding has '.$credentials.' credential(s) and '.$identities
+                .' reader identity(ies); disable it first, which signs its readers out, then delete it (§8.12.19)',
+            );
+        }
+
+        DB::transaction(static function () use ($bindingId, $actorId, $disabled): void {
             // Before the row goes, because it says which projects it reached.
             self::settle($bindingId, $actorId);
+
+            if ($disabled) {
+                // Sign-ins in flight first: their foreign keys restrict the delete.
+                app(OidcExchange::class)->forgetBinding($bindingId);
+                app(SamlExchange::class)->forgetBinding($bindingId);
+                DB::table('reader_credentials')->where('binding_id', $bindingId)->delete();
+                // Their sessions go with them (`docs_sessions` cascades).
+                DB::table('reader_identities')->where('binding_id', $bindingId)->delete();
+            }
+
             DB::table('auth_provider_bindings')->where('id', $bindingId)->delete();
         });
 
@@ -767,7 +845,11 @@ final readonly class Bindings
             actorId: $actorId,
             subjectType: 'auth_provider_binding',
             subjectId: $bindingId,
-            payload: ['result' => 'deleted'],
+            payload: [
+                'result' => 'deleted',
+                'credentials_removed' => (string) ($disabled ? $credentials : 0),
+                'identities_removed' => (string) ($disabled ? $identities : 0),
+            ],
         );
     }
 

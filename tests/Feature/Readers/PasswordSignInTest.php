@@ -18,6 +18,8 @@ use App\Models\ProjectVersion;
 use App\Models\User;
 use App\Readers\PasswordReaders;
 use App\Readers\ReaderCookies;
+use App\Readers\ReaderSessions;
+use App\Readers\SessionRecord;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -336,6 +338,70 @@ final class PasswordSignInTest extends TestCase
 
         $this->assertNotSame(200, $this->getExactly("https://{$this->host}/en/latest/", cookies: $cookies, server: self::BROWSER)->getStatusCode());
         $this->assertDatabaseHas('audit_events', ['action' => 'epoch.bumped', 'payload->cause' => 'binding']);
+    }
+
+    /**
+     * 🛑 RM-484: the session itself reads as anonymous once its sign-in
+     * method is disabled, so no rule or level that needs only "signed in"
+     * keeps admitting it. The test above passes on its rule naming the
+     * binding; this one asks the session directly.
+     */
+    public function test_a_session_from_a_disabled_method_reads_as_anonymous(): void
+    {
+        $this->signIn(self::PASSWORD);
+        $sessions = app(ReaderSessions::class);
+        $row = DB::table('docs_sessions')->where('project_id', $this->project->id)->whereNotNull('reader_identity_id')->sole();
+        $record = new SessionRecord(
+            id: (string) $row->id,
+            organisationId: (string) $row->organisation_id,
+            projectId: (string) $row->project_id,
+            domainId: (string) $row->domain_id,
+            userId: null,
+            readerIdentityId: (string) $row->reader_identity_id,
+        );
+        $this->assertTrue($sessions->contextFor($record, $this->project)->isAuthenticated(), 'the control');
+
+        $this->context->spanAllOrganisations();
+        app(Bindings::class)->transition($this->bindingId, BindingState::Disabled, $this->operator->id);
+        $this->context->forget();
+
+        $this->assertFalse($sessions->contextFor($record, $this->project)->isAuthenticated());
+    }
+
+    /**
+     * 🛑 RM-494: a password change ends every session in a fixed number of
+     * statements however many readers signed in, and the nightly sweep
+     * forgets identities nothing can use again while keeping any a live
+     * session holds.
+     */
+    public function test_password_identities_are_ended_together_and_swept(): void
+    {
+        $this->signIn(self::PASSWORD);
+        $live = DB::table('reader_identities')->where('binding_id', $this->bindingId)->sole();
+
+        $organisationId = (string) $live->organisation_id;
+        $old = date('Y-m-d H:i:s.v', time() - 3 * 86_400);
+        foreach (range(1, 100) as $n) {
+            DB::table('reader_identities')->insert([
+                'id' => Uuid::v7(), 'organisation_id' => $organisationId, 'binding_id' => $this->bindingId,
+                'subject_hash' => random_bytes(32), 'display_label' => 'Shared password',
+                'last_seen_at' => $old, 'created_at' => $old, 'updated_at' => $old,
+            ]);
+        }
+
+        $statements = 0;
+        DB::listen(static function () use (&$statements): void {
+            $statements++;
+        });
+        app(PasswordReaders::class)->endSessions($this->bindingId);
+        $this->assertLessThan(20, $statements, 'one statement for every identity is what timed out');
+        $this->assertSame(0, DB::table('docs_sessions')->where('reader_identity_id', $live->id)->whereNull('revoked_at')->count());
+
+        $this->signIn(self::PASSWORD);
+        DB::table('reader_identities')->where('binding_id', $this->bindingId)->update(['last_seen_at' => $old]);
+
+        $this->assertSame(101, app(PasswordReaders::class)->sweep(), 'every identity with no live session goes');
+        $this->assertSame(1, DB::table('reader_identities')->where('binding_id', $this->bindingId)->count(), 'the one with a live session stays');
     }
 
     /** One sentence for every failure, and the challenge never in the retry URL. */

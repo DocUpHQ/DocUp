@@ -47,14 +47,15 @@ URI.
 
 ```text
 ✅ https://idp.example.com/realms/engineering
-❌ https://idp.example.com/realms/engineering/
+✅ https://tenant.auth0.com/
 ❌ https://idp.example.com/realms/engineering?x=1
 ❌ http://idp.example.com/realms/engineering
 ```
 
 DocUp compares the `iss` claim byte for byte with this value, and builds the
-discovery address from it. DocUp refuses a trailing slash rather than trimming
-it, so that what you typed and what DocUp compares are the same string.
+discovery address from it. Copy the issuer exactly as your provider publishes
+it, including a final slash if it has one: Auth0 and authentik do. DocUp never
+adds or removes one. If the two differ only by that slash, the probe says so.
 
 ## Connect a provider
 
@@ -163,6 +164,17 @@ records every refusal, so you find out that someone who should have access
 does not before they tell you.
 
 ### Group mappings follow your provider
+
+Map each of your provider's groups to a reader group, which reader rules can
+name, with `docup:auth:map-group`. List a binding's mappings with `--list`, and
+remove one with `--remove=<mapping-id>`:
+
+```bash
+docker compose exec app php artisan docup:auth:map-group <binding-id> engineers --reader-group=engineering
+docker compose exec app php artisan docup:auth:map-group <binding-id> --list
+```
+
+The audit log records each change, and it takes effect from the next request.
 
 With `create_reader_and_map_groups`, each sign-in compares the groups your
 provider sends with the ones DocUp has recorded, and **adds and removes**
@@ -289,7 +301,7 @@ your setup from an attack:
 | `oidc.answered_elsewhere.refused` | A sign-in was answered at another binding's address. Either the wrong redirect URI is registered, or someone tried to pass one provider's code to another. |
 | `oidc.issuer_mismatch.refused` | The issuer in DocUp and at the provider differ. |
 | `oidc.audience_mismatch.refused` | A wrong client ID, or a token for a different client. |
-| `oidc.at_hash_invalid.refused` | Your provider does not send `at_hash`. |
+| `oidc.at_hash_invalid.refused` | The ID token's `at_hash` does not match the access token that came with it. A provider that sends no `at_hash` is accepted. |
 | `oidc.key_not_pinned.refused` | A key rotation DocUp has not caught up with yet, or a forged token. |
 | `oidc.algorithm_not_allowed.refused` | Your provider signs with an algorithm DocUp refuses. |
 | `oidc.nonce_replayed.refused`, `oidc.state_expired.refused` | A reader took too long or tried again, or someone is replaying a sign-in. |

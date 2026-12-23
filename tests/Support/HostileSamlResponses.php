@@ -475,6 +475,24 @@ final class HostileSamlResponses
         return $this->valid($requestId, overrides: ['Audience' => 'https://other-sp.example.test/saml/metadata']);
     }
 
+    /** `saml-041` (RM-514): an e-mail address as the NameID, which §8.12.1 forbids. */
+    public function name_id_email(?string $requestId = 'docup-request-1'): string
+    {
+        return $this->valid($requestId, overrides: ['NameIDFormat' => 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress', 'NameID' => 'reader@acme.example']);
+    }
+
+    /** `saml-042` (RM-514): a transient NameID, a new reader at every sign-in. */
+    public function name_id_transient(?string $requestId = 'docup-request-1'): string
+    {
+        return $this->valid($requestId, overrides: ['NameIDFormat' => 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient']);
+    }
+
+    /** `saml-043` (RM-514): a NameID with no format, which promises nothing. */
+    public function name_id_unstated(?string $requestId = 'docup-request-1'): string
+    {
+        return $this->valid($requestId, overrides: ['NameIDFormat' => '']);
+    }
+
     /** `saml-007`: `Destination` is another service provider's ACS. */
     public function wrong_destination(?string $requestId = 'docup-request-1'): string
     {
@@ -792,7 +810,11 @@ final class HostileSamlResponses
 
         $subject = $document->createElementNS(self::ASSERTION, 'saml:Subject');
         $nameId = $document->createElementNS(self::ASSERTION, 'saml:NameID');
-        $nameId->setAttribute('Format', 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent');
+        $format = $overrides['NameIDFormat'] ?? 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent';
+
+        if ($format !== '') {
+            $nameId->setAttribute('Format', $format);
+        }
         $nameId->appendChild($document->createTextNode($overrides['NameID'] ?? self::SUBJECT));
         $subject->appendChild($nameId);
 

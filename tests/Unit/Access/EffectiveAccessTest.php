@@ -264,6 +264,82 @@ final class EffectiveAccessTest extends TestCase
     }
 
     /**
+     * 🛑 RM-480: a path of `/`, or an empty one, means "the whole version",
+     * so it names nothing and cannot reach `restricted`. A real prefix still
+     * names the component.
+     */
+    public function test_a_root_path_does_not_name_the_resource(): void
+    {
+        foreach ([['/'], [''], ['/', '/guide']] as $prefixes) {
+            $decision = EffectiveAccess::decide($this->request(
+                versionVisibility: AccessLevel::Restricted,
+                policy: ReaderPolicy::of([$this->rule(['leaf' => 'binding', 'driver' => 'oidc'], pathPrefixes: $prefixes)]),
+                reader: ReaderContext::member('subject'),
+            ));
+
+            $this->assertFalse($decision->allowed, 'paths '.json_encode($prefixes).' must not reach a restricted version');
+            $this->assertSame(AccessReason::VersionVisibility, $decision->reason);
+        }
+
+        $named = EffectiveAccess::decide($this->request(
+            versionVisibility: AccessLevel::Restricted,
+            policy: ReaderPolicy::of([$this->rule(['leaf' => 'binding', 'driver' => 'oidc'], pathPrefixes: ['/guide'])]),
+            reader: ReaderContext::member('subject'),
+        ));
+
+        $this->assertTrue($named->allowed, 'a rule naming /guide still reaches a restricted version there');
+        $this->assertSame(AccessLevel::Restricted, $named->established);
+    }
+
+    /**
+     * 🛑 RM-482: a rule needing a sign-in **and** a share link checks the
+     * link's scope, because in an `all` group the link is a satisfying leaf.
+     * And under `any`, each scoped leaf counts only where its own scope
+     * reaches, so a link for `/guide` does not hide a token for `/api`.
+     */
+    public function test_a_scoped_leaf_inside_a_group_is_judged_on_its_own_scope(): void
+    {
+        $project = str_repeat("\x22", 16);
+        $contractor = new ReaderContext(
+            level: AccessLevel::Members,
+            satisfiedLeaves: [AccessLeaf::Public, AccessLeaf::Binding, AccessLeaf::Share],
+            credentialPresented: true,
+            subject: 'contractor',
+            scopes: [AccessLeaf::Share->value => new CredentialScope(projectId: $project, pathPrefixes: ['/guide'])],
+        );
+        $both = ReaderPolicy::of([$this->rule(['all' => [
+            ['leaf' => 'binding', 'driver' => 'oidc'],
+            ['leaf' => 'share', 'driver' => 'shared_link'],
+        ]])]);
+
+        $inside = EffectiveAccess::decide($this->request(policy: $both, reader: $contractor, path: '/guide/intro.html'));
+        $this->assertTrue($inside->allowed, 'the link covers /guide');
+
+        $outside = EffectiveAccess::decide($this->request(policy: $both, reader: $contractor, path: '/finance/q3.html'));
+        $this->assertFalse($outside->allowed, 'the link does not cover /finance, and the sign-in alone does not meet the rule');
+        $this->assertSame(AccessReason::ScopeMismatch, $outside->reason);
+
+        $twoCredentials = new ReaderContext(
+            level: AccessLevel::Authenticated,
+            satisfiedLeaves: [AccessLeaf::Public, AccessLeaf::Share, AccessLeaf::Bearer],
+            credentialPresented: true,
+            subject: 'holder',
+            scopes: [
+                AccessLeaf::Share->value => new CredentialScope(projectId: $project, pathPrefixes: ['/guide']),
+                AccessLeaf::Bearer->value => new CredentialScope(projectId: $project, pathPrefixes: ['/api']),
+            ],
+        );
+        $either = ReaderPolicy::of([$this->rule(['any' => [
+            ['leaf' => 'share', 'driver' => 'shared_link'],
+            ['leaf' => 'bearer', 'driver' => 'reader_token'],
+        ]])]);
+
+        $api = EffectiveAccess::decide($this->request(policy: $either, reader: $twoCredentials, path: '/api/v1.html'));
+        $this->assertTrue($api->allowed, 'the token covers /api even though the link outranks it');
+        $this->assertSame(AccessLeaf::Bearer, $api->satisfiedBy);
+    }
+
+    /**
      * 🛑 §8.10.1's `mount_exposure` narrows one domain and widens none.
      *
      * §17's exit criterion: "A per-domain override that would widen access is

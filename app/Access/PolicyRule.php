@@ -46,6 +46,11 @@ final class PolicyRule
         public readonly ?int $notBefore = null,
         public readonly ?int $notAfter = null,
         public readonly ?int $grantTtlSeconds = null,
+        /*
+         * A stored row whose requirement could not be read, kept in its place
+         * as a deny so the next rule cannot decide for it (RM-481).
+         */
+        public readonly bool $unreadable = false,
     ) {}
 
     /**
@@ -108,9 +113,26 @@ final class PolicyRule
      * A named path prefix counts as naming the component, because §12.3 says
      * "naming this component **or** version" and §12.3's own note makes path
      * patterns "relative to a component mount".
+     *
+     * 🛑 A prefix that covers `/` names nothing (RM-480). `/`, or an empty
+     * string, is how a rule says "the whole version" ({@see PathPrefix::covers()}),
+     * so a rule carrying one matches exactly what a rule with no path does,
+     * and must not lift its readers to `restricted` where the pathless rule
+     * would not. Decided here, at read time, so rules already stored that way
+     * are judged as what they mean.
      */
     public function namesResourceExplicitly(): bool
     {
-        return $this->versionSlugs !== [] || $this->pathPrefixes !== [];
+        if ($this->versionSlugs !== []) {
+            return true;
+        }
+
+        foreach ($this->pathPrefixes as $prefix) {
+            if (PathPrefix::covers($prefix, '/')) {
+                return false;
+            }
+        }
+
+        return $this->pathPrefixes !== [];
     }
 }

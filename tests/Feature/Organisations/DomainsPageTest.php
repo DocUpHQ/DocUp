@@ -110,6 +110,9 @@ final class DomainsPageTest extends TestCase
         $this->assertSame($this->organisation->id, $added->organisation_id);
         $this->assertSame(0, $added->mounts()->count(), 'added to the organisation, attached to no project');
 
+        // Proved, as a domain that once served is: only that is held back (RM-499).
+        $added->forceFill(['verified_at' => now(), 'state' => 'active'])->save();
+
         $this->actingAs($admin)->from($this->url())->delete($this->url('/'.$added->uuid))
             ->assertRedirect($this->url())
             ->assertSessionHas('status');
@@ -120,6 +123,29 @@ final class DomainsPageTest extends TestCase
             DomainTombstone::query()->withoutGlobalScopes()->where('host', 'manual.example.org')->value('organisation_id'),
             '🛑 §8.10.9: released into a tombstone naming the organisation that may reclaim',
         );
+    }
+
+    /**
+     * 🛑 RM-499: a hostname nobody proved leaves no tombstone, so another
+     * organisation that does own it can add it and prove it at once.
+     */
+    public function test_an_unproven_hostname_is_released_without_a_hold(): void
+    {
+        $admin = $this->personWith(Role::OrgAdmin);
+        $host = $this->domain->host;
+
+        $this->actingAs($admin)->from($this->url())->delete($this->url('/'.$this->domain->uuid))
+            ->assertRedirect($this->url())
+            ->assertSessionHas('status', __('dashboard.org_domains.released_unproven', ['host' => $host]));
+
+        $this->assertFalse(DomainTombstone::query()->withoutGlobalScopes()->where('host', $host)->exists());
+
+        $context = app(OrganisationContext::class);
+        $context->spanAllOrganisations();
+        $owner = Organisation::query()->create(['name' => 'Real owner', 'slug' => 'owner-'.bin2hex(random_bytes(4))]);
+        $context->for($owner->id);
+        $this->assertSame($host, app(Domains::class)->add($owner->id, $host)->host, 'the real owner can add it');
+        $context->forget();
     }
 
     /** A refused hostname and a missing DNS record are both said in words. */

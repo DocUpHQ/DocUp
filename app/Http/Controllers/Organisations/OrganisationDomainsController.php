@@ -152,6 +152,11 @@ final class OrganisationDomainsController
 
         $tombstone = $this->domains->release($resolved, $actor->id);
 
+        // RM-499: a hostname nobody proved leaves no hold, and the sentence says so.
+        if ($tombstone === null) {
+            return back()->with('status', (string) __('dashboard.org_domains.released_unproven', ['host' => $resolved->host]));
+        }
+
         return back()->with('status', (string) __('dashboard.org_domains.released', [
             'host' => $resolved->host,
             'until' => $tombstone->expires_at?->toDateString() ?? '',

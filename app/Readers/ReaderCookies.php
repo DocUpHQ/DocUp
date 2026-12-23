@@ -217,9 +217,27 @@ final readonly class ReaderCookies
      *                           link does not produce a cookie the browser
      *                           discards before the 302 lands
      */
-    public static function share(string $secret, int $ttlSeconds): Cookie
+    public static function share(string $secret, int $ttlSeconds, ?string $passwordProof = null): Cookie
     {
-        return self::make(self::SHARE, $secret, max($ttlSeconds, 1));
+        // RM-505: the password proof rides on the same cookie, after a dot no secret contains.
+        return self::make(self::SHARE, $passwordProof === null ? $secret : $secret.'.'.$passwordProof, max($ttlSeconds, 1));
+    }
+
+    /**
+     * The share cookie's secret and, once the link's password was typed, its
+     * proof (RM-505).
+     *
+     * @return array{0: string|null, 1: string|null}
+     */
+    public static function shareParts(?string $value): array
+    {
+        if ($value === null || $value === '') {
+            return [null, null];
+        }
+
+        $parts = explode('.', $value, 2);
+
+        return [$parts[0], $parts[1] ?? null];
     }
 
     /**

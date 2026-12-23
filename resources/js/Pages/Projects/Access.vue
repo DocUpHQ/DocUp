@@ -187,6 +187,7 @@ function removeRule(rule) {
 }
 
 function issue() {
+  if (shareForm.kind !== 'shared_link' && !shareForm.for_agents) shareForm.max_uses = ''
   shareForm.post(`${base.value}/share-links`, {
     preserveScroll: true,
     onFinish: () => shareForm.reset('password'),
@@ -864,7 +865,9 @@ const nextStates = {
             type="datetime-local"
           />
         </LabelledField>
+        <!-- RM-504: a link counts its openings, and a token for agents its MCP requests; no other token is counted. -->
         <LabelledField
+          v-if="shareForm.kind === 'shared_link' || shareForm.for_agents"
           v-slot="{ field }"
           :label="t.max_uses"
           :error="shareForm.errors.max_uses"

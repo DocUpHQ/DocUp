@@ -9,7 +9,13 @@ namespace Tests\Feature\DataProtection;
 
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Auth\ApiTokens;
+use App\Auth\Capability;
+use App\Auth\InstallationOwners;
 use App\Auth\OrganisationContext;
+use App\Auth\Role;
+use App\Auth\RoleAssignments;
+use App\Auth\Scope;
 use App\DataProtection\DataSubject;
 use App\DataProtection\ErasureAction;
 use App\DataProtection\Jobs\EraseSubject;
@@ -24,6 +30,7 @@ use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
@@ -193,6 +200,47 @@ final class ErasureTest extends TestCase
             $label->tombstoned_at,
             '§8.22.5: an overwritten label without a tombstone is indistinguishable from a label somebody set',
         );
+    }
+
+    /**
+     * 🛑 RM-498: an erased account can do nothing. Its API token stops
+     * working, its roles and memberships go, and the password and two-step
+     * secret on the surviving row are replaced with nothing usable.
+     */
+    public function test_an_erased_account_keeps_no_way_in(): void
+    {
+        $organisation = Organisation::query()->create(['name' => 'Erase Co', 'slug' => 'erase-'.bin2hex(random_bytes(3))]);
+        $user = User::query()->create(['name' => 'Leaver', 'email' => 'leaver-'.bin2hex(random_bytes(3)).'@example.test', 'password' => 'Old-password-42!']);
+        $user->forceFill(['two_factor_secret' => 'secret', 'two_factor_confirmed_at' => now()])->save();
+        app(RoleAssignments::class)->grant(user: $user, role: Role::OrgAdmin, scope: Scope::Organisation, scopeId: $organisation->id, organisationId: $organisation->id, source: 'manual');
+
+        $this->context->for($organisation->id);
+        [, $plaintext] = app(ApiTokens::class)->mint(user: $user, organisation: $organisation, name: 'Leaver CI', capabilities: [Capability::ProjectView]);
+        $this->context->spanAllOrganisations();
+
+        $this->assertNotNull(app(ApiTokens::class)->find((string) $plaintext, '203.0.113.5'), 'the control: the token works');
+
+        Artisan::call('docup:erase', ['subject' => $user->email, '--confirm' => true, '--now' => true], new BufferedOutput);
+
+        $this->assertNull(app(ApiTokens::class)->find((string) $plaintext, '203.0.113.5'), 'the token stops working');
+
+        $row = User::query()->findOrFail($user->id);
+        $this->assertFalse(Hash::check('Old-password-42!', $row->password), 'the old password signs nobody in');
+        $this->assertNull($row->getAttribute('two_factor_secret'));
+        $this->assertSame(0, DB::table('role_assignments')->where('subject_id', $user->id)->count());
+    }
+
+    /** 🛑 RM-498: the last installation owner is never erased; that would leave nobody to run it. */
+    public function test_the_last_installation_owner_is_not_erased(): void
+    {
+        DB::table('role_assignments')->where('role', Role::InstallationOwner->value)->delete();
+        $owner = User::query()->create(['name' => 'Owner', 'email' => 'owner-'.bin2hex(random_bytes(3)).'@example.test', 'password' => 'x']);
+        app(InstallationOwners::class)->grant($owner, 'test');
+
+        $code = Artisan::call('docup:erase', ['subject' => $owner->email, '--confirm' => true, '--now' => true], new BufferedOutput);
+
+        $this->assertNotSame(0, $code);
+        $this->assertSame('Owner', User::query()->findOrFail($owner->id)->name);
     }
 
     /**

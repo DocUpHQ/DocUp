@@ -264,6 +264,23 @@ final class Teams
     }
 
     /**
+     * Take a user out of every team (RM-498), each through
+     * {@see self::removeMember()} so each is audited.
+     *
+     * @return int the number of memberships removed
+     */
+    public function removeFromAll(User $user, ?string $actorId = null): int
+    {
+        $memberships = TeamMember::query()->withoutGlobalScopes()->where('user_id', $user->id)->get();
+
+        foreach ($memberships as $member) {
+            $this->removeMember($member, $actorId);
+        }
+
+        return $memberships->count();
+    }
+
+    /**
      * Remove a user from a team.
      *
      * Never refused for emptiness: a team with no members is a valid state

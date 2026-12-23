@@ -89,6 +89,17 @@ enum PolicyFinding: string
      */
     case RequirementUnsatisfiable = 'requirement_unsatisfiable';
 
+    /**
+     * 🛑 The stored requirement cannot be read: its driver is no longer
+     * installed, or the row is damaged (RM-481).
+     *
+     * The rule is kept in its place and refuses every request it matches,
+     * because dropping it would let the next rule decide in its place. So the
+     * symptom is readers refused where they used to be let in, and this is
+     * where the operator learns why.
+     */
+    case Unreadable = 'unreadable';
+
     // ------------------------------------------------------ change findings
 
     /**
@@ -164,6 +175,7 @@ enum PolicyFinding: string
             self::BindingNotActive,
             self::BindingMisclassified,
             self::RequirementUnsatisfiable,
+            self::Unreadable,
             self::Expired => true,
             default => false,
         };

@@ -511,7 +511,7 @@ requirements:
       bearer token is refused, and without spending the state.
     tests:
       - tests/Feature/Oidc/TwoRealmLoginTest.php::test_an_implicit_flow_response_is_refused_without_spending_the_state
-      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_missing_at_hash_is_refused
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_wrong_at_hash_is_refused_and_a_missing_one_accepted
 
   - req: V9.2.3
     level: 2
@@ -3440,7 +3440,7 @@ requirements:
     tests:
       - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_nonce_from_another_exchange_is_refused
       - tests/Feature/Oidc/OidcExchangeTest.php::test_the_nonce_is_compared_against_a_stored_digest
-      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_missing_at_hash_is_refused
+      - tests/Feature/Oidc/IdTokenVerifierTest.php::test_a_wrong_at_hash_is_refused_and_a_missing_one_accepted
 
   - req: V10.5.2
     level: 2

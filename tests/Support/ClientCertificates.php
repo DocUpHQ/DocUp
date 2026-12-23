@@ -120,6 +120,28 @@ final class ClientCertificates
         return self::mint('impostor', ['-days', '30'], ca: 'impostor');
     }
 
+    /**
+     * RM-508: a URI name that carries `,email:` in its own text, and no
+     * e-mail name. OpenSSL prints the names joined by commas, unescaped.
+     */
+    public static function leafWithASmuggledEmail(): string
+    {
+        // A config section, because `-addext` splits its value at every comma.
+        return self::mint('smuggled', ['-days', '30', '-copy_extensions', 'copy'], san: "URI.1 = https://mallory.example/,email:ceo@acme.example\n");
+    }
+
+    /** RM-508: two e-mail names, which is ambiguous. */
+    public static function leafWithTwoEmails(): string
+    {
+        return self::mint('two-emails', ['-days', '30', '-copy_extensions', 'copy'], san: 'email:first@acme.example,email:second@acme.example');
+    }
+
+    /** RM-509: a leaf from an authority whose organisation has a comma in it. */
+    public static function leafFromACommaIssuer(): string
+    {
+        return self::mint('comma', ['-days', '30'], ca: 'comma');
+    }
+
     /** A leaf from a CA with a genuinely different DN, for the issuer pin. */
     public static function leafFromAnotherIssuer(): string
     {
@@ -163,6 +185,7 @@ final class ClientCertificates
         array $validity,
         string $subject = '/C=GB/O=DocUp Test/CN=alice',
         string $ca = 'ca',
+        string $san = 'email:alice@example.com',
     ): string {
         if (isset(self::$cache[$key])) {
             return self::$cache[$key];
@@ -177,6 +200,7 @@ final class ClientCertificates
              */
             'impostor' => '/C=GB/O=DocUp Test/CN=DocUp Test Issuing CA',
             'other' => '/C=GB/O=Somebody Else/CN=Somebody Else Root',
+            'comma' => '/C=GB/O=Acme, Inc./CN=Acme Client CA',
             default => '/C=GB/O=DocUp Test/CN=DocUp Test Issuing CA',
         });
 
@@ -190,11 +214,22 @@ final class ClientCertificates
          * escaped by having two different names, which is exactly the kind of
          * near miss worth removing rather than renaming around.
          */
+        /*
+         * A SAN written as a config section, for a value with a comma in it:
+         * `-addext` splits its value at every comma, so it cannot express one.
+         */
+        $sanArguments = ['-addext', 'subjectAltName='.$san];
+
+        if (str_contains($san, "\n")) {
+            file_put_contents($dir.'/leaf-'.$key.'.cnf', "[req]\ndistinguished_name = dn\nreq_extensions = ext\n[dn]\n[ext]\nsubjectAltName = @alt\n[alt]\n".$san);
+            $sanArguments = ['-config', $dir.'/leaf-'.$key.'.cnf'];
+        }
+
         self::openssl([
             'req', '-new', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-noenc',
             '-keyout', $dir.'/leaf-'.$key.'.key', '-out', $dir.'/leaf-'.$key.'.csr',
             '-subj', $subject,
-            '-addext', 'subjectAltName=email:alice@example.com',
+            ...$sanArguments,
         ]);
 
         self::openssl(array_merge([

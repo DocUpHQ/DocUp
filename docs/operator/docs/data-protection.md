@@ -112,6 +112,9 @@ succeed, and nobody would find out.
 
 To erase straight away and see the full report, add `--now` to `--confirm`.
 
+DocUp refuses to erase the installation's last owner, because nobody would be
+left to run it. Make someone else an owner first, with `docup:roles:assign`.
+
 ### What erasure does
 
 - **The account's name, email address and time zone are overwritten.** The
@@ -120,6 +123,10 @@ To erase straight away and see the full report, add `--now` to `--confirm`.
 - **Its sessions, notification settings, pending invitations and queued digest
   email are deleted.** Erasure signs the person out everywhere, which is the
   right side effect.
+- **Everything that let the account in is taken away.** Its API tokens are
+  revoked, and its roles and team memberships are removed. Its password and
+  two-step secret are replaced with nothing anyone knows. Each of these is in
+  the audit log.
 - **Security records stay, with their reasons overwritten.** An emergency access
   grant stays, because an incident review eighteen months later needs to know
   someone used emergency access.

@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Readers;
 
+use App\Auth\Providers\ReaderCredentials;
 use App\Readers\PkceChallenge;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderHandoff;
@@ -42,11 +43,13 @@ final readonly class AuthStartController
      * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
      *                                  origin
      * @param  SignInMethods  $methods  which of the project's sign-in methods serves a page
+     * @param  ReaderCredentials  $credentials  the one reader of share links, for a link's password page
      */
     public function __construct(
         private RoutingSnapshotLoader $snapshots,
         private ReaderHandoff $handoff,
         private SignInMethods $methods,
+        private ReaderCredentials $credentials,
     ) {}
 
     /**
@@ -95,17 +98,37 @@ final readonly class AuthStartController
         }
 
         /*
-         * 🛑 The loop breaker. See {@see \App\Readers\HandoffRejection::LoopDetected}:
-         * a browser that follows the redirect and then discards the session
-         * cookie produces an infinite bounce with a 302 at each end and nothing
-         * that looks like an error. §18.10 is the unverified assumption behind
-         * that risk, and this is why the handoff does not rest on it.
+         * 🛑 A share link with a password is answered on this host, by its own
+         * page (RM-505). Sent on from here, its reader reached a sign-in meant
+         * for another kind of reader, and the link could never be opened.
+         */
+        [$shareSecret, $shareProof] = ReaderCookies::shareParts(ReaderInput::string($request->cookies->get(ReaderCookies::SHARE)));
+
+        if ($shareSecret !== null) {
+            $credential = $this->credentials->resolve($shareSecret, 'shared_link', $match->mount->project->id, opened: true);
+
+            if ($credential !== null && $credential['passworded']
+                && ! ReaderCredentials::passwordProven($credential['id'], $shareSecret, $shareProof)) {
+                return new RedirectResponse(
+                    '/_/auth/share?'.http_build_query(['return' => $returnPath], '', '&', PHP_QUERY_RFC3986),
+                    302,
+                    ['Cache-Control' => 'private, no-store', 'Referrer-Policy' => 'no-referrer'],
+                );
+            }
+        }
+
+        /*
+         * 🛑 No start-side loop breaker (RM-496). It counted starts in the
+         * state cookie and, at the third within five minutes, told the reader
+         * their browser had blocked cookies: wrong every time, because the
+         * cookie that carried the count is the proof the browser kept it. A
+         * reader who went back to find their password twice, or opened three
+         * private tabs, was locked out. The loop it guarded against cannot
+         * happen: since §8.12.24's amendment a refusal is a page with a link,
+         * and nothing redirects to this leg by itself. A browser that drops the
+         * state cookie gets the callback's own explanation (§18.10).
          */
         $state = ReaderHandoffState::fromCookie($request->cookies->get(ReaderCookies::STATE));
-
-        if ($state !== null && $state->attempt >= ReaderHandoff::MAX_ATTEMPTS) {
-            return ReaderRejection::cookiesBlocked();
-        }
 
         $pkce = PkceChallenge::create();
 
