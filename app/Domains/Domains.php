@@ -922,6 +922,58 @@ final readonly class Domains
     }
 
     /**
+     * 🛑 §8.6.6, §10.5 (RM-533): a renamed version stays in the scopes that
+     * listed it.
+     *
+     * A scope is a stored list of slugs. A rename left the old one there, so
+     * the version was no longer in the scope of any domain that named it:
+     * a customer's site was down until somebody remounted it. Call it inside
+     * the rename's transaction, which bumps the project's routing epoch.
+     *
+     * The old slug is kept as well when another version of the project, in
+     * another language, still has it, because a scope names slugs, not
+     * versions.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     * @return int how many mounts changed
+     */
+    public function followVersionRename(string $projectId, string $from, string $to, ?string $actorId = null): int
+    {
+        $stillHeld = DB::table('project_versions')->where('project_id', $projectId)->where('slug', $from)->whereNull('deleted_at')->exists();
+        $changed = 0;
+
+        foreach (DomainMount::query()->where('project_id', $projectId)->whereNotNull('version_scope')->get() as $mount) {
+            $scope = json_decode((string) $mount->version_scope, true);
+
+            if (! is_array($scope) || ! in_array($from, $scope, true)) {
+                continue;
+            }
+
+            $scope = array_filter($scope, is_string(...));
+
+            $next = array_values(array_unique([
+                ...array_filter($scope, static fn (mixed $slug): bool => $stillHeld || $slug !== $from),
+                $to,
+            ]));
+
+            $mount->forceFill(['version_scope' => json_encode($next, JSON_THROW_ON_ERROR)])->save();
+            $changed++;
+
+            Audit::record(
+                action: 'domain.mount_scope_renamed',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $mount->organisation_id,
+                actorId: $actorId,
+                subjectType: 'domain_mount',
+                subjectId: $mount->id,
+                payload: ['from' => $from, 'to' => $to, 'version_scope' => $next],
+            );
+        }
+
+        return $changed;
+    }
+
+    /**
      * §8.9.10's epoch, bumped so the resolution cache addresses new keys.
      *
      * §8.10.16: "Adding, verifying, activating, suspending or removing a

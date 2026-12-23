@@ -7,10 +7,12 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Redirects;
 
+use App\Audit\Exceptions\AuditKeyMissing;
 use App\Auth\OrganisationContext;
 use App\Models\Domain;
 use App\Models\Organisation;
 use App\Models\Project;
+use App\Models\User;
 use App\Redirects\RedirectEngine;
 use App\Redirects\RedirectKind;
 use App\Redirects\RedirectRefused;
@@ -479,6 +481,81 @@ final class RedirectRuleTest extends TestCase
      * surviving, because the pattern without the splat is a different rule
      * that must not also match.
      */
+    /**
+     * 🛑 RM-524, abuse corpus `redirect-009` (§8.11.2): a target filled in
+     * from the request cannot leave the host. Each rule's template passed the
+     * save-time checks, and each expanded to `//evil.example/…`, which a
+     * browser reads as another host. Now such a rule does not fire.
+     */
+    public function test_a_target_filled_in_from_the_request_cannot_leave_the_host(): void
+    {
+        $this->assertSame('no-redirect', AbuseCorpus::expect('redirect-009'));
+        config(['redirects.regex_enabled' => true]);
+
+        $this->redirects->create($this->project, RedirectKind::Regex, '/blog(/.*)', '/$1');
+        $this->redirects->create($this->project, RedirectKind::Prefix, '/go/:splat', '/:splat/evil.example/');
+        $this->redirects->create($this->project, RedirectKind::Prefix, '/docs/:splat', '/manual/:splat');
+        $set = $this->redirects->setFor((string) $this->project->id, 524);
+        $engine = new RedirectEngine;
+
+        $this->assertNull($engine->follow($set, '/blog/evil.example/login'), '🛑 a regex rule sent a reader off the host');
+        $this->assertNull($engine->follow($set, '/go/'), '🛑 an empty splat sent a reader off the host');
+        $this->assertSame('/manual/guide/', $engine->follow($set, '/docs/guide/')?->to, 'an ordinary prefix rule still fires');
+    }
+
+    /**
+     * RM-528 (§8.11.2): a version-agnostic rule to a full address on a
+     * verified domain sends every version there as written. Before, the
+     * version root was put in front of it: `/en/v2https://…`.
+     */
+    public function test_a_version_agnostic_rule_to_a_full_address_is_sent_as_written(): void
+    {
+        $this->provenHost('handbook.acme.example');
+        $this->redirects->create($this->project, RedirectKind::VersionAgnostic, '/api.html', 'https://handbook.acme.example/api.html');
+        $set = $this->redirects->setFor((string) $this->project->id, 528);
+        $engine = new RedirectEngine;
+
+        $this->assertSame('https://handbook.acme.example/api.html', $engine->follow($set, '/en/v2/api.html', 'en', 'v2')?->to);
+        $this->assertSame('https://handbook.acme.example/api.html', $engine->follow($set, '/ja/v9/api.html', 'ja', 'v9')?->to);
+    }
+
+    /**
+     * RM-529 (§8.22.4): a rule changed through the API names the token's
+     * person in the audit log, never "the system".
+     */
+    public function test_a_rule_change_names_who_made_it(): void
+    {
+        $actor = (string) User::factory()->create()->id;
+
+        $rule = $this->redirects->create($this->project, RedirectKind::Exact, '/a.html', '/b.html', actorId: $actor);
+        $this->redirects->setEnabled($rule, false, $actor);
+        $this->redirects->delete($rule, $actor);
+
+        $rows = DB::table('audit_events')->where('subject_id', $rule->id)->orderBy('sequence')->get(['action', 'actor_type', 'actor_id']);
+        $this->assertSame(['redirect.rule_created', 'redirect.rule_disabled', 'redirect.rule_deleted'], $rows->pluck('action')->all());
+
+        foreach ($rows as $row) {
+            $this->assertSame('user', $row->actor_type);
+            $this->assertSame($actor, $row->actor_id);
+        }
+    }
+
+    /** RM-529 (§8.22.4): a rule whose audit row cannot be written is not made. */
+    public function test_a_rule_whose_audit_write_fails_is_not_made(): void
+    {
+        config(['docup.audit.key' => null]);
+
+        try {
+            $this->redirects->create($this->project, RedirectKind::Exact, '/a.html', '/b.html');
+            $this->fail('a rule was made with no audit key');
+        } catch (\RuntimeException $refused) {
+            // What matters is below: nothing stayed.
+            $this->assertInstanceOf(AuditKeyMissing::class, $refused);
+        }
+
+        $this->assertFalse(DB::table('redirect_rules')->where('project_id', $this->project->id)->exists(), '🛑 a rule stood with no audit row');
+    }
+
     public function test_a_version_agnostic_rule_carries_a_trailing_splat(): void
     {
         $this->redirects->create(

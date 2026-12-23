@@ -130,6 +130,8 @@ final class WebhookReaderViewTest extends TestCase
         $this->assertStringContainsString('hooks.slack.test', (string) $api->getContent());
         $this->assertStringContainsString('url_fingerprint', (string) $api->getContent(), 'a new row tells endpoints on one host apart');
 
+        // The corpus job builds no assets, so the app shell renders without Vite.
+        $this->withoutVite();
         $page = $this->actingAs($auditor)->get('/o/'.$this->organisation->slug.'/audit?action=webhook.endpoint')->assertOk();
         $this->assertStringNotContainsString('made-up-path', (string) $page->getContent());
 

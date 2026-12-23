@@ -209,7 +209,14 @@ final class RegexGuard
         set_error_handler(static fn (): bool => true);
 
         try {
-            return preg_match(self::delimit($pattern), '') !== false;
+            /*
+             * The bare pattern first (RM-527): an unbalanced `)` would
+             * otherwise close {@see self::delimit()}'s group early, and
+             * `a)|(b` would compile into a different alternation than the
+             * one written, and an unanchored one.
+             */
+            return preg_match('~'.self::escapeDelimiter($pattern).'~u', '') !== false
+                && preg_match(self::delimit($pattern), '') !== false;
         } finally {
             restore_error_handler();
         }
@@ -231,6 +238,35 @@ final class RegexGuard
      */
     public static function delimit(string $pattern): string
     {
-        return '~(*LIMIT_MATCH='.self::BACKTRACK_LIMIT.')\A'.str_replace('~', '\~', $pattern).'\z~u';
+        /*
+         * 🛑 Inside a group (RM-527). `\A` and `\z` bind to the first and
+         * last branch only, so `/old|/legacy` was `\A/old` or `/legacy\z`:
+         * every page starting with the one or ending with the other was
+         * captured, and a forced rule wins over a page that exists. The group
+         * does not capture, so `$1` still names the operator's first group.
+         */
+        return '~(*LIMIT_MATCH='.self::BACKTRACK_LIMIT.')\A(?:'.self::escapeDelimiter($pattern).')\z~u';
+    }
+
+    /**
+     * Escape every `~` the operator did not escape themselves. A `\~` already
+     * escaped stays as written; escaping it again made `\\~`, an escaped
+     * backslash followed by a delimiter that ended the pattern early.
+     */
+    private static function escapeDelimiter(string $pattern): string
+    {
+        $escaped = '';
+        $backslashes = 0;
+
+        foreach (str_split($pattern) as $byte) {
+            if ($byte === '~' && $backslashes % 2 === 0) {
+                $escaped .= '\\';
+            }
+
+            $escaped .= $byte;
+            $backslashes = $byte === '\\' ? $backslashes + 1 : 0;
+        }
+
+        return $escaped;
     }
 }

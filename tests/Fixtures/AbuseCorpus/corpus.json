@@ -3297,6 +3297,19 @@
       "note": "The other half of the same fix, and the reason the first half is not simply 'stop checking derived rules'. /guide/page.html -> /guide/page/ -> /guide/page.html is a real loop that burns the hop cap on every request to any page under the scope, and the literal cycle graph structurally cannot see it: neither rule stores the path it will produce. So the refusal has to compare the two scopes instead of the two targets, both directions, because a prefix overlap is not symmetric as written. A disjoint pair is allowed, because a site that serves one subtree with extensions and another without is a configuration and not a mistake."
     },
     {
+        "id": "redirect-009",
+        "category": "redirect",
+        "defends": "8.11.2",
+        "input": {
+            "rule_kind": "regex",
+            "from": "/blog(/.*)",
+            "to": "/$1",
+            "request": "/blog/evil.example/login"
+        },
+        "expect": "no-redirect",
+        "note": "RM-524. The template passed every save-time check and expanded to //evil.example/login, which a browser reads as another host: an open redirect past the verified-domain check. A prefix rule with an empty :splat did the same. The expanded target is now checked, and a rule whose target would leave the host does not fire."
+    },
+    {
       "id": "data_protection-001",
       "category": "data_protection",
       "defends": "8.22.11",

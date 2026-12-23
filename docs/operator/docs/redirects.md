@@ -82,6 +82,14 @@ Three more rules apply to every type:
   verified domain. DocUp refuses any other target, because a redirect to a
   host you do not control would be an open redirect on a domain your readers
   trust.
+- **DocUp checks the target again once `:splat` or `$1` is filled in.** A rule
+  such as `/blog(/.*)` to `/$1` would turn `/blog/evil.example/login` into
+  `//evil.example/login`, which a browser reads as another site. A rule whose
+  filled-in target would leave your site, or would have an empty segment
+  (`//`), does not fire, and the request is answered as if no rule matched.
+- **A `version_agnostic` rule may send every version to one full address**
+  on a verified domain, such as `https://handbook.example.com/api.html`. DocUp
+  sends it as written, without the version in front.
 
 ## Why a rule is refused
 
@@ -124,7 +132,9 @@ The limit of 20 is a fixed count, not a time limit, so a rule behaves the
 same on a quiet morning and under heavy load.
 
 Patterns must match the whole path: `/guide/.*` does not match
-`/not-the-guide/page.html`.
+`/not-the-guide/page.html`. That holds for every branch of an alternation too:
+`/old|/legacy` matches `/old` and `/legacy` and nothing longer. Write `\~` or
+`~` for a tilde; both work.
 
 ## Twelve worked cases
 

@@ -29,10 +29,13 @@ final class MountMatch
      * @param  string|null  $buildId  null when the manifest names no build for
      *                                this mount, which §10.4 permits
      * @param  string  $within  the path relative to the component, no leading slash
+     * @param  bool  $bareRoot  the path named a component's mount exactly, with no
+     *                          trailing slash (RM-531): its root, asked for as a file
      */
     public function __construct(
         public readonly string $mountPath,
         public readonly ?string $buildId,
         public readonly string $within,
+        public readonly bool $bareRoot = false,
     ) {}
 }
