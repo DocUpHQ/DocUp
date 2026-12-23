@@ -95,6 +95,9 @@ final class Indexer
      */
     private const string NOT_FOUND_PAGE = '404.html';
 
+    /** How long a pass waits for another over the same project. */
+    public const int LOCK_WAIT_SECONDS = 600;
+
     /** Rows deleted per statement by the generation sweep. */
     public const int SWEEP_BATCH = 1_000;
 
@@ -132,14 +135,33 @@ final class Indexer
      *                       indexed at this extractor version. The operator's
      *                       escape hatch for a corrupted index; it costs a full
      *                       re-read of every artifact and the command says so.
+     *
+     * @throws \RuntimeException when another pass over the project does not end in time
      */
     public function indexProject(Project $project, bool $force = false): IndexOutcome
     {
-        /** @var IndexOutcome */
-        return $this->context->withinOrganisation(
-            $project->organisation_id,
-            fn (): IndexOutcome => $this->pass($project, $force),
-        );
+        /*
+         * 🛑 One pass over a project at a time. A publish starts one (RM-469)
+         * and so does the hour, and two would write the same generation number
+         * from different manifests. The database's own lock and not the cache's:
+         * it goes with the connection, so a pass that is killed holds nothing.
+         */
+        $lock = 'docup.search.'.bin2hex($project->id);
+
+        if (! in_array(DB::scalar('SELECT GET_LOCK(?, ?)', [$lock, self::LOCK_WAIT_SECONDS]), [1, '1'], true)) {
+            throw new \RuntimeException('Another indexing pass over this project has not finished. This one was not started.');
+        }
+
+        try {
+            /** @var IndexOutcome */
+            return $this->context->withinOrganisation(
+                $project->organisation_id,
+                // Read again: a publish may have moved it while this waited.
+                fn (): IndexOutcome => $this->pass($project->refresh(), $force),
+            );
+        } finally {
+            DB::scalar('SELECT RELEASE_LOCK(?)', [$lock]);
+        }
     }
 
     private function pass(Project $project, bool $force): IndexOutcome
@@ -252,6 +274,7 @@ final class Indexer
                     channel: $channel,
                     generation: $generation,
                     componentMountId: $component['id'] ?? null,
+                    mountPath: $mountPath,
                     buildId: $buildId,
                     buildGeneration: $buildGeneration,
                     scope: ScopeLevel::strongestOf($projectVisibility, $versionVisibility, $minAccess),
@@ -309,7 +332,7 @@ final class Indexer
         /*
          * §8.24.16: `llms.txt` and `llms-full.txt` carry the knowledge this
          * pass just wrote. They are generated at pointer flip, and indexing is
-         * hourly rather than hooked onto publish (see routes/console.php), so
+         * not part of the publish (see routes/console.php), so
          * a pass that extracted any build regenerates them; one that reused
          * every build changed no text and leaves them alone. A failure does
          * not fail the pass, for the reason the publish gives: these files
@@ -449,7 +472,13 @@ final class Indexer
         if (! $force) {
             $live = $this->builds->liveGenerationFor($buildId, SectionExtractor::VERSION);
 
-            if ($live !== null) {
+            /*
+             * 🛑 And the engine that answers has it (RM-468). The bookkeeping is
+             * in MySQL whichever engine is configured, so after a switch it says
+             * `live` for builds the new engine has never seen, as it does when a
+             * Meilisearch volume is lost.
+             */
+            if ($live !== null && $this->engine->hasSections($buildId, $live, SectionExtractor::VERSION)) {
                 return new BuildIndexReport(reused: true, generation: $live, sections: 0, skipped: 0);
             }
         }
@@ -470,6 +499,8 @@ final class Indexer
         $openApi = $this->openApi ?? OpenApiSections::fromConfig();
         $referencePages = array_flip($openApi->pages($files));
         [$apiSections, $apiSkipped] = $referencePages === [] ? [[], 0] : $openApi->read($files, $ranking);
+        [$apiSections, $apiUnfit] = $this->fitting($apiSections);
+        $apiSkipped += $apiUnfit;
         $apiWritten = $this->writeInBatches($buildId, $generation, $language, ExtractedFrom::OpenApi, $apiSections);
         $apiDocuments = $this->distinctPaths($apiSections);
         unset($apiSections);
@@ -478,6 +509,8 @@ final class Indexer
 
         if ($structured !== null) {
             [$from, $sections] = $structured;
+            [$sections, $unfit] = $this->fitting($sections);
+            $apiSkipped += $unfit;
 
             $written = $this->writeInBatches($buildId, $generation, $language, $from, $sections) + $apiWritten;
 
@@ -517,7 +550,7 @@ final class Indexer
                 continue;
             }
 
-            $extracted = $this->extractor->extract($path, $html, $ranking);
+            [$extracted] = $this->fitting($this->extractor->extract($path, $html, $ranking));
             unset($html);
 
             if ($extracted === []) {
@@ -551,6 +584,30 @@ final class Indexer
         );
 
         return new BuildIndexReport(reused: false, generation: $generation, sections: $written, skipped: $skipped);
+    }
+
+    /**
+     * The sections that can be stored, and how many pages none can be of.
+     *
+     * @param  list<Section>  $sections
+     * @return array{0: list<Section>, 1: int}
+     */
+    private function fitting(array $sections): array
+    {
+        $fitting = [];
+        $unfit = [];
+
+        foreach ($sections as $section) {
+            $fitted = $section->fitted();
+
+            if ($fitted === null) {
+                $unfit[$section->path] = true;
+            } else {
+                $fitting[] = $fitted;
+            }
+        }
+
+        return [$fitting, count($unfit)];
     }
 
     /**
@@ -663,6 +720,7 @@ final class Indexer
         string $channel,
         int $generation,
         ?string $componentMountId,
+        string $mountPath,
         string $buildId,
         int $buildGeneration,
         AccessLevel $scope,
@@ -674,6 +732,7 @@ final class Indexer
             'project_id' => $project->id,
             'project_version_id' => $version->id,
             'component_mount_id' => $componentMountId === '' ? null : $componentMountId,
+            'mount_path' => $mountPath,
             'build_id' => Uuid::tryToBytes($buildId) ?? str_repeat("\xff", 16),
             'build_generation' => $buildGeneration,
             'generation' => $generation,

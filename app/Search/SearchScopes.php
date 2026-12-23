@@ -73,7 +73,7 @@ use Illuminate\Support\Facades\DB;
  *
  * Written down because the empty result looked exactly like the filter working.
  *
- * @phpstan-type ScopeRow array{project_slug: string, version_id: string, version_slug: string, build_id: string, build_generation: int, language: string, scope: string, min_access: ComponentCeiling, channel: string}
+ * @phpstan-type ScopeRow array{project_slug: string, version_id: string, version_slug: string, build_id: string, build_generation: int, language: string, scope: string, min_access: ComponentCeiling, channel: string, mount_path: string|null}
  */
 final readonly class SearchScopes
 {
@@ -363,6 +363,7 @@ final readonly class SearchScopes
                  * assert a federated result's URL.
                  */
                 mountPrefix: $mount->pathPrefix,
+                mountPath: $row['mount_path'],
                 mount: $mount,
                 version: $version,
                 searchPolicyGeneration: $generations->searchPolicyGeneration,
@@ -532,7 +533,7 @@ final readonly class SearchScopes
             // so that one project's rows never crowd out another's here. The
             // query's own budget is applied as the projects are walked.
             $numbered = DB::table('search_mount_scopes')
-                ->select(['project_id', 'project_version_id', 'build_id', 'build_generation', 'language', 'scope', 'min_access', 'channel'])
+                ->select(['project_id', 'project_version_id', 'build_id', 'build_generation', 'language', 'scope', 'min_access', 'channel', 'mount_path'])
                 ->selectRaw('ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY project_version_id, build_id) AS place')
                 ->where(static function (Builder $any) use ($live): void {
                     foreach ($live as $projectId => $of) {
@@ -557,6 +558,7 @@ final readonly class SearchScopes
                     's.scope',
                     's.min_access',
                     's.channel',
+                    's.mount_path',
                 ]);
 
             $out = [];
@@ -589,6 +591,7 @@ final readonly class SearchScopes
                         ScopeLevel::fromStored(is_string($row->min_access) ? $row->min_access : null),
                     ),
                     'channel' => is_string($row->channel) ? $row->channel : 'default',
+                    'mount_path' => is_string($row->mount_path) ? $row->mount_path : null,
                 ];
             }
 

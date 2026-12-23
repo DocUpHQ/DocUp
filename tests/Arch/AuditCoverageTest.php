@@ -43,6 +43,7 @@ use App\Console\Commands\SearchIndexCommand;
 use App\Console\Commands\SearchRetentionCommand;
 use App\Console\Commands\ShareLinkListCommand;
 use App\Listeners\RecordAccountEvent;
+use App\Search\Jobs\IndexPublishedProject;
 use App\Seo\Jobs\RegenerateGeneratedFiles;
 use App\Webhooks\Outgoing\Jobs\DeliverWebhook;
 use Illuminate\Auth\Events\Login;
@@ -176,6 +177,7 @@ final class AuditCoverageTest extends TestCase
     private const array NO_AUDITED_CHANGE = [
         // Queued work.
         RegenerateGeneratedFiles::class => 'rewrites robots.txt, llms.txt and the sitemaps from what is already true (§8.17); the binding change that queued it is audited itself',
+        IndexPublishedProject::class => 'rebuilds a search index from what is published (§8.16.5); the publish that queued it is audited itself',
 
         // Routes.
         'Illuminate\Broadcasting\BroadcastController@authenticate' => 'signs a private-channel subscription for the signed-in user and writes nothing',

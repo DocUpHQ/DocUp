@@ -350,6 +350,16 @@ start, so expect a few that you did not ask for:
 `docker compose up -d` can now take up to 10 minutes, because the worker finishes
 the build it is on first.
 
+## If you switched to Meilisearch before this upgrade
+
+In releases up to 0.0.1, `docup:search-index` did not fill a new Meilisearch
+index unless you gave it `--force`, and every search found nothing. The hourly
+run after the upgrade fills it. To do it at once:
+
+```bash
+docker compose exec app php artisan docup:search-index
+```
+
 ## From an installation that ran its own checkout
 
 Before DocUp published images, its containers ran the code in the directory you

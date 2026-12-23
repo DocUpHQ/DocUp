@@ -180,8 +180,8 @@ final readonly class SearchUrls
     /**
      * The URL for one hit under one mount context, or null.
      *
-     * Null when the manifest does not place this build — a version that
-     * republished without the component, say. Dropping the result is the only
+     * Null when the manifest places neither this build nor another with the same
+     * page at the same mount — a version that republished without the component, say. Dropping the result is the only
      * honest option: the document exists and is no longer reachable at any URL
      * under this version, so offering a link would offer a 404.
      */
@@ -204,7 +204,7 @@ final readonly class SearchUrls
      */
     public function remainderFor(DocumentHit $hit, ScopeFact $fact): ?string
     {
-        $mountPath = $this->mountPathFor($fact, $hit->buildId);
+        $mountPath = $this->mountPathFor($fact, $hit);
 
         if ($mountPath === null) {
             return null;
@@ -293,14 +293,36 @@ final readonly class SearchUrls
      * first is the mount the manifest lists first, which is the order
      * `Publisher` wrote.
      */
-    private function mountPathFor(ScopeFact $fact, string $buildId): ?string
+    private function mountPathFor(ScopeFact $fact, DocumentHit $hit): ?string
     {
         if ($fact->manifestId === null) {
             return null;
         }
 
-        foreach ($this->manifests->mounts($fact->manifestId) as $mount) {
-            if ($mount['build_id'] === $buildId) {
+        $mounts = $this->manifests->mounts($fact->manifestId);
+
+        foreach ($mounts as $mount) {
+            if ($mount['build_id'] === $hit->buildId) {
+                return $mount['mount_path'];
+            }
+        }
+
+        /*
+         * 🛑 RM-469: the version was published after the index was read, so its
+         * manifest names another build. The page is offered where that build
+         * still has it, and left out where it does not. The excerpt is then the
+         * previous wording until the pass that the publish asked for has run.
+         *
+         * This decides nothing about access. The scope row's ceiling was asked
+         * for the version, and {@see SearchScopes::readable()} asks the live
+         * manifest's for the page, so a mount published under a stricter one is
+         * refused at once.
+         */
+        foreach ($mounts as $mount) {
+            if ($fact->mountPath !== null
+                && $mount['mount_path'] === $fact->mountPath
+                && is_string($mount['build_id'])
+                && isset($this->manifests->files($mount['build_id'])[BuildFiles::HTML_PREFIX.$hit->path])) {
                 return $mount['mount_path'];
             }
         }

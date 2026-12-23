@@ -41,6 +41,7 @@ use App\Models\TeamMember;
 use App\Models\VersionPointerEvent;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
+use App\Search\Jobs\IndexPublishedProject;
 use App\Seo\GeneratedArtifacts;
 use App\Support\Invalidation;
 use App\Support\Uuid;
@@ -1419,6 +1420,21 @@ final class Publisher
          * the error is reported and the flip stands.
          */
         $this->regenerateSeoArtefacts($locked);
+
+        /*
+         * §8.16.5: the index still names the build this one replaced. Asked for
+         * once the flip is committed, so the pass reads the new pointer, and
+         * reported when it cannot be asked for: the hourly pass finds it too.
+         */
+        $projectId = $locked->project_id;
+
+        DB::afterCommit(static function () use ($projectId): void {
+            try {
+                dispatch(new IndexPublishedProject($projectId));
+            } catch (\Throwable $failure) {
+                report($failure);
+            }
+        });
     }
 
     /**

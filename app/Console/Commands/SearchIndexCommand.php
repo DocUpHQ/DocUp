@@ -11,6 +11,7 @@ use App\Auth\OrganisationContext;
 use App\Models\Project;
 use App\Search\Engines\MeilisearchEngine;
 use App\Search\Indexer;
+use App\Search\Jobs\IndexPublishedProject;
 use App\Search\SearchDriver;
 use App\Search\SearchEngine;
 use App\Search\SearchRefused;
@@ -21,27 +22,19 @@ use Illuminate\Console\Command;
 /**
  * `docup:search-index` — §8.16's indexing pass, and how an operator reaches it.
  *
- * ## 🛑 Why indexing is a command and not a hook on publish
+ * ## 🛑 Why indexing is a command and not a part of the publish
  *
- * The obvious wiring is "republish, then index", and §8.16.7 even says
- * "Republishing MUST bump the generation". It is still the wrong shape for this
- * phase, for three reasons stated here rather than discovered later:
- *
- * 1. **A build is shared.** §8.16.5 makes a reused build one document set
- *    across every project that mounts it, so indexing is per **project**, and a
- *    publish into one project's version changes what two other projects should
- *    serve. A hook on publish would run the wrong pass.
- * 2. **§9.2 budgets the indexer, not the publisher.** A 5,000-page pass is
+ * 1. **§9.2 budgets the indexer, not the publisher.** A 5,000-page pass is
  *    seconds of CPU and tens of megabytes; inside a publish it would be inside
  *    the compare-and-swap transaction §8.8.4 requires to be a single row
  *    update.
- * 3. **§8.12.21's gate makes a lagging index safe.** Search is disabled rather
- *    than stale, so an index that has not caught up is an outage of search and
- *    not a disclosure — which is exactly the property that lets indexing be
- *    asynchronous at all.
+ * 2. **§8.12.21's gate makes a lagging index safe.** Search is disabled rather
+ *    than stale after a policy change, so an index that has not caught up is
+ *    an outage of search and not a disclosure — which is the property that lets
+ *    indexing be asynchronous at all.
  *
- * So this command is the entry point, `routes/console.php` schedules it, and
- * the reader-facing search surface is what makes the freshness visible.
+ * So a publish asks for a pass, which {@see IndexPublishedProject} runs through
+ * this command, and `routes/console.php` runs it for every project each hour.
  *
  * ## 🛑 `--force` re-reads every artifact
  *
@@ -126,13 +119,35 @@ final class SearchIndexCommand extends Command
         $sections = 0;
         $reused = 0;
         $peak = 0;
+        $failed = 0;
 
         foreach ($projects as $project) {
             if ($limit > 0 && $done >= $limit) {
                 break;
             }
 
-            $outcome = $indexer->indexProject($project, $force);
+            /*
+             * 🛑 One project's failure is its own (RM-467). The projects of
+             * every organisation are in this list, in slug order, and an error
+             * that ended the command left each later one unsearchable, every
+             * hour, until somebody found the page that caused it.
+             */
+            try {
+                $outcome = $indexer->indexProject($project, $force);
+            } catch (\Throwable $failure) {
+                report($failure);
+                $failed++;
+                $this->components->error(sprintf('%s was not indexed: %s', (string) $project->slug, mb_strimwidth($failure->getMessage(), 0, 300, '…')));
+
+                if ($this->hasStopped($engine)) {
+                    $this->components->error($engine->driver()->label().' stopped answering. The remaining projects were not indexed.');
+
+                    return self::FAILURE;
+                }
+
+                continue;
+            }
+
             $done++;
             $sections += $outcome->sections;
             $reused += $outcome->buildsReused;
@@ -159,7 +174,7 @@ final class SearchIndexCommand extends Command
          */
         $this->reportThreshold($engine);
 
-        return self::SUCCESS;
+        return $failed === 0 ? self::SUCCESS : self::FAILURE;
     }
 
     /**
@@ -194,6 +209,12 @@ final class SearchIndexCommand extends Command
 
             return $query->get()->all();
         });
+    }
+
+    /** Whether the engine that answered when the command began no longer does. */
+    private function hasStopped(SearchEngine $engine): bool
+    {
+        return ! $engine->isReachable();
     }
 
     /** §8.16.1's "doctor warning at the threshold", in the indexer's own output. */
