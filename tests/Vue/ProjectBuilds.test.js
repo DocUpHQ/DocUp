@@ -125,6 +125,34 @@ describe('Projects/Builds', () => {
     ])
   })
 
+  // RM-791 (B13-20): a request refused before a build began has no build to say why on.
+  it('lists requests refused before a build began, each with its reason', async () => {
+    view = await render()
+    expect(view.el.querySelector('[data-refused-requests]')).toBeNull()
+    view.unmount()
+
+    view = await render({
+      refused: [
+        {
+          id: 'aa11',
+          version: 'latest',
+          trigger: 'manual',
+          at: '2026-12-18T09:00:00.000000Z',
+          identifier: 'source.ref_not_found',
+          message: 'The branch or tag this version builds does not exist in the repository.',
+        },
+      ],
+    })
+
+    const panel = view.el.querySelector('[data-refused-requests]')
+    const item = panel.querySelector('[data-refused-request="aa11"]')
+
+    expect(panel.textContent).toContain('[refused_intro]')
+    expect(item.textContent).toContain('source.ref_not_found')
+    expect(item.textContent).toContain('does not exist in the repository')
+    expect(item.querySelector('time').getAttribute('datetime')).toBe('2026-12-18T09:00:00.000000Z')
+  })
+
   it('says so when the project has never built', async () => {
     view = await render({ builds: [] })
 

@@ -31,14 +31,14 @@ use App\Builds\RunSpecification;
  * in a value position, where it is a volume name that does not exist rather
  * than a flag that grants the container the host.
  *
- * 🛑 **The environment is written to a file, not passed as `-e`.** Two
- * reasons, and the second is the one that matters: argv is readable by any
- * process on the host through `/proc/<pid>/cmdline`, and `docker inspect`
- * returns `Config.Env` to anyone who can reach the socket. §8.5.25 requires
- * component secrets to be "never present during `fetch`" and redacted
- * everywhere; keeping them out of argv and out of the container config is how
- * that survives contact with an operator running `docker inspect` to debug
- * something unrelated.
+ * 🛑 **The environment is written to a file, not passed as `-e`,** because
+ * argv is readable by any process on the host through `/proc/<pid>/cmdline`.
+ * That is all the file buys. The Docker client reads `--env-file` itself and
+ * puts every value in the container's `Config.Env`, so **anyone who can reach
+ * the runtime's socket can read a running build's secret variables** with
+ * `docker inspect`, and the job file holds them until the runner has answered
+ * (RM-791, B14-19). The socket is root on the host already; §8.5.25's
+ * redaction covers the log, not a person with the socket.
  *
  * The §8.5.8 hardening flags are set here, one literal each. The network
  * namespace, the nftables backstop, the egress proxy and the boot self-test are
@@ -125,7 +125,7 @@ final readonly class ArgvTemplate
              *
              * The cost is that a runner killed between `run` and `rm` leaves
              * a container behind, which `DockerRunnerDriver::sweep()` removes
-             * at start-up by name prefix.
+             * at start-up by {@see self::OWNER_LABEL}, never by name.
              */
 
             // Named so a stuck container is identifiable without correlating

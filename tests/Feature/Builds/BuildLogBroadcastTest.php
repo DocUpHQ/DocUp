@@ -18,9 +18,11 @@ use App\Models\ProjectVersion;
 use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Broadcasting\PrivateChannel;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
 
@@ -142,6 +144,26 @@ final class BuildLogBroadcastTest extends TestCase
          * connection at all.
          */
         $this->assertSame('null', (string) config('broadcasting.default'));
+    }
+
+    /**
+     * 🛑 Under the `null` connection a build queues nothing. The event was
+     * queued every tick to send nothing, about 9,000 jobs in half an hour of
+     * steady output; with WebSockets on, it is sent at once rather than after
+     * the build that occupies the worker (RM-791, B13-19).
+     */
+    public function test_a_log_tick_queues_nothing_and_sends_at_once(): void
+    {
+        Queue::fake();
+
+        BuildLogAppended::dispatch(str_repeat('a', 32), 2, false);
+
+        Queue::assertNothingPushed();
+        $this->assertFalse((new BuildLogAppended(str_repeat('a', 32), 2, false))->broadcastWhen());
+
+        config(['broadcasting.default' => 'reverb']);
+        $this->assertTrue((new BuildLogAppended(str_repeat('a', 32), 2, false))->broadcastWhen());
+        $this->assertInstanceOf(ShouldBroadcastNow::class, new BuildLogAppended(str_repeat('a', 32), 2, false));
     }
 
     /**

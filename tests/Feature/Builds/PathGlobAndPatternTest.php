@@ -52,6 +52,13 @@ final class PathGlobAndPatternTest extends TestCase
             // `READMEmd`, which is the kind of wrong nobody notices.
             'a dot is literal' => ['*.md', ['READMEmd'], false],
             'leading double star' => ['**/conf.py', ['src/docs/conf.py'], true],
+            // 🛑 RM-791 (B14-18): `**/` is zero or more directories, as in
+            // `.gitignore`. It needed one, so a root page's push was skipped.
+            'leading double star matches at the root' => ['**/*.md', ['README.md'], true],
+            'middle double star matches no directory' => ['docs/**/index.md', ['docs/index.md'], true],
+            'middle double star matches several' => ['docs/**/index.md', ['docs/a/b/index.md'], true],
+            'middle double star keeps its prefix' => ['docs/**/index.md', ['site/index.md'], false],
+            'leading double star keeps a single star' => ['**/*.md', ['docs/a.txt'], false],
             'empty path list' => ['docs/**', [], false],
         ];
     }

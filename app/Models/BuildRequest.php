@@ -142,6 +142,24 @@ final class BuildRequest extends Model
         return $kind !== 'channel' && $kind !== 'release';
     }
 
+    /** Who asked for the build: a user's raw id, or null when nobody did. */
+    public function requester(): ?string
+    {
+        return is_string($this->requested_by) ? $this->requested_by : null;
+    }
+
+    /**
+     * Whether a person chose to publish now, which §8.8.5's pin yields to.
+     *
+     * Only a Build now from the dashboard: `api` is a token, which a pipeline
+     * holds. One answer for a build that runs and one that is reused, which
+     * gave different ones until RM-791 (B13-22).
+     */
+    public function isDeliberate(): bool
+    {
+        return $this->trigger === 'manual' && $this->requester() !== null;
+    }
+
     /** Whether the request has been settled, one way or another. */
     public function isTerminal(): bool
     {

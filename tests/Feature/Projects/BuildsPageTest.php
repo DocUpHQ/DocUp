@@ -13,6 +13,7 @@ use App\Builds\FailureCatalogue;
 use App\Builds\Log\BuildLog;
 use App\Http\Controllers\Projects\BuildsController;
 use App\Models\Build;
+use App\Models\BuildRequest;
 use App\Models\Component;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -145,6 +146,34 @@ final class BuildsPageTest extends TestCase
                 ->where('pages.next', null)
                 ->where('pages.previous', static fn (mixed $previous): bool => is_string($previous)),
         );
+    }
+
+    /**
+     * 🛑 A request refused while it was planned, such as a deleted branch,
+     * made no build, so its reason was on no page. The first page now lists
+     * recent ones with the catalogue's sentence (RM-791, B13-20). A request
+     * that made a build, and an old one, are not listed.
+     */
+    public function test_a_request_refused_before_a_build_says_why(): void
+    {
+        $refused = $this->inContext(fn (): BuildRequest => $this->request('failed', 'source.ref_not_found', minutesAgo: 5));
+        $this->inContext(fn (): BuildRequest => $this->request('failed', 'source.ref_not_found', minutesAgo: 60 * 24 * (BuildsController::REFUSED_DAYS + 1)));
+        $built = $this->build('failed', minutesAgo: 10);
+        $this->inContext(fn (): BuildRequest => $this->request('failed', 'infra.runner_lost', minutesAgo: 10, buildId: $built->id));
+
+        $this->actingAs($this->personWith(Role::ProjectReader, $this->project));
+
+        $this->get($this->url())->assertOk()->assertInertia(
+            fn (AssertableInertia $inertia): AssertableInertia => $inertia
+                ->has('refused', 1)
+                ->where('refused.0.id', bin2hex($refused->id))
+                ->where('refused.0.version', 'latest')
+                ->where('refused.0.identifier', 'source.ref_not_found')
+                ->where('refused.0.message', FailureCatalogue::message('source.ref_not_found'))
+                ->where('t.refused', __('dashboard.builds.refused')),
+        );
+
+        $this->assertTrue(FailureCatalogue::has('source.ref_not_found'), 'the sentence shown is the fallback');
     }
 
     /** A failed build says why, in the catalogue's sentence, with its identifier (§8.5.24). */
@@ -284,6 +313,23 @@ final class BuildsPageTest extends TestCase
         ])->save();
 
         return $build;
+    }
+
+    private function request(string $state, string $outcome, int $minutesAgo, ?string $buildId = null): BuildRequest
+    {
+        $request = new BuildRequest;
+        $request->forceFill([
+            'organisation_id' => $this->organisation->id,
+            'project_version_id' => $this->version->id,
+            'component_id' => $this->component->id,
+            'trigger' => 'manual',
+            'state' => $state,
+            'outcome_identifier' => $outcome,
+            'build_id' => $buildId,
+            'created_at' => Carbon::now()->subMinutes($minutesAgo),
+        ])->save();
+
+        return $request;
     }
 
     /**

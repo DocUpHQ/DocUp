@@ -31,11 +31,12 @@ use App\Artifacts\RejectionCode;
  * `ConfigContractTest::test_every_rejection_has_a_message()` asserts that every
  * configuration rejection has an entry here, and
  * `SandboxRefusalsTest::test_every_exit_criterion_has_a_distinct_identifier_and_its_own_message()`
- * that every sandbox refusal the corpus names does. 🛑 The other identifiers
- * are produced by the runner and its scripts as well as by this application,
- * and no test enumerates them, so an identifier added there needs its entry
- * added here by hand — a terminal state with no message is an author staring
- * at a hex string.
+ * that every sandbox refusal the corpus names does, and
+ * `FailureCatalogueTest` that every identifier this application raises does
+ * (RM-791). 🛑 The runner and its scripts produce others at run time, which
+ * no test can read from this source, so an identifier added there needs its
+ * entry added here by hand — a terminal state with no message is an author
+ * staring at a hex string.
  */
 final class FailureCatalogue
 {
@@ -94,6 +95,23 @@ final class FailureCatalogue
         'version.default_must_be_active' => 'Only an active version can be the default (§8.6.14). An inactive default would be moved off at the next reconcile, so the setting would disappear later at an unrelated moment. Activate the version first.',
         'version.kind_not_creatable' => 'Only `channel` and `release` versions can be created. A `preview` version belongs to a pull request (§8.20.1): the pull-request machinery creates it, expires it when the pull request closes and deletes its artifacts seven days later — so one made by hand would never be torn down and would serve on no host.',
 
+        // ------------------------------------------------- §8.3 the repository
+        //
+        // RM-791 (B13-20): every one of these fell back to "no description
+        // is recorded". Most are found while the build is planned, before a
+        // build exists, so the author reads them on the project's Builds page.
+        'source.ref_not_found' => 'The branch or tag this version builds does not exist in the repository. It may have been deleted or renamed. Push it again, or change the version to build a branch that exists.',
+        'source.credential_required' => 'The repository asked for a sign-in, and DocUp had no credential for it, or the one it has was refused. Add a deploy key or an access token for this repository on the project\'s repository page, or check that the existing one has not expired or been revoked.',
+        'source.remote_refused_the_advertisement' => 'The repository\'s host answered with an error when DocUp asked which branches and tags it has. Check that the repository address is right and that the host is working, then build again.',
+        'source.remote_unreachable' => 'DocUp could not reach the repository\'s host. It may be down, or not on this installation\'s list of hosts it may contact. Build again later, or ask your administrator whether the host is allowed.',
+        'source.ref_advertisement_too_large' => 'The repository has more branches and tags than DocUp will read when it plans a build. Delete branches and tags you no longer need, then build again.',
+        'source.empty_ref_advertisement' => 'The repository has no branches or tags, so there is nothing to build. Push a commit to it first.',
+        'source.no_default_branch' => 'The repository does not name a default branch, and this version does not name a branch to build. Set a default branch on the repository\'s host, or set the branch on the version.',
+        'source.pinned_commit_without_ref' => 'This build was asked for at one commit but named no branch for it, so DocUp cannot check that the commit belongs to the change it was asked to build. Build the pull request again from its host.',
+        'source.pinned_commit_not_at_ref' => 'The branch has moved on from the commit this build was asked for. Nothing was built from the newer commit, because nobody asked for it here. The next push to the branch builds that one.',
+        'source.ref_moved_during_fetch' => 'The branch moved while DocUp was fetching it, so the commit fetched is not the one that was planned. Nothing was built from it. Build again; the next build takes the branch as it is then.',
+        'source.composition_fetched_nothing' => 'None of the repositories this site is built from could be fetched, so there was nothing to build. The build log names each repository and why it failed.',
+
         // ------------------------------------------------- the author's code
         'user.build_command_failed' => 'The documentation generator exited with an error. The build log holds its output; the last few lines are usually the cause.',
         'source.clone_failed' => 'The repository could not be cloned (§8.5.1): the connection to its host failed or was cut off. This is not your build\'s fault and does not count against your project; build again when the host answers.',
@@ -125,6 +143,12 @@ final class FailureCatalogue
         'infra.runner_lost' => 'The build runner stopped while this build was running. This is a fault on our side; the build can be triggered again.',
         'infra.fetch_result_unreadable' => 'The repository was fetched, but the record of which commit was checked out could not be read, so the build stopped rather than build a commit it could not confirm (§8.5.1). This is a fault on our side; it does not count against your project, and the build can be triggered again.',
         'infra.sandbox_self_test_failed' => 'Builds are unavailable: the build sandbox failed its isolation self-test (§8.5.12) and this installation refuses to run repository code until it passes. Your administrator has the details.',
+
+        'config.project_bound_unavailable' => 'This component asks for `build_context_mode: project_bound`, which this installation does not support (§8.4.12). Set it back to `agnostic`: the address that mode exists for is sent with each page as it is served.',
+        'infra.unexpected_error' => 'Publishing the build failed on our side, after it had built. Nothing was published, and the version still serves what it served before. Build again; if it fails the same way, your administrator has the details in the application log.',
+        'infra.fragment_artifacts_missing' => 'DocUp was about to publish a copy of an identical earlier build, and that build\'s files are gone. This is a fault on our side; it does not count against your project. Build again and the site is built afresh.',
+        'infra.fragment_rehydrate_failed' => 'DocUp could not copy the files of an identical earlier build to publish them. This is a fault on our side; it does not count against your project, and the build can be triggered again.',
+        'conflict.step_claimed_elsewhere' => 'Another worker had already started this step of the build, so this one stopped rather than run it twice. Nothing about your project caused it. If the build does not finish, build again.',
 
         // ------------------------------------------------- asked for
         'cancelled.voluntary_cancel' => 'The build cancelled itself.',

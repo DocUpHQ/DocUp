@@ -1443,6 +1443,9 @@ return [
         'intro' => 'Every build of this project, newest first.',
         'list' => 'All builds',
         'empty' => 'No builds yet. Upload a built site from the Versions page.',
+        // RM-791 (B13-20): a request refused while it was planned has no build to show its reason on.
+        'refused' => 'Requests that built nothing',
+        'refused_intro' => 'Asked for in the last 30 days and refused before a build began, newest first. A build that started and failed is in the list above.',
         'col_build' => 'Build',
         'col_version' => 'Version',
         'col_state' => 'State',

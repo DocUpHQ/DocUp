@@ -220,7 +220,7 @@
                     "$ref": "#/$defs/repositoryPath"
                   },
                   "method": {
-                    "description": "How to install the package.",
+                    "description": "How to install the package. DocUp installs it with pip whichever is named: pip builds a setup.py project itself, and the build images do not carry uv.",
                     "enum": ["pip", "setuptools", "uv"]
                   },
                   "extra_requirements": {

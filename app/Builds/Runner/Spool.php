@@ -24,11 +24,12 @@ use App\Builds\RunSpecification;
  *
  * 🛑 **Claiming is a `rename`, which is atomic.** Two runners racing for the
  * same job both call `rename(inbox/j, claimed/j)`; exactly one succeeds. That
- * is the entire mutual exclusion, it needs no lock file, and it cannot leave
- * a job claimed by a process that has died — the reaper looks at
- * `claimed/` by age. A lock file would need a liveness protocol of its own,
- * which is the heartbeat lease, and the lease belongs on the step row where
- * an operator can see it.
+ * is the entire mutual exclusion, and it needs no lock file. A job claimed by
+ * a process that died stays in `claimed/`: nothing reaps that directory
+ * (RM-791, B14-19). The worker waiting for the answer stops at its deadline
+ * and fails the build as `infra.runner_did_not_answer`. A lock file would
+ * need a liveness protocol of its own, which is the step row's heartbeat
+ * lease, and the lease belongs on the step row where an operator can see it.
  *
  * 🛑 **The credential never crosses this directory.** A file here would be a
  * secret briefly at rest on a shared volume, which is what §9.1.7 spends an

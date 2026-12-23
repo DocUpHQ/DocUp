@@ -50,8 +50,11 @@ final readonly class FragmentDigest
      *
      * The unit tests' `OutputContractTest` fails when what DocUp writes into
      * a build changes and this has not moved.
+     *
+     * **10** (RM-791): every Python install method is pip, and the chrome
+     * injector is at version 4 (RM-790).
      */
-    public const FRAGMENT_VERSION = 9;
+    public const FRAGMENT_VERSION = 10;
 
     /**
      * @param  string  $sourceDigest  the pinned commit and the source path

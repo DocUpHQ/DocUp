@@ -53,6 +53,22 @@ final readonly class EgressOptions
     ) {}
 
     /**
+     * The same options with a shorter time limit: what is left of the
+     * request's after its lookups (RM-791, B15-9).
+     */
+    public function withTimeout(int $seconds): self
+    {
+        return new self(
+            $this->allowedSchemes,
+            $this->allowedPorts,
+            min($seconds, $this->timeoutSeconds),
+            $this->maxResponseBytes,
+            $this->enforceAddressPolicy,
+            $this->internalDestinations,
+        );
+    }
+
+    /**
      * The options as `config/egress.php` states them.
      *
      * 🛑 Every fallback below is the **safe** value, not a neutral one. A

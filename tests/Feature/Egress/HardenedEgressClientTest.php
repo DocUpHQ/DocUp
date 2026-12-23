@@ -8,12 +8,16 @@ declare(strict_types=1);
 namespace Tests\Feature\Egress;
 
 use App\Egress\AddressGuard;
+use App\Egress\DnsResolver;
 use App\Egress\EgressOptions;
 use App\Egress\EgressRefused;
 use App\Egress\EgressRejection;
+use App\Egress\EgressResponse;
 use App\Egress\HardenedEgressClient;
 use App\Egress\IpAddressClassifier;
 use App\Egress\PinnedCurlTransport;
+use App\Egress\ResolvedHost;
+use App\Egress\Transport;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\FakeDnsResolver;
 use Tests\Support\LoopbackHttpServer;
@@ -164,6 +168,56 @@ final class HardenedEgressClientTest extends TestCase
         } catch (EgressRefused $refused) {
             $this->assertSame(EgressRejection::Timeout, $refused->rejection);
         }
+    }
+
+    /**
+     * 🛑 The lookups count against the limit. A name server that answered
+     * slowly held the request for the whole lookup, and curl's own limit only
+     * began after it (RM-791, B15-9). When the lookups leave under a second,
+     * the request is refused as a timeout without connecting.
+     */
+    public function test_slow_lookups_use_up_the_limit_and_nothing_connects(): void
+    {
+        $slow = new class implements DnsResolver
+        {
+            public function resolve(string $host): ResolvedHost
+            {
+                usleep(1_100_000);
+
+                return new ResolvedHost(['93.184.216.34'], 60);
+            }
+        };
+
+        $transport = new class implements Transport
+        {
+            public int $sent = 0;
+
+            public ?int $timeout = null;
+
+            public function send(string $method, string $url, string $host, int $port, string $pinnedAddress, array $headers, EgressOptions $options, ?string $body = null): EgressResponse
+            {
+                $this->sent++;
+                $this->timeout = $options->timeoutSeconds;
+
+                return new EgressResponse(200, [], 'ok', $pinnedAddress);
+            }
+        };
+
+        $client = new HardenedEgressClient(new AddressGuard($slow, new IpAddressClassifier), $transport, new EgressOptions(timeoutSeconds: 1));
+
+        try {
+            $client->get('https://slow-dns.example/');
+            $this->fail('a request whose lookups used up the limit was sent');
+        } catch (EgressRefused $refused) {
+            $this->assertSame(EgressRejection::Timeout, $refused->rejection);
+        }
+
+        $this->assertSame(0, $transport->sent, 'the transport was reached after the limit was spent');
+
+        // With time left, the transfer gets what is left, not the whole limit again.
+        (new HardenedEgressClient(new AddressGuard($slow, new IpAddressClassifier), $transport, new EgressOptions(timeoutSeconds: 3)))->get('https://slow-dns.example/');
+        $this->assertSame(1, $transport->sent);
+        $this->assertLessThan(3, (int) $transport->timeout, 'the transfer was given the whole limit after the lookups');
     }
 
     /** A response under the cap is returned whole, headers included. */

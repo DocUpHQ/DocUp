@@ -323,7 +323,15 @@ docker compose up -d
 It ships unset, and DocUp refuses to start with building on until you set it.
 
 Then run `docup:doctor`. Its **Build network isolation self-test** passes once
-the runner has proved that a build cannot reach the database.
+the runner has proved that a build cannot reach the database, and that a
+request through the egress proxy reaches the host `DOCUP_SELF_TEST_URL` names,
+`pypi.org` by default. If PyPI is not on your allowlist, set it to a host that
+is, and the runner will start.
+
+🛑 **Whoever can reach the container runtime's socket can read a running
+build's secret variables.** DocUp keeps them out of every command line, but
+Docker gives them to the container's configuration, which `docker inspect`
+shows. The socket already gives root on the host, so keep it to the runner.
 
 ### Turning it off again
 

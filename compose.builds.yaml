@@ -174,6 +174,7 @@ services:
       DOCUP_IMAGE_WARDEN: ${DOCUP_IMAGE_WARDEN:-ghcr.io/docuphq/docup-warden:${DOCUP_VERSION:-unreleased}}
       DOCUP_PROXY_PORT:
       DOCUP_SANDBOX_NETWORK:
+      DOCUP_SELF_TEST_URL:
 
   # --- the egress proxy (SPEC 8.5.9, SPEC 11.2 'egress' zone) -------------
   #
