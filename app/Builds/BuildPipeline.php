@@ -11,6 +11,7 @@ use App\Artifacts\ArtifactReaper;
 use App\Artifacts\ArtifactStore;
 use App\Artifacts\Publisher;
 use App\Artifacts\PublishOutcome;
+use App\Artifacts\StoredTree;
 use App\Artifacts\TarArchiveWriter;
 use App\Audit\ActorType;
 use App\Audit\Audit;
@@ -473,7 +474,7 @@ final class BuildPipeline
                 $waitSeconds,
             );
 
-            $this->collectAndPublish($recorder, $steps, $build, $version, $request, $plan, $archive);
+            $this->collectAndPublish($recorder, $steps, $build, $version, $request, $plan, $archive, $toolchain->preset->image);
 
             return $build->refresh();
         } catch (BuildFailure $failure) {
@@ -544,6 +545,7 @@ final class BuildPipeline
         BuildRequest $request,
         BuildPlan $plan,
         string $archive,
+        string $imageKey,
     ): void {
         $this->stage($recorder, $steps, Stage::Collect, function () use ($archive): void {
             if (! is_file($archive) || filesize($archive) === 0) {
@@ -560,7 +562,7 @@ final class BuildPipeline
             $recorder,
             $steps,
             Stage::Store,
-            fn () => $this->publish($build, $version, $archive, $request, $plan),
+            fn () => $this->publish($build, $version, $archive, $request, $plan, $imageKey),
         );
 
         /*
@@ -2035,40 +2037,36 @@ final class BuildPipeline
         // throws rather than producing a wrong key, which is the right way
         // round but still a thing to get right at the call site.
         $prefix = $store->prefixFor($cached->id);
-        $keys = $store->list($prefix);
 
-        if ($keys === []) {
+        /*
+         * 🛑 Every format, by {@see StoredTree}'s rule (RM-552): `html/` alone
+         * published the site without its downloads, navigation and API
+         * references, and failed outright on the API reference pages DocUp
+         * had written. One file at a time (RM-551).
+         */
+        $copied = StoredTree::keys($store, $prefix, $cached->openapi_index_generated === true);
+
+        if ($copied === []) {
             throw BuildFailure::of(FailureClass::Infra, 'fragment_artifacts_missing', Stage::Collect);
         }
 
         $path = $this->spool->output($buildHex.'-build');
-        $entries = [];
 
-        foreach ($keys as $key) {
-            $relative = ltrim(substr($key, strlen($prefix)), '/');
-
-            /*
-             * Only the published tree. The cached build's own manifest and
-             * provenance are facts about *that* build and are re-emitted for
-             * this one by the ingest — copying them would attribute this
-             * build's output to the other build's plan.
-             */
-            if (! str_starts_with($relative, 'html/')) {
-                continue;
-            }
-
-            $contents = $store->get($key);
-
-            if ($contents !== null) {
-                $entries[$relative] = $contents;
-            }
+        /*
+         * 🛑 A failure here ends the build like any other (RM-550). This runs
+         * outside a stage, and run() catches only BuildFailure, so anything
+         * else left the build `running` and every later build of the version
+         * refused by the in-flight index.
+         */
+        try {
+            TarArchiveWriter::write($path, StoredTree::contents($store, $copied));
+        } catch (BuildFailure $failure) {
+            throw $failure;
+        } catch (\Throwable $failure) {
+            throw BuildFailure::of(FailureClass::Infra, 'fragment_rehydrate_failed', Stage::Collect);
         }
 
-        ksort($entries);
-
-        TarArchiveWriter::write($path, $entries);
-
-        $this->narrate('reused '.count($entries).' files from the cached fragment');
+        $this->narrate('reused '.count($copied).' files from the cached fragment');
 
         return $path;
     }
@@ -2149,12 +2147,27 @@ final class BuildPipeline
         string $archive,
         BuildRequest $request,
         BuildPlan $plan,
+        string $imageKey,
     ): PublishOutcome {
+        /*
+         * 🛑 The image that ran (RM-548, §8.5.24): every build's provenance
+         * named the MkDocs image, so an auditor searching for a compromised
+         * image's digest missed every build it made and found the wrong ones.
+         */
+        $image = BuildConfig::map('images')[$imageKey] ?? [];
+
         $source = new RunnerArtifact(
             archivePath: $archive,
             version: $version,
             actorId: is_string($request->requested_by) ? $request->requested_by : null,
-            provenance: $plan->toArray(),
+            provenance: [
+                ...$plan->toArray(),
+                'image' => [
+                    'key' => $imageKey,
+                    'reference' => is_array($image) && is_string($image['reference'] ?? null) ? $image['reference'] : '',
+                    'digest' => is_array($image) && is_string($image['digest'] ?? null) && $image['digest'] !== '' ? $image['digest'] : null,
+                ],
+            ],
             // `api` is a token, which a pipeline holds; only the dashboard is a person.
             deliberate: $request->trigger === 'manual' && is_string($request->requested_by),
         );

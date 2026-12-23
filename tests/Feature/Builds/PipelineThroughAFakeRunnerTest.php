@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Builds;
 
 use App\Artifacts\ArtifactReaper;
+use App\Artifacts\ArtifactStore;
 use App\Auth\OrganisationContext;
 use App\Builds\BuildPipeline;
 use App\Builds\BuildTrigger;
@@ -295,6 +296,11 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
      */
     public function test_a_second_component_over_the_same_source_reuses_the_fragment(): void
     {
+        // RM-552: a PDF as well, which a hit used to leave behind.
+        $this->runner->pages([
+            'html/index.html' => '<!doctype html><html><head><title>Built</title></head><body><p>FAKE-RUNNER-PAGE</p></body></html>',
+            'pdf/handbook.pdf' => '%PDF-1.4 fake',
+        ]);
         [, $first] = $this->build();
         $this->assertSame('published', $first->state, $this->explain($first));
 
@@ -351,6 +357,14 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
 
         $two->refresh();
         $this->assertNotNull($two->published_manifest_id, 'the second version serves the reused bytes');
+
+        // 🛑 RM-552: every format, and the page carries the new build's tags only.
+        $store = app(ArtifactStore::class);
+        $copied = array_map(static fn (string $key): string => substr($key, strlen($store->prefixFor($second->id)) + 1), $store->list($store->prefixFor($second->id)));
+        $this->assertContains('pdf/document.pdf', $copied, '🛑 the hit dropped the PDF: '.implode(', ', $copied));
+        $page = (string) $store->get($store->prefixFor($second->id).'/html/index.html');
+        $this->assertSame(1, substr_count($page, '<meta name="docup"'), '🛑 the copied page carries the old build\'s tags as well');
+        $this->assertStringContainsString('b='.Uuid::toText($second->id), $page);
     }
 
     /**
@@ -368,6 +382,27 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->assertSame('/en/latest/', $build->base_path);
         $this->assertSame(['/en/latest/'], $this->basePathsBuiltFor());
         $this->assertStringContainsString('served from: /en/latest/ (Docusaurus writes this into every page', $this->log($build));
+    }
+
+    /**
+     * 🛑 RM-548 (§8.5.24): a build's provenance names the image that built
+     * it. Every build said `docup/build-mkdocs`, whatever ran, so an auditor
+     * searching for a compromised image's digest found the wrong builds.
+     */
+    public function test_the_provenance_names_the_image_that_ran(): void
+    {
+        config(['builds.images.node.reference' => 'docup/build-node:test', 'builds.images.node.digest' => 'sha256:'.str_repeat('a', 64)]);
+        $this->runner->has(['package.json', 'docusaurus.config.js']);
+
+        [, $build] = $this->build();
+
+        $this->assertSame('published', $build->state, $this->explain($build));
+        $store = app(ArtifactStore::class);
+        /** @var array{image?: array{reference?: string, digest?: string}} $provenance */
+        $provenance = json_decode((string) $store->get($store->prefixFor($build->id).'/provenance.json'), true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertSame('docup/build-node:test', $provenance['image']['reference'] ?? null, '🛑 the provenance names another image');
+        $this->assertSame('sha256:'.str_repeat('a', 64), $provenance['image']['digest'] ?? null);
     }
 
     /**

@@ -79,8 +79,41 @@ final class TarArchiveWriter
 
     private function add(string $name, string $contents): void
     {
-        [$prefix, $suffix] = self::split($name);
+        $split = self::split($name);
 
+        /*
+         * 🛑 A name ustar cannot hold goes in a pax `x` record before its
+         * entry (RM-550), which {@see TarArchiveReader} reads. The ingest
+         * accepts 255-byte file names and 900-byte paths, which Doxygen,
+         * Javadoc and blog generators write; refusing them here meant such a
+         * site could never be re-ingested or reused from the fragment cache.
+         */
+        if ($split === null) {
+            $this->entry('PaxHeader/'.substr(hash('sha256', $name), 0, 32), self::paxRecord('path', $name), 'x');
+            $split = ['', substr(basename($name), 0, 100)];
+        }
+
+        $this->entry($split[1], $contents, '0', $split[0]);
+    }
+
+    /**
+     * One pax record: its own length in decimal, a space, `key=value` and a
+     * newline, where the length counts itself.
+     */
+    private static function paxRecord(string $key, string $value): string
+    {
+        $body = ' '.$key.'='.$value."\n";
+        $length = strlen($body) + 1;
+
+        while (strlen((string) $length) + strlen($body) !== $length) {
+            $length = strlen((string) $length) + strlen($body);
+        }
+
+        return $length.$body;
+    }
+
+    private function entry(string $suffix, string $contents, string $typeflag, string $prefix = ''): void
+    {
         $header = pack('a100', $suffix)
             .pack('a8', '0000644')           // mode: readable, never executable
             .pack('a8', '0000000')           // uid 0: the archive carries no identity
@@ -88,7 +121,7 @@ final class TarArchiveWriter
             .pack('a12', sprintf('%011o', strlen($contents)))
             .pack('a12', sprintf('%011o', self::MTIME))
             .pack('a8', str_repeat(' ', 8))  // checksum, computed over spaces then filled
-            .pack('a1', '0')                 // typeflag: a regular file
+            .pack('a1', $typeflag)           // `0`, a regular file, or `x`, a pax record
             .pack('a100', '')                // linkname
             .pack('a6', 'ustar')
             .pack('a2', '00')
@@ -130,9 +163,9 @@ final class TarArchiveWriter
      * ustar splits a long name into a 155-byte prefix and a 100-byte suffix,
      * at a `/`.
      *
-     * @return array{0: string,1: string}
+     * @return array{0: string,1: string}|null null when ustar cannot hold it
      */
-    private static function split(string $name): array
+    private static function split(string $name): ?array
     {
         $name = ltrim($name, '/');
 
@@ -151,11 +184,10 @@ final class TarArchiveWriter
 
         if ($cut === false || $cut > 155) {
             /*
-             * Refused rather than truncated. A truncated path in an archive
-             * is a file published at the wrong URL, which is worse than a
-             * build that stops and says the path is too long.
+             * Never truncated: a truncated path is a file published at the
+             * wrong URL. The caller writes it in a pax record instead.
              */
-            throw new \RuntimeException('path too long for a ustar archive: '.$name);
+            return null;
         }
 
         return [substr($name, 0, $cut), substr($name, $cut + 1)];

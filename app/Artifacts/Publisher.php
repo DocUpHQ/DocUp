@@ -383,12 +383,16 @@ final class Publisher
      */
     private function recordProvenance(Build $build, PublishSource $source): void
     {
+        // RM-548: the image that ran, as the pipeline recorded it.
+        $image = $source->provenanceFacts()['image'] ?? null;
+        $image = is_array($image) ? $image : [];
+
         $provenance = $source instanceof RunnerArtifact
             ? Provenance::forRunner(
                 build: $build,
                 sources: $build->sources,
-                imageReference: $this->configuredString('builds.images.mkdocs.reference') ?? '',
-                imageDigest: $this->configuredString('builds.images.mkdocs.digest'),
+                imageReference: is_string($image['reference'] ?? null) ? $image['reference'] : '',
+                imageDigest: is_string($image['digest'] ?? null) ? $image['digest'] : null,
                 toolVersions: ['pipeline' => BuildPlan::PIPELINE_VERSION],
                 actorId: $source->actorId(),
             )
@@ -1095,14 +1099,6 @@ final class Publisher
      * path, not a privileged special case", so it supplies that key rather than this
      * method guessing one.
      */
-    /** A configuration value that must be a string, or null. */
-    private function configuredString(string $key): ?string
-    {
-        $value = config($key);
-
-        return is_string($value) && $value !== '' ? $value : null;
-    }
-
     private function contentKeyForUpload(string $buildId): string
     {
         return hash('sha256', 'docup.upload:'.Uuid::toText($buildId));

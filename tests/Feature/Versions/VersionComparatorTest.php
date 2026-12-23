@@ -107,6 +107,21 @@ final class VersionComparatorTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 RM-558 (§8.6.4): a post-release is a release, so it is `stable`
+     * when it is the highest. The menu put `1.0.post1` first while `stable`
+     * stayed on `1.0`: one order in the list and another in the pointer.
+     */
+    public function test_pep440_post_release_is_stable_and_dev_and_rc_are_not(): void
+    {
+        $this->assertSame('1.0.post1', VersionComparator::Pep440->highest(['1.0', '1.0.post1'], excludePrereleases: true));
+        $this->assertFalse(VersionComparator::Pep440->isPrerelease('1.0.post1'));
+        $this->assertTrue(VersionComparator::Pep440->isPrerelease('1.0rc1'));
+        $this->assertTrue(VersionComparator::Pep440->isPrerelease('1.0.dev1'));
+        $this->assertTrue(VersionComparator::Pep440->isPrerelease('1.1.dev1'));
+        $this->assertSame('1.0.post1', VersionComparator::Pep440->highest(['1.0', '1.0.post1', '1.1.dev1', '1.1rc1'], excludePrereleases: true));
+    }
+
     public function test_pep440_honours_an_epoch(): void
     {
         $this->assertSame(

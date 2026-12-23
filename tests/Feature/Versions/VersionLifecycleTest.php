@@ -521,6 +521,41 @@ final class VersionLifecycleTest extends TestCase
     }
 
     /**
+     * 🛑 RM-560 (§8.6.11): a page under a mounted component is looked up in
+     * that component's build, at its path within the component. Asking every
+     * build for the version's path reported `/guide/x/` absent, and a page
+     * only at `/guide/x/` present at `/x/`.
+     */
+    public function test_a_page_under_a_mounted_component_is_found_in_its_build(): void
+    {
+        $version = $this->version('v2');
+        $primary = Uuid::toText(Uuid::v7());
+        $guide = Uuid::toText(Uuid::v7());
+        $manifest = Uuid::v7();
+        DB::table('project_version_manifests')->insert([
+            'id' => $manifest,
+            'organisation_id' => $version->organisation_id,
+            'project_version_id' => $version->id,
+            'revision' => 1,
+            'mounts_json' => json_encode(['mounts' => [
+                ['mount_path' => '', 'build_id' => $primary, 'is_primary' => true, 'min_access' => 'public'],
+                ['mount_path' => 'guide', 'build_id' => $guide, 'is_primary' => false, 'min_access' => 'public'],
+            ]]),
+            'created_at' => now(),
+        ]);
+        $version->forceFill(['published_manifest_id' => $manifest, 'published' => true])->save();
+        $file = ['sha256' => str_repeat('0', 64), 'bytes' => 1, 'content_type' => 'text/html'];
+        Cache::put('manifest:files:'.$primary, ['html/index.html' => $file], 60);
+        Cache::put('manifest:files:'.$guide, ['html/index.html' => $file, 'html/x/index.html' => $file], 60);
+
+        $existence = app(PageExistence::class);
+
+        $this->assertTrue($existence->inVersion($version->refresh(), 'html/guide/x/index.html'), '🛑 a composed page was reported absent');
+        $this->assertTrue($existence->inVersion($version, 'html/guide/index.html'));
+        $this->assertFalse($existence->inVersion($version, 'html/x/index.html'), '🛑 another component\'s page was reported at the root');
+    }
+
+    /**
      * 🛑 A version with nothing published answers `false`, not "unknown".
      *
      * The three-state answer is tempting and useless: a flyout saying "may
