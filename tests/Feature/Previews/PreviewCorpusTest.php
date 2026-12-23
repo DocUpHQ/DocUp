@@ -55,7 +55,7 @@ final class PreviewCorpusTest extends TestCase
      */
     private const array PROVEN_BY = [
         'preview-001' => [PreviewContainmentTest::class, 'test_a_preview_version_is_absent_from_a_documentation_hosts_snapshot'],
-        'preview-002' => [PreviewContainmentTest::class, 'test_a_public_preview_is_never_publicly_cacheable'],
+        'preview-002' => [PreviewContainmentTest::class, 'test_a_served_preview_page_and_download_are_no_store_and_noindex'],
         'preview-003' => [PreviewContainmentTest::class, 'test_a_project_cannot_be_mounted_on_a_preview_host'],
         'preview-004' => [PreviewVersionTest::class, 'test_the_version_slug_is_derived_from_the_number_not_the_branch'],
         'preview-005' => [PreviewVersionTest::class, 'test_a_clone_carries_the_mounts_access_ceiling_verbatim'],

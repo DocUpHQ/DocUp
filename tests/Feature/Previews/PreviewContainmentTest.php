@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Previews;
 
+use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Domains\DomainRefused;
@@ -23,8 +24,13 @@ use App\Serving\RoutingSnapshotLoader;
 use App\Support\Uuid;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
+use Symfony\Component\HttpFoundation\Response;
+use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
 /**
@@ -161,6 +167,66 @@ final class PreviewContainmentTest extends TestCase
         self::assertStringContainsString('no-store', $preview->cacheControl);
         self::assertStringContainsString('no-store', $preview->cdnCacheControl);
         self::assertSame([], $preview->cacheTags, 'a response that is never cached needs no purge tag');
+    }
+
+    /**
+     * 🛑 RM-746 (§8.20.1): what a preview host actually sends. The test above
+     * passes the preview flag itself, so DocumentController or
+     * DownloadController dropping it (the parameter defaults to false) would
+     * serve a public preview to the CDN with the suite green. The ordinary
+     * version on the documentation host is the control: the same fixture,
+     * publicly cacheable, so the preview's no-store is the preview's.
+     */
+    public function test_a_served_preview_page_and_download_are_no_store_and_noindex(): void
+    {
+        Storage::fake('artifacts');
+        $latest = ProjectVersion::query()->where('project_id', $this->project->id)->where('slug', 'latest')->firstOrFail();
+        $preview = ProjectVersion::query()->where('project_id', $this->project->id)->where('slug', 'pr-41')->firstOrFail();
+        $this->publishTo($latest);
+        $this->publishTo($preview);
+        app(OrganisationContext::class)->forget();
+        Cache::flush();
+
+        $ordinary = $this->getExactly('https://'.$this->docsHost.'/latest/');
+        self::assertSame(200, $ordinary->getStatusCode());
+        self::assertStringContainsString('public', (string) $ordinary->headers->get('Cache-Control'), 'the control is publicly cacheable');
+
+        foreach (['page' => '/pr-41/', 'download' => '/_/downloads/en/pr-41/pdf'] as $what => $path) {
+            $response = $this->getExactly('https://'.$this->previewHost.$path);
+            self::assertSame(200, $response->getStatusCode(), $what.' on the preview host');
+
+            foreach (['Cache-Control', 'CDN-Cache-Control'] as $header) {
+                $value = (string) $response->headers->get($header);
+                self::assertStringContainsString('no-store', $value, '🛑 the preview '.$what.'\'s '.$header.' is '.$value);
+                self::assertStringNotContainsString('public', $value, '🛑 the preview '.$what.'\'s '.$header.' is '.$value);
+            }
+
+            self::assertStringContainsString('noindex', (string) $response->headers->get('X-Robots-Tag'), 'the preview '.$what.' is indexable');
+            self::assertNull($response->headers->get('Cache-Tag'), 'the preview '.$what.' is tagged for a shared cache');
+        }
+    }
+
+    /**
+     * The exact path, as the edge passes it: the test client strips a
+     * trailing slash, and the documentation host then redirects to it.
+     *
+     * @return TestResponse<Response>
+     */
+    private function getExactly(string $url): TestResponse
+    {
+        return TestResponse::fromBaseResponse($this->app->handle(Request::create($url, 'GET')));
+    }
+
+    private function publishTo(ProjectVersion $version): void
+    {
+        $archive = (new ArchiveWriter)
+            ->add('html/index.html', "<!doctype html><html><head></head><body>preview</body></html>\n")
+            ->add('pdf/document.pdf', "%PDF-1.7\n1 0 obj\n<< >>\nendobj\n%%EOF\n")
+            ->toTarGz(sys_get_temp_dir().'/docup-preview-'.getmypid().'-'.$version->slug.'.tar.gz');
+
+        app(OrganisationContext::class)->for($this->organisation->id);
+        app(Publisher::class)->publishUpload($version, $archive);
+        @unlink($archive);
     }
 
     /**

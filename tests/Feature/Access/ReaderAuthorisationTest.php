@@ -646,6 +646,101 @@ final class ReaderAuthorisationTest extends TestCase
     }
 
     /**
+     * 🛑 RM-748 (§9.3.2): a member's download of a members-only PDF, and its
+     * revalidation, are never shareable by a cache. Every download test read
+     * public fixtures or refusals, so a controller passing versionIsPublic:
+     * true would have handed a private PDF to the CDN with the suite green.
+     * Run for a members version of a public project, and a members project.
+     */
+    public function test_a_members_download_is_served_private_and_revalidates_private(): void
+    {
+        foreach (['public project, members version' => 'public', 'members project' => 'members'] as $case => $projectVisibility) {
+            $this->context->for($this->organisation->id);
+            $this->project->forceFill(['visibility' => $projectVisibility])->save();
+            $this->version->forceFill(['visibility' => 'members'])->save();
+            $cookies = $this->memberCookies();
+
+            $served = $this->fromAddress('203.0.113.9', $cookies, [], '/_/downloads/en/latest/pdf');
+            $served->assertOk();
+            $this->assertNotNull($served->headers->get('X-Accel-Redirect'), $case.': the member is handed the PDF');
+            $this->assertPrivate($served, $case.', 200');
+
+            $etag = (string) $served->headers->get('ETag');
+            $this->assertNotSame('', $etag);
+
+            $again = $this->fromAddress('203.0.113.9', $cookies, ['If-None-Match' => $etag], '/_/downloads/en/latest/pdf');
+            $again->assertStatus(304);
+            $this->assertPrivate($again, $case.', 304');
+
+            // The control: without the session the same request is refused.
+            $this->fromAddress('203.0.113.9', [], [], '/_/downloads/en/latest/pdf')->assertNotFound();
+        }
+    }
+
+    /** @param  TestResponse<Response>  $response */
+    private function assertPrivate(TestResponse $response, string $case): void
+    {
+        foreach (['Cache-Control', 'CDN-Cache-Control'] as $header) {
+            $value = (string) $response->headers->get($header);
+            $this->assertStringContainsString('private', $value, '🛑 '.$case.': '.$header.' is '.$value);
+            $this->assertStringContainsString('no-store', $value, '🛑 '.$case.': '.$header.' is '.$value);
+            $this->assertStringNotContainsString('public', $value, '🛑 '.$case.': '.$header.' is '.$value);
+        }
+
+        $this->assertNull($response->headers->get('Cache-Tag'), '🛑 '.$case.': a private response is tagged for a shared cache');
+    }
+
+    /**
+     * A session for an organisation member, minted after every write that
+     * moves the epochs it is stamped with.
+     *
+     * @return array<string, string>
+     */
+    private function memberCookies(): array
+    {
+        $this->context->for($this->organisation->id);
+
+        $member = User::query()->create([
+            'name' => 'Member',
+            'email' => 'm-'.bin2hex(random_bytes(5)).'@example.test',
+            'password' => 'x',
+        ]);
+
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'subject_type' => 'user',
+            'subject_id' => $member->id,
+            'scope_type' => 'organisation',
+            'scope_id' => $this->organisation->id,
+            'role' => Role::OrgMember->value,
+            'source' => 'manual',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $project = Project::query()->findOrFail($this->project->id);
+        $domainId = DB::table('domains')->where('host', $this->host)->value('id');
+        $this->assertIsString($domainId);
+
+        $session = app(ReaderSessions::class)->establish(
+            project: $project,
+            domainId: $domainId,
+            subject: $member,
+            combinedEpoch: Grant::combinedEpoch(
+                (int) $project->authz_epoch,
+                (int) $project->identity_epoch,
+                (int) $project->permission_epoch,
+            ),
+        );
+
+        $this->context->forget();
+        Cache::flush();
+
+        return [ReaderCookies::SESSION => (string) $session['handle']];
+    }
+
+    /**
      * 🛑 The exit criterion: "A rule satisfiable by IP allowlist alone is
      * **rejected at write time**."
      *
