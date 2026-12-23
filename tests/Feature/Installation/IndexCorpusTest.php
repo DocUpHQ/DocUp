@@ -13,6 +13,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
+use App\Operations\MaintenanceMode;
 use App\Seo\PublicProjectIndex;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -173,6 +174,22 @@ final class IndexCorpusTest extends TestCase
             Route::getRoutes()->getByName('dashboard.robots'),
             'the route `dashboard.robots` was renamed, which silently un-exempts it from maintenance mode',
         );
+
+        /*
+         * 🛑 And through a real maintenance window (RM-769, B58-5): the
+         * source text stayed true with the exemption broken. The dashboard
+         * itself is 503, as the control; robots.txt and security.txt answer.
+         */
+        $maintenance = app(MaintenanceMode::class);
+        $maintenance->enable('Upgrading', 300);
+
+        try {
+            $this->get('/login')->assertStatus(503);
+            $this->get('/robots.txt')->assertOk();
+            $this->get('/.well-known/security.txt')->assertOk();
+        } finally {
+            $maintenance->disable();
+        }
     }
 
     /**

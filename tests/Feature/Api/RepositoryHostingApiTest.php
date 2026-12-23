@@ -258,6 +258,24 @@ final class RepositoryHostingApiTest extends TestCase
         $this->withToken($token)->getJson('/api/v3/repository-credentials')->assertForbidden();
         $this->withToken($token)->getJson('/api/v3/repository-credentials/'.$account.'/owners')->assertForbidden();
         $this->withToken($token)->getJson('/api/v3/repository-credentials/'.$account.'/repositories')->assertForbidden();
+
+        /*
+         * And the writes, which only the reads stood for: storing and
+         * deleting a credential, and asking for a webhook, which answers with
+         * its secret (RM-769, B51-5).
+         */
+        $repository = $this->withToken($this->mintFor($organisation))
+            ->postJson('/api/v3/repositories', ['url' => 'https://github.com/acme/read-only'])
+            ->assertCreated()
+            ->json('data.id');
+
+        $this->withToken($token)->postJson('/api/v3/repository-credentials', [
+            'provider' => 'github', 'name' => 'Sneaky', 'token' => self::SECRET,
+        ])->assertForbidden();
+        $this->withToken($token)->deleteJson('/api/v3/repository-credentials/'.$account)->assertForbidden();
+        $this->withToken($token)->postJson('/api/v3/repositories/'.$repository.'/webhook')->assertForbidden();
+
+        $this->assertNotNull(DB::table('repository_credentials')->where('id', Uuid::toBytes($account))->value('id'), 'the credential is still there');
     }
 
     /**

@@ -9,6 +9,7 @@ namespace Tests\Feature;
 
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Audit\CanonicalJson;
 use App\Auth\OrganisationContext;
 use App\Models\Organisation;
 use App\Support\Uuid;
@@ -148,6 +149,76 @@ final class AuditExportTest extends TestCase
 
         $this->assertSame(['kind' => 'docs'], $events[0]['payload']);
         $this->assertSame(64, strlen((string) $events[0]['hash']), 'the hash should be hex-encoded SHA-256');
+    }
+
+    /**
+     * 🛑 And an exported line verifies on its own: its hash is recomputed
+     * from the line's fields with the audit key, as an auditor holding the
+     * file would (RM-769, B53-8). Listing the field names left out six that
+     * the hash covers, so an exporter dropping them passed. Every optional
+     * field is filled, so none can go missing unnoticed.
+     */
+    public function test_an_exported_line_recomputes_to_its_own_hash(): void
+    {
+        $id = Audit::record(
+            action: 'project.updated',
+            actorType: ActorType::User,
+            organisationId: $this->organisation->id,
+            actorId: Uuid::v7(),
+            subjectType: 'project',
+            subjectId: Uuid::v7(),
+            reasonCode: 'policy',
+            ruleId: Uuid::v7(),
+            payload: ['field' => 'name', 'count' => 2],
+        );
+
+        $events = $this->recorded($this->export(), [$id]);
+        $this->assertCount(1, $events);
+        $event = $events[0];
+
+        foreach (['organisation_id', 'actor_id', 'subject_type', 'subject_id', 'reason_code', 'rule_id'] as $field) {
+            $this->assertNotNull($event[$field] ?? null, 'the export left out ['.$field.'], which the hash covers');
+        }
+
+        $canonical = Audit::canonicalEvent([
+            'action' => $event['action'],
+            'actor_id' => $event['actor_id'],
+            'actor_type' => $event['actor_type'],
+            'chain_key' => $event['chain_key'],
+            'id' => str_replace('-', '', (string) $event['id']),
+            'occurred_at' => $event['occurred_at'],
+            'organisation_id' => $event['organisation_id'],
+            'payload_json' => CanonicalJson::encode($event['payload']),
+            'reason_code' => $event['reason_code'],
+            'rule_id' => $event['rule_id'],
+            'sequence' => $event['sequence'],
+            'subject_id' => $event['subject_id'],
+            'subject_type' => $event['subject_type'],
+        ]);
+
+        $previous = $event['prev_hash'] === null ? null : (string) hex2bin((string) $event['prev_hash']);
+
+        $this->assertSame(
+            $event['hash'],
+            bin2hex(Audit::chainHash($canonical, $previous, Audit::key())),
+            'the exported line does not recompute to its own hash',
+        );
+    }
+
+    /**
+     * 🛑 --from and --to select by date (RM-769, B53-8): nothing checked them,
+     * so an export that ignored both passed.
+     */
+    public function test_from_and_to_select_the_events_by_date(): void
+    {
+        Carbon::setTestNow('2026-06-01 09:00:00');
+        $early = $this->record();
+        Carbon::setTestNow('2026-06-03 09:00:00');
+        $late = $this->record();
+        Carbon::setTestNow();
+
+        $this->assertSame([Uuid::toText($late)], array_column($this->recorded($this->export(['--from' => '2026-06-02']), [$early, $late]), 'id'), 'from: only the later event');
+        $this->assertSame([Uuid::toText($early)], array_column($this->recorded($this->export(['--to' => '2026-06-02']), [$early, $late]), 'id'), 'to: only the earlier event');
     }
 
     /**

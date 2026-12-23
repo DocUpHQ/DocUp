@@ -276,6 +276,9 @@ final class ProjectIndexTest extends TestCase
         $apex = $this->get('https://'.$this->apex().'/')->assertOk();
         $this->assertStringContainsString('public', (string) $apex->headers->get('Cache-Control'));
 
+        // 🛑 And no cookie on it, which is the hazard this test names (RM-769, B58-8).
+        $this->assertSame([], $apex->headers->getCookies(), 'a publicly cacheable page set a cookie');
+
         $dashboard = $this->get('https://'.$this->appHost().'/')->assertOk();
         $cacheControl = (string) $dashboard->headers->get('Cache-Control');
 
