@@ -148,11 +148,25 @@ describe('Access page', () => {
 
     opener.click()
     await settle()
+    expect(remove).not.toHaveBeenCalled()
     alertDialog().querySelector('[data-testid="confirm"]').click()
     await settle()
     expect(alertDialog()).toBeNull()
     expect(remove).toHaveBeenCalledTimes(1)
     expect(remove.mock.calls[0][0]).toBe(`/o/acme/projects/guide${path}`)
+  })
+
+  // SPEC 8.12.7 (RM-774, B73-9): a policy that may admit by network alone is marked weak.
+  it.each([
+    [true, true],
+    [false, false],
+  ])('marks a network-only policy as weak only when it is one (%s)', async (allowed, shown) => {
+    page = await mount(Access, {
+      ...props(null),
+      policy: { id: 'p-1', rules: [], allow_network_only_access: allowed },
+    })
+
+    expect(page.el.querySelector('[data-testid="network-only-warning"]') !== null).toBe(shown)
   })
 
   // §9.5.1 (WCAG 3.1.2, RM-281).
@@ -286,6 +300,7 @@ describe('Access page', () => {
     expect(alertDialog().textContent).toContain('[sign_readers_out_question]')
     expect(post).not.toHaveBeenCalled()
 
+    expect(post).not.toHaveBeenCalled()
     alertDialog().querySelector('[data-testid="confirm"]').click()
     await settle()
     expect(post).toHaveBeenCalledTimes(1)

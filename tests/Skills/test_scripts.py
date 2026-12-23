@@ -79,6 +79,14 @@ class CheckDocs(unittest.TestCase):
             with self.subTest(language=language):
                 self.assertEqual(set(), self.rules(text, language))
 
+    def test_a_backtick_callout_closes_and_the_prose_after_it_is_read(self):
+        # RM-775, B75-5: the bare fence closing a MyST callout was read as opening
+        # a code block, so every word after the note went unread.
+        page = "# Title\n\n```{note}\nA note.\n```\n\nSimply click [here](x.md); it is very easy to utilise.\n"
+        result = check_docs.examine(page, "markdown", "technical")
+        self.assertEqual(0, result["code_blocks"])
+        self.assertLessEqual({"belittles", "link"}, {f["rule"] for f in result["findings"]})
+
     def test_one_page_measures_the_same_in_every_language(self):
         pages = {
             "markdown": "mkdocs-docs/assets/starter/docs/{}.md",

@@ -26,11 +26,14 @@ the importer fetches each one's versions separately.
 Two things in here are deliberately awkward, because the exit criterion is only
 worth anything if the fixture contains what a real migration contains:
 
-- `acme-sdk.redirects.json` holds one of **every** redirect type Read the Docs
-  documents, including the two whose names invert on the way across
-  (`html_to_clean_url` is DocUp's `clean_url`), a wildcard `page` redirect, and
+- `acme-sdk.redirects.json` holds one of every redirect type Read the Docs
+  documents but one, including `html_to_clean_url`, whose name inverts on the
+  way across (it is DocUp's `clean_url`), a wildcard `page` redirect, and
   one `sphinx_html` type that Read the Docs does not document and the importer
-  must therefore report rather than guess at.
+  must therefore report rather than guess at. The one left out,
+  `clean_url_to_html` (DocUp's `html_extension`), is in
+  `acme-cli.redirects.json`, because the two inverse rules in one project
+  would send a reader round in a loop.
 - `acme-sdk.subprojects.json` holds a subproject aliased **`page`**, which Read
   the Docs allows and §8.2.6 reserves. That is §8.21.2's "not expressible as a
   domain-mount prefix" case, and the importer has to keep the URL by generating

@@ -1,5 +1,5 @@
 {
-  "count": 6,
+  "count": 8,
   "next": null,
   "previous": null,
   "results": [
@@ -86,6 +86,34 @@
       "force": false,
       "enabled": true,
       "description": "a type Read the Docs does not document"
+    },
+    {
+      "pk": 7307,
+      "created": "2024-02-14T09:00:00.000000Z",
+      "modified": "2024-02-14T09:00:00.000000Z",
+      "project": "acme-sdk",
+      "type": "page",
+      "from_url": "/quickstart",
+      "to_url": "/getting-started/",
+      "http_status": 301,
+      "position": 6,
+      "force": false,
+      "enabled": true,
+      "description": "an extensionless page, matched with and without its slash"
+    },
+    {
+      "pk": 7308,
+      "created": "2024-02-14T09:05:00.000000Z",
+      "modified": "2024-02-14T09:05:00.000000Z",
+      "project": "acme-sdk",
+      "type": "page",
+      "from_url": "/changelog/",
+      "to_url": "/history/",
+      "http_status": 301,
+      "position": 7,
+      "force": false,
+      "enabled": true,
+      "description": "a directory page written with its slash"
     }
   ]
 }

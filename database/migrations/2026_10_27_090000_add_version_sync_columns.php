@@ -212,14 +212,19 @@ return new class extends Migration
             'ref_name', 'ref_kind', 'ref_commit_sha', 'ref_seen_at', 'ref_disappeared_at', 'wiped_at',
         ]);
 
+        /*
+         * 🛑 The index goes first, in its own statement. MySQL does not drop
+         * a composite index when one of its columns goes: it narrows it, so
+         * dropping `ref_kind` alone left `(project_id)` behind under this
+         * index's name. An earlier draft put the dropIndex after the
+         * dropColumn, found nothing to drop, and concluded none was needed;
+         * stepping each migration back found what was left (RM-771, B60-11).
+         */
         Schema::table('project_versions', function (Blueprint $table): void {
-            /*
-             * No explicit `dropIndex`. MySQL removes an index when any of
-             * its columns is dropped, so naming it here is both redundant
-             * and wrong — the drop runs second and finds nothing, which
-             * fails the rollback half way through and leaves the schema in
-             * a state neither migration describes. Found by running it.
-             */
+            $table->dropIndex(['project_id', 'ref_kind']);
+        });
+
+        Schema::table('project_versions', function (Blueprint $table): void {
             $table->dropColumn([
                 'ref_name', 'ref_kind', 'ref_commit_sha', 'ref_seen_at', 'ref_disappeared_at', 'wiped_at',
             ]);

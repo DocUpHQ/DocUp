@@ -365,6 +365,7 @@ describe('Projects/Versions', () => {
     expect(dialog.textContent).toContain('[delete_body]')
     expect(router.delete).not.toHaveBeenCalled()
 
+    expect(router.delete).not.toHaveBeenCalled()
     dialog.querySelector('[data-testid="confirm"]').click()
     await settle()
 

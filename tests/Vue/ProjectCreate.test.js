@@ -20,6 +20,16 @@ const t = messages({
  * the short name will make before the project exists, and says which two
  * choices cannot be changed afterwards.
  */
+/*
+ * Typed into the control a person uses, so a field bound to the wrong form
+ * key, or to none, fails: setting the form object passed either way
+ * (RM-773, B70-6).
+ */
+const type = (control, value, event = 'input') => {
+  control.value = value
+  control.dispatchEvent(new Event(event))
+}
+
 describe('Projects/Create', () => {
   let view
 
@@ -63,8 +73,11 @@ describe('Projects/Create', () => {
     // Before a name is typed the address has a gap where it goes.
     expect(address().textContent).toContain('https://….docs.example/')
 
-    form.slug = '  handbook '
+    type(view.el.querySelector('[data-testid="create-project"] [name="name"]'), 'Handbook')
+    type(view.el.querySelector('[data-testid="create-project"] [name="slug"]'), '  handbook ')
     await settle()
+
+    expect(form.name).toBe('Handbook')
 
     expect(address().textContent).toContain('https://handbook.docs.example/')
     // Text to read, never a link: the project does not exist yet.

@@ -55,6 +55,16 @@ const { default: Repositories } =
  * what it shows of a provider's words and of a secret. Who may reach it is
  * the server's decision and RepositoriesPageTest's subject.
  */
+/*
+ * Typed into the control a person uses, so a field bound to the wrong form
+ * key, or to none, fails: setting the form object passed either way
+ * (RM-773, B70-6).
+ */
+const type = (control, value, event = 'input') => {
+  control.value = value
+  control.dispatchEvent(new Event(event))
+}
+
 describe('Repositories page', () => {
   let page
 
@@ -154,7 +164,9 @@ describe('Repositories page', () => {
 
   it('sends an account and forgets its token whatever the answer', async () => {
     page = await render()
-    Object.assign(forms[0], { name: 'Docs', token: 'not-a-real-token' })
+    type(page.el.querySelector('[data-testid="account-form"] [name="name"]'), 'Docs')
+    type(page.el.querySelector('[data-testid="account-form"] [name="token"]'), 'not-a-real-token')
+    await settle()
 
     page.el.querySelector('[data-testid="account-form"]').dispatchEvent(new Event('submit'))
     await settle()
@@ -279,6 +291,7 @@ describe('Repositories page', () => {
     expect(dialog.textContent).toContain('Remove “Lab”?')
     expect(destroy).not.toHaveBeenCalled()
 
+    expect(destroy).not.toHaveBeenCalled()
     dialog.querySelector('[data-testid="confirm"]').click()
     await settle()
 

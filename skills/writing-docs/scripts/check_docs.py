@@ -138,6 +138,9 @@ def read_markdown(text: str) -> Document:
                 blank_out(lines, 0, i + 1)
                 break
     fence = None
+    # Backtick and tilde callouts hold prose, and the bare fence that closes one
+    # must close it, not open a code block that hides the rest of the page.
+    prose = []
     for i, line in enumerate(lines):
         mark = re.match(r"^\s*(`{3,}|~{3,}|:{3,})\s*(.*)$", line)
         if fence:
@@ -146,8 +149,14 @@ def read_markdown(text: str) -> Document:
             if closes:
                 fence = None
             continue
+        if mark and prose and not mark.group(2) and mark.group(1)[0] == prose[-1][0] and len(mark.group(1)) >= len(prose[-1]):
+            prose.pop()
+            lines[i] = ""
+            continue
         if mark:
             callout = re.match(r"\{?(" + CALLOUTS + r")\b", mark.group(2), re.I)
+            if callout and mark.group(1)[0] != ":":
+                prose.append(mark.group(1))
             if callout:
                 doc.callouts += 1
             # A colon fence, and a MyST callout, hold prose; any other fence holds code.

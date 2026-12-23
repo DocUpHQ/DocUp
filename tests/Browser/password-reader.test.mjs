@@ -134,11 +134,15 @@ async function withReaderBrowser(name, run) {
     try {
         const tab = await context.newPage()
         const trail = []
+        // Every request, not only navigations: its URL, all its headers and its body (RM-772, B69-9).
+        const requests = []
 
         tab.on('request', (request) => {
             if (request.isNavigationRequest()) {
                 trail.push({ url: request.url(), headers: request.headers() })
             }
+
+            requests.push(request.allHeaders().then((headers) => ({ url: request.url(), headers, body: request.postData() ?? '' })))
         })
         tab.on('response', (response) => {
             const entry = trail.find((t) => t.url === response.url() && t.answer === undefined)
@@ -150,7 +154,7 @@ async function withReaderBrowser(name, run) {
         tab.on('requestfailed', (request) => trail.push({ url: request.url(), answer: `failed: ${request.failure()?.errorText}` }))
 
         try {
-            await run(tab, context, trail)
+            await run(tab, context, trail, requests)
         } catch (error) {
             // What the browser asked for and what it was answered, so a red
             // run says where the journey left the path it should take.
@@ -236,7 +240,7 @@ for (const browser of Object.keys(browsers)) test(`a reader signs in once with t
     const reader = fixture()
     const page = `https://${reader.host}/en/latest/`
 
-    await withReaderBrowser(browser, async (tab, context, trail) => {
+    await withReaderBrowser(browser, async (tab, context, trail, requests) => {
         const lenient = await keepsThirdPartyCookies(context)
         t.diagnostic(`${browser} ${lenient ? 'keeps' : 'refuses'} third-party cookies`)
         assert.ok(!lenient || browser === 'WebKit', `${browser} was meant to refuse third-party cookies`)
@@ -273,14 +277,33 @@ for (const browser of Object.keys(browsers)) test(`a reader signs in once with t
 
         // 4. The session holds it: a reload is admitted, and no request after
         //    the form carries the password, in any header or cookie.
-        const signedInAt = trail.length
+        const signedInAt = requests.length
         const again = await tab.reload()
         assert.equal(again.status(), 200)
         assert.ok(await tab.getByText('PASSWORDED-READER-MARKER').isVisible())
 
-        for (const request of trail.slice(signedInAt)) {
-            for (const [name, value] of Object.entries(request.headers ?? {})) {
-                assert.ok(!String(value).includes(reader.password), `🛑 ${request.url} carried the password in ${name}`)
+        /*
+         * 🛑 Every request after the form, in its URL, every header and its
+         * body, and in the forms a password takes on the wire: as typed,
+         * percent-encoded, base64 on its own, and inside a Basic credential,
+         * which is base64 of `user:password` and so never contains the
+         * password's own base64. RM-51's defect was that last one, and a
+         * substring check of navigation headers could not see it.
+         */
+        const forms = [reader.password, encodeURIComponent(reader.password), Buffer.from(reader.password).toString('base64')]
+        const carries = (text) => {
+            const basic = /Basic\s+([A-Za-z0-9+/=]+)/i.exec(text)
+
+            return forms.some((form) => text.includes(form))
+                || (basic !== null && Buffer.from(basic[1], 'base64').toString('utf8').includes(reader.password))
+        }
+
+        for (const request of await Promise.all(requests.slice(signedInAt))) {
+            assert.ok(!carries(request.url), `🛑 ${request.url} carried the password in its URL`)
+            assert.ok(!carries(request.body), `🛑 ${request.url} carried the password in its body`)
+
+            for (const [name, value] of Object.entries(request.headers)) {
+                assert.ok(!carries(String(value)), `🛑 ${request.url} carried the password in ${name}`)
             }
         }
 

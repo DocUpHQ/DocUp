@@ -1260,10 +1260,19 @@ describe('§9.5.1: every dashboard page has no WCAG 2.2 AA violations', () => {
       )
       await settle()
 
+      /*
+       * The page's own heading, outside the banners: UnsafeBanners and the
+       * shell always write text, so a page component that rendered nothing
+       * left the old guard, the whole text, non-empty and passed (RM-773,
+       * B70-1).
+       */
+      const heading = [...page.el.querySelectorAll('h1')].find(
+        (h1) => h1.closest('[data-unsafe-banners]') === null && h1.textContent.trim() !== '',
+      )
       expect(
-        page.el.textContent.trim(),
-        `${name} rendered nothing, so axe would audit nothing`,
-      ).not.toBe('')
+        heading,
+        `${name} rendered no heading of its own, so axe would audit only the shell`,
+      ).toBeDefined()
 
       const results = await axe.run(page.el, {
         runOnly: { type: 'tag', values: TAGS },

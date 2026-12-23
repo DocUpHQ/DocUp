@@ -4,6 +4,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { parse } from 'vue/compiler-sfc'
 
 /*
  * RM-339, RM-348: Chrome filled the dashboard sign-in into a forge's access
@@ -26,11 +27,38 @@ function vueFiles(dir) {
   )
 }
 
-/** Every element written with `type="password"`, as its whole opening tag. */
+/*
+ * Every password field in a template, found by parsing it rather than by a
+ * pattern: an arrow handler's `>` in an earlier attribute, or a bound
+ * `:type`, hid a field from the pattern, and the floor of four let half of
+ * them drop out unnoticed (RM-773, B70-7). Each is returned with its
+ * attributes, static and bound, by name.
+ */
 function passwordFields(source) {
-  return [...source.matchAll(/<(Input|FormField|input)\b[^>]*?type="password"[^>]*?\/?>/gs)].map(
-    (match) => match[0],
-  )
+  const { descriptor } = parse(source)
+  const found = []
+  const walk = (node) => {
+    if (node.type === 1) {
+      const attributes = Object.fromEntries(
+        node.props.map((prop) =>
+          prop.type === 6
+            ? [prop.name, prop.value?.content ?? '']
+            : [`:${prop.arg?.content ?? prop.name}`, prop.exp?.content ?? ''],
+        ),
+      )
+      const password = attributes.type === 'password' || /password/.test(attributes[':type'] ?? '')
+
+      if (password) {
+        found.push({ tag: node.loc.source.split('\n')[0], attributes })
+      }
+    }
+
+    node.children?.forEach(walk)
+  }
+
+  descriptor.template?.ast.children.forEach(walk)
+
+  return found
 }
 
 describe('credential fields that are not the person’s own password', () => {
@@ -38,17 +66,27 @@ describe('credential fields that are not the person’s own password', () => {
     .filter((name) => !own.includes(name))
     .flatMap((name) => vueFiles(join(pages, name)))
   const fields = files.flatMap((file) =>
-    passwordFields(readFileSync(file, 'utf8')).map((tag) => [file.slice(pages.length + 1), tag]),
+    passwordFields(readFileSync(file, 'utf8')).map((field) => [
+      file.slice(pages.length + 1),
+      field,
+    ]),
   )
 
-  it('are found, so this test is looking at something', () => {
-    expect(fields.length).toBeGreaterThanOrEqual(4)
+  it('are found, every one of them, so this test is looking at everything', () => {
+    // Every `type="password"` written in these files is a field the parser found.
+    const written = files.reduce(
+      (count, file) => count + (readFileSync(file, 'utf8').match(/type="password"/g) ?? []).length,
+      0,
+    )
+
+    expect(fields.length).toBeGreaterThanOrEqual(8)
+    expect(fields.filter(([, field]) => field.attributes.type === 'password')).toHaveLength(written)
   })
 
-  it.each(fields)('%s: is not filled with the sign-in password', (file, tag) => {
-    expect(tag).toContain('autocomplete="new-password"')
-    expect(tag).toContain('data-1p-ignore')
-    expect(tag).toContain('data-lpignore="true"')
+  it.each(fields)('%s: is not filled with the sign-in password', (file, field) => {
+    expect(field.attributes.autocomplete, field.tag).toBe('new-password')
+    expect(field.attributes, field.tag).toHaveProperty('data-1p-ignore')
+    expect(field.attributes['data-lpignore'], field.tag).toBe('true')
   })
 
   it.each([

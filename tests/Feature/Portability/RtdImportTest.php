@@ -157,6 +157,15 @@ final class RtdImportTest extends TestCase
         $this->assertContains('version_agnostic /guides/:splat → /how-to/:splat', $shapes);
         $this->assertContains('exact /en/1.0/legacy.html → /en/stable/history.html', $shapes);
         $this->assertContains('clean_url / → /', $shapes);
+
+        /*
+         * 🛑 And `clean_url_to_html` crosses as `html_extension`. It is in
+         * the subproject's fixture, because the two inverse rules in one
+         * project would loop; with neither fixture holding one, the arm that
+         * maps it could invert with the suite green (RM-772, B72-3).
+         */
+        $inverse = RedirectRule::query()->where('project_id', $this->project('acme-cli')->id)->sole();
+        $this->assertSame(RedirectKind::HtmlExtension, $inverse->kind);
     }
 
     /**
@@ -179,6 +188,16 @@ final class RtdImportTest extends TestCase
         $this->assertContains('/faq.html', $patterns);
         $this->assertNotContains('/faq.html/', $patterns, 'a .html leaf has no slash form to match');
         $this->assertContains('/install.html', $patterns);
+
+        /*
+         * 🛑 And the twin itself, both ways round: every rule above ends in
+         * .html, which has no twin, so the twin was never made and the test
+         * passed without it (RM-771, B61-3).
+         */
+        $this->assertContains('/quickstart', $patterns);
+        $this->assertContains('/quickstart/', $patterns, 'an extensionless page gets its slash twin');
+        $this->assertContains('/changelog/', $patterns);
+        $this->assertContains('/changelog', $patterns, 'a page written with its slash gets the bare twin');
     }
 
     public function test_an_undocumented_redirect_type_is_reported_and_never_guessed(): void

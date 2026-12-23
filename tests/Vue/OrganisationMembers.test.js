@@ -144,6 +144,7 @@ describe('Organisations/Members', () => {
     expect(alertDialog().textContent).toContain('Take “Writer on Guide” away from Ada?')
     expect(router.delete).not.toHaveBeenCalled()
 
+    expect(router.delete).not.toHaveBeenCalled()
     alertDialog().querySelector('[data-testid="confirm"]').click()
     await settle()
     expect(router.delete).toHaveBeenCalledWith('/o/acme/members/roles/r-2', expect.any(Object))
@@ -156,6 +157,7 @@ describe('Organisations/Members', () => {
     await settle()
     expect(alertDialog().textContent).toContain('Withdraw the invitation to new@example.com?')
 
+    expect(router.delete).not.toHaveBeenCalled()
     alertDialog().querySelector('[data-testid="confirm"]').click()
     await settle()
     expect(router.delete).toHaveBeenCalledWith(

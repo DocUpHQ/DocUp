@@ -2836,7 +2836,7 @@ Where an internal CA is used - the internal ACME directory for air-gapped names 
 
 **Tested** · Level 2
 
-🛑 The inventory is a configuration file that ships EMPTY, which is a stronger form of documented than a page: `deploy/internal-destinations.conf` declares nothing, so an installation's outbound destinations are exactly the ones its operator wrote down, and a destination that is not in it cannot be reached. The case this requirement singles out - a user-supplied location the application then connects to, which is what a git clone URL and a webhook endpoint both are - goes through the one hardened client and its address policy, not through the allowlist.
+🛑 The inventory is a configuration file that ships EMPTY, which is a stronger form of documented than a page: `deploy/internal-destinations.conf` declares the private-address exceptions, the named hosts on the operator's own network that DocUp may reach, and an installation's are exactly the ones its operator wrote down. It is not a list of every destination: a public host is reachable by git fetches, webhooks and the other outbound calls, bounded by the address policy that refuses private, loopback and metadata addresses, not by a list. The case this requirement singles out - a user-supplied location the application then connects to, which is what a git clone URL and a webhook endpoint both are - goes through the one hardened client and its address policy, not through the allowlist.
 
 <details><summary>Evidence (4)</summary>
 

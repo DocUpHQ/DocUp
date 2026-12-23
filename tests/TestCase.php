@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests;
 
 use App\Auth\SessionStamps;
+use App\Domains\AgreeingResolvers;
 use App\Egress\PinnedCurlTransport;
 use App\Egress\Transport;
 use App\Listeners\StampAuthenticatedSession;
@@ -17,11 +18,18 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Session;
+use Tests\Support\FakeDnsRecords;
 use Tests\Support\FakeTransport;
 use Tests\Support\RefusingTransport;
 
 abstract class TestCase extends BaseTestCase
 {
+    /** The transport bound in {@see self::setUp()}, kept so tearDown() can read what it refused. */
+    private ?RefusingTransport $refusing = null;
+
+    /** Whether this test means to have a request refused, and checks it itself. */
+    private bool $refusedEgressExpected = false;
+
     /**
      * 🛑 No test makes a real outbound request unless it says so.
      *
@@ -43,7 +51,21 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
 
-        $this->app->instance(Transport::class, new RefusingTransport);
+        $this->refusing = new RefusingTransport;
+        $this->app->instance(Transport::class, $this->refusing);
+
+        /*
+         * And no real DNS-over-HTTPS lookup: the doctor's hostname checks
+         * asked the configured public resolvers through the refusing
+         * transport, the refusal was swallowed, and they reported the
+         * resolvers unreachable. That is what these answer, by name, without
+         * the request. A test about DNS binds resolvers of its own (RM-774,
+         * found by RM-773's guard).
+         */
+        $this->app->instance(AgreeingResolvers::class, new AgreeingResolvers([
+            (new FakeDnsRecords('test-a'))->down(),
+            (new FakeDnsRecords('test-b'))->down(),
+        ]));
 
         /*
          * §8.16.5: a publish asks for an indexing pass. On the `sync` queue it
@@ -51,6 +73,32 @@ abstract class TestCase extends BaseTestCase
          * up what it is about to index. `IndexAfterPublishTest` runs it.
          */
         Bus::fake([IndexPublishedProject::class]);
+    }
+
+    /**
+     * 🛑 A request refused by {@see RefusingTransport} fails the test, even
+     * when the code under test caught the exception: §8.20.5's announcer
+     * swallows every error, so the exception alone never reached a test
+     * (RM-773, B72-2).
+     */
+    protected function tearDown(): void
+    {
+        $attempted = $this->refusing->attempted ?? [];
+        $this->refusing = null;
+
+        if (! $this->refusedEgressExpected && $attempted !== []) {
+            parent::tearDown();
+
+            $this->fail('the test made an outbound request nothing had faked, and something swallowed the refusal: '.implode(', ', $attempted));
+        }
+
+        parent::tearDown();
+    }
+
+    /** For a test whose subject is the refusal itself. */
+    protected function expectRefusedEgress(): void
+    {
+        $this->refusedEgressExpected = true;
     }
 
     /**

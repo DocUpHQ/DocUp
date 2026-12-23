@@ -117,15 +117,17 @@ set is a way to inject code, so it leaves such a page exactly as it was built.
 If any page in a build is affected, the whole version falls back to `api_only`,
 because chrome on some pages and not others is worse than no chrome.
 
-To see whether this happened, ask the API about the project:
+To see whether this happened, ask the API about the version's latest build.
+Open it from the project's **Builds** page: `BUILD` is the last part of that
+page's address.
 
 ```bash
-curl -s https://docs-admin.example.com/api/v3/organisations/$ORGANISATION/projects/$PROJECT -H "Authorization: Bearer $DOCUP_TOKEN" | jq .data.chrome
+curl -s https://docs-admin.example.com/api/v3/builds/$BUILD -H "Authorization: Bearer $DOCUP_TOKEN" | jq .chrome
 ```
 
-`mode` is what the project asked for, and `mode_applied` is what readers get.
-`warning` names the affected files, version by version. A build's own figures
-are under `chrome` at `/api/v3/builds/$BUILD`.
+`mode_applied` is what readers of that build get, and `warning` names the
+affected files. The mode the project asked for is on its **Reader chrome**
+page.
 
 **2. A redirect page without a `<head>` is not a problem.** A page whose body is
 only a redirect, as Antora writes at a site's root, is recorded but does not

@@ -70,7 +70,7 @@ above is around four months.
 | Version | Fixes | Security fixes |
 |---|---|---|
 | current minor | yes | yes |
-| previous minor | no | yes, for High and Critical |
+| previous minor | data loss and failure to boot only | yes, for High and Critical |
 | anything older | no | no |
 
 🛑 The window is two minors because **everything else in the product is already

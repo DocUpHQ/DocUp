@@ -58,6 +58,19 @@ final class OriginSeparationTest extends TestCase
         Origins::assert('docup.example.com', 'example-docs.net', 'previews.example-docs.net', false);
     }
 
+    /**
+     * And a preview origin beside the dashboard, which the one test above
+     * never tried, so the dashboard's half of the check could go unnoticed
+     * (RM-771, B60-8): fork-built previews on a sibling of the dashboard.
+     */
+    public function test_a_preview_origin_beside_the_dashboard_is_refused(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessageMatches('/preview origin .* with the dashboard origin/');
+
+        Origins::assert('docup.example.com', 'example-docs.net', 'previews.example.com', false);
+    }
+
     public function test_missing_origins_are_refused(): void
     {
         $this->expectException(\RuntimeException::class);

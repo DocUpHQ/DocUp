@@ -18,9 +18,10 @@ time pressure (§9.4).
 4. 🛑 **Security-critical phases must append at least one case** (§9.4). The phases are
    named there: resolver/edge, runner, sandbox, composition, domains, authorisation,
    reader sessions, identity providers, search.
-5. **Cases run in CI on every push** and are a release gate at Phase 37. They are among
-   the three suites that always run however narrow the change (CLAUDE.md rule 5), because
-   they are fast and they guard the catastrophic class.
+5. **Cases run in CI on every pull request**, in `checks.yml`'s `corpus` job, and again in
+   the whole gate on the release pull request (`gate.yml`); they are a release gate at
+   Phase 37. Nothing runs them on a push alone. Run the files that call
+   `AbuseCorpus::expect` for any change that touches what a case defends.
 
 ## Layout
 
@@ -101,6 +102,22 @@ fixed all three.
 | `api` | §8.2.3 team membership as an input to a mount decision, §8.5.12 a component variable that would reconfigure the sandbox, §8.5.25 a secret declassified by a flag, §8.7.8 the owning team a deletion would erase, §8.10.22 a per-domain header that would split a response or override a serving decision, §8.11.2 a redirect target the organisation has not proven, §8.13.6 the token scope compared on every request, §8.18.1 the catalogue event nobody produces and the one fact under two names, §8.18.2 the subject-addressed event that must not widen to owners, §8.18.3 the channels an event may not leave over and the chat integration that would have been a second egress path, §8.18.4 the four senders that each chose their own recipients and the digest that outran an unsubscribe, §8.18.5 the SMTP refusal that could fail a build or vanish, §8.19.1 the resource floor's 404 and 422 contracts, the undeclared response field a subset check would publish and the second presenter that drifts in silence and the capability reachable only by clicking, the first-run wizard that granted no role so nobody could create the first organisation and hashed with the wrong driver so it could not create an account at all, §8.19.2 scoped bearer authentication with its documented limits and the mint and rotation clamps against the acting credential rather than its holder, §8.19.4 the signed outgoing webhook with its rotating secret and its queue payload, §8.19.7 the five read commands with no machine-readable output and the inventory that goes stale in the direction nobody tests, §8.20.2 a preview version named in a domain mount's version scope | 33 |
 | `data_protection` | §8.22.1 the daily anchor that is worthless unless the second store is somewhere the database cannot reach, §8.22.6 the recovery window the operator may not disable, §8.22.7 the column classification an export is verified against rather than asserted from, §8.22.8 the one retention table and the permanent suppression a sweep must not resurrect, §8.22.9 the erasure that must survive being run twice, §8.22.10 the security flag that may not default open, §8.22.11 the three different .env grammars one registry replaced, §8.22.12 the telemetry payload whose key set is closed, §8.5.14 the image-pinning promise that had no reader | 35 |
 | `account` | §8.13.4 an invitation grants no more than its inviter may, §8.13.5 an e-mail change that waits for the new address and a fresh step-up, §8.13.3 a password-reset answer that is the same whether or not the address has an account, §12.1 the organisation's last administrator kept on every surface | 42, 48 |
+| `sandbox` | §8.5.9 trust zones, §8.5.12 the build network's isolation, §8.5.13 the typed run specification, §8.5.14 image pinning, §8.5.18 the quotas a build may not raise | 07, 41 |
+| `buildlog` | §8.5.17 and §8.5.21 the build log's redaction and caps, §8.5.22 its retention, §8.13.6 who may read it | 06, 08 |
+| `authz` | §12.2 and §12.3 the one access decision, §8.12.7, §8.12.20 and §8.12.23 what it is asked and what it may disclose, §8.2.2 the 404 for everything a reader may not see | 21, 40 |
+| `reader` | §8.12.9 to §8.12.15 reader sessions, grants and the cross-domain hand-off, §8.12.21 the reader's view of search, §12.4 the decision's cache | 22, 43 |
+| `oidc` | §8.12.1, §8.12.5 and §8.12.6 the OpenID Connect binding, §8.12.18 protocol validation by the library, §8.13.7 the session it starts | 24 |
+| `policy` | §8.12.22 containment, §8.12.25 the policy simulator, §8.13.4 MFA enforcement, §8.12.6 and §8.12.19 what a binding may grant | 26a |
+| `addons` | §8.15.1 to §8.15.5 the addons payload and the flyout, §8.9.4 and §8.9.6 the serving path they share, §9.3.5 their cache directives | 28 |
+| `search` | §8.16.3 to §8.16.12 the index and the query surfaces, §8.12.21 what a reader's search may name, §9.3.5 its cache directives | 29, 30 |
+| `logging` | §8.5.21 log caps, §8.12.16 the credentials a log must not carry, §15.1 the operator's logs | 05, 36 |
+| `gc` | §8.8.9 garbage collection of artifacts still referenced, §20.3 the retention table | 03, 35 |
+| `index` | §8.2.7 and §8.9.1 the reserved names and the URL grammar, §8.11.6 the generated indexes, §8.12.23 what an index discloses | 04, 20 |
+| `firstrun` | §8.1.3, §8.1.9 and §15.2 the first install, §8.22.1 its audit anchor, §20.4 the unsafe flags it must refuse | 44 |
+| `provenance` | §15.6 the release's attestation, verified for the type it claims | 36 |
+| `webhook` | §8.19.3 the signed incoming webhook | 33 |
+| `mcp` | §8.24.2 to §8.24.10 agent access over MCP, §8.16.6 the search ceiling it shares | 50 |
+| `oauth` | §8.24.8 to §8.24.12 the OAuth sign-in agents use | 50 |
 
 ### Phase 05 restated the `git_url` expectations
 
@@ -116,6 +133,11 @@ regressed.
 `App\Source\SourceRejection` identifier each must produce, and add the encodings a deny
 list written in dotted quads does not recognise (IPv4-mapped, NAT64). The originals are
 kept, per rule 1: they are coarse, not wrong, and they still pass.
+
+One note in the corpus points at the wrong case: `provider-013`'s note says "compare
+`git_url-016`", but the IPv4-mapped address against the egress deny list is
+`git_url-014`; `-016` is credentials in a URL. The corpus is append-only, so the
+correction is recorded here rather than made there.
 
 ### Phase 06 added the `runner` category
 
@@ -218,9 +240,9 @@ Two vocabularies were **declared** rather than described in prose for this
 — `LdapRejection` and `MtlsRejection` — so a case naming an outcome that no
 longer exists fails CI instead of reading as plausible.
 
-### Phase 27 added forty `branding` cases, and five of them are not rejections
+### Phase 27 added forty `branding` cases, and nine of them are not rejections
 
-🛑 **Those five are the interesting part**, and they are why this category needed
+🛑 **Those nine are the interesting part**, and they are why this category needed
 two declared non-rejection outcomes rather than one coarse `reject`:
 
 - `branding-019` — an announcement carrying a `<script>` and an `onerror` image

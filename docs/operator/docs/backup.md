@@ -192,8 +192,9 @@ where it lived. Five things need a decision, not a copy:
    the backup. Uploaded certificates are, and are still valid for their old names,
    but a new name needs a new certificate.
 4. **Rotate the grant keys.** Grants belong to the documentation apex, so run
-   `docup:readers:rotate`, which stops grants for the old apex rather than
-   leaving them valid.
+   `docup:readers:rotate` twice, a minute apart. The first run publishes a new
+   key and the second starts signing with it. Grants signed with the old key
+   still verify until they expire, ten minutes at most.
 5. **Rebuild the search index** with `docup:search-index`. The cached build
    pieces and theme CSS rebuild themselves.
 

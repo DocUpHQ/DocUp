@@ -153,6 +153,31 @@ final class TeamsPageTest extends TestCase
     }
 
     /**
+     * 🛑 §8.2.2: another organisation's team membership, sent to this
+     * organisation's team of the same slug by its own administrator, is 404
+     * and untouched (RM-771, B60-10).
+     */
+    public function test_another_organisations_membership_is_not_found_here(): void
+    {
+        $context = app(OrganisationContext::class);
+        $context->spanAllOrganisations();
+        $other = Organisation::query()->create(['name' => 'Elsewhere', 'slug' => 'elsewhere-'.bin2hex(random_bytes(4))]);
+        $context->forget();
+
+        $theirTeam = app(Teams::class)->create($other->id, 'Writers', 'writers');
+        $theirs = app(Teams::class)->addMember($theirTeam, $this->personWith(Role::OrgMember, in: $other));
+
+        $admin = $this->personWith(Role::OrgAdmin);
+
+        $this->actingAs($admin)->delete($this->url('/writers/members/'.$theirs->uuid))->assertNotFound();
+
+        $this->assertTrue(
+            TeamMember::query()->withoutGlobalScopes()->whereKey($theirs->id)->exists(),
+            'their membership is untouched',
+        );
+    }
+
+    /**
      * Only somebody with a role here can join. Somebody from another
      * organisation, and an identifier that is nobody, are refused in the
      * same words, so the form reveals nothing about either.
@@ -258,18 +283,19 @@ final class TeamsPageTest extends TestCase
         return '/o/'.$this->organisation->slug.'/teams'.$path;
     }
 
-    private function personWith(Role $role): User
+    private function personWith(Role $role, ?Organisation $in = null): User
     {
         $user = User::factory()->create();
+        $organisation = $in ?? $this->organisation;
 
         DB::table('role_assignments')->insert([
             'id' => Uuid::v7(),
-            'organisation_id' => $this->organisation->id,
+            'organisation_id' => $organisation->id,
             'subject_type' => 'user',
             'subject_id' => $user->id,
             'role' => $role->value,
             'scope_type' => 'organisation',
-            'scope_id' => $this->organisation->id,
+            'scope_id' => $organisation->id,
             'source' => 'manual',
             'created_at' => now(),
             'updated_at' => now(),

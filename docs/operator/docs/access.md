@@ -258,8 +258,9 @@ DocUp refuses three shapes when you save them:
   fact about a network, never about a person. `{"any": [{"leaf": "gate"},
   {"leaf": "binding"}]}` reads as "from the office or signed in", which means
   "from the office". Write `all`, not `any`. If you really want access by
-  network alone, a project setting allows it, marked as weak in the dashboard,
-  recorded in the audit log, and off by default.
+  network alone, a project setting allows it (`allow_network_only_access` on the
+  reader policy), marked as weak on the project's **Access** page, recorded in
+  the audit log, and off by default.
 - **🛑 An empty group.** `{"all": []}` reads as the strictest possible rule,
   but in logic an empty "all" is true, so it would admit everybody.
 - **🛑 A `binding` condition that names an IP allowlist.** An IP allowlist is a
@@ -443,12 +444,20 @@ Set `DOCUP_ENFORCEMENT_TIER`. `docup:doctor` reports which one is in use.
 | Tier | What decides each request | When to use it |
 |---|---|---|
 | `a` | DocUp itself | The default, and the one the shipped Compose file uses |
-| `c` | The edge, from the grant alone | Only with the condition below |
+| `c` | An edge verifier you provide, from the grant alone | Only with the conditions below |
 
-🛑 **Tier `c` has a condition, and `docup:doctor` fails without it.** The edge
-must read `/.well-known/docup-epochs` at least every five seconds and refuse
-any grant below the current counter. Without that, a project you change from
-public to private keeps serving anonymous readers until every grant expires.
+🛑 **DocUp ships no edge that enforces tier `c`.** Setting
+`DOCUP_ENFORCEMENT_TIER=c` changes nothing about who decides: DocUp still
+decides every request until an edge verifier you write and run checks grants
+itself. Use tier `a` unless you have one.
+
+🛑 **Tier `c` has a condition, and `docup:doctor` fails without it.** Your
+verifier must read `/.well-known/docup-epochs` at least every five seconds and
+refuse any grant below the current counter, and you declare how often it reads
+in `DOCUP_EDGE_EPOCH_FEED_SECONDS` (from 1 to 5). The feed answers only on the
+loopback address, so the verifier runs on the same host as DocUp. Without the
+poll, a project you change from public to private keeps serving anonymous
+readers until every grant expires.
 
 Tier `a` has no such delay, because DocUp decides every request against the
 current state.
@@ -600,8 +609,10 @@ they are part of who the reader is:
   `requirement_unsatisfied`. 🛑 DocUp refuses a requirement that an IP
   allowlist alone meets, because an address is not an identity.
 - **Time.** Grants, share links and emergency access all expire, and DocUp
-  reads the clock at request time, not at sign-in. An expired share link is
-  `scope_mismatch`. An expired grant removes the condition the reader met.
+  reads the clock at request time, not at sign-in. An expired share link counts
+  as no link at all, so the refusal is the one an anonymous reader would get:
+  usually `requirement_unsatisfied`, or the visibility that refused them. An
+  expired grant removes the condition the reader met.
 
 DocUp records every refusal and challenge separately in the access-decision
 log, for 90 days. It counts allowed requests instead, as one row per session,

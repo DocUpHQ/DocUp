@@ -247,6 +247,37 @@ final class MembersPageTest extends TestCase
         $this->actingAs($this->admin)->delete($this->url('/invitations/'.$stored->uuid))->assertNotFound();
     }
 
+    /**
+     * 🛑 §8.2.2: another organisation's role assignment and invitation, sent
+     * to this organisation's URL by its own administrator, are 404 and
+     * untouched (RM-771, B60-10).
+     */
+    public function test_another_organisations_role_and_invitation_are_not_found_here(): void
+    {
+        $context = app(OrganisationContext::class);
+        $context->spanAllOrganisations();
+        $other = Organisation::query()->create(['name' => 'Elsewhere', 'slug' => 'elsewhere-'.bin2hex(random_bytes(4))]);
+        $context->forget();
+
+        $theirAdmin = User::factory()->create();
+        $theirMember = User::factory()->create();
+        $this->grant($theirAdmin, Role::OrgAdmin, in: $other);
+        $theirRole = $this->grant($theirMember, Role::OrgMember, in: $other);
+
+        $this->actingAs($theirAdmin)->post('/o/'.$other->slug.'/members/invitations', [
+            'email' => 'theirs@example.test',
+            'role' => Role::OrgMember->value,
+        ])->assertRedirect();
+        $theirInvitation = Invitation::query()->withoutGlobalScopes()->where('email', 'theirs@example.test')->sole();
+        $this->assertSame($other->id, $theirInvitation->organisation_id);
+
+        $this->actingAs($this->admin)->delete($this->url('/roles/'.Uuid::toText($theirRole)))->assertNotFound();
+        $this->actingAs($this->admin)->delete($this->url('/invitations/'.$theirInvitation->uuid))->assertNotFound();
+
+        $this->assertTrue(DB::table('role_assignments')->where('id', $theirRole)->exists(), 'their role is untouched');
+        $this->assertNull($theirInvitation->refresh()->revoked_at, 'their invitation is untouched');
+    }
+
     /** A project invitation without its project is refused in words. */
     public function test_a_project_invitation_needs_its_project(): void
     {
@@ -334,18 +365,19 @@ final class MembersPageTest extends TestCase
     }
 
     /** @return string the assignment's raw identifier */
-    private function grant(User $user, Role $role, ?string $projectId = null): string
+    private function grant(User $user, Role $role, ?string $projectId = null, ?Organisation $in = null): string
     {
         $id = Uuid::v7();
+        $organisation = $in ?? $this->organisation;
 
         DB::table('role_assignments')->insert([
             'id' => $id,
-            'organisation_id' => $this->organisation->id,
+            'organisation_id' => $organisation->id,
             'subject_type' => 'user',
             'subject_id' => $user->id,
             'role' => $role->value,
             'scope_type' => $projectId === null ? 'organisation' : 'project',
-            'scope_id' => $projectId ?? $this->organisation->id,
+            'scope_id' => $projectId ?? $organisation->id,
             'source' => 'manual',
             'created_at' => now(),
             'updated_at' => now(),

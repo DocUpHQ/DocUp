@@ -633,6 +633,17 @@ const nextStates = {
           </PageNotice>
         </div>
 
+        <!--
+          SPEC 8.12.7: a policy allowed to admit by network alone is marked
+          weak where it is configured. The guide said so and nothing did
+          (RM-774, B73-9).
+        -->
+        <div v-if="policy.allow_network_only_access" class="border-b p-5">
+          <PageNotice tone="warning" role="note" data-testid="network-only-warning">
+            {{ t.network_only_warning }}
+          </PageNotice>
+        </div>
+
         <div v-if="errors.rule" class="border-b p-5">
           <PageNotice
             :lang="refusalLang(errors.rule)"

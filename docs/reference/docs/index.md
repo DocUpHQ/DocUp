@@ -19,8 +19,11 @@ formats: [pdf, epub]
 
 ## Rules for every key
 
-- **Read the Docs files work unchanged.** DocUp accepts every key and value of
-  Read the Docs' version 2 configuration file.
+- **Read the Docs files are read unchanged.** DocUp accepts every key and value
+  of Read the Docs' version 2 configuration file. Two keys are read and not
+  acted on: a file with [`conda`](#conda) fails, because DocUp cannot run conda
+  environments, and the packages under
+  [`build.apt_packages`](#buildapt_packages) are not installed.
 - **An unknown key fails the build.** The error names the key, so a typing
   mistake is found before it changes anything.
 - **Paths start at the repository's root.** A path cannot start with `/`,

@@ -142,6 +142,46 @@ final class UploadLimitsPageTest extends TestCase
     }
 
     /**
+     * 🛑 Each limit's row names the refusal that limit produces. The site
+     * limit's row named `contract.quota_exceeded`, which is the organisation's
+     * storage quota and has another remedy, and the check above passed it,
+     * because that code exists (RM-774, B11-20).
+     */
+    public function test_each_limits_row_names_its_own_refusal(): void
+    {
+        $page = $this->page();
+
+        foreach ([
+            'DOCUP_ARTIFACT_MAX_FILES' => RejectionCode::FileCountExceeded,
+            'DOCUP_ARTIFACT_MAX_FILE_BYTES' => RejectionCode::FileSizeExceeded,
+            'DOCUP_ARTIFACT_MAX_TOTAL_BYTES' => RejectionCode::TotalSizeExceeded,
+            'DOCUP_ARTIFACT_MAX_COMPRESSION_RATIO' => RejectionCode::CompressionRatioExceeded,
+        ] as $setting => $code) {
+            $this->assertMatchesRegularExpression(
+                '/^\|[^\n]*`'.$setting.'` \| `'.preg_quote($code->value, '/').'` \|$/m',
+                $page,
+                $setting.'\'s row does not name '.$code->value,
+            );
+        }
+    }
+
+    /**
+     * 🛑 A larger archive needs PHP's limits raised too, and the shipped image
+     * fixes them at 1 GB: the page said it set them together with the setting,
+     * so raising the setting alone looked enough (RM-774, B73-7). The file it
+     * gives must be read after the image's own.
+     */
+    public function test_the_page_says_how_to_raise_phps_limits_on_the_shipped_image(): void
+    {
+        $page = $this->page();
+        $dockerfile = (string) file_get_contents(base_path('deploy/Dockerfile'));
+
+        $this->assertStringContainsString('conf.d/30-docup-uploads.ini', $dockerfile);
+        $this->assertStringContainsString('/usr/local/etc/php/conf.d/40-docup-uploads.ini', $page);
+        $this->assertStringNotContainsString('sets all three together', $page);
+    }
+
+    /**
      * 🛑 The PHP limits, which are the part that fails with somebody else's
      * error message.
      *

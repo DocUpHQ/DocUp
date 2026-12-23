@@ -283,6 +283,20 @@ final class ClientCertificates
             throw new \RuntimeException('could not create a certificate workspace at '.$dir);
         }
 
+        /*
+         * 🛑 The keys are thrown away when the process ends, as the class
+         * comment says: the workspace was left in the temporary directory,
+         * throwaway CA and leaf keys included, by every run (RM-773, B72-6).
+         */
+        $workspace = $dir;
+        register_shutdown_function(static function () use ($workspace): void {
+            foreach (glob($workspace.'/*') ?: [] as $file) {
+                @unlink($file);
+            }
+
+            @rmdir($workspace);
+        });
+
         return $dir;
     }
 

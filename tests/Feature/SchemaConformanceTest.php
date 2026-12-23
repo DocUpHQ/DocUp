@@ -23,16 +23,65 @@ final class SchemaConformanceTest extends TestCase
     private const REQUIRED_COLLATION = 'utf8mb4_0900_ai_ci';
 
     /**
-     * §9.1.6 permits exactly one exception: hostnames are
+     * §9.1.6 (as amended, RM-771): hostnames are
      * `VARCHAR(253) CHARACTER SET ascii COLLATE ascii_bin`, because host
      * comparison is byte-exact and case-folding a hostname under a Unicode
-     * collation is how two different hosts come to look like one.
+     * collation is how two different hosts come to look like one. So are
+     * other ASCII values compared byte for byte: protocol values echoed back
+     * by another party, digests and key identifiers, and names from a
+     * case-sensitive grammar.
      *
-     * The exception is listed here, explicitly, rather than added as a
-     * convenient loosening beside the next hostname column.
+     * 🛑 By column, not by collation: allowing `ascii_bin` anywhere let any
+     * new column take it, an email or a slug compared with what a person
+     * typed among them (RM-771, B63-5). A new column joins a group here, with
+     * the reason it is compared byte for byte.
+     *
+     * @var array<string, list<string>>
      */
-    private const ASCII_BIN_ALLOWED = [
-        'ascii_bin',
+    private const ASCII_BIN_COLUMNS = [
+        'hostnames' => [
+            'certificate_issuance_attempts.host',
+            'certificate_issuance_attempts.registered_domain',
+            'certificates.active_host',
+            'certificates.host',
+            'domain_claims.active_apex',
+            'domain_claims.apex',
+            'domain_events.host',
+            'domain_tombstones.host',
+            'domains.claimed_host',
+            'domains.host',
+            'issuance_budgets.registered_domain',
+            'repositories.provider_host',
+            'repository_credentials.provider_host',
+        ],
+        'protocol values echoed back by another party, matched exactly' => [
+            'binding_test_logins.code_verifier',
+            'binding_test_logins.in_response_to',
+            'oidc_authorisation_requests.code_verifier',
+            'oidc_authorisation_requests.handoff_challenge',
+            'reader_handoff_codes.challenge',
+            'role_inheritance_requests.state',
+            'saml_auth_requests.handoff_challenge',
+            'saml_auth_requests.in_response_to',
+        ],
+        'digests and key identifiers' => [
+            'api_references.bundle_sha256',
+            'auth_provider_bindings.kek_fingerprint',
+            'grant_signing_keys.kek_fingerprint',
+            'grant_signing_keys.kid',
+        ],
+        'names from a case-sensitive grammar' => [
+            'api_reference_settings.reference_name',
+            'api_reference_settings.scope_key',
+            'api_references.name',
+            'api_references.openapi_version',
+            'component_variables.name',
+            'project_version_slug_history.language',
+            'provider_group_mappings.binding_scope_type',
+            'provider_group_mappings.scope_type',
+            'provider_group_mappings.target_value',
+            'version_slug_reservations.language',
+        ],
     ];
 
     /**
@@ -98,8 +147,13 @@ final class SchemaConformanceTest extends TestCase
 
         $wrong = [];
 
+        $allowed = array_merge(...array_values(self::ASCII_BIN_COLUMNS));
+        $seen = [];
+
         foreach ($rows as $row) {
-            if (in_array($row->COLLATION_NAME, self::ASCII_BIN_ALLOWED, true)) {
+            if ($row->COLLATION_NAME === 'ascii_bin' && in_array($row->TABLE_NAME.'.'.$row->COLUMN_NAME, $allowed, true)) {
+                $seen[] = $row->TABLE_NAME.'.'.$row->COLUMN_NAME;
+
                 continue;
             }
 
@@ -111,6 +165,9 @@ final class SchemaConformanceTest extends TestCase
             $wrong,
             'these columns are not on '.self::REQUIRED_COLLATION.' (§9.1.6): '.implode(', ', $wrong)
         );
+
+        // And no entry outlives its column, so the list stays the schema's.
+        $this->assertSame([], array_values(array_diff($allowed, $seen)), 'allowed as ascii_bin, but not an ascii_bin column');
     }
 
     /**

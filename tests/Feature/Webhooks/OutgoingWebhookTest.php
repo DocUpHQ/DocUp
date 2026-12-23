@@ -35,6 +35,7 @@ use App\Webhooks\Outgoing\WebhookShape;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\FakeDnsResolver;
 use Tests\Support\FakeTransport;
 use Tests\TestCase;
@@ -815,6 +816,9 @@ final class OutgoingWebhookTest extends TestCase
      */
     public function test_a_queued_delivery_survives_the_payload_encoder(): void
     {
+        // The corpus says what is required, and this is it (RM-772, B71-2).
+        $this->assertSame('enqueued and the same 16 bytes come back', AbuseCorpus::expect('api-038'));
+
         config(['queue.default' => 'database']);
 
         DB::table('jobs')->delete();

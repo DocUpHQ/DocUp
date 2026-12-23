@@ -108,9 +108,9 @@ below stops requests further out than the last:
    searches. DocUp has no setting for this. Search is the one place where a
    single request can be made expensive by what it contains. Readers lose a
    feature, but nobody loses a document.
-4. **Block the sources**, if there are few of them. The penalty box remembers
-   sources for 24 hours, so read the offenders from it rather than guessing from
-   logs.
+4. **Block the sources**, if there are few of them. Read the addresses from
+   your edge, CDN or proxy access logs. The penalty box remembers sources for
+   24 hours, but only as salted hashes, so it cannot tell you an address.
 
 **Slow uploads need nothing from you.** A client can hold a connection open by
 sending a request body a byte at a time. DocUp reads a body before it gives the

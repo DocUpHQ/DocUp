@@ -14,6 +14,7 @@ use App\Features\Feature;
 use App\Features\Features;
 use App\Models\Organisation;
 use App\Models\Project;
+use App\Models\ProjectVersion;
 use App\Models\User;
 use App\Support\Uuid;
 use App\Telemetry\Telemetry;
@@ -148,6 +149,19 @@ final class TelemetryTest extends TestCase
             'visibility' => 'members',
         ]);
 
+        // A verified custom domain, which the class comment always claimed (RM-771, B65-4).
+        $customHost = 'docs.acme-telemetry-'.bin2hex(random_bytes(3)).'.example';
+        DB::table('domains')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisation->id,
+            'host' => $customHost,
+            'kind' => 'custom',
+            'state' => 'active',
+            'verified_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
         $user = User::query()->create([
             'name' => 'Jane Telemetry',
             'email' => 'jane.telemetry@acme-internal.example',
@@ -166,6 +180,7 @@ final class TelemetryTest extends TestCase
             $user->name,
             $user->email,
             'acme-internal.example',
+            $customHost,
             (string) config('docup.origins.app'),
             (string) config('docup.origins.docs'),
         ] as $secret) {
@@ -194,9 +209,47 @@ final class TelemetryTest extends TestCase
         $this->assertSame('101-500', $payload->bucket(101));
         $this->assertSame('500+', $payload->bucket(4000));
 
-        // And the built payload carries a bucket, never a number.
+        /*
+         * And the built payload carries a bucket, never a number, for both
+         * counts. Only `projects` was looked at, so an exact `versions` count
+         * would have passed (RM-771, B65-4). Three projects with two versions
+         * each make both counts at least six, where no exact count is also a
+         * bucket's name.
+         */
+        $organisation = Organisation::query()->create(['name' => 'Counted', 'slug' => 'counted-'.bin2hex(random_bytes(3))]);
+        app(OrganisationContext::class)->for($organisation->id);
+
+        foreach (range(1, 3) as $n) {
+            $project = Project::query()->create([
+                'organisation_id' => $organisation->id,
+                'name' => 'Counted '.$n,
+                'slug' => 'counted-'.$n.'-'.bin2hex(random_bytes(3)),
+            ]);
+
+            foreach (['v1', 'v2'] as $slug) {
+                (new ProjectVersion)->forceFill([
+                    'organisation_id' => $organisation->id,
+                    'project_id' => $project->id,
+                    'slug' => $slug,
+                    'kind' => 'release',
+                    'language' => 'en',
+                    'visibility' => 'public',
+                    'listed' => true,
+                    'active' => true,
+                    'ref_name' => $slug,
+                    'ref_kind' => 'tag',
+                ])->save();
+            }
+        }
+
+        app(OrganisationContext::class)->spanAllOrganisations();
+
         $built = $payload->build();
-        $this->assertFalse(is_numeric($built['projects']) && $built['projects'] !== '0' && $built['projects'] !== '1');
+        $buckets = ['0', '1', '2-5', '6-20', '21-100', '101-500', '500+'];
+
+        $this->assertContains($built['projects'], $buckets);
+        $this->assertContains($built['versions'], $buckets);
+        $this->assertNotContains($built['versions'], ['0', '1'], 'the premise: six versions at least');
     }
 
     /** Opted in with no endpoint is reported, not silently skipped. */
@@ -314,6 +367,5 @@ final class TelemetryTest extends TestCase
 
         // Both are declared security flags, so neither may default open.
         $features->assertRegistryIsSound();
-        $this->assertNotSame('', Uuid::toText(Uuid::v7()));
     }
 }

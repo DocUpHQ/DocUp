@@ -84,6 +84,8 @@ final class ApiCorpusTest extends TestCase
         'api-035' => [InstallationOwnerTest::class, 'test_the_installer_grants_the_role_to_the_account_it_creates'],
         'api-036' => [WebhookReaderViewTest::class, 'test_a_members_token_is_given_the_host_and_no_body'],
         'api-037' => [WebhookReaderViewTest::class, 'test_the_audit_log_shows_an_auditor_the_host_and_never_the_address'],
+        // RM-772 (B71-2): api-010 recorded the defect as the outcome; this says what is required.
+        'api-038' => [OutgoingWebhookTest::class, 'test_a_queued_delivery_survives_the_payload_encoder'],
     ];
 
     /**

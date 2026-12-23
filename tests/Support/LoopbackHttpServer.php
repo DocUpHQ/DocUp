@@ -75,7 +75,18 @@ final class LoopbackHttpServer
     public function __construct(private string $router, ?int $port = null)
     {
         $this->port = $port ?? self::freePort();
-        $this->routerPath = tempnam(sys_get_temp_dir(), 'docup-router').'.php';
+        /*
+         * The name tempnam() reserved is moved to the `.php` one, so the
+         * empty file it created is not left behind beside the one stop()
+         * removes (RM-773, B72-6).
+         */
+        $reserved = tempnam(sys_get_temp_dir(), 'docup-router');
+
+        if ($reserved === false || ! rename($reserved, $reserved.'.php')) {
+            throw new \RuntimeException('could not reserve a router file in '.sys_get_temp_dir());
+        }
+
+        $this->routerPath = $reserved.'.php';
     }
 
     /**

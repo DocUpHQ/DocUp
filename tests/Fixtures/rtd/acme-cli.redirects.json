@@ -1,6 +1,21 @@
 {
-  "count": 0,
+  "count": 1,
   "next": null,
   "previous": null,
-  "results": []
+  "results": [
+    {
+      "pk": 7401,
+      "created": "2024-03-01T09:00:00.000000Z",
+      "modified": "2024-03-01T09:00:00.000000Z",
+      "project": "acme-cli",
+      "type": "clean_url_to_html",
+      "from_url": "",
+      "to_url": "",
+      "http_status": 301,
+      "position": 0,
+      "force": false,
+      "enabled": true,
+      "description": "the inverse of acme-sdk's html_to_clean_url, in its own project because the two together loop"
+    }
+  ]
 }

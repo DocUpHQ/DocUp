@@ -163,12 +163,14 @@ describe('Organisations/Webhook', () => {
     await settle()
     expect(alertDialog().textContent).toContain('[rotate_question]')
     expect(router.post).not.toHaveBeenCalled()
+    expect(router.post).not.toHaveBeenCalled()
     alertDialog().querySelector('[data-testid="confirm"]').click()
     await settle()
     expect(router.post).toHaveBeenCalledWith('/o/acme/webhooks/e-1/secret', {}, expect.any(Object))
 
     view.el.querySelector('[data-endpoint-delete]').click()
     await settle()
+    expect(router.delete).not.toHaveBeenCalled()
     alertDialog().querySelector('[data-testid="confirm"]').click()
     await settle()
     expect(router.delete).toHaveBeenCalledWith('/o/acme/webhooks/e-1')
@@ -187,6 +189,7 @@ describe('Organisations/Webhook', () => {
     expect(replay.getAttribute('aria-label')).toBe('Send the A build failed delivery again')
     replay.click()
     await settle()
+    expect(router.post).not.toHaveBeenCalled()
     alertDialog().querySelector('[data-testid="confirm"]').click()
     await settle()
     expect(router.post).toHaveBeenCalledWith(

@@ -219,6 +219,8 @@ final class LdapDirectoryTest extends TestCase
 
         $identity = $this->authenticate(self::DANA, self::DANA_PASSWORD);
 
+        // The corpus says what is required, and this is it (RM-772, B71-2).
+        $this->assertSame('groups reach the identity', AbuseCorpus::expect('provider-029'));
         $this->assertContains('docs-readers', $this->groupsOf($identity));
     }
 

@@ -47,6 +47,16 @@ const { default: Show } = await import('../../resources/js/Pages/Projects/Show.v
  * refusal by its identifier, and lists the open windows with a way to close
  * each. It decides nothing: App\Access\BreakGlass does.
  */
+/*
+ * Typed into the control a person uses, so a field bound to the wrong form
+ * key, or to none, fails: setting the form object passed either way
+ * (RM-773, B70-6).
+ */
+const type = (control, value, event = 'input') => {
+  control.value = value
+  control.dispatchEvent(new Event(event))
+}
+
 describe('Project page: break-glass', () => {
   let page
 
@@ -219,12 +229,14 @@ describe('Project page: break-glass', () => {
   it('posts the reason to the project route', async () => {
     page = await mount(Show, { ...base, breakGlass: owner() })
 
-    form.reason = 'The search index is serving stale pages and I need to read them.'
+    const reason = 'The search index is serving stale pages and I need to read them.'
+    type(page.el.querySelector('#break-glass-reason'), reason)
     page.el.querySelector('[data-testid="break-glass-form"]').dispatchEvent(new Event('submit'))
     await settle()
 
     expect(post).toHaveBeenCalledTimes(1)
     expect(post.mock.calls[0][0]).toBe('/o/acme/projects/guide/break-glass')
+    expect(form.reason).toBe(reason)
     expect(page.el.textContent).toContain('1 of 3 openings used this hour')
   })
 

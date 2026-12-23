@@ -27,6 +27,16 @@ const t = messages({
  * and the form that creates one, and docup:doctor's checks with what needs
  * doing first, each result in words beside its colour.
  */
+/*
+ * Typed into the control a person uses, so a field bound to the wrong form
+ * key, or to none, fails: setting the form object passed either way
+ * (RM-773, B70-6).
+ */
+const type = (control, value, event = 'input') => {
+  control.value = value
+  control.dispatchEvent(new Event(event))
+}
+
 describe('Installation/Organisations', () => {
   let view
 
@@ -104,8 +114,10 @@ describe('Installation/Organisations', () => {
       'UTC',
     ])
 
-    form.name = 'Beta'
-    form.slug = 'beta'
+    type(dialog.querySelector('[name="name"]'), 'Beta')
+    type(dialog.querySelector('[name="slug"]'), 'beta')
+    await settle()
+    expect([form.name, form.slug]).toEqual(['Beta', 'beta'])
     dialog
       .querySelector('[data-testid="organisation-create-form"]')
       .dispatchEvent(new Event('submit'))

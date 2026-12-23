@@ -98,29 +98,69 @@ DB::table('domain_mounts')->insert([
     'updated_at' => now(),
 ]);
 
-// Every place a document holds Markdown, each carrying the three payloads.
+/*
+ * Every place a document holds Markdown, each carrying the three payloads
+ * (§8.23.6). The first fixture left out the request body, security schemes,
+ * servers, response headers, external docs, examples and the info summary,
+ * so a renderer upgrade that drew one of those unsanitised passed (RM-772,
+ * B69-6).
+ */
 $payload = '<script>window.__docupPwned = 1</script><img src=x onerror="window.__docupPwned = 2">'
     .'[click](javascript:window.__docupPwned=3)';
 
+$docs = ['description' => $payload, 'url' => 'https://example.com/docs'];
+$example = ['summary' => $payload, 'description' => $payload, 'value' => ['name' => 'x']];
+$schema = [
+    'type' => 'object',
+    'description' => $payload,
+    'properties' => ['name' => ['type' => 'string', 'description' => $payload]],
+];
+
 $hostile = [
     'openapi' => '3.1.0',
-    'info' => ['title' => 'Hostile', 'version' => '1', 'description' => $payload],
-    'tags' => [['name' => 'things', 'description' => $payload]],
+    'info' => ['title' => 'Hostile', 'version' => '1', 'summary' => $payload, 'description' => $payload],
+    'externalDocs' => $docs,
+    'servers' => [[
+        'url' => 'https://{region}.example.com',
+        'description' => $payload,
+        'variables' => ['region' => ['default' => 'eu', 'description' => $payload]],
+    ]],
+    'security' => [['key' => []]],
+    'tags' => [['name' => 'things', 'description' => $payload, 'externalDocs' => $docs]],
     'paths' => [
         '/things/{id}' => [
             'get' => [
                 'operationId' => 'getThing',
                 'summary' => 'Get a thing',
                 'description' => $payload,
+                'externalDocs' => $docs,
+                'tags' => ['things'],
+                'parameters' => [['name' => 'id', 'in' => 'path', 'required' => true, 'description' => $payload, 'schema' => ['type' => 'string'], 'examples' => ['one' => $example]]],
+                'responses' => ['200' => [
+                    'description' => $payload,
+                    'headers' => ['X-Rate-Limit' => ['description' => $payload, 'schema' => ['type' => 'integer']]],
+                    'content' => ['application/json' => ['schema' => $schema, 'examples' => ['one' => $example]]],
+                ]],
+            ],
+            'post' => [
+                'operationId' => 'postThing',
+                'summary' => 'Change a thing',
+                'description' => $payload,
                 'tags' => ['things'],
                 'parameters' => [['name' => 'id', 'in' => 'path', 'required' => true, 'description' => $payload, 'schema' => ['type' => 'string']]],
-                'responses' => ['200' => ['description' => $payload, 'content' => ['application/json' => ['schema' => [
-                    'type' => 'object',
+                'requestBody' => [
                     'description' => $payload,
-                    'properties' => ['name' => ['type' => 'string', 'description' => $payload]],
-                ]]]]],
+                    'content' => ['application/json' => ['schema' => $schema, 'examples' => ['one' => $example]]],
+                ],
+                'responses' => ['204' => ['description' => $payload]],
             ],
         ],
+    ],
+    'components' => [
+        'securitySchemes' => [
+            'key' => ['type' => 'apiKey', 'name' => 'X-Key', 'in' => 'header', 'description' => $payload],
+        ],
+        'schemas' => ['Thing' => $schema],
     ],
 ];
 

@@ -7,8 +7,10 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Redirects;
 
+use App\Redirects\RedirectEngine;
 use App\Redirects\RedirectRefused;
 use App\Redirects\RedirectRejection;
+use App\Redirects\RedirectSet;
 use App\Redirects\RegexGuard;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\AbuseCorpus;
@@ -152,15 +154,31 @@ final class RegexGuardTest extends TestCase
 
         $this->assertNull(RegexGuard::nestedQuantifier($pattern), 'this test needs a pattern the linter misses');
 
-        $started = hrtime(true);
-        $result = RegexGuard::match($pattern, '/'.str_repeat('x', 40));
-        $elapsed = (hrtime(true) - $started) / 1_000_000;
+        /*
+         * A subject that ends in the required `y`, so PCRE cannot reject it
+         * on a missing character and must backtrack; and PHP's own
+         * backtrack limit raised far out of the way, so only the pattern's
+         * (*LIMIT_MATCH) can stop it. With no `y`, the old subject failed
+         * in under a millisecond whatever the limit (RM-771, B68-1).
+         */
+        $previous = ini_get('pcre.backtrack_limit');
+        ini_set('pcre.backtrack_limit', '1000000000');
+
+        try {
+            $started = hrtime(true);
+            $result = RegexGuard::match($pattern, '/'.str_repeat('x', 40).'zy');
+            $error = preg_last_error();
+            $elapsed = (hrtime(true) - $started) / 1_000_000;
+        } finally {
+            ini_set('pcre.backtrack_limit', (string) $previous);
+        }
 
         $this->assertNull($result, 'a pattern that exceeded its budget has not matched');
+        $this->assertSame(PREG_BACKTRACK_LIMIT_ERROR, $error, '🛑 the pattern\'s own match limit did not bite');
         $this->assertLessThan(
             500.0,
             $elapsed,
-            '🛑 the backtrack limit did not bite: '.round($elapsed).' ms on a 40-character input',
+            '🛑 the backtrack limit did not bite: '.round($elapsed).' ms on a 42-character input',
         );
     }
 
@@ -213,6 +231,53 @@ final class RegexGuardTest extends TestCase
      * reader getting a 404 an operator cannot reproduce. 20 is the same on
      * every replica on every request.
      */
+    /**
+     * 🛑 The cap, driven: the constant alone was asserted, so a refactor
+     * dropping `$budget--` or the `$budget <= 0` check would have let a
+     * project with 500 regex rules evaluate every one on every miss
+     * (RM-771, B68-2).
+     */
+    public function test_the_twenty_first_regex_rule_is_never_evaluated(): void
+    {
+        $engine = new RedirectEngine;
+        $rule = static fn (int $position, string $from, string $kind = 'regex'): array => [
+            'id' => 'r'.$position,
+            'position' => $position,
+            'kind' => $kind,
+            'forced' => false,
+            'from' => $from,
+            'to' => '/found.html',
+            'status' => 301,
+        ];
+
+        $misses = static fn (int $count, int $from = 1): array => array_map(
+            static fn (int $n): array => $rule($n, '/miss-'.$n.'/.*'),
+            range($from, $from + $count - 1),
+        );
+
+        $hit = '/page\\.html';
+
+        // Nineteen misses spend nineteen: the twentieth rule still runs.
+        $this->assertSame(
+            '/found.html',
+            $engine->follow(new RedirectSet([...$misses(19), $rule(20, $hit)], regexEnabled: true), '/page.html')?->to,
+        );
+
+        // Twenty misses spend the budget: the twenty-first is never tried.
+        $this->assertNull(
+            $engine->follow(new RedirectSet([...$misses(20), $rule(21, $hit)], regexEnabled: true), '/page.html'),
+            '🛑 the cap did not stop the twenty-first regex evaluation',
+        );
+
+        // Rules of other kinds cost nothing: thirty exact misses first change nothing.
+        $exact = array_map(static fn (int $n): array => $rule($n, '/miss-'.$n.'.html', 'exact'), range(1, 30));
+
+        $this->assertSame(
+            '/found.html',
+            $engine->follow(new RedirectSet([...$exact, ...$misses(19, 31), $rule(50, $hit)], regexEnabled: true), '/page.html')?->to,
+        );
+    }
+
     public function test_the_evaluation_cap_is_a_fixed_count(): void
     {
         $this->assertSame(20, RegexGuard::MAX_EVALUATIONS_PER_REQUEST);

@@ -15,6 +15,7 @@ use App\Models\ReaderIdentity;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
 /**
@@ -155,6 +156,9 @@ final class TenancyScopeTest extends TestCase
      */
     public function test_a_deliberate_null_organisation_is_left_alone(): void
     {
+        // The corpus says what is required, and this is it (RM-772, B71-2).
+        $this->assertSame('admitted', AbuseCorpus::expect('provider-030'));
+
         /*
          * 🛑 `binary: true`, because `subject_hash` is `varbinary(32)` -- the
          * raw digest and not its hex. 64 hex characters are refused with

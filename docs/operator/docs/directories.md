@@ -43,8 +43,11 @@ into your internal network or trusts something only your TLS proxy can know:
 For directory sign-in on one project, connect a project's OpenID Connect or SAML
 binding to your directory's own sign-in service instead.
 
-`mtls` and `header_trust` are also off until you name them in
-`DOCUP_PERMITTED_AUTH_TYPES`. The default list leaves them out.
+`header_trust` is also off until you name it in `DOCUP_PERMITTED_AUTH_TYPES`.
+With the setting empty, as shipped, every other built-in type is allowed,
+`mtls` included. Naming any type turns the setting into the complete list: set
+it to `header_trust` alone and every other type is refused for new bindings,
+so name every type you use.
 
 ## LDAP
 
