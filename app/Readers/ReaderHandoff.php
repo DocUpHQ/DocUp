@@ -192,6 +192,33 @@ final readonly class ReaderHandoff
     }
 
     /**
+     * Spend a code without redeeming it: one that reached a browser that
+     * cannot prove it asked for it (RM-490).
+     *
+     * Matched on the code alone, because what proved who asked is exactly
+     * what is missing. Spending an unknown code does nothing.
+     */
+    public function spend(string $code, ?int $now = null): void
+    {
+        $candidates = DB::table('reader_handoff_codes')
+            ->where('code_hash_prefix', SecretToken::prefix($code))
+            ->whereNull('consumed_at')
+            ->limit(8)
+            ->get(['id', 'code_hash']);
+
+        foreach ($candidates as $candidate) {
+            if (is_string($candidate->code_hash) && SecretToken::matches($code, $candidate->code_hash)) {
+                DB::table('reader_handoff_codes')
+                    ->where('id', $candidate->id)
+                    ->whereNull('consumed_at')
+                    ->update(['consumed_at' => date('Y-m-d H:i:s.v', $now ?? time())]);
+
+                return;
+            }
+        }
+    }
+
+    /**
      * Redeem a code on the documentation origin.
      *
      * 🛑 **Single-use, as one atomic statement.** `UPDATE … WHERE consumed_at
@@ -251,7 +278,16 @@ final readonly class ReaderHandoff
         }
 
         if (! is_string($row->challenge) || ! PkceChallenge::satisfies($verifier, $row->challenge)) {
-            /* Same argument: a wrong verifier does not spend the code. */
+            /*
+             * 🛑 A wrong verifier **spends** the code (RM-490). It used not
+             * to, on the argument above, but PKCE protects a code only while
+             * the challenge is the reader's own: script on the documentation
+             * host can open the handoff with a challenge it chose and keep the
+             * verifier. A code that reached the wrong browser is dead before
+             * that script can use it; the reader who asked signs in again.
+             */
+            $this->spend($code);
+
             throw HandoffRefused::of(HandoffRejection::VerifierMismatch);
         }
 

@@ -691,6 +691,53 @@ final class ReaderProviderTest extends TestCase
     }
 
     /**
+     * 🛑 RM-487: a rule naming a binding blocks its deletion even when no
+     * reader has used it, and the refusal names the rule.
+     */
+    public function test_a_binding_a_rule_names_cannot_be_deleted(): void
+    {
+        // No link issued: nothing but the rule refers to it.
+        $binding = $this->activeBinding('shared_link', 'the named one', shareable: true);
+        $this->ruleFor($binding, versionSlugs: ['v1'], leaf: 'share');
+
+        try {
+            app(Bindings::class)->delete($binding);
+            $this->fail('a binding a rule names was deleted');
+        } catch (BindingRefused $refused) {
+            $this->assertSame(BindingRejection::StillReferenced, $refused->rejection);
+            $this->assertStringContainsString($this->project->slug.' rule 1', $refused->getMessage());
+        }
+
+        $this->assertTrue(DB::table('auth_provider_bindings')->where('id', $binding)->exists());
+    }
+
+    /**
+     * 🛑 RM-487: a binding that has been used can be retired. Disabled, it
+     * deletes with its readers' credentials; in service it is refused with
+     * that way out.
+     */
+    public function test_a_disabled_binding_is_deleted_with_its_readers(): void
+    {
+        $binding = $this->activeBinding('shared_link', 'the retired one', shareable: true);
+        $this->issueLink($binding, expiresIn: 3600);
+
+        try {
+            app(Bindings::class)->delete($binding);
+            $this->fail('a binding in service with readers was deleted');
+        } catch (BindingRefused $refused) {
+            $this->assertStringContainsString('disable it first', $refused->getMessage());
+        }
+
+        $this->context->spanAllOrganisations();
+        app(Bindings::class)->transition($binding, BindingState::Disabled);
+        app(Bindings::class)->delete($binding);
+        $this->context->forget();
+
+        $this->assertFalse(DB::table('auth_provider_bindings')->where('id', $binding)->exists());
+        $this->assertSame(0, DB::table('reader_credentials')->where('binding_id', $binding)->count());
+    }
+
+    /**
      * 🛑 §8.12.4: "`ldap`, `mtls` and `header_trust` MUST be installation-scope
      * only."
      *

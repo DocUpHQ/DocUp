@@ -959,6 +959,18 @@ final class DocumentServingTest extends TestCase
         $page->assertStatus(503);
         $this->assertStringContainsString('Office network', (string) $page->getContent());
 
+        /*
+         * RM-483: the outage reached the decision, so it is logged, and the
+         * surfaces that never asked themselves refuse too instead of answering
+         * as the public.
+         */
+        $this->assertTrue(
+            DB::table('access_decisions')->where('project_id', $this->project->id)->where('reason_code', 'binding_degraded')->exists(),
+            'the refusal is in the decision log',
+        );
+        $this->getExactly("http://{$this->host}/_/search?q=install")->assertStatus(503);
+        $this->getExactly("http://{$this->host}/_/addons?path=/en/latest/")->assertStatus(503);
+
         $this->context->for($this->organisation->id);
         $this->version->forceFill(['visibility' => 'members'])->save();
         $this->context->forget();

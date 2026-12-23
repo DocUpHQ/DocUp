@@ -551,11 +551,11 @@ final readonly class ReaderCredentials
      * Revoke a credential.
      *
      * 🛑 No epoch bump. A credential is checked against the database on the
-     * request that presents it — there is no grant minted from it that could
-     * outlive the revocation, because `ReaderResolver` mints a grant from the
-     * *session*, and a share link establishes one of those only after this
-     * check passes. The next presentation of a revoked secret resolves to
-     * nothing.
+     * request that presents it, and no grant is minted where it admitted the
+     * reader (RM-489): `ReaderResolver` refuses to mint when the satisfying
+     * leaf carries a scope, so nothing derived from the credential can
+     * outlive the revocation. The next presentation of a revoked secret
+     * resolves to nothing.
      */
     public function revoke(string $credentialId, string $reason, ?string $actorId = null): bool
     {

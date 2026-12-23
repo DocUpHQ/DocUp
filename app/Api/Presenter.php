@@ -955,6 +955,8 @@ final class Presenter
             'identity_label' => $answer->identityLabel,
             'identity_groups' => $answer->identityGroups,
             'identity_groups_lapsed' => $answer->identityGroupsLapsed,
+            // §8.12.19 (RM-483): the sign-in method whose outage decided this, by name.
+            'degraded_binding' => $answer->degradedBinding,
             'unsimulatable' => array_map(
                 static fn ($leaf): string => $leaf->value,
                 $answer->unsimulatable,

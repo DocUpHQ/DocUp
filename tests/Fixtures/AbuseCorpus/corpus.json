@@ -1050,7 +1050,7 @@
       "defends": "8.12.10",
       "input": "a handoff code redeemed with a correctly-shaped verifier from another browser",
       "expect": "verifier_mismatch",
-      "note": "🛑 RFC 7636's whole purpose, applied to DocUp's own handoff: the verifier exists only in a __Host-, HttpOnly cookie on the origin that started the exchange, so a leaked code is redeemable only by the browser that asked for it. 🛑 And the code is NOT consumed by a wrong verifier, or a probe would become a denial of service against the reader it was stolen from."
+      "note": "🛑 RFC 7636's whole purpose, applied to DocUp's own handoff: the verifier exists only in a __Host-, HttpOnly cookie on the origin that started the exchange, so a leaked code is redeemable only by the browser that asked for it. 🛑 AMENDED (RM-490, 2026-12-23): the code IS spent by a wrong verifier. PKCE protects a code only while the challenge is the reader's own, and script on the documentation host can choose it; a code in the wrong browser must be dead before that script can use it. The reader who asked signs in again."
     },
     {
       "id": "reader-003",
@@ -4629,6 +4629,14 @@
       "input": "warm the project's cached sign-in methods; the operator replaces the shared password; somebody posts the old one to /_/auth/password",
       "expect": "401",
       "note": "RM-430, CWE-613. Bindings are cached under the project's authz_epoch, and no binding write moved it, so the old password opened new sessions for up to five minutes and each lasted hours."
+    },
+    {
+      "id": "reader-025",
+      "category": "reader",
+      "defends": "8.12.10",
+      "input": "a handoff code reaches /_/auth/callback with no state cookie, then is redeemed with the right verifier",
+      "expect": "404",
+      "note": "RM-490, CWE-352. Script on a documentation host opens /reader/handoff with a challenge it chose; the code lands in a browser with no state cookie, and the window is same-origin with the script. The code must be spent there, and every step sends Cross-Origin-Opener-Policy: same-origin so the opener loses the window."
     },
     {
       "id": "oidc-017",

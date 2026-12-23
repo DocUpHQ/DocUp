@@ -322,9 +322,17 @@ docker compose exec app php artisan docup:auth:list --check
 
 ## Delete a sign-in method
 
-DocUp does not delete a binding that a policy rule names: remove the rule
+DocUp does not delete a binding that a policy rule names. The refusal names
+each rule, as the project and the rule's position: remove or change those rules
 first. To take a binding out of service and keep the rule, move it to
-`disabled`, which refuses readers like `degraded` without reporting an outage.
+`disabled`. Readers it signed in are refused from their next request, without
+DocUp reporting an outage.
+
+A binding that readers have used has their records attached: their sign-ins and
+any share links or reader tokens issued on it. DocUp refuses to delete it while
+it is in service. Move it to `disabled` first, then delete it. That removes its
+readers' records, their sessions and its credentials together. The audit log
+keeps when each credential was issued and revoked.
 
 The scheduled `docup:readers:maintain` job removes expired credentials 30 days
 after they expire. Until then, you can still answer "who had access to this,

@@ -597,6 +597,7 @@ final class Schema
             'identity_label' => 'string',
             'identity_groups' => 'array',
             'identity_groups_lapsed' => 'boolean',
+            'degraded_binding' => 'string',
             'unsimulatable' => 'array',
             'decision' => 'array',
         ],

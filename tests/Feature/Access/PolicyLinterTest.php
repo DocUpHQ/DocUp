@@ -632,7 +632,12 @@ final class PolicyLinterTest extends TestCase
             actorId: $this->owner->id,
         );
 
-        app(Bindings::class)->delete($doomed, $this->owner->id);
+        /*
+         * Removed under the rule, as a row: Bindings::delete() refuses a
+         * binding a rule names (RM-487), so the product cannot do this, but a
+         * restore or a hand edit can, and that is what the linter is for.
+         */
+        DB::table('auth_provider_bindings')->where('id', $doomed)->delete();
 
         Cache::flush();
 
@@ -641,6 +646,75 @@ final class PolicyLinterTest extends TestCase
         $this->assertContains(PolicyFinding::BindingMissing, $observations[0]->findings);
         $this->assertContains(PolicyFinding::RequirementUnsatisfiable, $observations[0]->findings);
         $this->assertTrue($observations[0]->isFaulty());
+    }
+
+    /**
+     * 🛑 RM-488: through the product a rule is only ever added or deleted,
+     * so those are the edits that widen access, and they alert. Only the
+     * first night is quiet.
+     */
+    public function test_rules_added_and_deleted_through_the_product_alert(): void
+    {
+        $deny = $this->rule('nobody reads internal', allow: false, paths: ['/internal']);
+        $this->rule('staff read the guide', allow: true, paths: ['/guide']);
+
+        $first = $this->lint();
+        $this->assertSame([PolicyFinding::New], $first[0]->changes, 'the first night only learns the rules');
+
+        $this->policies->removeRule($this->project, $deny, $this->owner->id);
+        Cache::flush();
+
+        $afterDelete = $this->lint();
+        $gone = array_values(array_filter($afterDelete, static fn (PolicyObservation $o): bool => $o->ruleId === Uuid::toText($deny)));
+        $this->assertCount(1, $gone, 'the deleted rule is reported once');
+        $this->assertSame([PolicyFinding::Widened], $gone[0]->changes, 'a deleted deny widens access');
+        $this->assertTrue($gone[0]->alerts());
+
+        $this->assertSame([], array_values(array_filter($this->lint(), static fn (PolicyObservation $o): bool => $o->ruleId === Uuid::toText($deny))), 'and then forgotten');
+
+        $this->rule('contractors read v2', allow: true, versions: ['v2']);
+        $this->rule('nobody reads drafts', allow: false, paths: ['/drafts']);
+        Cache::flush();
+
+        $added = [];
+        foreach ($this->lint() as $observation) {
+            $added[$observation->label] = $observation->changes;
+        }
+
+        $this->assertSame([PolicyFinding::Widened], $added['contractors read v2'] ?? null, 'an added allow widens');
+        $this->assertSame([PolicyFinding::Narrowed], $added['nobody reads drafts'] ?? null, 'an added deny narrows');
+    }
+
+    /**
+     * 🛑 RM-481: a rule whose driver is no longer installed keeps its place
+     * and refuses, so the rule after it cannot decide for it, and the linter
+     * names it.
+     */
+    public function test_a_rule_whose_driver_is_gone_keeps_its_place_and_refuses(): void
+    {
+        $this->rule('internal staff only', allow: true, paths: ['/internal']);
+        $this->rule('everyone signed in', allow: true);
+
+        DB::table('reader_policy_rules')
+            ->where('label', 'internal staff only')
+            ->update(['requirement' => (string) json_encode(['leaf' => 'binding', 'driver' => 'acme_sso'])]);
+        Cache::flush();
+
+        $project = Project::query()->findOrFail($this->project->id);
+        $policy = $this->policies->forProject($project->id, (int) $project->authz_epoch);
+
+        $this->assertCount(2, $policy->rules, 'the unreadable rule is kept, not dropped');
+        $first = $policy->rules[0];
+        $this->assertSame('internal staff only', $first->label);
+        $this->assertFalse($first->allow, 'an unreadable rule refuses');
+        $this->assertTrue($first->unreadable);
+        $this->assertTrue($first->matches('v1', 'en', '/internal/runbook.html', time()), 'it still takes its first-match slot');
+        $this->assertFalse($first->matches('v1', 'en', '/guide/intro.html', time()), 'and only its own');
+
+        $observations = $this->lint();
+        $this->assertContains(PolicyFinding::Unreadable, $observations[0]->findings);
+        $this->assertTrue($observations[0]->isFaulty());
+        $this->assertNotContains(PolicyFinding::Unreadable, $observations[1]->findings);
     }
 
     /**
@@ -686,7 +760,12 @@ final class PolicyLinterTest extends TestCase
             actorId: $this->owner->id,
         );
 
-        app(Bindings::class)->delete($doomed, $this->owner->id);
+        /*
+         * Removed under the rule, as a row: Bindings::delete() refuses a
+         * binding a rule names (RM-487), so the product cannot do this, but a
+         * restore or a hand edit can, and that is what the linter is for.
+         */
+        DB::table('auth_provider_bindings')->where('id', $doomed)->delete();
 
         Cache::flush();
 

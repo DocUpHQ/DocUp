@@ -101,11 +101,7 @@ final readonly class ReaderPolicies
         $rules = [];
 
         foreach ($cached['rules'] as $row) {
-            $rule = $this->hydrate($row);
-
-            if ($rule !== null) {
-                $rules[] = $rule;
-            }
+            $rules[] = $this->hydrate($row);
         }
 
         return ReaderPolicy::of(
@@ -198,10 +194,6 @@ final readonly class ReaderPolicies
 
         foreach ($loaded['rules'] as $row) {
             $rule = $this->hydrate($row);
-
-            if (! $rule instanceof PolicyRule) {
-                continue;
-            }
 
             if ($rule->versionSlugs !== [] && ! in_array($version->slug, $rule->versionSlugs, true)) {
                 continue;
@@ -884,28 +876,32 @@ final readonly class ReaderPolicies
     /**
      * Turn one cached row into a {@see PolicyRule}.
      *
-     * 🛑 Returns **null** on a row this code cannot interpret, and the caller
-     * drops it. That is the fail-closed direction and it needs saying: a
-     * malformed `allow` rule that was skipped denies, while one that was
-     * admitted with a requirement nobody could parse would be an allow with no
-     * condition on it. {@see Requirement::parse()} would throw, and throwing on
-     * the serving path turns one bad row into a 500 for every reader of the
-     * project — so the row is dropped and the policy's default deny applies.
+     * 🛑 A row whose requirement this code cannot interpret keeps its place
+     * and **denies** (RM-481). Dropping it was not fail-closed: §8.12.6 is
+     * first-match-wins, so the next rule decided in its place, and a policy of
+     * "`/internal` needs our sign-in, then everyone" served `/internal` to the
+     * public once the sign-in's driver package was removed. Throwing would
+     * turn one bad row into a 500 for every reader of the project. A deny with
+     * the row's own selectors takes the same first-match slot and refuses,
+     * whatever the row was; selectors that cannot be read either decode to
+     * none, so the rule matches everything, the narrowest failure. The rule
+     * is marked unreadable so the nightly linter names it
+     * ({@see PolicyFinding::Unreadable}).
      *
      * @param  array<string, mixed>  $row
      */
-    private function hydrate(array $row): ?PolicyRule
+    private function hydrate(array $row): PolicyRule
     {
         $requirement = json_decode(is_string($row['requirement'] ?? null) ? $row['requirement'] : '', true);
-
-        if (! is_array($requirement)) {
-            return null;
-        }
 
         $selector = json_decode(is_string($row['version_selector'] ?? null) ? $row['version_selector'] : '', true);
         $patterns = json_decode(is_string($row['path_patterns'] ?? null) ? $row['path_patterns'] : '', true);
 
         try {
+            if (! is_array($requirement)) {
+                throw PolicyRefused::of(RequirementRejection::Malformed, 'the stored requirement is not a JSON object');
+            }
+
             /** @var array<string, mixed> $requirement */
             $parsed = Requirement::parse($requirement, allowNetworkOnly: true);
         } catch (PolicyRefused) {
@@ -919,7 +915,21 @@ final readonly class ReaderPolicies
              * The audited flag is what §8.12.7 makes the decision, and it was
              * made when the rule was written.
              */
-            return null;
+            return new PolicyRule(
+                id: is_string($row['id'] ?? null) ? $row['id'] : null,
+                position: is_numeric($row['position'] ?? null) ? (int) $row['position'] : 0,
+                label: is_string($row['label'] ?? null) ? $row['label'] : '',
+                allow: false,
+                // Never evaluated: §8.12.6 does not read a deny rule's requirement.
+                requirement: Requirement::parse(['leaf' => 'public']),
+                versionSlugs: self::strings(is_array($selector) ? ($selector['slugs'] ?? []) : []),
+                languages: self::strings(is_array($selector) ? ($selector['languages'] ?? []) : []),
+                pathPrefixes: self::strings($patterns),
+                shadow: (bool) ($row['shadow'] ?? false),
+                notBefore: is_numeric($row['not_before'] ?? null) ? (int) $row['not_before'] : null,
+                notAfter: is_numeric($row['not_after'] ?? null) ? (int) $row['not_after'] : null,
+                unreadable: true,
+            );
         }
 
         return new PolicyRule(
@@ -960,6 +970,36 @@ final readonly class ReaderPolicies
         }
 
         return $strings;
+    }
+
+    /**
+     * The policy rules that name a binding, as "project rule N", in any
+     * project: a binding id is unique, so a match anywhere is this binding.
+     *
+     * 🛑 §8.12.19's "a referenced binding MUST NOT be deletable" (RM-487).
+     * A rule names a binding inside its JSON requirement, where no foreign key
+     * reaches, so {@see Bindings::delete()} asks here.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     * @return list<string>
+     */
+    public function rulesNamingBinding(string $bindingId): array
+    {
+        $rows = DB::table('reader_policy_rules')
+            ->join('reader_policies', 'reader_policies.id', '=', 'reader_policy_rules.policy_id')
+            ->join('projects', 'projects.id', '=', 'reader_policies.project_id')
+            ->where('reader_policy_rules.requirement', 'like', '%'.Uuid::toText($bindingId).'%')
+            ->orderBy('projects.slug')
+            ->orderBy('reader_policy_rules.position')
+            ->get(['projects.slug', 'reader_policy_rules.position']);
+
+        $named = [];
+
+        foreach ($rows as $row) {
+            $named[] = (is_string($row->slug) ? $row->slug : '?').' rule '.(is_numeric($row->position) ? (int) $row->position : 0);
+        }
+
+        return $named;
     }
 
     /**

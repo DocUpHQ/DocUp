@@ -321,6 +321,26 @@ final readonly class BreakGlass
             ->orderByDesc('expires_at')
             ->get();
 
+        if ($rows->isEmpty()) {
+            return [];
+        }
+
+        /*
+         * 🛑 §8.12.20 ties the window to an installation owner, so it lasts
+         * only while they are one (RM-485). An owner whose account was misused
+         * to open a window, and whose role a second owner then removed, kept
+         * reading every project they had opened until the windows ran out.
+         * §10.8 gives a role change one request; removing the role moves the
+         * permission epoch, so the reader is worked out again, and this is
+         * where that reaches the window. Asked only when a window is open,
+         * which is rare, so the common request pays nothing.
+         */
+        $user = User::query()->find($userId);
+
+        if (! $user instanceof User || ! in_array(Role::InstallationOwner, $this->roles->rolesAnywhere($user), true)) {
+            return [];
+        }
+
         $grants = [];
 
         foreach ($rows as $row) {

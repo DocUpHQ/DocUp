@@ -18,6 +18,8 @@ use App\Models\ProjectVersion;
 use App\Models\User;
 use App\Readers\PasswordReaders;
 use App\Readers\ReaderCookies;
+use App\Readers\ReaderSessions;
+use App\Readers\SessionRecord;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -336,6 +338,34 @@ final class PasswordSignInTest extends TestCase
 
         $this->assertNotSame(200, $this->getExactly("https://{$this->host}/en/latest/", cookies: $cookies, server: self::BROWSER)->getStatusCode());
         $this->assertDatabaseHas('audit_events', ['action' => 'epoch.bumped', 'payload->cause' => 'binding']);
+    }
+
+    /**
+     * 🛑 RM-484: the session itself reads as anonymous once its sign-in
+     * method is disabled, so no rule or level that needs only "signed in"
+     * keeps admitting it. The test above passes on its rule naming the
+     * binding; this one asks the session directly.
+     */
+    public function test_a_session_from_a_disabled_method_reads_as_anonymous(): void
+    {
+        $this->signIn(self::PASSWORD);
+        $sessions = app(ReaderSessions::class);
+        $row = DB::table('docs_sessions')->where('project_id', $this->project->id)->whereNotNull('reader_identity_id')->sole();
+        $record = new SessionRecord(
+            id: (string) $row->id,
+            organisationId: (string) $row->organisation_id,
+            projectId: (string) $row->project_id,
+            domainId: (string) $row->domain_id,
+            userId: null,
+            readerIdentityId: (string) $row->reader_identity_id,
+        );
+        $this->assertTrue($sessions->contextFor($record, $this->project)->isAuthenticated(), 'the control');
+
+        $this->context->spanAllOrganisations();
+        app(Bindings::class)->transition($this->bindingId, BindingState::Disabled, $this->operator->id);
+        $this->context->forget();
+
+        $this->assertFalse($sessions->contextFor($record, $this->project)->isAuthenticated());
     }
 
     /** One sentence for every failure, and the challenge never in the retry URL. */

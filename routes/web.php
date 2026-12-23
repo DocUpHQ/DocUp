@@ -91,6 +91,7 @@ use App\Http\Controllers\Readers\PasswordSignInController;
 use App\Http\Controllers\Readers\SamlAcsController;
 use App\Http\Controllers\Readers\SamlStartController;
 use App\Http\Controllers\UnsubscribeController;
+use App\Http\Middleware\SeverOpener;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -280,7 +281,8 @@ Route::get('/.well-known/security.txt', SecurityTxtController::class)
 | origin construct a URL naming a tenant, which is a fact it does not have and
 | must not guess.
 */
-Route::middleware(['auth'])
+// SeverOpener on every step of the reader handoff (RM-490, §14.1).
+Route::middleware(['auth', SeverOpener::class])
     ->get('reader/handoff', HandoffController::class)
     ->name('reader.handoff');
 
@@ -338,8 +340,9 @@ Route::middleware(['auth'])
 | binding. The start leg takes none at all, because a reader who could name one
 | could have DocUp conduct a login against another tenant's.
 */
-Route::get('_/auth/oidc/start', OidcStartController::class)->name('reader.oidc.start');
+Route::get('_/auth/oidc/start', OidcStartController::class)->middleware(SeverOpener::class)->name('reader.oidc.start');
 Route::get('_/auth/oidc/callback/{answeredAt?}', OidcCallbackController::class)
+    ->middleware(SeverOpener::class)
     ->whereUuid('answeredAt')
     ->name('reader.oidc.callback');
 
@@ -412,8 +415,8 @@ Route::get('_/auth/oidc/callback/{answeredAt?}', OidcCallbackController::class)
 | one could have DocUp send their password to a directory of their
 | choosing. Both legs resolve it through §8.12.3 from the stored domain.
 */
-Route::get('_/auth/ldap', [LdapSignInController::class, 'create'])->name('reader.ldap.create');
-Route::post('_/auth/ldap', [LdapSignInController::class, 'store'])->name('reader.ldap.store');
+Route::get('_/auth/ldap', [LdapSignInController::class, 'create'])->middleware(SeverOpener::class)->name('reader.ldap.create');
+Route::post('_/auth/ldap', [LdapSignInController::class, 'store'])->middleware(SeverOpener::class)->name('reader.ldap.store');
 
 /*
 | 🛑 §8.12.16's credential page for the `password` driver (RM-51
@@ -421,10 +424,10 @@ Route::post('_/auth/ldap', [LdapSignInController::class, 'store'])->name('reader
 | (§8.14.12), unauthenticated, CSRF kept, no `{binding}` or `{project}`
 | segment. The documentation origin's 401 reaches it through `/_/auth/start`.
 */
-Route::get('_/auth/password', [PasswordSignInController::class, 'create'])->name('reader.password.create');
-Route::post('_/auth/password', [PasswordSignInController::class, 'store'])->name('reader.password.store');
+Route::get('_/auth/password', [PasswordSignInController::class, 'create'])->middleware(SeverOpener::class)->name('reader.password.create');
+Route::post('_/auth/password', [PasswordSignInController::class, 'store'])->middleware(SeverOpener::class)->name('reader.password.store');
 
-Route::get('_/auth/saml/start', SamlStartController::class)->name('reader.saml.start');
+Route::get('_/auth/saml/start', SamlStartController::class)->middleware(SeverOpener::class)->name('reader.saml.start');
 /*
 | 🛑 The ACS runs without the session, not only without CSRF (RM-361). The
 | identity provider's auto-submitted form is a cross-site POST, so the
@@ -436,7 +439,7 @@ Route::get('_/auth/saml/start', SamlStartController::class)->name('reader.saml.s
 */
 Route::post('_/auth/saml/acs', SamlAcsController::class)
     ->withoutMiddleware('web')
-    ->middleware(['docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance'])
+    ->middleware(['docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance', SeverOpener::class])
     ->name('reader.saml.acs');
 
 Route::middleware(['auth', 'tenant'])

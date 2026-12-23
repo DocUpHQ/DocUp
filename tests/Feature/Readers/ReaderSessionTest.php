@@ -1063,13 +1063,43 @@ final class ReaderSessionTest extends TestCase
         );
 
         /*
-         * 🛑 And the code survived, so the legitimate reader can still use it.
-         * A wrong verifier that consumed the code would turn a probe into a
-         * denial of service against the reader it was stolen from.
+         * 🛑 And the code is spent (RM-490, reader-002 as amended). PKCE
+         * protects a code only while the challenge is the reader's own, and
+         * script on the documentation host can choose it, so a code in the
+         * wrong browser is dead before that script can use it.
          */
         $right = (new ReaderHandoffState(str_repeat('v', 43), '/en/latest/'))->toCookie();
 
-        $this->getExactly($callbackUrl, cookies: [ReaderCookies::STATE => $right])->assertOk();
+        $this->assertNotFound($this->getExactly($callbackUrl, cookies: [ReaderCookies::STATE => $right]));
+    }
+
+    /**
+     * 🛑 reader-025 (RM-490): a code that reaches the callback with no state
+     * cookie is spent there, and every step of the handoff tells the browser
+     * to drop the window's opener.
+     */
+    public function test_a_code_without_a_state_cookie_is_spent(): void
+    {
+        $this->actingAs($this->member);
+
+        $handoff = $this->getExactly(
+            'https://'.config('docup.origins.app').'/reader/handoff?'.http_build_query([
+                'domain' => Uuid::toText($this->domainIdFor($this->alphaOne)),
+                'challenge' => PkceChallenge::challengeFor(str_repeat('v', 43)),
+                'return' => '/en/latest/',
+            ]),
+        );
+        $this->assertSame('same-origin', $handoff->headers->get('Cross-Origin-Opener-Policy'));
+
+        $callbackUrl = (string) $handoff->headers->get('Location');
+        $bare = $this->getExactly($callbackUrl);
+        $this->assertSame('same-origin', $bare->headers->get('Cross-Origin-Opener-Policy'));
+
+        $right = (new ReaderHandoffState(str_repeat('v', 43), '/en/latest/'))->toCookie();
+        $this->assertSame(
+            (int) AbuseCorpus::expect('reader-025'),
+            $this->getExactly($callbackUrl, cookies: [ReaderCookies::STATE => $right])->getStatusCode(),
+        );
     }
 
     /**

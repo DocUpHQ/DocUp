@@ -153,10 +153,12 @@ final readonly class Grant
              * included: one added later would otherwise inherit a fail-open conjunct
              * from code that looks finished.
              *
-             * The scope is the grant's own (project, version, prefix), which is
-             * narrower than or equal to whatever admitted the reader — a grant
-             * is minted per version and per surface, so scoping to it cannot
-             * widen anything.
+             * The scope is the grant's own (project, version, prefix). It is
+             * not the credential's: no grant is minted where a scoped leaf
+             * admitted the reader (RM-489, {@see \App\Readers\ReaderResolver}),
+             * because a grant cannot carry a link's path, expiry or revocation.
+             * This branch therefore only reconstructs a grant minted before
+             * that, which expires within its own lifetime.
              */
             scope: $this->satisfiedBy?->carriesScope() === true
                 ? new CredentialScope(

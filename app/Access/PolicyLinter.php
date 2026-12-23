@@ -120,12 +120,13 @@ final readonly class PolicyLinter
 
         $policy = $this->policies->forProject($projectId, $authzEpoch);
 
-        if ($policy->rules === []) {
+        [$previous, $removed, $known] = $this->previousFor($projectId, $policy->rules);
+
+        if ($policy->rules === [] && $removed === []) {
             return [];
         }
 
         $bindings = $this->bindingFacts($projectId, $organisationId, $authzEpoch);
-        $previous = $this->previousFor($policy->rules);
 
         $observations = [];
 
@@ -156,13 +157,28 @@ final readonly class PolicyLinter
             );
 
             $observation = $observation->withChanges(
-                $this->changesSince($previous[(string) $rule->id] ?? null, $observation, $rule),
+                $this->changesSince($previous[(string) $rule->id] ?? null, $observation, $rule, $known),
             );
 
             $observations[] = $observation;
         }
 
         $this->store($observations, $projectId, $organisationId, $now);
+
+        /*
+         * 🛑 RM-488: a rule deleted since the last run, compared once and then
+         * forgotten. Through the product every edit to a rule is a delete and
+         * an add, so this is where a deleted deny rule, which widens access,
+         * is reported. Only a rule that could decide a request changes
+         * anything by going.
+         */
+        foreach ($removed as $gone) {
+            if ($gone->reachable) {
+                $observations[] = $gone->withChanges([($gone->breadth['allow'] ?? false) === true ? PolicyFinding::Narrowed : PolicyFinding::Widened]);
+            }
+        }
+
+        $this->forget($removed);
 
         return $observations;
     }
@@ -195,6 +211,10 @@ final readonly class PolicyLinter
 
         if ($rule->notBefore !== null && $now < $rule->notBefore) {
             $findings[] = PolicyFinding::NotYetActive;
+        }
+
+        if ($rule->unreadable) {
+            $findings[] = PolicyFinding::Unreadable;
         }
 
         /*
@@ -495,10 +515,22 @@ final readonly class PolicyLinter
      *
      * @return list<PolicyFinding>
      */
-    private function changesSince(?PolicyObservation $before, PolicyObservation $now, PolicyRule $rule): array
+    private function changesSince(?PolicyObservation $before, PolicyObservation $now, PolicyRule $rule, bool $known = false): array
     {
         if ($before === null) {
-            return [PolicyFinding::New];
+            /*
+             * 🛑 A rule added to a policy the linter already knows is an edit,
+             * and through the product it is the only way access widens
+             * (RM-488): an added allow rule admits more, an added deny refuses
+             * more. Only a project's first run, or a rule that cannot decide a
+             * request, is merely new, so the first night does not alert on
+             * every rule a project has.
+             */
+            if (! $known || ! $now->reachable) {
+                return [PolicyFinding::New];
+            }
+
+            return [$rule->allow ? PolicyFinding::Widened : PolicyFinding::Narrowed];
         }
 
         if (hash_equals($before->fingerprint, $now->fingerprint)) {
@@ -952,41 +984,38 @@ final readonly class PolicyLinter
     }
 
     /**
-     * Last night's observations for these rules.
+     * Last night's observations for this project: those of the rules it has
+     * now, by rule id, and those of rules deleted since (RM-488).
      *
      * @param  list<PolicyRule>  $rules
-     * @return array<string, PolicyObservation>
+     * @return array{0: array<string, PolicyObservation>, 1: list<PolicyObservation>, 2: bool} the third: whether this project was linted before
      */
-    private function previousFor(array $rules): array
+    private function previousFor(string $projectId, array $rules): array
     {
-        $ids = [];
+        $current = [];
 
         foreach ($rules as $rule) {
             if ($rule->id !== null) {
-                $ids[] = Uuid::toBytes($rule->id);
+                $current[$rule->id] = true;
             }
-        }
-
-        if ($ids === []) {
-            return [];
         }
 
         /*
          * 🛑 Spanning every organisation, like {@see ReaderPolicies} and for
          * the same reason: this runs from a scheduled command with no tenant
-         * declared, and the keys are primary keys taken from rows already
-         * loaded for this project — so the span cannot return another tenant's
-         * anything.
+         * declared, and the key is the primary key of a project already
+         * loaded, so the span cannot return another tenant's anything.
          */
         /** @var list<object{rule_id: string, position: int, reachable: int, shadowed_by: int|null, findings: string, breadth: string, fingerprint: string}> $rows */
         $rows = $this->context->acrossAllOrganisations(
             static fn (): array => DB::table('policy_lint_observations')
-                ->whereIn('rule_id', $ids)
+                ->where('project_id', $projectId)
                 ->get(['rule_id', 'position', 'reachable', 'shadowed_by', 'findings', 'breadth', 'fingerprint'])
                 ->all(),
         );
 
         $previous = [];
+        $removed = [];
 
         foreach ($rows as $row) {
             $findings = [];
@@ -1004,9 +1033,10 @@ final readonly class PolicyLinter
             }
 
             $breadth = json_decode($row->breadth, true);
+            $ruleId = Uuid::toText($row->rule_id);
 
-            $previous[Uuid::toText($row->rule_id)] = new PolicyObservation(
-                ruleId: Uuid::toText($row->rule_id),
+            $observation = new PolicyObservation(
+                ruleId: $ruleId,
                 position: $row->position,
                 label: '',
                 reachable: (bool) $row->reachable,
@@ -1016,9 +1046,15 @@ final readonly class PolicyLinter
                 fingerprint: $row->fingerprint,
                 changes: [],
             );
+
+            if (isset($current[$ruleId])) {
+                $previous[$ruleId] = $observation;
+            } else {
+                $removed[] = $observation;
+            }
         }
 
-        return $previous;
+        return [$previous, $removed, $rows !== []];
     }
 
     /**
@@ -1033,6 +1069,24 @@ final readonly class PolicyLinter
      * @param  list<PolicyObservation>  $observations
      * @param  string  $projectId  raw 16 bytes
      */
+    /**
+     * Remove the observations of deleted rules once they have been reported.
+     *
+     * @param  list<PolicyObservation>  $removed
+     */
+    private function forget(array $removed): void
+    {
+        $ids = array_map(static fn (PolicyObservation $gone): string => Uuid::toBytes($gone->ruleId), $removed);
+
+        if ($ids === []) {
+            return;
+        }
+
+        $this->context->acrossAllOrganisations(static function () use ($ids): void {
+            DB::table('policy_lint_observations')->whereIn('rule_id', $ids)->delete();
+        });
+    }
+
     private function store(array $observations, string $projectId, string $organisationId, int $now): void
     {
         $rows = [];
