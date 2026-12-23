@@ -86,19 +86,6 @@ final class GateIntegrityTest extends TestCase
     ];
 
     /**
-     * The jobs that run on a condition, and the condition. Each compares a
-     * change with its base. `dco` has no base on a push. `thresholds`
-     * compares a push with the commit it replaced (Q-03), and only
-     * a new branch has none.
-     *
-     * @var array<string, string>
-     */
-    private const array CONDITIONS = [
-        'thresholds' => "github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')",
-        'dco' => "github.event_name == 'pull_request'",
-    ];
-
-    /**
      * The jobs that wait on others. The mutation groups are the scope job's
      * output (Q-02). The ASVS evidence job reads the test reports of every
      * job that runs PHP tests (RM-72). If a job waited on fails, it is a red
@@ -363,11 +350,13 @@ final class GateIntegrityTest extends TestCase
             $this->assertSame(self::NEEDS[$id] ?? null, $job['needs'] ?? null, "job `{$id}` waits on a job it did not wait on");
 
             $this->assertSame('ubuntu-latest', $job['runs-on'] ?? null, "job `{$id}` runs somewhere else");
-            $this->assertSame(
-                self::CONDITIONS[$id] ?? null,
-                $job['if'] ?? null,
-                "job `{$id}` runs on a condition it did not have",
-            );
+            /*
+             * No job runs on a condition. `thresholds` and `dco` ran only on a
+             * pull request (or a push), so a hand-started run reported both as
+             * skipped under the same names, and a skipped required check reads
+             * as passed. Each now finds its own base (RM-776, B45-6).
+             */
+            $this->assertArrayNotHasKey('if', $job, "job `{$id}` runs on a condition");
 
             foreach (self::steps($id) as $index => $step) {
                 $label = "`{$id}` / `".($step['name'] ?? $step['uses'] ?? "step {$index}").'`';
@@ -585,7 +574,13 @@ final class GateIntegrityTest extends TestCase
     {
         $step = self::step('thresholds', self::THRESHOLDS);
 
-        $this->assertSame(['BASE' => "\${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}"], $step['env'] ?? null);
+        $this->assertSame([
+            'BASE' => "\${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}",
+            'DEFAULT_BRANCH' => '${{ github.event.repository.default_branch }}',
+        ], $step['env'] ?? null);
+
+        // With neither, the merge base on the default branch (RM-776, B45-6).
+        $this->assertStringContainsString('git merge-base HEAD "origin/${DEFAULT_BRANCH}"', (string) ($step['run'] ?? ''));
     }
 
     /**

@@ -96,7 +96,7 @@ jobs:
           # ext-curl is a composer requirement and not an incidental.
           extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
           coverage: none
-          tools: composer:v2
+          tools: composer:2.11.3
 
           # 🛑 The same upload limits the deployment images set, because CI runs
           # the upload API tests and setup-php ships PHP's 2M/8M defaults. Left
@@ -314,7 +314,7 @@ jobs:
           # ext-curl is a composer requirement and not an incidental.
           extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
           coverage: none
-          tools: composer:v2
+          tools: composer:2.11.3
 
           # 🛑 The same upload limits the deployment images set, because CI runs
           # the upload API tests and setup-php ships PHP's 2M/8M defaults. Left
@@ -419,7 +419,10 @@ jobs:
   thresholds:
     name: gate thresholds did not decrease
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
+    # 🛑 No job-level `if`. A hand-started run reported this check as
+    # skipped under the pull request's own name, and a skipped required check
+    # reads as passed (RM-776, B45-6). With no pull request or push to compare
+    # with, it compares with the merge base on the default branch.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -436,13 +439,22 @@ jobs:
       - name: Compare every gate's scope against the base
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: php .github/scripts/gate-scope.php compare "$BASE" HEAD
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            BASE="$(git merge-base HEAD "origin/${DEFAULT_BRANCH}")"
+            echo "no pull request or push to compare with: comparing with the merge base on ${DEFAULT_BRANCH}"
+          fi
+          php .github/scripts/gate-scope.php compare "$BASE" HEAD
 
   # gate.yml's `dco`, byte for byte (FastChecksTest).
   dco:
     name: every commit is signed off
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    # No job-level `if`, for the reason the thresholds job gives (RM-776,
+    # B45-6): with no pull request, the commits since the merge base on the
+    # default branch are checked.
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -453,9 +465,15 @@ jobs:
       - name: Check sign-off on each commit
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT: ${{ github.event_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
+
+          if [ -z "$BASE" ]; then
+            BASE="$(git merge-base "$HEAD" "origin/${DEFAULT_BRANCH}")"
+          fi
 
           # Trailers are read with git's own parser rather than a grep over the
           # message. The first version of this check used
@@ -479,6 +497,21 @@ jobs:
               | sed -e 's/%/%25/g' -e 's/\r/%0D/g' \
               | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n/%0A/g'
           }
+
+          # 🛑 Listed first, in its own assignment, so `set -e` sees git fail:
+          # inside the here-string below a failed rev-list read as one empty
+          # line, and the step said every commit was signed off having looked
+          # at none (RM-776, B45-5). A range with no commits at all, and no
+          # merge commit either, is the same nothing.
+          commits="$(git rev-list --no-merges "${BASE}..${HEAD}")"
+          if [ -z "$commits" ] && [ -z "$(git rev-list --merges "${BASE}..${HEAD}")" ]; then
+            if [ "$EVENT" = pull_request ]; then
+              echo "::error::no commits between the base and the head, so nothing was checked"
+              exit 1
+            fi
+            echo "no commits since the merge base on ${DEFAULT_BRANCH}"
+            exit 0
+          fi
 
           failed=0
           while read -r sha; do
@@ -512,7 +545,7 @@ jobs:
               echo "          signed by: $(oneline "$trailers")"
               failed=1
             fi
-          done <<< "$(git rev-list --no-merges "${BASE}..${HEAD}")"
+          done <<< "$commits"
 
           if [ "$failed" -eq 0 ]; then
             echo "all commits signed off (DCO, §15.6)"
@@ -551,7 +584,7 @@ jobs:
           # ext-curl is a composer requirement and not an incidental.
           extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
           coverage: none
-          tools: composer:v2
+          tools: composer:2.11.3
 
 
       # Before composer install, for the reason given in the baseline job:
@@ -590,7 +623,7 @@ jobs:
           php-version: '8.4'
           extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
           coverage: none
-          tools: composer:v2
+          tools: composer:2.11.3
 
       - name: Provide an environment file before anything boots the app
         run: cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
@@ -658,7 +691,7 @@ jobs:
           php-version: '8.4'
           extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl, curl
           coverage: none
-          tools: composer:v2
+          tools: composer:2.11.3
 
           # 🛑 The archive cap, as in the baseline job. The corpus drivers
           # include HandoffHeaderParityTest, which asserts PHP's own upload

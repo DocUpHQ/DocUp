@@ -60,8 +60,16 @@ final class DependencyWatchTest extends TestCase
 
         $this->assertNotEmpty($on['schedule'], 'the audit has no schedule');
         $this->assertMatchesRegularExpression('/^\d+ \d+ \* \* \*$/', $on['schedule'][0]['cron'], 'the audit is not daily');
-        $this->assertContains('composer.lock', $on['pull_request']['paths']);
-        $this->assertContains('package-lock.json', $on['pull_request']['paths']);
+        // Every committed lock, the build image's included (RM-776, B45-3).
+        foreach (['composer.lock', 'package-lock.json', 'deploy/node/package-lock.json'] as $lock) {
+            $this->assertContains($lock, $on['pull_request']['paths']);
+        }
+
+        $steps = implode("\n", array_map(
+            static fn (mixed $step): string => is_array($step) && is_string($step['run'] ?? null) ? $step['run'] : '',
+            (array) ($workflow['jobs']['npm']['steps'] ?? []),
+        ));
+        $this->assertStringContainsString('npm audit --audit-level=high --prefix deploy/node', $steps);
     }
 
     /**

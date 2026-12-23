@@ -136,6 +136,39 @@ final class SignOffCheckTest extends TestCase
     }
 
     /**
+     * 🛑 A git that cannot list the range fails the check, and so does a range
+     * with nothing in it: both used to print "all commits signed off" having
+     * read nothing (RM-776, B45-5).
+     */
+    public function test_a_range_git_cannot_list_or_that_holds_nothing_fails(): void
+    {
+        foreach (['fails' => 'exit 128', 'is empty' => 'true'] as $case => $revList) {
+            $this->stubGit(author: 'Ada Example <ada@example.test>', subject: 'x', trailers: 'Ada Example <ada@example.test>', revList: $revList);
+
+            [$exit, $output] = $this->runStep();
+
+            $this->assertNotSame(0, $exit, "rev-list {$case}: ".self::quoted($output));
+            $this->assertStringNotContainsString('all commits signed off', $output, "rev-list {$case}");
+        }
+    }
+
+    /**
+     * 🛑 A hand-started run has no pull request, so it checks the commits since
+     * the merge base on the default branch, instead of being skipped under the
+     * check's own name (RM-776, B45-6).
+     */
+    public function test_a_hand_started_run_checks_from_the_merge_base(): void
+    {
+        $this->stubGit(author: 'Ada Example <ada@example.test>', subject: 'x', trailers: 'Someone Else <else@example.test>');
+
+        [$exit, $output] = $this->runStep(base: '', event: 'workflow_dispatch');
+
+        $this->assertSame(1, $exit, 'the commit since the merge base was read, and its sign-off does not match');
+        $this->assertStringContainsString('sign-off does not match', $output);
+        $this->assertStringContainsString('merge-base', (string) file_get_contents($this->bin.'/calls'));
+    }
+
+    /**
      * Output as one JSON line, for a failure message. Printed raw, a failing
      * run of this test would hand the runner the very commands it is about:
      * a forged `::stop-commands::` would silence the gate's own annotations.
@@ -165,7 +198,7 @@ final class SignOffCheckTest extends TestCase
      * formats the step asks for. The values are written to files and `cat`-ed,
      * so a carriage return reaches the script byte for byte.
      */
-    private function stubGit(string $author, string $subject, string $trailers): void
+    private function stubGit(string $author, string $subject, string $trailers, ?string $revList = null): void
     {
         file_put_contents($this->bin.'/author', $author);
         file_put_contents($this->bin.'/subject', $subject);
@@ -173,11 +206,15 @@ final class SignOffCheckTest extends TestCase
 
         $dir = $this->bin;
         $sha = str_repeat('a1', 20);
+        $list = $revList ?? 'echo '.$sha;
 
         file_put_contents($this->bin.'/git', <<<SH
             #!/usr/bin/env bash
+            echo "\$*" >> '{$dir}/calls'
             case "\$*" in
-              'rev-list --no-merges '*) echo {$sha} ;;
+              'rev-list --no-merges '*) {$list} ;;
+              'rev-list --merges '*)    true ;;
+              'merge-base '*)           echo {$sha}0 ;;
               *'%an <%ae>'*)            cat '{$dir}/author' ;;
               *'%(trailers'*)           cat '{$dir}/trailers' ;;
               *'%s'*)                   cat '{$dir}/subject' ;;
@@ -188,12 +225,14 @@ final class SignOffCheckTest extends TestCase
     }
 
     /** @return array{0: int, 1: string} */
-    private function runStep(): array
+    private function runStep(string $base = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', string $event = 'pull_request'): array
     {
         $result = (new Factory)
             ->env([
-                'BASE' => str_repeat('b2', 20),
+                'BASE' => $base,
                 'HEAD' => str_repeat('c3', 20),
+                'EVENT' => $event,
+                'DEFAULT_BRANCH' => 'development',
                 'PATH' => $this->bin.':'.(string) getenv('PATH'),
             ])
             ->run(['bash', '-c', $this->script()]);

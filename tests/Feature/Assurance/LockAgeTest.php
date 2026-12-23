@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Assurance;
 
 use LockAge;
+use Symfony\Component\Finder\Finder;
 use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
 
@@ -147,7 +148,7 @@ final class LockAgeTest extends TestCase
         $head['name'] = 'wtd4';
 
         $this->assertSame(
-            ['the lock is named "wtd4", not "DocUp": it was not written from this repository\'s root'],
+            ['the lock is named "wtd4", not "DocUp": it was not written where it lives'],
             \LockAge::problems(self::lock([]), (string) json_encode($head), 7, self::recorded(...), time()),
         );
     }
@@ -158,11 +159,51 @@ final class LockAgeTest extends TestCase
      */
     public function test_the_repository_lock_passes_against_itself(): void
     {
-        $lock = (string) file_get_contents(base_path('package-lock.json'));
+        // Every committed lock, each under its own name (RM-776, B45-3).
+        foreach (\LockAge::LOCKS as $entry) {
+            $lock = (string) file_get_contents(base_path($entry['lock']));
 
-        $this->assertSame([], \LockAge::problems($lock, $lock, 7, static function (): never {
-            throw new \LogicException('an unchanged lock asked the registry');
-        }, time()));
+            $this->assertSame([], \LockAge::problems($lock, $lock, 7, static function (): never {
+                throw new \LogicException('an unchanged lock asked the registry');
+            }, time(), $entry['name']), $entry['lock']);
+            $this->assertSame(7, \LockAge::cooldown((string) file_get_contents(base_path($entry['npmrc']))), $entry['npmrc']);
+        }
+
+        // And the list is every npm lock the repository commits.
+        $committed = [];
+
+        foreach ((new Finder)->files()->in(base_path())->name('package-lock.json')
+            ->exclude(['node_modules', 'vendor', 'storage', 'tests'])->notPath('node_modules') as $file) {
+            $committed[] = str_replace('\\', '/', $file->getRelativePathname());
+        }
+
+        $this->assertNotSame([], $committed, 'no locks were found, so this compared nothing');
+        $this->assertEqualsCanonicalizing($committed, array_column(\LockAge::LOCKS, 'lock'));
+    }
+
+    /**
+     * 🛑 A package bundled inside another's tarball has no `resolved` of its
+     * own: it passes when the package that bundles it is in the lock and from
+     * the registry, whose date covers both, and is refused otherwise
+     * (RM-776, B45-4).
+     */
+    public function test_a_bundled_entry_is_dated_by_the_package_that_bundles_it(): void
+    {
+        $base = self::lock(['tw-animate-css' => '1.4.0']);
+        $head = self::decode(self::lock(['tw-animate-css' => '1.4.0']));
+        $head['packages']['node_modules/tw-animate-css/node_modules/@emnapi/core'] = ['version' => '9.9.9', 'inBundle' => true];
+
+        $this->assertSame([], \LockAge::problems($base, (string) json_encode($head), 7, self::recorded(...), $this->at(self::TW_1_5_0, '+1 year')));
+
+        // A bundled entry under a package that is not from the registry is refused.
+        $head['packages']['node_modules/tw-animate-css']['resolved'] = 'https://example.com/tw.tgz';
+        $problems = \LockAge::problems($base, (string) json_encode($head), 7, self::recorded(...), $this->at(self::TW_1_5_0, '+1 year'));
+        $this->assertContains('node_modules/tw-animate-css/node_modules/@emnapi/core is not a package from '.\LockAge::REGISTRY.', so its age cannot be read', $problems);
+
+        // And one with no package around it at all.
+        $orphan = self::decode(self::lock([]));
+        $orphan['packages']['node_modules/@emnapi/core'] = ['version' => '9.9.9', 'inBundle' => true];
+        $this->assertCount(1, \LockAge::problems(self::lock([]), (string) json_encode($orphan), 7, self::recorded(...), time()));
     }
 
     /**
@@ -209,23 +250,28 @@ final class LockAgeTest extends TestCase
         }
     }
 
-    /** 🛑 The check runs on every pull request that changes the lock, and can fail it. */
-    public function test_the_workflow_runs_it_on_lock_changes(): void
+    /**
+     * 🛑 The check runs on every pull request, with no path filter, so a
+     * ruleset can require it: behind audit.yml's filter a red result could
+     * not block a merge (RM-776, B45-3).
+     */
+    public function test_the_workflow_runs_it_on_every_pull_request(): void
     {
-        /** @var array{on: array{pull_request: array{paths: list<string>}}, jobs: array<string, array<string, mixed>>} $workflow */
-        $workflow = Yaml::parseFile(base_path('.github/workflows/audit.yml'));
+        /** @var array{on: array<string, mixed>, jobs: array<string, array<string, mixed>>} $workflow */
+        $workflow = Yaml::parseFile(base_path('.github/workflows/lock-age.yml'));
         $job = $workflow['jobs']['lock-age'] ?? [];
         $steps = is_array($job['steps'] ?? null) ? $job['steps'] : [];
         $run = implode("\n", array_map(static fn (mixed $step): string => is_array($step) && is_string($step['run'] ?? null) ? $step['run'] : '', $steps));
 
-        foreach (['package-lock.json', '.npmrc', '.github/scripts/lock-age.php'] as $path) {
-            $this->assertContains($path, $workflow['on']['pull_request']['paths'], "a change to {$path} does not run the check");
-        }
-
-        $this->assertSame("github.event_name == 'pull_request'", $job['if'] ?? null);
+        $this->assertSame(['pull_request' => null], $workflow['on']);
+        $this->assertArrayNotHasKey('if', $job);
         $this->assertStringContainsString('php .github/scripts/lock-age.php "$BASE" HEAD', $run);
         $this->assertArrayNotHasKey('continue-on-error', $job);
         $this->assertStringNotContainsString('|| true', $run);
+
+        /** @var array{jobs: array<string, mixed>} $audit */
+        $audit = Yaml::parseFile(base_path('.github/workflows/audit.yml'));
+        $this->assertArrayNotHasKey('lock-age', $audit['jobs'], 'the check is back behind a path filter');
     }
 
     /**

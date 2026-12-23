@@ -2,7 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # 🛑 §9.3.6 (CI-06, CI-05, L-06): the published advisories that
-# affect what DocUp locks, every day, failing loudly and telling a person.
+# affect DocUp's Composer lock and its two npm locks (the root's, and
+# deploy/node's, installed in the image that builds every Node project),
+# every day, failing loudly at `high` and telling a person. The Python
+# requirements under deploy/python are not audited here: the weekly image
+# scan is what reads them (RM-776, B45-3).
 #
 # Why daily and not only per change: an advisory is published against code
 # that has not changed. An audit on 2026-12-11 found the lock file shipping seven
@@ -28,7 +32,8 @@ on:
       - composer.lock
       - package-lock.json
       - .npmrc
-      - .github/scripts/lock-age.php
+      - deploy/node/package-lock.json
+      - deploy/node/.npmrc
       - .github/workflows/audit.yml
 
 permissions:
@@ -48,7 +53,7 @@ jobs:
         with:
           php-version: '8.4'
           coverage: none
-          tools: composer:v2
+          tools: composer:2.11.3
       # `--locked` audits the lock file, which is what ships, without
       # installing anything: no plugin and no script runs here.
       # `--abandoned=fail` because §9.3.6 says so: an abandoned package
@@ -74,35 +79,12 @@ jobs:
       # L-06's `ws` advisory was in exactly that tree.
       - name: Audit the lock file
         run: npm audit --audit-level=high
+      # The build image's tree, read from its lock: nothing is installed.
+      - name: Audit the build image's lock file
+        run: npm audit --audit-level=high --prefix deploy/node
 
-  # 🛑 §9.3.6 (RM-324): `.npmrc`'s seven-day cooldown binds only when npm
-  # writes the lock, and an npm older than 11.10 ignores it with a warning.
-  # `npm ci` installs the lock as written and dates nothing, so a lock
-  # holding a package published that morning passed CI once. This dates
-  # every entry the pull request adds or changes against the registry, fails
-  # by name on one younger than the cooldown, and fails a lock that lost an
-  # entry something still asks for. Pull requests only: on a schedule there
-  # is no base to compare with, and an entry ages into the window, never out.
-  lock-age:
-    name: no JavaScript dependency younger than the cooldown
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # The base's lock and .npmrc are read with `git show`.
-          fetch-depth: 0
-      - name: Set up PHP
-        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
-        with:
-          php-version: '8.4'
-          coverage: none
-      - name: Date every lock entry the pull request adds or changes
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: php .github/scripts/lock-age.php "$BASE" HEAD
+  # The cooldown check is lock-age.yml, which runs on every pull request so
+  # that it can be required (RM-776, B45-3).
 
   notify:
     name: open or update the audit issue

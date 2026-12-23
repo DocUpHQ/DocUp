@@ -23,8 +23,12 @@
 
 name: branch flow
 
+# 🛑 `edited` too: changing a pull request's base is an `edited` activity, and
+# without it a feature opened into development and then retargeted at a
+# release branch kept its green result (RM-776, B45-1). The job takes seconds.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -40,9 +44,15 @@ jobs:
       # ref name cannot hold `:`, so neither can spell a workflow command, and
       # `%` is escaped anyway, as the sign-off check does.
       - name: The pull request goes where Gitflow sends it
+        # The head branch's repository and the pull request's author too: a
+        # branch name says nothing about where it lives, so a fork's
+        # release/9.9.9 passed as a release (RM-776, B45-7).
         env:
           BASE: ${{ github.base_ref }}
           HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -euo pipefail
           shown() { printf '%s' "$1" | sed -e 's/%/%25/g' -e 's/\r/%0D/g'; }
@@ -67,8 +77,21 @@ jobs:
             echo "::error::nothing merges into $(shown "$BASE"): pull requests go into development, a project/ or release/ branch, or main from a release branch (CONTRIBUTING.md, Branches)"
             exit 1
           fi
+          if [ "$HEAD_REPO" != "$REPO" ]; then
+            # A fork's branch went through none of this repository's rulesets,
+            # so from a fork only work branches count, into what takes them.
+            allowed="^(feature|bugfix)/${work}\$"
+            rule='from a fork, only feature/ and bugfix/ branches, into a branch that takes them'
+            if [[ "$BASE" =~ ^release/ ]]; then allowed="^bugfix/${work}\$"; fi
+            if [[ "$BASE" =~ ^project/ ]]; then allowed="^feature/${work}\$"; fi
+            if [ "$BASE" = main ]; then allowed='^$'; fi
+          fi
           if [[ ! "$HEAD" =~ $allowed ]]; then
             echo "::error::$(shown "$HEAD") cannot merge into $(shown "$BASE"): ${rule} (CONTRIBUTING.md, Branches)"
+            exit 1
+          fi
+          if [[ "$HEAD" =~ ^dependabot/ ]] && [ "$AUTHOR" != 'dependabot[bot]' ]; then
+            echo "::error::$(shown "$HEAD") is named for Dependabot and was opened by $(shown "$AUTHOR"): only Dependabot's own pull requests use dependabot/ (CONTRIBUTING.md, Branches)"
             exit 1
           fi
           echo "$(shown "$HEAD") into $(shown "$BASE"): ${rule}"

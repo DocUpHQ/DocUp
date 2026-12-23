@@ -177,6 +177,75 @@ final class WorkflowSupplyChainTest extends TestCase
         $this->assertGreaterThan(5, $carriers, 'the walk found almost no install steps, so it is reading the wrong files');
     }
 
+    /**
+     * 🛑 Every `docker compose run` that installs Composer packages passes the
+     * token and the download limit into the container, and every workflow
+     * that installs sets the limit: `docker compose run` takes nothing from
+     * the host, and four gate jobs installed with neither (RM-776, B45-8).
+     */
+    public function test_every_containerised_install_gets_the_token_and_the_limit(): void
+    {
+        $found = 0;
+
+        foreach (self::parsed() as $name => $workflow) {
+            $installs = false;
+
+            foreach ($workflow['jobs'] as $job => $definition) {
+                foreach ((array) ($definition['steps'] ?? []) as $index => $step) {
+                    /** @var array{run?: string, env?: array<string, string>} $step */
+                    $run = (string) preg_replace('/\\\\\n\s*/', ' ', $step['run'] ?? '');
+
+                    if (! str_contains($run, 'composer install')) {
+                        continue;
+                    }
+
+                    $installs = true;
+
+                    if (preg_match('/docker compose\b.*\brun\b/', $run) !== 1) {
+                        continue;
+                    }
+
+                    $found++;
+                    $this->assertStringContainsString('-e COMPOSER_AUTH', $run, "{$name}: job `{$job}` step {$index}");
+                    $this->assertStringContainsString('-e COMPOSER_MAX_PARALLEL_HTTP', $run, "{$name}: job `{$job}` step {$index}");
+                    $this->assertArrayHasKey('COMPOSER_AUTH', $step['env'] ?? [], "{$name}: job `{$job}` step {$index}");
+                }
+            }
+
+            if ($installs) {
+                $this->assertSame('6', (string) ($workflow['env']['COMPOSER_MAX_PARALLEL_HTTP'] ?? ''), "{$name} installs with no download limit");
+            }
+        }
+
+        $this->assertGreaterThan(5, $found, 'the walk found almost no containerised installs');
+    }
+
+    /**
+     * 🛑 Composer is one exact version in every job, the one the images carry:
+     * `composer:v2` ran whatever Composer was newest that day, with no diff to
+     * read (RM-776, B45-9).
+     */
+    public function test_every_job_runs_the_composer_the_images_carry(): void
+    {
+        $dockerfile = (string) file_get_contents(self::WORKFLOWS.'/../../deploy/Dockerfile');
+        if (preg_match('/This digest is Composer (\d+\.\d+\.\d+)/', $dockerfile, $image) !== 1) {
+            $this->fail('the Dockerfile does not say which Composer its digest is');
+        }
+
+        $named = 0;
+
+        foreach (self::workflows() as $name => $source) {
+            preg_match_all('/tools:\s*composer:(\S+)/', $source, $tools);
+
+            foreach ($tools[1] as $version) {
+                $named++;
+                $this->assertSame($image[1], $version, "{$name} runs Composer {$version}, the images {$image[1]}");
+            }
+        }
+
+        $this->assertGreaterThan(5, $named);
+    }
+
     /** @return array<string, string> */
     private static function workflows(): array
     {

@@ -92,6 +92,10 @@ on:
 permissions:
   contents: read
 
+# Why, at length, in gate.yml (RM-776, B45-8).
+env:
+  COMPOSER_MAX_PARALLEL_HTTP: '6'
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -360,7 +364,7 @@ jobs:
           php-version: '8.4'
           extensions: pdo_mysql, intl, zip, gd, bcmath, sodium, pcntl
           coverage: none
-          tools: composer:v2
+          tools: composer:2.11.3
 
       # Dev dependencies ARE installed here, deliberately: the CycloneDX
       # generator is itself a dev dependency, so with --no-dev the command does
