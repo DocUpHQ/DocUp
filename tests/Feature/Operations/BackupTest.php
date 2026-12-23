@@ -127,6 +127,23 @@ final class BackupTest extends TestCase
         $this->assertSame($built, filemtime($live));
     }
 
+    /**
+     * 🛑 §8.9.8: a link in a backup is refused, not copied. Followed, a link
+     * to a file put what it pointed at into the tree the default edge serves
+     * (RM-778, B43-7).
+     */
+    public function test_a_symbolic_link_in_a_backup_is_refused(): void
+    {
+        $this->backup($this->temporary.'/out');
+        symlink('/etc/hostname', $this->temporary.'/out/artifacts/project/en/latest/leak.html');
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('symbolic link');
+
+        (new \ReflectionMethod(Restore::class, 'restoreDisk'))
+            ->invoke(app(Restore::class), BackupItem::Artifacts, 'artifacts', $this->temporary.'/out');
+    }
+
     /** An archive that cannot keep the date is refused, not reported as complete. */
     public function test_a_copy_whose_date_cannot_be_kept_is_an_error(): void
     {

@@ -29,8 +29,8 @@
 # right settings, and every search returned nothing or too much.
 #
 # Usage:
-#   docker compose -f compose.yaml -f compose.meilisearch.yaml up -d db cache meilisearch app
-#   docker compose -f compose.yaml -f compose.meilisearch.yaml exec -T \
+#   docker compose -f compose.yaml -f compose.source.yaml -f compose.meilisearch.yaml up -d db cache meilisearch app
+#   docker compose -f compose.yaml -f compose.source.yaml -f compose.meilisearch.yaml exec -T \
 #     -e DOCUP_SEARCH_DRIVER=meilisearch -e DOCUP_SEARCH_E2E=1 app \
 #     ./vendor/bin/pest tests/Feature/Search/EngineContractTest.php
 #

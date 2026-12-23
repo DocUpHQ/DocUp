@@ -29,7 +29,7 @@
 #
 # Usage:
 #   bash deploy/oidc-test-setup.sh
-#   docker compose -f compose.yaml -f compose.oidc.yaml up -d
+#   docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml up -d
 #   docker compose ... exec app php artisan docup:oidc:fixture   # seeds projects
 #   bash deploy/verify-oidc.sh
 #

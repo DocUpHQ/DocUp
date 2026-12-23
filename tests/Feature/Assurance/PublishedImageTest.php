@@ -184,6 +184,26 @@ final class PublishedImageTest extends TestCase
         $this->assertGreaterThan(100, count($environment));
     }
 
+    /**
+     * 🛑 Every `{$NAME}` the edge's Caddyfile reads reaches the container
+     * that runs it. DOCUP_EDGE_ACME_DIRECTORY was named in no Compose file,
+     * so an internal certificate authority set in `.env` was never used
+     * (RM-778, B43-5).
+     */
+    public function test_every_setting_the_caddyfile_reads_reaches_the_edge(): void
+    {
+        $environment = self::services('compose.yaml')['app']['environment'] ?? [];
+        $this->assertIsArray($environment);
+
+        preg_match_all('/\{\$([A-Z][A-Z0-9_]*)/', (string) file_get_contents(base_path('deploy/Caddyfile')), $read);
+        $this->assertNotSame([], $read[1], 'the Caddyfile reads no setting, so this checked nothing');
+
+        foreach (array_unique($read[1]) as $name) {
+            $this->assertArrayHasKey($name, $environment, "deploy/Caddyfile reads {$name}, and compose.yaml does not pass it to app");
+            $this->assertStringContainsString($name, (string) file_get_contents(base_path('.env.example')), "{$name} is not offered in .env.example");
+        }
+    }
+
     /** The runner is told how to build, and what the application is told agrees with it. */
     public function test_the_runner_and_the_application_agree_about_the_build_images(): void
     {

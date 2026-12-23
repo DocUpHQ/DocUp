@@ -241,10 +241,12 @@
 		# 🛑 SPEC 8.10.14's database-served certificates, at handshake time.
 		#
 		# Caddy calls this with `?server_name=<sni>` and expects 200 with a PEM
-		# chain and key. A 404 means DocUp holds no certificate for the name —
+		# chain and key. A 204 means DocUp holds no certificate for the name —
 		# which is the COMMON case, because SPEC 8.10.11 has the proxy obtain
-		# most custom domains' certificates itself — and Caddy must then fall
-		# back to on-demand issuance rather than failing the handshake.
+		# most custom domains' certificates itself — and Caddy then falls back
+		# to on-demand issuance. 🛑 Not a 404: on a 404 Caddy fails the
+		# handshake and never tries to issue, which the controller's comment
+		# records as measured (RM-778, B43-10).
 		#
 		# 🛑 That fallback is SPEC 18.17, which was an open assumption until
 		# this phase: "The edge consults a database-backed certificate manager

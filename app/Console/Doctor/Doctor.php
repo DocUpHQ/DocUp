@@ -11,6 +11,7 @@ use App\Console\Doctor\Checks\AiCrawlerListCheck;
 use App\Console\Doctor\Checks\AnalyticsCheck;
 use App\Console\Doctor\Checks\ApplicationKeyCheck;
 use App\Console\Doctor\Checks\ArgonCheck;
+use App\Console\Doctor\Checks\ArtifactLinksCheck;
 use App\Console\Doctor\Checks\AssetHostCheck;
 use App\Console\Doctor\Checks\AuditAnchorDigestCheck;
 use App\Console\Doctor\Checks\AuditAppendOnlyCheck;
@@ -120,6 +121,7 @@ final class Doctor
         McpCheck::class,
         AnalyticsCheck::class,
         CompiledAssetsCheck::class,
+        ArtifactLinksCheck::class,
         ScheduleCheck::class,
         SignInMethodsCheck::class,
     ];

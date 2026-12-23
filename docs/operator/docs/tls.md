@@ -185,6 +185,17 @@ DOCUP_HTTP_PORT=80
 DOCUP_HTTPS_PORT=443
 ```
 
+The edge asks Let's Encrypt. To use another ACME certificate authority, such
+as an internal one on an air-gapped or corporate network (step-ca, Vault,
+ADCS), set its directory URL, then run `docker compose up -d`:
+
+```dotenv
+DOCUP_EDGE_ACME_DIRECTORY=https://ca.internal.example/acme/acme/directory
+```
+
+If that host is on a private address, name it in
+`deploy/internal-destinations.conf` too.
+
 ### 2. DocUp holds the ACME account
 
 Set an ACME directory, and DocUp obtains and renews certificates itself. It
