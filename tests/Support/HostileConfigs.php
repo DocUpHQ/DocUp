@@ -99,6 +99,22 @@ final class HostileConfigs
         return implode("\n", $lines)."\n";
     }
 
+    /**
+     * `yaml_alias_after_block_scalar` — an alias the line scan could not see
+     * (RM-594): it misplaced the `|` scalar's column and read every later
+     * sibling as text.
+     */
+    private static function buildYamlAliasAfterBlockScalar(): string
+    {
+        return "version: 2\nx:\n- a: |\n    text\n  b: &b [1, 2]\n  c: *b\n";
+    }
+
+    /** `yaml_alias_after_bar` — a line that merely ends in `|` hid the next lines the same way (RM-594). */
+    private static function buildYamlAliasAfterBar(): string
+    {
+        return "version: 2\nx:\n- a: foo |\n  b: &b [1, 2]\n  c: *b\n";
+    }
+
     /** `yaml_depth_40` — 40 levels of nesting against a documented limit of 32. */
     private static function buildYamlDepth40(): string
     {

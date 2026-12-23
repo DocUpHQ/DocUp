@@ -307,6 +307,23 @@ final class MfaEnforcementTest extends TestCase
     }
 
     /**
+     * 🛑 RM-619 (§8.13.4): an enrolled person nobody obliges opens the
+     * enrolment page from Account and gets it, saying they are enrolled. It
+     * redirected to a route that does not exist: an error page for everyone
+     * on a default installation who had turned two-step sign-in on.
+     */
+    public function test_an_enrolled_person_without_an_obligation_gets_the_page(): void
+    {
+        $reader = $this->member(Role::ProjectReader);
+        $reader->forceFill(['two_factor_secret' => 'confirmed', 'two_factor_confirmed_at' => now()])->save();
+
+        $this->actingAs($this->reload($reader))
+            ->get(route('mfa.enrol'))
+            ->assertSuccessful()
+            ->assertInertia(static fn ($page) => $page->component('Auth/TwoFactorEnrol')->where('enrolled', true));
+    }
+
+    /**
      * And Fortify's two-factor endpoints, which are the mutation rather than
      * the page. A gate that allowed the form and blocked its submission would
      * read as a broken page.

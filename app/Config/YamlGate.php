@@ -16,24 +16,18 @@ namespace App\Config;
  *
  * 🛑 **The ordering is the whole defence, exactly as §8.9.6's is.** Every
  * check here is answered from a scan of the input with no structure built, so
- * a 200 MB file is refused in the time it takes to read its length and an
- * alias bomb is refused on sight of the `*`. Move any of this after the parse
- * and the cap becomes a description of what the parser already survived.
+ * a 200 MB file is refused in the time it takes to read its length. Move any
+ * of this after the parse and the cap becomes a description of what the
+ * parser already survived.
  *
- * 🛑 **Aliases are refused rather than disabled, because there is no switch.**
- * `symfony/yaml` resolves anchors and aliases unconditionally and exposes no
- * option to turn them off, so "YAML aliases disabled" is implemented as
- * "a document containing one is not a document we accept". That is also the
- * better behaviour: an author whose aliases were silently ignored would get a
- * build from configuration that does not say what they wrote.
- *
- * The scan is a small state machine rather than a set of regular expressions
- * because `&` and `*` are ordinary characters inside shell commands —
- * `make -j2 && make html`, `rm -rf build/*` — and a pattern that flagged
- * those would refuse half the real configuration files in existence. YAML's
- * own rule is used instead: an anchor or an alias is only one when it begins
- * a **node**, which is the first non-space character after `:`, `-`, `[`, `{`
- * or `,`, or at the start of a line's content.
+ * 🛑 **Aliases are the parser's to refuse** (RM-594, RM-595), with
+ * `Yaml::PARSE_EXCEPTION_ON_ALIAS`, which throws at the first alias before
+ * expanding it. This scan used to refuse them by reading lines, and a line
+ * cannot say whether it continues a wrapped scalar or begins a node: it let
+ * an alias bomb through after a block scalar it misplaced, and refused a
+ * command continued on the next line with `&& make html`. What stays here is
+ * what must be decided before the parser allocates: size, depth and the
+ * number of documents.
  */
 final class YamlGate
 {
@@ -72,10 +66,8 @@ final class YamlGate
             );
         }
 
-        // 2. One linear pass for aliases, document separators and depth.
-        //    Separate methods would mean three passes over the same bytes for
-        //    no gain in clarity; the state machine has to track quoting for
-        //    all three anyway.
+        // 2. One linear pass for document separators and depth. Aliases are
+        //    refused by the parser (RM-594).
         self::scan($yaml, $maxDepth);
 
         return $yaml;
@@ -88,7 +80,8 @@ final class YamlGate
      */
     private static function scan(string $yaml, int $maxDepth): void
     {
-        $lines = preg_split('/\R/', $yaml);
+        // Only the three line breaks YAML has (RM-595): `\R` also split on a byte inside a multi-byte letter.
+        $lines = preg_split('/\r\n|\n|\r/', $yaml);
 
         if ($lines === false) {
             throw ConfigRefused::of(ConfigRejection::Unparseable, 'the file is not valid text');
@@ -152,7 +145,7 @@ final class YamlGate
 
             $indents[] = $indent;
 
-            $inspection = self::inspectLine($content, $number + 1);
+            $inspection = self::inspectLine($content);
 
             $deepest = max($deepest, count($indents) + $inspection['flow'] + $inspection['inline']);
 
@@ -177,10 +170,8 @@ final class YamlGate
      * levels on one line), and whether the line opens a block scalar.
      *
      * @return array{flow: int, inline: int, block_scalar: bool}
-     *
-     * @throws ConfigRefused on an anchor or an alias
      */
-    private static function inspectLine(string $content, int $lineNumber): array
+    private static function inspectLine(string $content): array
     {
         $length = strlen($content);
         $flow = 0;
@@ -188,10 +179,6 @@ final class YamlGate
         $inline = 0;
         $countingInline = true;
         $blockScalar = false;
-
-        // True while the next non-space character would begin a YAML node.
-        // At the start of a line's content it always does.
-        $atNodeStart = true;
 
         for ($i = 0; $i < $length; $i++) {
             $char = $content[$i];
@@ -206,30 +193,24 @@ final class YamlGate
 
             if ($char === "'" || $char === '"') {
                 $i = self::skipQuoted($content, $i, $char);
-                $atNodeStart = false;
                 $countingInline = false;
 
                 continue;
             }
 
-            if ($atNodeStart && ($char === '&' || $char === '*')) {
-                $next = $content[$i + 1] ?? '';
-
-                // An anchor or alias name is at least one character and does
-                // not start with a space — `- *base` is an alias, `- rm *` is
-                // a scalar whose node began at `r`.
-                if ($next !== '' && $next !== ' ' && $next !== "\t") {
-                    throw ConfigRefused::of(
-                        ConfigRejection::AliasesForbidden,
-                        ($char === '&' ? 'anchor' : 'alias').' at line '.$lineNumber,
-                    );
-                }
-            }
+            /*
+             * 🛑 Aliases are the parser's to refuse, not this scan's (RM-594,
+             * RM-595): it is told to with Yaml::PARSE_EXCEPTION_ON_ALIAS. A
+             * line scan cannot know whether a line continues a wrapped scalar
+             * or begins a node: it let an alias bomb through after a block
+             * scalar it misplaced, and refused `&& make html` continuing a
+             * command as an anchor. Size, depth and document count stay here,
+             * where they are decided before the parser allocates anything.
+             */
 
             if ($char === '[' || $char === '{') {
                 $flow++;
                 $maxFlow = max($maxFlow, $flow);
-                $atNodeStart = true;
                 $countingInline = false;
 
                 continue;
@@ -237,13 +218,11 @@ final class YamlGate
 
             if ($char === ']' || $char === '}') {
                 $flow = max(0, $flow - 1);
-                $atNodeStart = false;
 
                 continue;
             }
 
             if ($char === ',' && $flow > 0) {
-                $atNodeStart = true;
 
                 continue;
             }
@@ -256,13 +235,10 @@ final class YamlGate
                     $inline++;
                 }
 
-                $atNodeStart = true;
-
                 continue;
             }
 
             if ($char === ':' && (($content[$i + 1] ?? ' ') === ' ' || $i === $length - 1)) {
-                $atNodeStart = true;
                 $countingInline = false;
 
                 continue;
@@ -273,8 +249,6 @@ final class YamlGate
 
                 break;
             }
-
-            $atNodeStart = false;
             $countingInline = false;
         }
 
@@ -303,7 +277,7 @@ final class YamlGate
      * Single quotes escape by doubling (`''`); double quotes escape with a
      * backslash. Getting this wrong in either direction matters: treat a
      * closing quote as an opening one and the rest of the file is "inside a
-     * string", and every alias in it goes unseen.
+     * string", and its depth goes unmeasured.
      */
     private static function skipQuoted(string $content, int $start, string $quote): int
     {

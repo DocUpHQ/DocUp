@@ -4821,6 +4821,22 @@
       "input": "an outgoing webhook, OIDC issuer or discovery URL whose host is percent-encoded (https://a%2eb.attacker.example:6379/) or non-ASCII, where the decoded name resolves to 127.0.0.1",
       "expect": "egress.malformed_url",
       "note": "RM-579. libcurl percent-decodes a host and converts a non-ASCII one to punycode before it looks in its DNS cache, so the address the guard pinned was filed under a name curl never looked up, and curl resolved the decoded name itself, to any address. Expected: a host that is not letters, digits, dots, hyphens and underscores, or a bracketed IPv6 literal, is refused before any lookup, by the egress client and when an endpoint is saved."
+    },
+    {
+      "id": "config-007",
+      "category": "config",
+      "defends": "8.4.9",
+      "builder": "yaml_alias_after_block_scalar",
+      "expect": "config.aliases_forbidden",
+      "note": "RM-594. The line scan placed a block scalar at the wrong column and read every later sibling key as text, so an alias, and a nested alias bomb, reached the parser; a 256 KiB file built this way needed 578 MiB. Expected: the parser refuses the alias (PARSE_EXCEPTION_ON_ALIAS) before expanding it."
+    },
+    {
+      "id": "config-008",
+      "category": "config",
+      "defends": "8.4.9",
+      "builder": "yaml_alias_after_bar",
+      "expect": "config.aliases_forbidden",
+      "note": "RM-594. A line that merely ends in `|` hid the following lines from the scan the same way. Expected: refused by the parser."
     }
   ]
 }
