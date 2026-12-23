@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Product | DocUp, before version 1.0 |
-| Report date | 17 December 2026 |
+| Report date | 23 December 2026 |
 | Contact | <accessibility@docup.co.uk> |
 | Standard | Web Content Accessibility Guidelines (WCAG) 2.2, levels A and AA |
 
@@ -13,7 +13,7 @@ This report follows the structure of the Voluntary Product Accessibility Templat
 
 ## Result
 
-Of the 55 criteria, DocUp supports 38, partially supports 4, and 13 do not apply.
+Of the 55 criteria, DocUp supports 39, partially supports 3, and 13 do not apply.
 It does not yet conform to level A or level AA, because conformance needs every
 criterion met.
 
@@ -74,7 +74,7 @@ browser; DocUp's command line; and this guide.
 | 2.5.3 Label in name | Supports | A control's accessible name contains its visible text. |
 | 2.5.4 Motion actuation | Not applicable | Nothing responds to moving the device. |
 | 3.1.1 Language of page | Supports | Dashboard pages declare their language. A documentation page's language is its author's. |
-| 3.2.1 On focus | Partially supports | On the dashboard, the focus changes nothing. If a project lets DocUp take over the documentation's own search box, focusing that box opens DocUp's search. |
+| 3.2.1 On focus | Supports | The focus changes nothing. Where DocUp takes over the documentation's own search box, a click or typing opens DocUp's search, and the focus alone does not. |
 | 3.2.2 On input | Supports | Changing a field does not submit a form or move the person. |
 | 3.2.6 Consistent help | Not applicable | DocUp's pages carry no help mechanism. |
 | 3.3.1 Error identification | Supports | Each refused value is said beside its field, in words, and tied to it. |
@@ -115,10 +115,9 @@ browser; DocUp's command line; and this guide.
 
 - **1.4.3 Contrast (minimum)**
 - **2.5.8 Target size (minimum)**
-- **3.2.1 On focus**
 - **4.1.2 Name, role, value**
 
-Two are an organisation's choice: its own theme colours (1.4.3), and letting DocUp take over its search box (3.2.1). The others are in the API reference viewers DocUp ships, ReDoc and Swagger UI, whose own styles and markup DocUp does not change: their muted text (1.4.3), Swagger UI's small operation links (2.5.8), and the link Swagger UI nests in each operation's button (4.1.2).
+One is an organisation's choice: its own theme colours (1.4.3). The others are in the API reference viewers DocUp ships, ReDoc and Swagger UI, whose own styles and markup DocUp does not change: their muted text (1.4.3), Swagger UI's small operation links (2.5.8), and the link Swagger UI nests in each operation's button (4.1.2).
 
 ## EN 301 549
 
@@ -145,7 +144,6 @@ Every other clause in 9.1 to 9.4 is supported or does not apply. Clause 9.6, WCA
 | Clause | Remarks |
 |---|---|
 | 9.1.4.3 Contrast (minimum) | DocUp's own pages and default theme meet 4.5:1 in light and dark, measured in a browser. An organisation can set its own colours: DocUp warns below 4.5:1, and refuses below 3:1 unless an administrator overrides it, so a theme that does not meet this criterion can be published. API reference pages drawn by ReDoc 3.3.0 or Swagger UI 5.36.0 have muted labels and secondary text below 4.5:1 in the viewer's own styles. |
-| 9.3.2.1 On focus | On the dashboard, the focus changes nothing. If a project lets DocUp take over the documentation's own search box, focusing that box opens DocUp's search. |
 
 EN 301 549 also lists 9.4.1.1, Parsing. WCAG 2.2 removed that criterion and it was not assessed.
 

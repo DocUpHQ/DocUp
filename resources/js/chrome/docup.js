@@ -66,6 +66,16 @@
  * fragment parser ({@link setAnnouncement}).
  */
 
+/*
+ * 🛑 Everything below is inside this function. The tag that loads the file has no
+ * `type="module"`, so at the top level each `const` and `function` here would
+ * belong to every script on the documentation page: a page could read
+ * {@link roots}, {@link CSS} would hide the browser's own `window.CSS`, and a page with a
+ * `const el` of its own would stop this file from running at all (RM-475).
+ */
+;(() => {
+'use strict'
+
 const TAG = 'docup-chrome'
 const PAYLOAD_PATH = '/_/addons'
 const XREF_PREFIX = '/_/x/'
@@ -73,11 +83,11 @@ const XREF_PREFIX = '/_/x/'
 /*
  * 🛑 The shadow roots, held where no page script can read them.
  *
- * A `WeakMap` in module scope and nothing on the element. Storing the root as a
+ * A `WeakMap` in this function's scope and nothing on the element. Storing the root as a
  * property — `this._root` — would undo `mode: 'closed'` completely: a
  * documentation script could read it, query inside it and hide the switcher,
- * which is the attack §8.15.5 exists to stop. The module has no exports and
- * nothing is assigned to `window`, so this binding is unreachable from outside.
+ * which is the attack §8.15.5 exists to stop. Nothing is returned and nothing is
+ * assigned to `window`, so this binding is unreachable from outside.
  */
 const roots = new WeakMap()
 
@@ -1015,7 +1025,11 @@ class SearchModal {
         return this.modal
     }
 
-    show(opener) {
+    /**
+     * @param {HTMLElement} opener  what the focus goes back to
+     * @param {string} typed  what the reader had begun to type there
+     */
+    show(opener, typed = '') {
         this.opener = opener ?? null
 
         if (this.usesPopover) {
@@ -1028,6 +1042,11 @@ class SearchModal {
 
         this.input.focus()
         this.announce()
+
+        if (typed !== '') {
+            this.input.value = typed
+            this.schedule()
+        }
     }
 
     hide() {
@@ -1085,12 +1104,48 @@ class SearchModal {
             this.activate(this.index <= 0 ? last : this.index - 1)
         } else if (event.key === 'Enter' && this.index >= 0) {
             event.preventDefault()
-            const chosen = this.results[this.index]
-
-            if (chosen?.href) {
-                location.assign(chosen.href)
-            }
+            this.open(this.results[this.index], false)
         }
+    }
+
+    /** Go to a result, in this tab or in a new one. */
+    open(result, newTab) {
+        const href = safeAssetUrl(result?.href)
+
+        if (href === null) {
+            return
+        }
+
+        if (newTab) {
+            window.open(href, '_blank', 'noopener')
+
+            return
+        }
+
+        // A result on this very page loads nothing, so the dialog is closed
+        // here, and the focus is not sent back to where the search began.
+        this.opener = null
+        this.hide()
+        location.assign(href)
+    }
+
+    /**
+     * 🛑 §8.15.6: a result opens with a mouse and by touch (RM-477).
+     *
+     * A listener and not a link inside the option: what is inside an
+     * `option` is presentation to a screen reader, and a link there would be a
+     * second stop for the Tab key. So the two ways a link opens in a new tab
+     * are handled here as well.
+     */
+    clickable(option, result) {
+        // The input keeps the focus, so the arrow keys go on working.
+        option.addEventListener('mousedown', (event) => event.preventDefault())
+        option.addEventListener('click', (event) => this.open(result, event.ctrlKey || event.metaKey || event.shiftKey))
+        option.addEventListener('auxclick', (event) => {
+            if (event.button === 1) {
+                this.open(result, true)
+            }
+        })
     }
 
     /**
@@ -1321,6 +1376,7 @@ class SearchModal {
                 option.appendChild(excerpt)
             }
 
+            this.clickable(option, result)
             this.list.appendChild(option)
         }
 
@@ -1645,8 +1701,12 @@ function renderFeedback(host, payload) {
  * `chrome_mode` is `off`, so the runtime cannot implement half the rule by
  * checking one condition and forgetting the other.
  *
- * 🛑 Taking over means **intercepting focus and click**, never removing or
- * disabling the control. If chrome's modal fails to open — an old browser, a
+ * 🛑 Taking over means **intercepting the click and the typing**, never the
+ * focus. It opened on focus once, and closing the search gives the focus back,
+ * so it opened again: neither Escape nor Tab led away from it (RM-476). A person
+ * who only passes the box on the way through the page is not searching.
+ *
+ * Nor is the control removed or disabled. If chrome's modal fails to open — an old browser, a
  * thrown error — the reader is left with a working generator search box rather
  * than a dead one. Removing it would be the version of this feature that breaks
  * search for the readers it was meant to help.
@@ -1679,10 +1739,17 @@ function takeOverSearch(config, onOpen) {
             continue
         }
 
-        control.addEventListener('focus', (event) => {
+        control.addEventListener('keydown', (event) => {
+            const typed = event.key.length === 1 ? event.key : ''
+
+            // Tab, the arrows and the browser's own shortcuts are left alone,
+            // and so is an input method, whose first key names no character.
+            if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || (typed === '' && event.key !== 'Enter')) {
+                return
+            }
+
             event.preventDefault()
-            control.blur()
-            onOpen(control)
+            onOpen(control, typed.trim())
         })
 
         control.addEventListener('click', (event) => {
@@ -1750,7 +1817,7 @@ class DocUpChrome extends HTMLElement {
 /**
  * Render chrome into a host's closed root.
  *
- * 🛑 A module-scoped function rather than a method on the element, and that is
+ * 🛑 A function of this scope rather than a method on the element, and that is
  * a deliberate narrowing. `customElements.define` makes the class reachable
  * from any page script as `customElements.get('docup-chrome')`, so a `static
  * render` would have been a documented way for a documentation page to build
@@ -1848,7 +1915,7 @@ function render(host, payload) {
      * the generator's box before chrome finished rendering gets the
      * generator's own search — which is the degradation §8.15.12 asks for.
      */
-    takeOverSearch(payload?.search, (opener) => search.show(opener))
+    takeOverSearch(payload?.search, (opener, typed) => search.show(opener, typed))
 }
 
 /** One notification banner (§8.15.6), as text and at most one link. */
@@ -2282,3 +2349,4 @@ if (document.readyState === 'loading') {
 } else {
     start()
 }
+})()

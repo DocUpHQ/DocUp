@@ -213,7 +213,9 @@ final class PayloadContractTest extends TestCase
 
         // §8.15.12's own default, stated in the requirement and emitted here.
         $this->assertSame("input[type='search'], [role='search'] input", $search['selector']);
-        $this->assertTrue($search['takeover']);
+
+        // RM-476: with no answer to give, DocUp leaves the generator's search to work.
+        $this->assertFalse($search['takeover']);
     }
 
     /**

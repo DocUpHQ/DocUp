@@ -56,6 +56,41 @@ async function open(options) {
     return { context, input, status: context.shadow.querySelector('.status') }
 }
 
+test('§8.15.6: a result is opened by a click, and in a new tab by the ways a link is (RM-477)', async () => {
+    const { context, input } = await open({
+        data: searchable(),
+        respond: answering({
+            query: 'install',
+            results: [
+                { title: 'Install', href: '/en/v1/guide.html#install' },
+                { title: 'Not an address', href: 'javascript:alert(1)' },
+            ],
+        }),
+    })
+    const opened = []
+    context.window.open = (...args) => opened.push(args)
+
+    await typeSearch(context, input, 'install')
+    const click = (position, type, more = {}) => option(context, position).node
+        .dispatchEvent(new context.window.MouseEvent(type, { bubbles: true, cancelable: true, ...more }))
+
+    assert.equal(click(0, 'mousedown'), false, 'the input keeps the focus')
+
+    click(0, 'click', { ctrlKey: true })
+    click(0, 'click', { metaKey: true })
+    click(0, 'auxclick', { button: 1 })
+    click(0, 'auxclick', { button: 2 })
+    click(1, 'click', { ctrlKey: true })
+    assert.deepEqual(opened, Array(3).fill(['/en/v1/guide.html#install', '_blank', 'noopener']), 'and only an address is opened')
+
+    // The page is at /en/v1/guide.html, so this is a navigation jsdom can make.
+    click(0, 'click')
+    assert.equal(context.window.location.hash, '#install')
+    assert.equal(context.shadow.querySelector('#docup-search').hasAttribute('hidden'), true, 'the dialog does not cover the section')
+
+    context.close()
+})
+
 /** Every search request the runtime made, in order. */
 function searches(context) {
     return context.requests.filter((request) => request.url.includes('/_/search'))
