@@ -175,6 +175,31 @@ final class AccountSecurityTest extends TestCase
             ->assertSessionHas('status', __('auth.forgot.sent'));
     }
 
+    /**
+     * 🛑 RM-690 (§9.5.2), corpus `account-005`: a failed reset answers the
+     * same for an address with an account and one without. The broker's own
+     * status told them apart, so the token form listed dashboard accounts.
+     */
+    public function test_a_failed_reset_answers_the_same_for_a_known_and_an_unknown_address(): void
+    {
+        $this->assertSame('uniform_response', AbuseCorpus::expect('account-005'));
+
+        $known = User::factory()->create();
+        $attempt = fn (string $email) => $this->postJson('/reset-password', [
+            'token' => 'made-up',
+            'email' => $email,
+            'password' => 'A-new-and-long-password-1',
+            'password_confirmation' => 'A-new-and-long-password-1',
+        ]);
+
+        $forKnown = $attempt($known->email);
+        $forUnknown = $attempt('nobody-'.bin2hex(random_bytes(4)).'@example.com');
+
+        $forKnown->assertStatus(422);
+        $this->assertSame($forKnown->getStatusCode(), $forUnknown->getStatusCode());
+        $this->assertSame($forKnown->json('errors'), $forUnknown->json('errors'), '🛑 the answer said whether the address has an account');
+    }
+
     public function test_one_address_cannot_ask_for_reset_links_without_limit(): void
     {
         Notification::fake();

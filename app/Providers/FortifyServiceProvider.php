@@ -21,6 +21,7 @@ use App\Http\Middleware\EnforceSessionLifetime;
 use App\Http\Responses\SignedOut;
 use App\Http\Responses\SignedOutResponse;
 use App\Http\Responses\StepUpConfirmedResponse;
+use App\Http\Responses\UniformFailedPasswordResetResponse;
 use App\Http\Responses\UniformPasswordResetLinkResponse;
 use App\Models\User;
 use App\Support\LimiterAddress;
@@ -40,6 +41,7 @@ use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
 use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
 use Laravel\Fortify\Actions\RedirectIfTwoFactorAuthenticatable;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
+use Laravel\Fortify\Contracts\FailedPasswordResetResponse;
 use Laravel\Fortify\Contracts\LogoutResponse;
 use Laravel\Fortify\Contracts\PasswordConfirmedResponse;
 use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse;
@@ -97,6 +99,9 @@ final class FortifyServiceProvider extends ServiceProvider
         // not. Bound to both contracts so the two outcomes cannot drift apart.
         $this->app->singleton(FailedPasswordResetLinkRequestResponse::class, UniformPasswordResetLinkResponse::class);
         $this->app->singleton(SuccessfulPasswordResetLinkRequestResponse::class, UniformPasswordResetLinkResponse::class);
+
+        // RM-690: and one answer to a failed reset, so the token form is not that oracle either.
+        $this->app->bind(FailedPasswordResetResponse::class, UniformFailedPasswordResetResponse::class);
 
         // RM-68 (S1-07): a confirmed password restarts §8.13.5's step-up clock.
         $this->app->singleton(PasswordConfirmedResponse::class, StepUpConfirmedResponse::class);

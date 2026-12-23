@@ -5,6 +5,7 @@
 
 declare(strict_types=1);
 
+use App\Features\Features;
 use App\Operations\ReleaseLine;
 
 return [
@@ -105,7 +106,15 @@ return [
     | amendment, not a verdict to invent here.
     */
     'mfa' => [
-        'required' => env('DOCUP_MFA_REQUIRED', false),
+        /*
+         * 🛑 Read strictly (RM-686): env() types only `true` and `false`, so
+         * `1`, `yes` or `on` arrived as a string that `=== true` refused, and
+         * nobody was asked for a second factor. `setting` keeps what was
+         * written, so docup:doctor can fail on a value it cannot read rather
+         * than let a requirement be silently off.
+         */
+        'required' => Features::affirmative(env('DOCUP_MFA_REQUIRED'), false),
+        'setting' => env('DOCUP_MFA_REQUIRED'),
     ],
 
     /*
@@ -157,7 +166,7 @@ return [
              * thresholds job green (RM-780, B71-1). CorpusCoverageTest holds
              * the two equal, so adding a case means raising this with it.
              */
-            'corpus_min_cases' => 571,
+            'corpus_min_cases' => 572,
 
             /*
              * The floor under how many test files defend corpus cases
@@ -572,7 +581,8 @@ return [
     | cookie SPEC 8.12.10's reader session depends on. There is no flag for it.
     */
     'csp' => [
-        'documentation_strict' => env('DOCUP_CSP_DOCUMENTATION_STRICT', false),
+        // Read strictly (RM-686): `1` was not strict.
+        'documentation_strict' => Features::affirmative(env('DOCUP_CSP_DOCUMENTATION_STRICT'), false),
     ],
 
     /*

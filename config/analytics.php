@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 declare(strict_types=1);
+use App\Features\Features;
 
 /*
 |------------------------------------------------------------------------------
@@ -51,7 +52,8 @@ return [
      * An installation that leaves this off cannot be made to record by any
      * project-level setting, which is the direction the asymmetry has to run.
      */
-    'enabled' => (bool) env('DOCUP_ANALYTICS_ENABLED', false),
+    // Read strictly (RM-686): `(bool) 'off'` is true, so `off` turned analytics on.
+    'enabled' => Features::affirmative(env('DOCUP_ANALYTICS_ENABLED'), false),
 
     /*
      * SPEC 8.17.1's "consent hook for the operator-as-controller".

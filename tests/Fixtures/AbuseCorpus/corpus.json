@@ -3994,6 +3994,14 @@
       "note": "RM-67 (S1-05), Phase 42. The two answers differed, so the endpoint listed which addresses hold dashboard accounts. Expected: the same status, redirect and words every time, and no more than five requests a minute from one address."
     },
     {
+      "id": "account-005",
+      "category": "account",
+      "defends": "9.5.2",
+      "input": "POST /reset-password with a made-up token, once for an address that has an account and once for one that does not",
+      "expect": "uniform_response",
+      "note": "RM-690. Fortify answered with the broker's status, so an address with no account got \"We can't find a user with that email address\" and one with an account got \"This password reset token is invalid\": the token form listed which addresses hold dashboard accounts, as the link request had before RM-67. Expected: the same status, redirect and words for both."
+    },
+    {
       "id": "provider-026",
       "category": "provider",
       "defends": "8.12.23",
