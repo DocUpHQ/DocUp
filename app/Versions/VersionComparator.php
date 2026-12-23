@@ -125,7 +125,11 @@ enum VersionComparator: string
     {
         $parsed = $this->parse($ref);
 
-        return $parsed !== null && $parsed['pre'] !== [];
+        if ($parsed === null) {
+            return false;
+        }
+
+        return $parsed['prerelease'] ?? $parsed['pre'] !== [];
     }
 
     /** Can this comparator read the ref at all? */
@@ -180,7 +184,7 @@ enum VersionComparator: string
     /**
      * The release and prerelease parts of a ref, or null when unreadable.
      *
-     * @return array{release: list<int>, pre: list<array{0: int, 1: int|string}>, epoch: int}|null
+     * @return array{release: list<int>, pre: list<array{0: int, 1: int|string}>, epoch: int, prerelease?: bool}|null
      */
     private function parse(string $ref): ?array
     {
@@ -205,7 +209,7 @@ enum VersionComparator: string
      * `alphabetical` — which is the setting that produces the bug §8.6.5
      * names. Build metadata is parsed and discarded, as semver requires.
      *
-     * @return array{release: list<int>, pre: list<array{0: int, 1: int|string}>, epoch: int}|null
+     * @return array{release: list<int>, pre: list<array{0: int, 1: int|string}>, epoch: int, prerelease?: bool}|null
      */
     private function parseSemver(string $text): ?array
     {
@@ -229,7 +233,7 @@ enum VersionComparator: string
      * §8.6.4 names when it says a project "tagging `1.0rc1` or `1.0.post1`"
      * must not get one order in its list and another in its pointer.
      *
-     * @return array{release: list<int>, pre: list<array{0: int, 1: int|string}>, epoch: int}|null
+     * @return array{release: list<int>, pre: list<array{0: int, 1: int|string}>, epoch: int, prerelease?: bool}|null
      */
     private function parsePep440(string $text): ?array
     {
@@ -274,7 +278,15 @@ enum VersionComparator: string
             $pre[] = [0, (int) ($m[6] ?? 0)];
         }
 
-        return ['release' => $release, 'pre' => $pre, 'epoch' => (int) $m[1]];
+        /*
+         * 🛑 A prerelease is a, b, rc or dev, never a post-release (RM-558):
+         * `1.0.post1` is newer than `1.0` and as released as it, and counted
+         * as a prerelease it sorted first in the version menu and never
+         * became `stable`, the one disagreement §8.6.4 forbids.
+         */
+        $prerelease = ($m[3] ?? '') !== '' || ($m[7] ?? '') !== '';
+
+        return ['release' => $release, 'pre' => $pre, 'epoch' => (int) $m[1], 'prerelease' => $prerelease];
     }
 
     /**
@@ -284,7 +296,7 @@ enum VersionComparator: string
      * one is using semver with a date-shaped major, and `semver` reads that
      * correctly.
      *
-     * @return array{release: list<int>, pre: list<array{0: int, 1: int|string}>, epoch: int}|null
+     * @return array{release: list<int>, pre: list<array{0: int, 1: int|string}>, epoch: int, prerelease?: bool}|null
      */
     private function parseCalver(string $text): ?array
     {

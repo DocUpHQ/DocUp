@@ -83,6 +83,9 @@ final class ChromeInjector
      */
     public const LOADER_PATH = '/_/addons/docup.js';
 
+    /** The two tags as every injector version has written them (versions 1 to 3). */
+    private const string EARLIER_TAGS = '#<script defer(?:="defer")? src="/_/addons/docup\.js"></script><meta name="docup" content="b=[0-9A-Za-z-]*"/?>#';
+
     /**
      * Extensions this class will touch.
      *
@@ -131,6 +134,16 @@ final class ChromeInjector
         if (preg_match('//u', $html) !== 1) {
             return Injection::refused(InjectionOutcome::RefusedNonUtf8, $html);
         }
+
+        /*
+         * 🛑 DocUp's own tags from an earlier ingest come out first (RM-552).
+         * Re-ingest and a fragment-cache hit both copy pages that already
+         * carry them, and the loader reads the first `<meta name="docup">`,
+         * which named the old build. Matched exactly as DocUp has ever
+         * written them, as one adjacent pair, so nothing an author wrote is
+         * touched.
+         */
+        $html = (string) preg_replace(self::EARLIER_TAGS, '', $html);
 
         $at = self::headCloseAt($html);
 

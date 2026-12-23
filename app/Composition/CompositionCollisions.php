@@ -109,6 +109,15 @@ final readonly class CompositionCollisions
                      * from the resolver failing to find the first.
                      */
                     $redirects[$url] = $this->urlFor($inner->mountPath, '').'/';
+
+                    /*
+                     * 🛑 And the address a reader uses (RM-561): a page
+                     * `guide/legacy/index.html` is asked for as
+                     * `guide/legacy/`, which matched nothing and was a 404.
+                     */
+                    if ($url === 'index.html' || str_ends_with($url, '/index.html')) {
+                        $redirects[substr($url, 0, -strlen('index.html'))] = $redirects[$url];
+                    }
                 }
             }
         }

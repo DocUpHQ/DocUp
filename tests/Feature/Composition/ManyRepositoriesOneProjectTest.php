@@ -31,6 +31,7 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\ProjectVersionManifest;
 use App\Models\Repository;
+use App\Serving\ManifestReader;
 use App\Support\Uuid;
 use App\Versions\RefKind;
 use App\Versions\RefSync;
@@ -277,6 +278,31 @@ final class ManyRepositoriesOneProjectTest extends TestCase
             $version->fresh()?->published_manifest_id,
             'a refused composition publishes nothing',
         );
+    }
+
+    /**
+     * 🛑 RM-561 (§8.7.15): a page a mount hides is redirected at the address
+     * a reader uses. The redirect was kept under `reference/legacy/index.html`
+     * only, and readers and search engines ask for `reference/legacy/`.
+     */
+    public function test_a_hidden_page_is_redirected_at_its_directory_address(): void
+    {
+        $handbook = $this->makeComponent('handbook', AccessLevel::Public);
+        $reference = $this->makeComponent('reference', AccessLevel::Public);
+        $version = $this->publicVersion('manual');
+        $this->mounts->attach($version, $handbook, '', isPrimary: true);
+        $this->mounts->attach($version, $reference, 'reference', isPrimary: false, shadowingOverride: true);
+        $this->buildFor($handbook, ['html/index.html', 'html/reference/legacy/index.html']);
+        $this->buildFor($reference, ['html/index.html']);
+
+        app(Publisher::class)->publishExistingBuild($version, $this->latestBuildOf($handbook));
+
+        $manifest = (string) $version->fresh()?->getRawOriginal('published_manifest_id');
+        $redirects = app(ManifestReader::class)->shadowRedirects($manifest);
+
+        $this->assertArrayHasKey('reference/legacy/index.html', $redirects);
+        $this->assertArrayHasKey('reference/legacy/', $redirects, '🛑 the address readers use has no redirect');
+        $this->assertSame($redirects['reference/legacy/index.html'], $redirects['reference/legacy/']);
     }
 
     /**

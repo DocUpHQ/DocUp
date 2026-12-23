@@ -15,6 +15,7 @@ use App\Artifacts\Exceptions\IngestRejected;
 use App\Artifacts\FileManifest;
 use App\Artifacts\IngestCaps;
 use App\Artifacts\LocalArtifactStore;
+use App\Artifacts\TarArchiveWriter;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -236,6 +237,31 @@ final class ArtifactIngestorTest extends TestCase
         }
 
         $this->assertSame([], Storage::disk('artifacts')->allFiles(), '🛑 a failed ingest left its files stored');
+    }
+
+    /**
+     * 🛑 RM-550 (§8.15.4): a name ustar cannot hold is written in a pax
+     * record, so a site the ingest accepted can be archived again. A
+     * 255-byte name and a long path used to throw, so such a site could
+     * never be re-ingested or reused from the fragment cache.
+     */
+    public function test_a_long_name_survives_being_archived_again(): void
+    {
+        $long = 'html/'.str_repeat('a', 250).'.html';
+        $deep = 'html/'.implode('/', array_fill(0, 12, str_repeat('d', 60))).'/page.html';
+        $archive = $this->fixtures.'/long.tar';
+
+        TarArchiveWriter::write($archive, [
+            'html/index.html' => "<!doctype html><html><head></head><body>i</body></html>\n",
+            $long => "<p>long</p>\n",
+            $deep => "<p>deep</p>\n",
+        ]);
+
+        $result = $this->ingestor->ingest($this->buildId, $archive);
+        $paths = $result->manifest->paths();
+
+        $this->assertContains($long, $paths, 'a 255-byte name did not come back');
+        $this->assertContains($deep, $paths, 'a long path did not come back');
     }
 
     public function test_it_publishes_a_three_file_tree_with_a_per_file_sha256(): void

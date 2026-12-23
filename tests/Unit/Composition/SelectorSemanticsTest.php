@@ -128,6 +128,14 @@ final class SelectorSemanticsTest extends TestCase
         // serving a contributing repository's unreleased work.
         yield 'a nonsense range matches nothing' => ['2.1.0', 'latest', false];
         yield 'an empty range matches nothing' => ['2.1.0', '', false];
+
+        // RM-559: npm's rule. A prerelease matches only a range that names a
+        // prerelease of its own major.minor.patch.
+        yield 'the next major\'s release candidate is not in range' => ['3.0.0-rc.1', '>=2.0.0 <3.0.0', false];
+        yield 'a beta below the upper bound is not in range' => ['2.0.0-beta', '<2.0.0', false];
+        yield 'a prerelease the range names is in range' => ['3.0.0-rc.2', '>=3.0.0-rc.1 <3.0.0', true];
+        yield 'a prerelease of another patch is not' => ['3.0.1-rc.1', '>=3.0.0-rc.1', false];
+        yield 'a release is still in range' => ['2.9.0', '>=2.0.0 <3.0.0', true];
     }
 
     /**
