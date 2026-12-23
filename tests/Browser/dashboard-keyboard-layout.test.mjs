@@ -13,6 +13,11 @@
  *   2.4.11  and nothing covers it
  *   2.5.8   a target is 24 by 24 pixels, or has that much room
  *
+ * In both colour schemes, and with each page's dialogs, menus and panels
+ * opened as well as closed (RM-772, B69-7): a field edge or focus ring that
+ * vanishes in dark mode, or a control that only appears once a panel opens,
+ * was never looked at.
+ *
  * The accessibility report cites this file, so a page that stops meeting one
  * of these fails here and the report never quietly becomes untrue.
  *
@@ -144,7 +149,15 @@ async function targetProblems(page) {
             return canvas
         }
 
-        for (const element of targets.filter((one) => one.matches('input:not([type=checkbox], [type=radio]), select, textarea') && !one.disabled)) {
+        /*
+         * The component kit's checkboxes and radios are buttons with a role,
+         * so the native-input selector alone never measured their edge
+         * (RM-772, B69-7). The browser draws a native one, and is exempt.
+         */
+        const fields = targets.filter((one) => one.matches('input:not([type=checkbox], [type=radio]), select, textarea, [role=checkbox], [role=radio]')
+            && !one.disabled && one.getAttribute('aria-disabled') !== 'true')
+
+        for (const element of fields) {
             const style = getComputedStyle(element)
             const around = surface(element.parentElement)
             const edge = parseFloat(style.borderBottomWidth) > 0 ? ratio(rgba(style.borderBottomColor), around) : 1
@@ -236,17 +249,133 @@ async function keyboardProblems(page) {
         .filter((element) => !window.docupReached.has(element.type === 'radio' ? `radio:${element.name}` : element))
         .map((element) => `2.1.1: Tab never reached ${element.tagName.toLowerCase()} "${(element.textContent.trim() || element.id || element.name || '').slice(0, 40)}"`)))
 
+    found.push(...await trapProblems(page))
+
     return found
 }
 
-test('every dashboard page meets the WCAG 2.2 AA criteria for keyboard, focus and layout', { skip, timeout: 600_000 }, async () => {
+/*
+ * 2.1.2: the focus leaves the last stop forwards and a stop backwards. The
+ * walk above only ever moved forwards and never asked whether the focus got
+ * out again (RM-772, B69-7). A date field is several stops inside one
+ * element, so it is never the one asked about.
+ */
+async function trapProblems(page) {
+    const found = []
+    const stops = await page.evaluate(() => {
+        window.docupLeavable = window.docupStops.filter((element) => element.type !== 'date')
+
+        return window.docupLeavable.length
+    })
+
+    if (stops === 0) {
+        return found
+    }
+
+    await page.evaluate(() => window.docupLeavable.at(-1).focus())
+    await page.keyboard.press('Tab')
+    const forwards = await page.evaluate(() => {
+        const last = window.docupLeavable.at(-1)
+
+        return last.contains(document.activeElement)
+            ? `${last.tagName.toLowerCase()} "${(last.textContent.trim() || last.id || last.name || '').slice(0, 40)}"`
+            : null
+    })
+
+    if (forwards !== null) {
+        found.push(`2.1.2: Tab does not leave the last control, ${forwards}`)
+    }
+
+    if (stops > 1) {
+        await page.evaluate(() => window.docupLeavable.at(-1).focus())
+        await page.keyboard.press('Shift+Tab')
+        const backwards = await page.evaluate(() => window.docupLeavable.at(-1).contains(document.activeElement))
+
+        if (backwards) {
+            found.push('2.1.2: Shift+Tab does not leave the last control')
+        }
+    }
+
+    return found
+}
+
+/*
+ * Every dialog, menu and panel a page opens, opened: what only appears then
+ * was never swept (RM-772, B69-7). Each is opened by its own control, checked
+ * for focus, target size and field edges, and closed with Escape, which must
+ * close it (2.1.2) and give the focus back to where it was.
+ */
+async function openedProblems(page, address) {
+    const found = []
+    const triggers = await page.evaluate(() => [...document.querySelectorAll('button[aria-haspopup], button[aria-expanded="false"], [role=button][aria-haspopup]')]
+        .filter((element) => element.checkVisibility() && !element.disabled && element.type !== 'submit')
+        .slice(0, 6)
+        .map((element, index) => {
+            element.dataset.docupTrigger = String(index)
+
+            return `${element.tagName.toLowerCase()} "${(element.textContent.trim() || element.getAttribute('aria-label') || '').slice(0, 40)}"`
+        }))
+
+    for (const [index, label] of triggers.entries()) {
+        const trigger = page.locator(`[data-docup-trigger="${index}"]`)
+
+        if (await trigger.count() === 0) {
+            continue
+        }
+
+        await trigger.click()
+        const opened = page.locator('[role=dialog], [role=alertdialog], [role=menu], [role=listbox]').filter({ visible: true }).last()
+
+        try {
+            await opened.waitFor({ timeout: 2_000 })
+        } catch {
+            // A disclosure that shows a region in place is swept below as part of the page.
+        }
+
+        found.push(...(await targetProblems(page)).map((line) => `with ${label} open: ${line}`))
+
+        if (await opened.count() > 0) {
+            await page.keyboard.press('Tab')
+            const seen = await page.evaluate(() => {
+                const element = document.activeElement
+
+                return element === null || element === document.body || element.matches(':focus-visible')
+                    || getComputedStyle(element).outlineStyle !== 'none' || getComputedStyle(element).boxShadow !== 'none'
+            })
+
+            if (!seen) {
+                found.push(`with ${label} open: 2.4.7: focus cannot be seen inside it`)
+            }
+
+            await page.keyboard.press('Escape')
+
+            try {
+                await opened.waitFor({ state: 'hidden', timeout: 2_000 })
+            } catch {
+                found.push(`2.1.2: Escape does not close what ${label} opens`)
+            }
+        }
+
+        // Back to the page as it loads, so one trigger's state is not the next one's.
+        await page.goto(url(address))
+        await page.locator('h1, h2').first().waitFor()
+        await page.evaluate((count) => [...document.querySelectorAll('button[aria-haspopup], button[aria-expanded="false"], [role=button][aria-haspopup]')]
+            .filter((element) => element.checkVisibility() && !element.disabled && element.type !== 'submit')
+            .slice(0, count)
+            .forEach((element, at) => { element.dataset.docupTrigger = String(at) }), triggers.length)
+    }
+
+    return found
+}
+
+for (const colorScheme of ['light', 'dark']) test(`every dashboard page meets the WCAG 2.2 AA criteria for keyboard, focus and layout (${colorScheme})`, { skip, timeout: 900_000 }, async () => {
     const person = seedFixture()
     const browser = await launch()
     const problems = []
     const titles = new Map()
 
     try {
-        const page = await (await browser.newContext({ ...contextOptions, viewport: { width: 1280, height: 800 } })).newPage()
+        const page = await (await browser.newContext({ ...contextOptions, colorScheme, viewport: { width: 1280, height: 800 } })).newPage()
         const visit = async (address) => {
             // An invitation's address is a credential, and CI logs are public.
             const path = address.startsWith('/invitations/') ? '/invitations/{code}' : address
@@ -264,6 +393,8 @@ test('every dashboard page meets the WCAG 2.2 AA criteria for keyboard, focus an
             for (const check of [layoutProblems, targetProblems, keyboardProblems]) {
                 problems.push(...(await check(page)).map((line) => `${path}: ${line}`))
             }
+
+            problems.push(...(await openedProblems(page, address)).map((line) => `${path}: ${line}`))
         }
         const { guest, signedIn } = pagesFor(person)
 

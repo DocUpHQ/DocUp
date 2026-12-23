@@ -374,9 +374,9 @@ test('prefers-color-scheme is reconciled with the project default (§8.15.8)', a
 
     dark.close()
 
-    // `system` defers to the reader. jsdom's matchMedia always reports no
-    // match, which is the light branch — asserted as the branch rather than as
-    // a preference, because the preference is the browser's to report.
+    // `system` defers to the reader. jsdom has no matchMedia, which is the
+    // light branch; a reader whose browser prefers dark is stubbed in, so a
+    // runtime that ignored the preference is caught (RM-772, B69-9).
     const system = await run({
         data: payload({ branding: { ...base.branding, scheme: { default: 'system', toggle: true } } }),
     })
@@ -384,6 +384,15 @@ test('prefers-color-scheme is reconciled with the project default (§8.15.8)', a
     assert.equal(system.document.body.firstElementChild.getAttribute('data-docup-scheme'), 'light')
 
     system.close()
+
+    const prefersDark = await run({
+        data: payload({ branding: { ...base.branding, scheme: { default: 'system', toggle: true } } }),
+        before: "window.matchMedia = (query) => ({ matches: query === '(prefers-color-scheme: dark)', media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })",
+    })
+
+    assert.equal(prefersDark.document.body.firstElementChild.getAttribute('data-docup-scheme'), 'dark', 'system follows a reader who prefers dark')
+
+    prefersDark.close()
 })
 
 test('RTL comes from the document, and the stylesheet is written logically (§8.15.8)', async () => {

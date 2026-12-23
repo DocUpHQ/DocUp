@@ -149,6 +149,9 @@ test('ReDoc: a hostile document executes nothing', { skip }, async () => {
     await page.waitForFunction(() => location.hash === '#/things/getthing', null, {
       timeout: 15000,
     })
+    // Down the whole page, so the request body, the security scheme and the
+    // schemas ReDoc draws lazily are drawn too (RM-772, B69-6).
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
     await page.waitForTimeout(1500)
 
     const state = await page.evaluate(() => ({
@@ -255,6 +258,16 @@ test(
         waitUntil: 'networkidle',
       })
       await page.waitForSelector('.opblock.is-open', { timeout: 15000 })
+
+      /*
+       * The request body and the authorisation dialog are drawn only when
+       * opened, so they are opened: the payloads there were never rendered
+       * (RM-772, B69-6).
+       */
+      await page.locator('.opblock-post .opblock-summary').first().click()
+      await page.waitForSelector('.opblock-post.is-open', { timeout: 15000 })
+      await page.locator('.btn.authorize').first().click()
+      await page.waitForSelector('.modal-ux', { timeout: 15000 })
       await page.waitForTimeout(1000)
 
       const state = await page.evaluate(() => ({

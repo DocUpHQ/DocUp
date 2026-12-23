@@ -157,6 +157,15 @@ final class RtdImportTest extends TestCase
         $this->assertContains('version_agnostic /guides/:splat → /how-to/:splat', $shapes);
         $this->assertContains('exact /en/1.0/legacy.html → /en/stable/history.html', $shapes);
         $this->assertContains('clean_url / → /', $shapes);
+
+        /*
+         * 🛑 And `clean_url_to_html` crosses as `html_extension`. It is in
+         * the subproject's fixture, because the two inverse rules in one
+         * project would loop; with neither fixture holding one, the arm that
+         * maps it could invert with the suite green (RM-772, B72-3).
+         */
+        $inverse = RedirectRule::query()->where('project_id', $this->project('acme-cli')->id)->sole();
+        $this->assertSame(RedirectKind::HtmlExtension, $inverse->kind);
     }
 
     /**

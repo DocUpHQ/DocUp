@@ -95,9 +95,19 @@ for (const colorScheme of ['light', 'dark']) {
             assert.equal(await menu.evaluate((button) => window.docupRoot.querySelector(`#${button.getAttribute('aria-controls')}`)?.getAttribute('role')), 'listbox')
             problems.push(...await violations(page, 'closed'))
 
+            /*
+             * 🛑 The walk must reach both controls: if Tab never entered the
+             * chrome, the loop below recorded nothing and passed (RM-772,
+             * B69-9).
+             */
+            const reached = { menu: false, search: false }
+
             for (let press = 0; press < 12; press++) {
                 await page.keyboard.press('Tab')
                 const at = await page.evaluate(focused)
+                const [onMenu, onSearch] = await page.evaluate(([one, two]) => [window.docupRoot.activeElement === one, window.docupRoot.activeElement === two], [menu, search])
+                reached.menu ||= onMenu
+                reached.search ||= onSearch
 
                 if (!at.isBody && !at.ring) {
                     problems.push(`2.4.7: focus cannot be seen on ${at.name}`)
@@ -107,6 +117,8 @@ for (const colorScheme of ['light', 'dark']) {
                     problems.push(`2.5.8: ${at.name} is under 24px`)
                 }
             }
+
+            assert.deepEqual(reached, { menu: true, search: true }, 'Tab reached the version menu and the search')
 
             await menu.focus()
             await page.keyboard.press('Enter')

@@ -145,6 +145,9 @@ final class ProviderCorpusTest extends TestCase
         'provider-027' => [AccessApiTest::class, 'test_a_link_cannot_be_issued_against_another_tenants_binding'],
         // RM-223: an LDAP entry gone from the directory ends the reader's sessions.
         'provider-028' => [LdapDirectoryTest::class, 'test_an_entry_gone_from_the_directory_ends_the_readers_sessions'],
+        // RM-772 (B71-2): 021 and 022 recorded the defect as the outcome; these say what is required.
+        'provider-029' => [LdapDirectoryTest::class, 'test_the_directory_groups_reach_the_identity'],
+        'provider-030' => [TenancyScopeTest::class, 'test_a_deliberate_null_organisation_is_left_alone'],
     ];
 
     private OrganisationContext $context;
@@ -245,6 +248,9 @@ final class ProviderCorpusTest extends TestCase
                 'throttled before any argon2 verification',
                 'both resolve',
                 'no match',
+                // RM-772: the corrected provider-029 and provider-030.
+                'groups reach the identity',
+                'admitted',
                 /*
                  * 🛑 `unsatisfied` and `reject` are the two outcomes with no
                  * enum of their own, and that is the point of both. An

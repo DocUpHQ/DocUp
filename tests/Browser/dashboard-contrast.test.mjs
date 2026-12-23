@@ -88,8 +88,35 @@ async function contrastOf(page, path) {
             const style = getComputedStyle(element)
             let surface = element
 
+            /*
+             * 🛑 Every translucent layer between the text and the first
+             * opaque one is kept and composited, and so is the text's own
+             * alpha and any `opacity` it is faded with: measured as if
+             * opaque, `text-foreground/60` or a faded panel passed a failing
+             * element (RM-772, B69-8).
+             */
+            const layers = []
+
             while (surface !== null && rgba(getComputedStyle(surface).backgroundColor)[3] < 255) {
+                const layer = rgba(getComputedStyle(surface).backgroundColor)
+
+                if (layer[3] > 0) {
+                    layers.push(layer)
+                }
+
                 surface = surface.parentElement
+            }
+
+            for (let above = surface; above !== null; above = above.parentElement) {
+                if (Number(getComputedStyle(above).opacity) < 1) {
+                    return `${node.target.join(' ')}: undecided (${reason}) and its background is faded with opacity, which cannot be measured`
+                }
+            }
+
+            let opacity = 1
+
+            for (let at = element; at !== surface && at !== null; at = at.parentElement) {
+                opacity *= Number(getComputedStyle(at).opacity)
             }
 
             if (surface !== null && getComputedStyle(surface).backgroundImage !== 'none') {
@@ -107,8 +134,14 @@ async function contrastOf(page, path) {
 
                 return colour
             }
-            const background = surface === null ? canvas() : getComputedStyle(surface).backgroundColor
-            const measured = ratio(rgba(style.color), rgba(background))
+            // One layer over an opaque one, by its alpha.
+            const over = (top, under) => [0, 1, 2].map((i) => top[i] * (top[3] / 255) + under[i] * (1 - top[3] / 255)).concat(255)
+            const background = layers.reduceRight(
+                (under, layer) => over(layer, under),
+                rgba(surface === null ? canvas() : getComputedStyle(surface).backgroundColor),
+            )
+            const text = rgba(style.color)
+            const measured = ratio(over([text[0], text[1], text[2], text[3] * opacity], background), background)
             const size = parseFloat(style.fontSize)
             const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700)
             const needed = large ? 3 : 4.5
