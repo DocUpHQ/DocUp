@@ -138,6 +138,22 @@ A label with even one character that has no ASCII look-alike is accepted, so
 Russian, Greek, German, Korean, Hebrew and Japanese names work as they should.
 The `xn--` spelling of a name gets the same answer as the name itself.
 
+### Keep browsers on HTTPS
+
+HSTS tells a browser to use only HTTPS for a domain. It is off by default,
+because the hostname may serve other applications of yours too. To turn it on
+for a domain you own whole:
+
+```bash
+docker compose exec app php artisan docup:domains:hsts docs.example.com --max-age=31536000
+```
+
+Add `--include-subdomains` to cover every hostname beneath it, and `--preload`
+as well to ask browsers to preload it. DocUp refuses `--include-subdomains`
+when the hostname is shared with another project, or when another organisation
+has a hostname beneath it, and never sends it on a hostname that becomes
+shared later. `--off` turns HSTS off.
+
 ### Remove or give up a domain
 
 To stop serving a project at a domain, select **Remove** in the domain's row

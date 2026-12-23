@@ -86,6 +86,7 @@ list of commands, so it cannot miss one.
 | `docup:docs:render` | Render the generated blocks of DocUp's own documentation | gate — exit code |
 | `docup:doctor` | Check this installation for misconfiguration | yes |
 | `docup:dogfood` | Compose DocUp's own manual from its three documentation repositories | no — writes |
+| `docup:domains:hsts` | Set a custom domain's HSTS policy | yes |
 | `docup:domains:verify` | Re-verify custom domains' DNS proof | yes |
 | `docup:dsar:export` | Export every personal-data column held about one subject | yes |
 | `docup:erase` | Erase one subject's platform personal data, leaving the audit chain verifiable | yes |

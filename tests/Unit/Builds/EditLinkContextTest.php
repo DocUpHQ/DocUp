@@ -11,6 +11,7 @@ use App\Builds\Toolchain\ToolchainPlan;
 use App\Composition\SinglePass\GeneratedComposition;
 use App\Config\ConfigParser;
 use App\Config\HtmlContext;
+use App\Source\Provider;
 use PHPUnit\Framework\TestCase;
 use Tests\Feature\Builds\GeneratorConformanceTest;
 
@@ -131,6 +132,30 @@ final class EditLinkContextTest extends TestCase
             'https://bitbucket.org/docup/fixture/src/main/book/{path}?mode=edit',
             $environment['DOCUP_CONF_EDIT_URL_TEMPLATE'],
         );
+    }
+
+    /**
+     * 🛑 RM-602 (§8.4.7): each forge's own edit form, a port kept, and every
+     * segment of the ref escaped. The link dropped a port, used `/edit/` on
+     * Gitea and Forgejo (a 404), Bitbucket Cloud's form for Data Center, and
+     * cut a branch named `fix#12` at the `#`.
+     */
+    public function test_each_forge_gets_its_own_edit_link(): void
+    {
+        $cases = [
+            [Provider::GitHub, 'https://github.com/acme/docs.git', 'main', 'https://github.com/acme/docs/edit/main/{path}'],
+            [Provider::GitLab, 'https://gitlab.com/acme/docs.git', 'main', 'https://gitlab.com/acme/docs/-/edit/main/{path}'],
+            [Provider::Gitea, 'https://git.corp.example:3000/docs/handbook.git', 'main', 'https://git.corp.example:3000/docs/handbook/_edit/main/{path}'],
+            [Provider::Forgejo, 'https://codeberg.org/acme/docs.git', 'release/1.0', 'https://codeberg.org/acme/docs/_edit/release/1.0/{path}'],
+            [Provider::BitbucketCloud, 'https://bitbucket.org/acme/docs.git', 'main', 'https://bitbucket.org/acme/docs/src/main/{path}?mode=edit'],
+            [Provider::BitbucketServer, 'https://git.corp.example/scm/DOC/handbook.git', 'main', 'https://git.corp.example/projects/DOC/repos/handbook/browse/{path}?at=main'],
+            [Provider::GitHub, 'https://github.com/acme/docs.git', 'fix#12', 'https://github.com/acme/docs/edit/fix%2312/{path}'],
+            [Provider::Generic, 'https://git.corp.example/acme/docs.git', 'main', ''],
+        ];
+
+        foreach ($cases as [$forge, $url, $ref, $expected]) {
+            $this->assertSame($expected, HtmlContext::fromCloneUrl($url, $ref, $forge)->editUrlTemplate(), $forge->value.' '.$url.' @ '.$ref);
+        }
     }
 
     /**

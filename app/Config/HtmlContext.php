@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Config;
 
+use App\Source\Provider;
+
 /**
  * §8.4.7's `html_context`, so that "Edit this page" works.
  *
@@ -43,6 +45,8 @@ final readonly class HtmlContext
         public string $ref,
         public string $configurationPath,
         public string $host,
+        /** Which URL form the forge's pages take: its provider's, or the host's guess when none was given. */
+        private string $form = '',
     ) {}
 
     /**
@@ -50,8 +54,9 @@ final readonly class HtmlContext
      *
      * @param  string  $cloneUrl  as stored on the repository row
      * @param  string  $ref  the branch or tag this build is of
+     * @param  Provider|null  $forge  🛑 the repository's provider, which decides the link's form (RM-602); null guesses from the host
      */
-    public static function fromCloneUrl(string $cloneUrl, string $ref): self
+    public static function fromCloneUrl(string $cloneUrl, string $ref, ?Provider $forge = null): self
     {
         $host = '';
         $path = '';
@@ -68,6 +73,11 @@ final readonly class HtmlContext
             if (is_array($parts)) {
                 $host = is_string($parts['host'] ?? null) ? $parts['host'] : '';
                 $path = is_string($parts['path'] ?? null) ? $parts['path'] : '';
+
+                // 🛑 A forge on its own port keeps it (RM-602): the link went to the default port.
+                if (is_int($parts['port'] ?? null) && $host !== '' && ! in_array($parts['scheme'] ?? '', ['ssh', 'git'], true)) {
+                    $host .= ':'.$parts['port'];
+                }
             }
         }
 
@@ -79,12 +89,13 @@ final readonly class HtmlContext
         $owner = implode('/', $segments);
 
         return new self(
-            provider: self::providerFor($host),
+            provider: self::providerFor($host, $forge),
             owner: $owner,
             repository: $repository,
             ref: $ref,
             configurationPath: '/',
             host: $host,
+            form: self::formFor($host, $forge),
         );
     }
 
@@ -126,6 +137,7 @@ final readonly class HtmlContext
             ref: $this->ref,
             configurationPath: self::normalisePath($directory),
             host: $this->host,
+            form: $this->form,
         );
     }
 
@@ -168,6 +180,11 @@ final readonly class HtmlContext
             return '';
         }
 
+        // Bitbucket Data Center clones from /scm/<project>/<repo> and shows it at /projects/<project>/repos/<repo>.
+        if ($this->form === 'bitbucket_server' && str_starts_with($this->owner, 'scm/')) {
+            return 'https://'.$this->host.'/projects/'.substr($this->owner, 4).'/repos/'.$this->repository;
+        }
+
         return 'https://'.$this->host.'/'.$this->owner.'/'.$this->repository;
     }
 
@@ -204,13 +221,48 @@ final readonly class HtmlContext
     {
         $base = $this->repositoryUrl();
 
-        if ($base === '') {
+        if ($base === '' || $this->form === '') {
             return '';
         }
 
-        return match ($this->provider) {
-            'bitbucket' => $base.'/src/'.$this->ref.'/'.$directory.'{path}?mode=edit',
-            default => $base.'/edit/'.$this->ref.'/'.$directory.'{path}',
+        /*
+         * 🛑 Each segment of the ref escaped (RM-602): a branch named `fix#12`
+         * made the browser drop everything after the `#`. And each forge's
+         * own form: Gitea and Forgejo edit at `/_edit/`, Bitbucket Data
+         * Center has no edit page and browses with `?at=`, and a generic
+         * server, whose form nobody knows, gets no link rather than a broken one.
+         */
+        // Only what a path segment cannot hold is escaped (RFC 3986 pchar), so `$` and `+` stay as they are.
+        $ref = (string) preg_replace_callback(
+            "~[^A-Za-z0-9\\-._\\~!$&'()*+,;=:@/]~",
+            static fn (array $match): string => rawurlencode($match[0]),
+            $this->ref,
+        );
+
+        return match ($this->form) {
+            'bitbucket' => $base.'/src/'.$ref.'/'.$directory.'{path}?mode=edit',
+            'bitbucket_server' => $base.'/browse/'.$directory.'{path}?at='.rawurlencode($this->ref),
+            'gitea' => $base.'/_edit/'.$ref.'/'.$directory.'{path}',
+            'gitlab' => $base.'/-/edit/'.$ref.'/'.$directory.'{path}',
+            default => $base.'/edit/'.$ref.'/'.$directory.'{path}',
+        };
+    }
+
+    /**
+     * The URL form of the forge's pages (RM-602): from the repository's
+     * provider where it is known, guessed from the host where it is not, and
+     * none for a generic server.
+     */
+    private static function formFor(string $host, ?Provider $forge): string
+    {
+        return match ($forge) {
+            Provider::GitHub => 'github',
+            Provider::GitLab => 'gitlab',
+            Provider::Gitea, Provider::Forgejo => 'gitea',
+            Provider::BitbucketCloud => 'bitbucket',
+            Provider::BitbucketServer => 'bitbucket_server',
+            Provider::Generic => '',
+            null => self::providerFor($host),
         };
     }
 
@@ -225,8 +277,16 @@ final readonly class HtmlContext
      * nobody emits would render no link at all, which is strictly worse than
      * a correct link under a historical name.
      */
-    private static function providerFor(string $host): string
+    private static function providerFor(string $host, ?Provider $forge = null): string
     {
+        if ($forge === Provider::BitbucketCloud || $forge === Provider::BitbucketServer) {
+            return 'bitbucket';
+        }
+
+        if ($forge === Provider::GitLab) {
+            return 'gitlab';
+        }
+
         $host = strtolower($host);
 
         if (str_contains($host, 'bitbucket')) {

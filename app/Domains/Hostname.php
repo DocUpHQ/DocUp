@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Domains;
 
+use App\Support\Origins;
+
 /**
  * 🛑 §8.10.7's normalisation and confusable rejection, stated once.
  *
@@ -145,10 +147,10 @@ final class Hostname
      * List, which is a 15,000-line file that changes weekly and would have to
      * be fetched, pinned and audited — §8.3.4's whole argument against
      * network dependencies in a decision path. What the answer is *used* for
-     * is which DNS instructions to show (§8.10.8), and
-     * {@see DnsInstructions} shows the apex case's extra options to anybody
-     * who asks, so a wrong guess costs a reader one irrelevant paragraph
-     * rather than a broken setup.
+     * is a domain's kind. {@see DnsInstructions} does not rely on it alone:
+     * it also asks {@see Origins::registrable()}, whose suffix
+     * list knows `co.uk` and its kind, and the operator's own suffixes, so an
+     * apex like `example.co.uk` is told to publish an apex's records (RM-601).
      */
     public static function looksLikeApex(string $host): bool
     {

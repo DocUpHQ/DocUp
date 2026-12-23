@@ -112,9 +112,9 @@ final class RoutingSnapshotLoader
         return $wanted === []
             ? array_map(static fn (string $host): RoutingSnapshot => RoutingSnapshot::empty($host, HostKind::Custom), array_combine($hosts, $hosts))
             : $this->context->acrossAllOrganisations(function () use ($normalised, $wanted): array {
-                /** @var array<string, list<object{id: string, host: string, kind: string, state: string, verified_at: string|null, hsts_max_age: int|string|null, hsts_include_subdomains: bool|int|string, hsts_preload: bool|int|string}>> $rows */
+                /** @var array<string, list<object{id: string, host: string, kind: string, state: string, verified_at: string|null, hsts_max_age: int|string|null, hsts_include_subdomains: bool|int|string, hsts_preload: bool|int|string, shared_origin: bool|int|string}>> $rows */
                 $rows = DB::table('domains')
-                    ->select('id', 'host', 'kind', 'state', 'verified_at', 'hsts_max_age', 'hsts_include_subdomains', 'hsts_preload')
+                    ->select('id', 'host', 'kind', 'state', 'verified_at', 'hsts_max_age', 'hsts_include_subdomains', 'hsts_preload', 'shared_origin')
                     ->whereIn('host', $wanted)
                     ->get()
                     ->groupBy(static fn (object $row): string => strtolower((string) $row->host))
@@ -213,10 +213,15 @@ final class RoutingSnapshotLoader
              * domain's grant verify on another's.
              */
             domainId: (string) $row->id,
+            /*
+             * 🛑 Never `includeSubDomains` or `preload` on a shared hostname
+             * (RM-598): one that became shared after its policy was set would
+             * otherwise decide HTTPS for the other tenant's hostnames.
+             */
             transportSecurity: HstsPolicy::headerFor(
                 $row->hsts_max_age === null ? null : (int) $row->hsts_max_age,
-                (bool) $row->hsts_include_subdomains,
-                (bool) $row->hsts_preload,
+                (bool) $row->hsts_include_subdomains && ! (bool) $row->shared_origin,
+                (bool) $row->hsts_preload && ! (bool) $row->shared_origin,
             ),
         );
     }

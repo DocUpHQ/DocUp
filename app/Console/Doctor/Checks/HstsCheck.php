@@ -79,7 +79,8 @@ final class HstsCheck implements DoctorCheck
                 .'every later one is redirected to HTTPS. 🛑 Off is the deliberate default (a hostname '
                 .'may serve the operator\'s own application too, and a year of HTTPS-only is not a '
                 .'product\'s decision to make), so this is a warning: set a max-age per domain where '
-                .'you own the whole hostname. includeSubDomains is refused on a shared apex.',
+                .'you own the whole hostname, with `docup:domains:hsts <host> --max-age=31536000`. '
+                .'includeSubDomains is refused on a shared apex.',
                 $ref,
             );
         } catch (\Throwable $e) {

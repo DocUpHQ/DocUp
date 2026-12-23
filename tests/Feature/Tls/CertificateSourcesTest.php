@@ -54,6 +54,7 @@ final class CertificateSourcesTest extends TestCase
         parent::setUp();
 
         Cache::flush();
+        CertificateStore::forgetOpened();
 
         $this->context = app(OrganisationContext::class);
         $this->context->spanAllOrganisations();
@@ -136,6 +137,31 @@ final class CertificateSourcesTest extends TestCase
 
         $this->assertStringNotContainsString('PRIVATE KEY', $serialised);
         $this->assertStringContainsString('BEGIN CERTIFICATE', $serialised, 'the chain is public and may be read');
+    }
+
+    /**
+     * 🛑 RM-603 (§8.10.14): fifty handshakes for one certificate open its key
+     * once and write one audit row. A wildcard answered every name beneath
+     * it, so a loop of made-up names decrypted the key and appended a
+     * permanent audit row on every handshake, until lock waits failed real ones.
+     */
+    public function test_many_handshakes_for_one_certificate_open_its_key_once(): void
+    {
+        $host = 'cache.'.$this->uniqueApex();
+        [$chain, $key] = $this->selfSigned($host);
+        $store = new CertificateStore(app(EnvelopeCipher::class));
+        $stored = $store->store($host, IssuedCertificate::fromPem($chain, $key), CertificateSourceKind::Uploaded);
+        $before = DB::table('audit_events')->where('action', 'tls.certificate_key.read')->count();
+
+        for ($i = 0; $i < 50; $i++) {
+            $store->pem($stored);
+        }
+
+        $this->assertSame($before + 1, DB::table('audit_events')->where('action', 'tls.certificate_key.read')->count(), '🛑 every handshake opened the key');
+
+        // A revocation is not kept waiting by the cache.
+        $store->revoke($stored, 'test');
+        $this->assertNull($store->activeFor($host));
     }
 
     /** 🛑 §8.10.15: every read of key material is audited. */

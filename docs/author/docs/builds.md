@@ -212,9 +212,12 @@ change your code. Read these variables in your configuration instead:
 | `DOCUP_CONF_PATH` | `/docs-site/` |
 
 Each variable is empty when the repository's address does not name an owner
-and a repository, so add a link only when the variable is set. Fill in
-`{path}` in a template rather than adding a path to `DOCUP_VCS_URL`:
-Bitbucket's template continues after `{path}` with `?mode=edit`.
+and a repository, or when the repository is on a generic git server whose page
+addresses DocUp cannot know, so add a link only when the variable is set. Fill in
+`{path}` in a template rather than adding a path to `DOCUP_VCS_URL`: the
+template has each forge's own form. Gitea and Forgejo edit at `/_edit/`,
+GitLab at `/-/edit/`, and Bitbucket's templates continue after `{path}`, with
+`?mode=edit` or `?at=` and the branch.
 
 ## Read the build log
 
