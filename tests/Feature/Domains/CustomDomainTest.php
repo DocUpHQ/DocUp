@@ -357,6 +357,24 @@ final class CustomDomainTest extends TestCase
      * tombstone, so the second release broke the unique index: a 500, which
      * also failed deleting the project or organisation that held it.
      */
+    /**
+     * 🛑 RM-681 (§8.10.6, §20.3): releasing a hostname keeps the record of its
+     * ownership checks, by host, for their 400 days. The domain row went at
+     * once and took every check with it by cascade.
+     */
+    public function test_a_released_hostnames_ownership_checks_are_kept(): void
+    {
+        $domain = $this->verifiedDomain('evidence.acme.example');
+        $checks = DB::table('domain_verification_events')->where('domain_id', $domain->id)->count();
+        $this->assertGreaterThan(0, $checks, 'proving the hostname recorded no check, so this proves nothing');
+
+        $this->domains->release($domain);
+
+        $kept = DB::table('domain_verification_events')->where('host', 'evidence.acme.example')->get();
+        $this->assertCount($checks, $kept, '🛑 releasing the hostname deleted the evidence of who proved it');
+        $this->assertNull($kept->first()?->domain_id);
+    }
+
     public function test_a_host_released_added_and_released_again_is_tombstoned_once(): void
     {
         $this->domains->release($this->verifiedDomain('docs.acme.example'));
