@@ -15,6 +15,9 @@ use App\Builds\RepositoryFanout;
 use App\Builds\SkipEffect;
 use App\Builds\SkipRuleEvaluator;
 use App\Builds\SkipRuleKind;
+use App\Egress\DnsResolver;
+use App\Egress\HardenedEgressClient;
+use App\Egress\Transport;
 use App\Models\BuildRequest;
 use App\Models\BuildSkipRule;
 use App\Models\Component;
@@ -31,6 +34,8 @@ use App\Webhooks\PushEvent;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\FakeDnsResolver;
+use Tests\Support\FakeTransport;
 use Tests\TestCase;
 
 /**
@@ -344,16 +349,39 @@ final class SkipRuleAndFanoutTest extends TestCase
             refDeleted: true,
         );
 
-        // The sync advertises for a deletion, which this test cannot do —
-        // so only the version selection is under test here.
         $this->projectA->forceFill(['preview_policy' => 'all_dependent_versions'])->save();
         $this->projectB->forceFill(['preview_policy' => 'none'])->save();
 
-        $this->assertTrue($event->refDeleted);
         $this->assertFalse(
             $event->changedPathsAreTrustworthy(),
             'a deletion carries no file list, so no path rule may be applied to it',
         );
+
+        /*
+         * The deletion asks the repository what it has now, so the
+         * advertisement is faked: `main` is gone and one other branch is
+         * left (RM-762, B55-3). Before, this test never called the fan-out,
+         * and deleting its refDeleted guard left it green.
+         */
+        $line = static fn (string $payload): string => sprintf('%04x', strlen($payload) + 4).$payload;
+        $left = str_repeat('4', 40);
+        $this->app->instance(Transport::class, (new FakeTransport)->raw(
+            'https://github.com/docup/mono.git/info/refs?service=git-upload-pack',
+            $line("# service=git-upload-pack\n").'0000'
+                .$line("{$left} HEAD\0symref=HEAD:refs/heads/other\n")
+                .$line("{$left} refs/heads/other\n").'0000',
+            200,
+            ['content-type' => ['application/x-git-upload-pack-advertisement']],
+        ));
+        $this->app->instance(DnsResolver::class, (new FakeDnsResolver)->stable('github.com', ['140.82.112.3']));
+        $this->app->forgetInstance(HardenedEgressClient::class);
+
+        $fanout = new RepositoryFanout(app(RefSync::class), app(AutomationEngine::class));
+        $outcome = $fanout->dispatch($this->repository, $event);
+
+        $this->assertSame([], $outcome->enqueued, '§8.6.15: a deleted ref is deactivated, not rebuilt');
+        $this->assertSame(0, BuildRequest::query()->where('organisation_id', $this->organisation->id)->where('outcome_identifier', null)->count());
+        Queue::assertNotPushed(RunBuild::class);
     }
 
     // ------------------------------------------------------------- helpers

@@ -232,6 +232,26 @@ final class RunSpecificationTest extends TestCase
     }
 
     /**
+     * 🛑 §8.5.8: the container is held to the configured CPU and memory,
+     * by value (RM-762, B55-6). Nothing asserted `--cpus` at all, so one
+     * build could have taken every core with the suite green.
+     */
+    public function test_the_rendered_argv_carries_the_configured_cpu_and_memory_limits(): void
+    {
+        config(['builds.limits.cpus' => '1.5', 'builds.limits.memory_mb' => 3072]);
+
+        $argv = (new ArgvTemplate)->render($this->spec(), 'docup/build-mkdocs:1', '/tmp/env', SandboxPlacement::isolated());
+
+        $cpus = array_search('--cpus', $argv, true);
+        $memory = array_search('--memory', $argv, true);
+
+        $this->assertIsInt($cpus, 'no CPU limit');
+        $this->assertIsInt($memory, 'no memory limit');
+        $this->assertSame('1.5', $argv[$cpus + 1]);
+        $this->assertSame('3072m', $argv[$memory + 1]);
+    }
+
+    /**
      * 🛑 §8.5.20: no dependency or package cache is shared *writably* between
      * builds (RM-154 L-05 — the one 🛑 requirement in §8 that no test named).
      *

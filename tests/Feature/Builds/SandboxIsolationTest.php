@@ -301,13 +301,26 @@ final class SandboxIsolationTest extends TestCase
         $wardenName = $warden->start(bin2hex(random_bytes(16)), Stage::Build, $warden->proxyAddress());
 
         try {
+            /*
+             * The attempt itself, from inside the namespace the build joins
+             * and with the build's capabilities: flush the ruleset (RM-762,
+             * B55-5). Starting a second warden proved nothing, and passed
+             * if that container failed to start for any reason.
+             */
             [, $output] = $docker->capture([
                 'run', '--rm', '--network', 'container:'.$wardenName, '--cap-drop', 'ALL',
                 '--label', 'docup.owner=build-runner',
-                'docup/warden:1', '--help',
+                '--entrypoint', 'sh',
+                'docup/warden:1', '-c', 'nft flush ruleset; echo "flush=$?"',
             ]);
 
-            $this->assertStringNotContainsString('ruleset installed', $output);
+            $this->assertMatchesRegularExpression('/flush=[1-9]\d*/', $output, 'a build could flush the backstop: '.$output);
+
+            // And the rules are still there, as the warden itself sees them.
+            [$listed, $ruleset] = $docker->capture(['exec', $wardenName, 'nft', 'list', 'ruleset']);
+
+            $this->assertSame(0, $listed, 'the warden could not list its ruleset: '.$ruleset);
+            $this->assertStringContainsString('table inet docup', $ruleset, 'the backstop is gone after a build tried to flush it');
         } finally {
             $warden->stop($wardenName);
         }
