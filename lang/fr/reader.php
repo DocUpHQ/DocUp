@@ -47,6 +47,7 @@ return [
         'title' => 'Temporairement indisponible',
         'heading' => 'La connexion est temporairement indisponible',
         'body' => 'Cette documentation est protégée par :provider, et ce fournisseur ne répond pas. Votre accès n’a pas changé ; le site ne peut pas le vérifier pour le moment et refuse donc plutôt que de deviner. Veuillez réessayer dans quelques minutes.',
+        'administrators' => 'Pour les administrateurs : le tableau de bord, où la page Accès du projet montre l’état du fournisseur',
     ],
     'chrome' => [
         // Placeholders are `:name`; resources/js/chrome/docup.js fills them.

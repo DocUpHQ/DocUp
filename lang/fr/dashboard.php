@@ -1647,6 +1647,7 @@ return [
             'token_cidr_too_many' => 'Indiquez au plus dix réseaux.',
             'token_not_rotatable' => 'Ce jeton a expiré ou a été révoqué ; il ne peut pas être remplacé. Créez-en un nouveau.',
             'token_already_rotated' => 'Ce jeton a déjà été remplacé.',
+            'token_predecessor_live' => 'Le jeton que celui-ci a remplacé fonctionne encore. Révoquez-le, ou attendez qu’il cesse de fonctionner, avant de remplacer celui-ci.',
             'other' => 'Le jeton a été refusé (:code).',
         ],
     ],

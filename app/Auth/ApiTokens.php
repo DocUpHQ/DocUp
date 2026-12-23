@@ -333,6 +333,8 @@ final class ApiTokens
             throw TokenRejected::alreadyRotated();
         }
 
+        $this->assertPredecessorStopped($token);
+
         if ($overlapUntil !== null && $overlapUntil->greaterThan($token->expires_at)) {
             throw TokenRejected::overlapExtended();
         }
@@ -371,6 +373,24 @@ final class ApiTokens
         return DB::transaction(function () use (
             $token, $actor, $organisation, $capabilities, $expiresAt, $overlapUntil
         ): array {
+            /*
+             * 🛑 The checks again, under a lock on the token. Made before the
+             * transaction alone, two rotations at once both read "no
+             * successor" and each minted one, leaving three live secrets
+             * (RM-787, B04-11).
+             */
+            $locked = ApiToken::query()->withoutGlobalScopes()->whereKey($token->id)->lockForUpdate()->first();
+
+            if (! $locked instanceof ApiToken || ! $locked->isUsable()) {
+                throw TokenRejected::notRotatable();
+            }
+
+            if (ApiToken::query()->withoutGlobalScopes()->where('rotated_from_id', $token->id)->exists()) {
+                throw TokenRejected::alreadyRotated();
+            }
+
+            $this->assertPredecessorStopped($locked);
+
             [$successor, $plaintext] = $this->mint(
                 user: $actor,
                 organisation: $organisation,
@@ -414,6 +434,24 @@ final class ApiTokens
 
             return [$successor, $plaintext];
         });
+    }
+
+    /**
+     * Refuse to rotate a token whose predecessor still works.
+     *
+     * @throws TokenRejected `token.predecessor_live`
+     */
+    private function assertPredecessorStopped(ApiToken $token): void
+    {
+        if ($token->rotated_from_id === null) {
+            return;
+        }
+
+        $predecessor = ApiToken::query()->withoutGlobalScopes()->whereKey($token->rotated_from_id)->first();
+
+        if ($predecessor instanceof ApiToken && $predecessor->isUsable()) {
+            throw TokenRejected::predecessorLive();
+        }
     }
 
     /**

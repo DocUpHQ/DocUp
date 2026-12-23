@@ -55,6 +55,7 @@ return [
         'title' => 'Temporarily unavailable',
         'heading' => 'Sign-in is temporarily unavailable',
         'body' => 'This documentation is protected by :provider, and that provider is not responding. Your access has not changed; the site cannot check it right now, so it is refusing rather than guessing. Please try again in a few minutes.',
+        'administrators' => 'For administrators: the dashboard, where the project’s Access page shows the provider’s state',
     ],
 
     /*

@@ -16,6 +16,7 @@ use App\Models\ReaderIdentity;
 use App\Readers\ReaderSessions;
 use App\Support\Invalidation;
 use App\Support\Uuid;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -267,7 +268,7 @@ final readonly class ReaderProvisioning
         $id = Uuid::toBytes(Uuid::v7());
 
         $created = $this->context->acrossAllOrganisations(
-            function () use ($binding, $id, $current, $claims, $now): ReaderIdentity {
+            function () use ($binding, $id, $current, $claims, $now): ?ReaderIdentity {
                 $identity = new ReaderIdentity;
 
                 $identity->forceFill([
@@ -286,11 +287,39 @@ final readonly class ReaderProvisioning
                     'last_seen_at' => date('Y-m-d H:i:s.v', $now),
                     'created_at' => date('Y-m-d H:i:s.v', $now),
                     'updated_at' => date('Y-m-d H:i:s.v', $now),
-                ])->save();
+                ]);
+
+                try {
+                    $identity->save();
+                } catch (UniqueConstraintViolationException) {
+                    return null;
+                }
 
                 return $identity;
             },
         );
+
+        /*
+         * 🛑 Two first sign-ins at once, a double click or two tabs: both found
+         * no identity, and the second insert broke the unique index as an
+         * uncaught 500, though the reader's identity had been made (RM-787,
+         * B05-13). The one that lost the race signs in as the one that won,
+         * and only the winner records the provisioning.
+         */
+        if ($created === null) {
+            $winner = $this->context->acrossAllOrganisations(
+                static fn (): ?ReaderIdentity => ReaderIdentity::query()
+                    ->where('binding_id', $binding->id)
+                    ->where('subject_hash', $current)
+                    ->first(),
+            );
+
+            if (! $winner instanceof ReaderIdentity) {
+                throw new \LogicException('a reader identity broke the unique index and cannot be read back');
+            }
+
+            return $winner;
+        }
 
         Audit::record(
             action: 'reader.identity.provisioned',
@@ -385,10 +414,16 @@ final readonly class ReaderProvisioning
     /**
      * Create, update or reactivate.
      *
-     * 🛑 Reactivation clears `deprovisioned_at` and nothing else, because
-     * the row's group memberships are what the reader comes back to — which
-     * is the whole reason {@see ProvisioningAction::Deactivate} is not
+     * 🛑 Only Reactivate clears `deprovisioned_at`. A routine Create or Update
+     * for somebody the directory deactivated updates their attributes and
+     * leaves them deactivated: clearing it for all three let a leaver's next
+     * attribute change sign them back in (RM-787, B05-12). The row's group
+     * memberships are what a reactivated reader comes back to — which is the
+     * whole reason {@see ProvisioningAction::Deactivate} is not
      * {@see ProvisioningAction::Delete}.
+     *
+     * The groups pushed are reconciled as a sign-in reconciles them, added
+     * and removed, where the binding maps groups; they were not read at all.
      */
     private function upsert(
         BindingContext $binding,
@@ -402,10 +437,17 @@ final readonly class ReaderProvisioning
             ? ReaderSubject::displayLabel([], $hash)
             : ReaderSubject::displayLabel(['name' => $intent->displayLabel], $hash);
 
+        $reactivate = $intent->action === ProvisioningAction::Reactivate;
+        $mapsGroups = ProvisioningMode::fromConfig($binding->string('provisioning'))->mapsGroups();
+
         if ($dryRun) {
+            $groups = $this->mappedGroups($binding, $intent->groups, audit: false);
+            sort($groups);
+
             return $identity === null
-                || $identity->deprovisioned_at !== null
-                || $identity->display_label !== $label;
+                || ($reactivate && $identity->deprovisioned_at !== null)
+                || $identity->display_label !== $label
+                || ($mapsGroups && (string) ($identity->reader_groups ?? '[]') !== (string) json_encode($groups));
         }
 
         /*
@@ -416,8 +458,9 @@ final readonly class ReaderProvisioning
          */
         $id = $identity === null ? Uuid::v7() : $identity->id;
 
-        DB::transaction(function () use ($binding, $identity, $hash, $label, $id, $now): void {
-            $row = $identity ?? new ReaderIdentity;
+        $row = $identity ?? new ReaderIdentity;
+
+        DB::transaction(function () use ($binding, $identity, $row, $hash, $label, $id, $now, $reactivate): void {
 
             $row->forceFill([
                 'id' => $id,
@@ -425,8 +468,8 @@ final readonly class ReaderProvisioning
                 'binding_id' => $binding->id,
                 'subject_hash' => $hash,
                 'display_label' => $label,
-                /* 🛑 Cleared: this is what makes a reactivation a reactivation. */
-                'deprovisioned_at' => null,
+                /* 🛑 Cleared by a reactivation, and by nothing else. */
+                'deprovisioned_at' => $identity === null || $reactivate ? null : $identity->deprovisioned_at,
                 'updated_at' => date('Y-m-d H:i:s.v', $now),
                 'created_at' => $identity === null
                     ? date('Y-m-d H:i:s.v', $now)
@@ -449,6 +492,10 @@ final readonly class ReaderProvisioning
                 payload: ['binding' => Uuid::toText($binding->id), 'mode' => 'inbound'],
             );
         });
+
+        if ($mapsGroups) {
+            $this->writeGroups($binding, $row, $this->mappedGroups($binding, $intent->groups, audit: true), $now);
+        }
 
         $this->bumpIdentityEpochs($binding, $now);
 
@@ -612,7 +659,21 @@ final readonly class ReaderProvisioning
         string $groupsClaim,
         int $now,
     ): void {
-        $asserted = GroupMappings::assertedGroups($claims, $groupsClaim);
+        $groups = $this->mappedGroups($binding, GroupMappings::assertedGroups($claims, $groupsClaim), audit: true);
+
+        $this->writeGroups($binding, $identity, $groups, $now);
+    }
+
+    /**
+     * The portal groups a set of directory groups maps to on a binding.
+     *
+     * @param  list<string>  $asserted  the directory's groups
+     * @param  bool  $audit  whether to record a `role` mapping met on the way;
+     *                       false for a dry run, which changes nothing
+     * @return list<string>
+     */
+    private function mappedGroups(BindingContext $binding, array $asserted, bool $audit): array
+    {
         $mappings = $this->mappings->forBinding($binding->id);
 
         /*
@@ -647,6 +708,10 @@ final readonly class ReaderProvisioning
                  * legitimate and the mapping is the operator's mistake, so
                  * refusing the login would punish the wrong party.
                  */
+                if (! $audit) {
+                    continue;
+                }
+
                 Audit::record(
                     action: ProvisioningRejection::DashboardRoleNotPermitted->auditAction(),
                     actorType: ActorType::System,
@@ -669,7 +734,7 @@ final readonly class ReaderProvisioning
             }
         }
 
-        $this->writeGroups($binding, $identity, $groups, $now);
+        return $groups;
     }
 
     /**

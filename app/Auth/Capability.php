@@ -188,7 +188,8 @@ enum Capability: string
     {
         return match ($this) {
             self::InstallationSettingsUpdate => 'Change installation-wide settings.',
-            self::InstallationUserManage => 'Create, suspend and delete user accounts.',
+            // What it guards: giving installation-wide roles (RoleGrants). No suspend or delete exists (RM-787, B04-13).
+            self::InstallationUserManage => 'Give and take installation-wide roles.',
             self::InstallationOrganisationCreate => 'Create organisations.',
             self::InstallationIdpManage => 'Configure identity providers. Held apart from the owner role (§8.13.2).',
             self::InstallationAuditExport => 'Export the audit log. Held apart from the owner role (§8.13.2).',

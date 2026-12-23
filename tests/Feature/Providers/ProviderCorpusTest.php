@@ -38,6 +38,7 @@ use App\Models\User;
 use App\Readers\ReaderResolver;
 use App\Serving\SnapshotProject;
 use App\Support\Uuid;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -373,6 +374,73 @@ final class ProviderCorpusTest extends TestCase
          */
         $this->assertSame(
             BindingState::Verifying->value,
+            DB::table('auth_provider_bindings')->where('id', $id)->value('state'),
+        );
+    }
+
+    /**
+     * 🛑 A binding comes back to active only on new proofs. Disabled and sent
+     * back to verifying, its old probe and test login are gone; and a new
+     * secret clears them too (RM-787, B04-6).
+     */
+    public function test_a_binding_back_from_disabled_needs_new_proofs(): void
+    {
+        $bindings = app(Bindings::class);
+        $id = $this->activeBinding('password', 'the returning portal', secrets: [
+            'password_hash' => Hash::make('correct horse'),
+        ]);
+
+        $bindings->transition($id, BindingState::Disabled);
+        $bindings->transition($id, BindingState::Verifying);
+
+        try {
+            $bindings->transition($id, BindingState::Active);
+            $this->fail('a binding went back to active on its old proofs');
+        } catch (BindingRefused $refused) {
+            $this->assertSame(BindingRejection::TransitionNotPermitted, $refused->rejection);
+        }
+
+        $live = $this->activeBinding('password', 'the rotated portal', secrets: [
+            'password_hash' => Hash::make('correct horse'),
+        ]);
+        $bindings->setSecrets($live, ['password_hash' => Hash::make('battery staple')]);
+
+        $row = DB::table('auth_provider_bindings')->where('id', $live)->first(['state', 'probe', 'verified_at']);
+        $this->assertNotNull($row);
+        $this->assertSame(BindingState::Active->value, $row->state, 'a rotation keeps a live binding live');
+        $this->assertNull($row->probe, 'the old secret\'s probe proves nothing of the new one');
+        $this->assertNull($row->verified_at);
+    }
+
+    /**
+     * 🛑 A probe does not undo an operator's decision made while it ran. Here
+     * the binding is disabled as the probe records its result; it stays
+     * disabled rather than moving to verifying (RM-787, B04-16).
+     */
+    public function test_a_binding_disabled_during_its_probe_stays_disabled(): void
+    {
+        $bindings = app(Bindings::class);
+        $id = $this->activeBinding('password', 'the busy portal', secrets: [
+            'password_hash' => Hash::make('correct horse'),
+        ]);
+
+        DB::table('auth_provider_bindings')
+            ->where('id', $id)
+            ->update(['state' => BindingState::Degraded->value, 'probe_failures' => 5]);
+        Cache::flush();
+
+        $disabled = false;
+        DB::listen(function (QueryExecuted $query) use ($id, &$disabled): void {
+            if (! $disabled && str_starts_with($query->sql, 'update `auth_provider_bindings` set `probe`')) {
+                $disabled = true;
+                DB::table('auth_provider_bindings')->where('id', $id)->update(['state' => BindingState::Disabled->value]);
+            }
+        });
+
+        $this->assertTrue($bindings->probe($id)->passed);
+        $this->assertTrue($disabled, 'the disable was staged');
+        $this->assertSame(
+            BindingState::Disabled->value,
             DB::table('auth_provider_bindings')->where('id', $id)->value('state'),
         );
     }

@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Auth;
 
+use App\Auth\EmailChanges;
+use App\Auth\PasswordGuesses;
 use App\Auth\SessionStamps;
 use App\Http\Middleware\EnforceSessionLifetime;
 use App\Http\Middleware\ThrottlePasswordResets;
@@ -17,6 +19,7 @@ use App\Notifications\EmailAddressChanged;
 use App\Providers\FortifyServiceProvider;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
@@ -381,6 +384,52 @@ final class AccountSecurityTest extends TestCase
             ->assertSessionHasErrorsIn('updateProfileInformation', 'current_password');
 
         $this->assertSame($before, $person->fresh()?->email);
+    }
+
+    /**
+     * 🛑 Six wrong current passwords a minute, across the profile and password
+     * forms, and the seventh is refused before it is checked: even the right
+     * password then gets 429. There was no limit at all (RM-787, B04-14).
+     */
+    public function test_the_current_password_cannot_be_guessed_without_limit(): void
+    {
+        $person = User::factory()->create();
+        $this->actingAs($person)->withSession([SessionStamps::CONFIRMED_AT => now()->getTimestamp()]);
+
+        for ($guess = 0; $guess < PasswordGuesses::PER_MINUTE; $guess++) {
+            $this->put('/user/password', [
+                'current_password' => 'guess-'.$guess,
+                'password' => 'A-new-and-long-password-1',
+                'password_confirmation' => 'A-new-and-long-password-1',
+            ])->assertSessionHasErrorsIn('updatePassword', 'current_password');
+        }
+
+        $this->put('/user/profile-information', [
+            'name' => $person->name,
+            'email' => 'elsewhere-'.bin2hex(random_bytes(3)).'@example.com',
+            'current_password' => 'password',
+        ])->assertStatus(429);
+
+        $this->assertSame(429, $this->put('/user/password', [
+            'current_password' => 'password',
+            'password' => 'A-new-and-long-password-1',
+            'password_confirmation' => 'A-new-and-long-password-1',
+        ])->getStatusCode());
+    }
+
+    /** And confirmation messages to a new address are limited per account (RM-787, B04-14). */
+    public function test_address_change_messages_are_limited_per_account(): void
+    {
+        Notification::fake();
+
+        $person = User::factory()->create();
+
+        for ($sent = 0; $sent < EmailChanges::REQUESTS_PER_QUARTER_HOUR; $sent++) {
+            app(EmailChanges::class)->request($person, 'next-'.$sent.'@example.com');
+        }
+
+        $this->expectException(ThrottleRequestsException::class);
+        app(EmailChanges::class)->request($person, 'one-too-many@example.com');
     }
 
     public function test_an_email_change_waits_for_the_new_address_to_answer(): void

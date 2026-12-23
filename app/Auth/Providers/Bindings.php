@@ -442,8 +442,10 @@ final readonly class Bindings
     ): void {
         // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
         DB::transaction(function () use ($bindingId, $next, $actorId, $cause): void {
+            // Locked, so a probe finishing meanwhile cannot change the state under this decision (RM-787, B04-16).
             $row = DB::table('auth_provider_bindings')
                 ->where('id', $bindingId)
+                ->lockForUpdate()
                 ->first(['organisation_id', 'state', 'probe', 'verified_by', 'verified_at', 'type']);
 
             if ($row === null) {
@@ -477,8 +479,17 @@ final readonly class Bindings
                 }
             }
 
-            DB::transaction(static function () use ($bindingId, $next, $current, $actorId): void {
+            /*
+             * 🛑 Back to verifying from disabled, degraded or active, the old
+             * proofs go. A binding verified in January, disabled, and given a
+             * new secret in June went straight back to active on January's
+             * probe and test login (RM-787, B04-6).
+             */
+            $reproving = $next === BindingState::Verifying && $current !== BindingState::Draft && $current !== BindingState::Verifying;
+
+            DB::transaction(static function () use ($bindingId, $next, $current, $actorId, $reproving): void {
                 DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
+                    ...($reproving ? ['probe' => null, 'verified_by' => null, 'verified_at' => null] : []),
                     'state' => $next->value,
                     /*
                      * 🛑 Entering `active` clears the failure counter, so the five
@@ -729,11 +740,11 @@ final readonly class Bindings
          * person can get in.
          */
         if ($state === BindingState::Active && ! $result->passed && $failures >= BindingState::DEGRADE_AFTER_FAILURES) {
-            $this->forceState($bindingId, BindingState::Degraded, 'probe_failed');
+            $this->forceState($bindingId, BindingState::Active, BindingState::Degraded, 'probe_failed');
         }
 
         if ($state === BindingState::Degraded && $result->passed) {
-            $this->forceState($bindingId, BindingState::Verifying, 'probe_recovered');
+            $this->forceState($bindingId, BindingState::Degraded, BindingState::Verifying, 'probe_recovered');
         }
 
         return $result;
@@ -927,6 +938,16 @@ final readonly class Bindings
 
             DB::transaction(function () use ($bindingId, $sealed, $type, $secrets, $actorId): void {
                 DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
+                    /*
+                     * 🛑 A new secret has been tried by nobody, so the proofs of the
+                     * old one go. An active binding stays active, since a rotation
+                     * must not take sign-in offline, but once disabled or degraded it
+                     * comes back only through a new probe and test login (RM-787,
+                     * B04-6).
+                     */
+                    'probe' => null,
+                    'verified_by' => null,
+                    'verified_at' => null,
                     'envelope_version' => $sealed->version,
                     'kek_fingerprint' => $sealed->kekFingerprint,
                     'wrapped_key' => $sealed->wrappedKey,
@@ -967,19 +988,39 @@ final readonly class Bindings
     }
 
     /** A state change the state machine did not authorise, for the two automatic ones. */
-    private function forceState(string $bindingId, BindingState $next, string $cause): void
+    private function forceState(string $bindingId, BindingState $expected, BindingState $next, string $cause): void
     {
         // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
-        DB::transaction(function () use ($bindingId, $next, $cause): void {
-            DB::transaction(static function () use ($bindingId, $next): void {
-                DB::table('auth_provider_bindings')->where('id', $bindingId)->update([
-                    'state' => $next->value,
-                    'epoch' => DB::raw('`epoch` + 1'),
-                    'updated_at' => now()->format('Y-m-d H:i:s.v'),
-                ]);
+        DB::transaction(function () use ($bindingId, $expected, $next, $cause): void {
+            /*
+             * 🛑 Only from the state the probe read. The probe's network calls
+             * take seconds, and an operator who disabled the binding meanwhile
+             * had it set to degraded, and later to verifying: their decision
+             * silently undone (RM-787, B04-16). Nothing changed, nothing is
+             * audited.
+             */
+            $changed = DB::transaction(static function () use ($bindingId, $expected, $next): int {
+                $changed = DB::table('auth_provider_bindings')
+                    ->where('id', $bindingId)
+                    ->where('state', $expected->value)
+                    ->update([
+                        // A recovered provider is reachable, which says nothing of whether a person can get in.
+                        ...($next === BindingState::Verifying ? ['verified_by' => null, 'verified_at' => null] : []),
+                        'state' => $next->value,
+                        'epoch' => DB::raw('`epoch` + 1'),
+                        'updated_at' => now()->format('Y-m-d H:i:s.v'),
+                    ]);
 
-                self::settle($bindingId);
+                if ($changed > 0) {
+                    self::settle($bindingId);
+                }
+
+                return $changed;
             });
+
+            if ($changed === 0) {
+                return;
+            }
 
             Audit::record(
                 action: 'authz.binding.state_changed',

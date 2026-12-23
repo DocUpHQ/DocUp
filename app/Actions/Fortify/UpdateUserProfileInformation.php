@@ -10,6 +10,7 @@ namespace App\Actions\Fortify;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\EmailChanges;
+use App\Auth\PasswordGuesses;
 use App\Auth\SessionStamps;
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
@@ -51,7 +52,8 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
     {
         $changingEmail = Str::lower((string) ($input['email'] ?? '')) !== Str::lower((string) $user->email);
 
-        Validator::make($input, [
+        // 🛑 Within PasswordGuesses' limit: a wrong current password counts (RM-787, B04-14).
+        PasswordGuesses::within($user, static fn (): array => Validator::make($input, [
             // 🛑 RM-66 (S1-04): the e-mail address is the account's recovery
             // channel, so changing it asks for the current password.
             'current_password' => $changingEmail ? ['required', 'string', 'current_password:web'] : ['nullable'],
@@ -73,7 +75,7 @@ final class UpdateUserProfileInformation implements UpdatesUserProfileInformatio
                  */
                 Rule::unique('users')->where(static fn (Builder $query): Builder => $query->where('id', '!=', $user->id)),
             ],
-        ])->validateWithBag('updateProfileInformation');
+        ])->validateWithBag('updateProfileInformation'));
 
         /*
          * 🛑 The published stub branched on `$user instanceof MustVerifyEmail`

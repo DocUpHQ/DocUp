@@ -62,11 +62,7 @@ final readonly class DegradedResponse
 
         $name = htmlspecialchars($bindingName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
-        $health = htmlspecialchars(
-            'https://'.(is_string($host = config('docup.origins.app')) ? $host : '').'/providers',
-            ENT_QUOTES | ENT_SUBSTITUTE,
-            'UTF-8',
-        );
+        $health = htmlspecialchars(ReaderPages::dashboardUrl(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
         $body = <<<HTML
         <!DOCTYPE html>
@@ -91,7 +87,8 @@ final readonly class DegradedResponse
         <p>Trying again shortly is the right thing to do. If it persists, tell
         whoever administers this documentation that the <strong>{$name}</strong>
         provider needs attention.</p>
-        <p><a href="{$health}">Provider health</a> &mdash; for administrators.</p>
+        <p><a href="{$health}">The dashboard</a> &mdash; for administrators: the
+        provider's state is on the project's Access page.</p>
         </body></html>
         HTML;
 
