@@ -76,6 +76,33 @@ describe('Organisations/ApiTokens', () => {
     expect(row('old').textContent).toContain('Revoked')
   })
 
+  /*
+   * RM-785 (B39-8): the day chosen, east of UTC too. The server stores 30 June
+   * as its last second in UTC, which is 1 July in British Summer Time.
+   */
+  it('lists an expiry as the day that was chosen, east of UTC', async () => {
+    const zone = process.env.TZ
+    process.env.TZ = 'Europe/London'
+
+    try {
+      // The zone took effect: read locally, that instant is already 1 July.
+      expect(new Date('2027-06-30T23:59:59Z').getDate()).toBe(1)
+
+      view = await render({ tokens: [{ ...active, expires_at: '2027-06-30T23:59:59.000000Z' }] })
+
+      const chosen = new Date(Date.UTC(2027, 5, 30, 12)).toLocaleDateString(undefined, {
+        timeZone: 'UTC',
+      })
+      const nextDay = new Date(Date.UTC(2027, 6, 1, 12)).toLocaleDateString(undefined, {
+        timeZone: 'UTC',
+      })
+      expect(row('release').textContent).toContain(chosen)
+      expect(row('release').textContent).not.toContain(nextDay)
+    } finally {
+      process.env.TZ = zone
+    }
+  })
+
   it('offers to revoke or replace only a working token, and asks first, by name', async () => {
     view = await render()
 
@@ -168,6 +195,20 @@ describe('Organisations/ApiTokens', () => {
     const refusal = view.el.querySelector('[data-testid="tokens-refusal"]')
     expect(refusal.getAttribute('role')).toBe('alert')
     expect(refusal.textContent).toContain('token.exceeds_minter')
+  })
+
+  // RM-785 (B39-11): the create form's refusal is in the form, not at the top of the page.
+  it("shows the create form's refusal in the form", async () => {
+    const refusal = 'A token cannot do more than you can. (token.exceeds_minter)'
+    view = await render({ errors: { token: refusal } })
+    forms[0].errors.token = refusal
+    await settle()
+
+    const form = view.el.querySelector('[data-testid="token-form"]')
+    expect(form.querySelector('[data-testid="create-refusal"]').textContent).toContain(
+      'token.exceeds_minter',
+    )
+    expect(view.el.querySelector('[data-testid="tokens-refusal"]')).toBeNull()
   })
 
   it('says so when there are no tokens', async () => {

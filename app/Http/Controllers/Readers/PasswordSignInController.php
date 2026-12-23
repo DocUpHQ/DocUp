@@ -167,6 +167,10 @@ final readonly class PasswordSignInController
             'branding' => CredentialPageBranding::resolve()->toProps(),
             'failed' => $request->session()->get('reader.password.failed') === true,
             'csrfToken' => $request->session()->token(),
+            // 🛑 §8.22.11's banners are for the installation's own people. A
+            // reader can do nothing about them, and they tell an attacker which
+            // installation is worth a malicious pull request (RM-785, B39-15).
+            'unsafeBanners' => [],
             't' => __('auth.reader_password'),
         ]);
     }

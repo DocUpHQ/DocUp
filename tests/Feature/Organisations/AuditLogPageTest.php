@@ -122,6 +122,9 @@ final class AuditLogPageTest extends TestCase
         $this->assertSame([], $this->actions($admin, ['to' => now()->subDay()->toDateString()]));
 
         $this->actingAs($admin)->get($this->url().'?action='.rawurlencode('token%'))->assertSessionHasErrors('action');
+
+        // RM-785 (B39-10): capitals and spaces are what a person types, not a refusal.
+        $this->assertSame(['token.revoked', 'token.minted'], $this->actions($admin, ['action' => ' Token ']));
     }
 
     /** A page at a time; the older pages say so and offer the way back. */

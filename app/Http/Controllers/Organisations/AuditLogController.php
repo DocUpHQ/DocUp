@@ -53,6 +53,12 @@ final class AuditLogController
             404,
         );
 
+        // Actions are written in lower case, so "Token" means `token`, not a
+        // refusal that left the list unfiltered (RM-785, B39-10).
+        if (is_string($action = $request->query('action'))) {
+            $request->merge(['action' => strtolower(trim($action))]);
+        }
+
         $filters = $request->validate([
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],

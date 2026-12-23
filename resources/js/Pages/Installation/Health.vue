@@ -22,6 +22,7 @@ import StatusBadge from '@/Components/StatusBadge.vue'
 import { Button } from '@/Components/ui/button'
 import { Table } from '@/Components/ui/table'
 import { fill } from '@/messages.js'
+import { ref } from 'vue'
 
 const props = defineProps({
   checks: { type: Array, default: () => [] },
@@ -33,7 +34,20 @@ const props = defineProps({
 /* How each result looks. The word beside the icon says the same. */
 const TONES = { fail: 'danger', warn: 'warning', pending: 'neutral', pass: 'success' }
 
-const again = () => router.reload({ only: ['checks', 'counts', 'checked_at'] })
+/*
+ * Every check runs inside the request, so a press takes a while. The button
+ * says it is working and takes no second press, and the time below is a
+ * live region, so the end is heard as well as seen (RM-785, B39-14).
+ */
+const checking = ref(false)
+const again = () => {
+  if (checking.value) return
+  checking.value = true
+  router.reload({
+    only: ['checks', 'counts', 'checked_at'],
+    onFinish: () => (checking.value = false),
+  })
+}
 
 /* RM-335: a check added later without an explanation still says something true. */
 const about = (row) => props.t.explain?.[row.key]?.about ?? props.t.unexplained
@@ -44,8 +58,15 @@ const about = (row) => props.t.explain?.[row.key]?.about ?? props.t.unexplained
 
   <PageBody>
     <PageHeader :title="t.title" :intro="t.intro">
-      <Button type="button" variant="outline" data-health-again @click="again">
-        <RefreshCw aria-hidden="true" />
+      <Button
+        type="button"
+        variant="outline"
+        data-health-again
+        :disabled="checking"
+        :aria-busy="checking ? 'true' : undefined"
+        @click="again"
+      >
+        <RefreshCw aria-hidden="true" :class="checking ? 'motion-safe:animate-spin' : undefined" />
         {{ t.again }}
       </Button>
     </PageHeader>
@@ -75,7 +96,9 @@ const about = (row) => props.t.explain?.[row.key]?.about ?? props.t.unexplained
           </dd>
         </div>
       </dl>
-      <p class="text-muted-foreground mt-4 text-sm">{{ fill(t.checked_at, { at: checked_at }) }}</p>
+      <p role="status" class="text-muted-foreground mt-4 text-sm" data-testid="health-checked-at">
+        {{ fill(t.checked_at, { at: checked_at }) }}
+      </p>
     </PagePanel>
 
     <PageNotice v-if="counts.fail === 0 && counts.warn === 0" tone="success">

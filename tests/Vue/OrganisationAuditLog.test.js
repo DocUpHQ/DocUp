@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { messages, resetInertia, router } from './inertia-stub.js'
+import { messages, pageErrors, resetInertia, router } from './inertia-stub.js'
 import { kitEnvironment, mount, settle } from './mount.js'
 
 vi.mock('@inertiajs/vue3', async () => (await import('./inertia-stub.js')).stub)
@@ -93,6 +93,22 @@ describe('Organisations/AuditLog', () => {
     view.el.querySelector('[data-testid="audit-filters"]').dispatchEvent(new Event('submit'))
 
     expect(router.get).toHaveBeenCalledWith(BASE, { action: 'token' }, expect.any(Object))
+  })
+
+  // RM-785 (B39-10): a refused filter is named at its field, and what was typed stays.
+  it('names a refused filter at its field and keeps what was typed', async () => {
+    pageErrors.action = 'The action may hold only lower-case letters, digits, dots and underscores.'
+    view = await render()
+
+    const action = view.el.querySelector('input[name="action"]')
+    action.value = 'token*'
+    action.dispatchEvent(new Event('input'))
+    await settle()
+    view.el.querySelector('[data-testid="audit-filters"]').dispatchEvent(new Event('submit'))
+
+    expect(router.get.mock.calls[0][2]).toMatchObject({ preserveState: 'errors' })
+    expect(view.el.textContent).toContain('The action may hold only lower-case letters')
+    expect(action.value).toBe('token*')
   })
 
   it('offers older events, keeping the filters, and the way back', async () => {

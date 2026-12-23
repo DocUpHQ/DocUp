@@ -104,7 +104,10 @@ async function copy() {
       {{ t.status?.[status] ?? status }}
     </PageNotice>
     <PageNotice
-      v-if="errors.member || errors.invitation"
+      v-if="
+        (errors.member && !granting.errors.member) ||
+        (errors.invitation && !inviting.errors.invitation)
+      "
       tone="danger"
       role="alert"
       data-testid="members-refusal"
@@ -283,6 +286,15 @@ async function copy() {
               </option>
             </NativeSelect>
           </LabelledField>
+          <!-- RM-785 (B39-11): a refusal of this form is shown in it, not above the page. -->
+          <p
+            v-if="granting.errors.member"
+            role="alert"
+            class="text-destructive text-sm"
+            data-testid="grant-refusal"
+          >
+            {{ granting.errors.member }}
+          </p>
           <div>
             <Button type="submit" :disabled="granting.processing" data-role-grant>
               {{ t.grant_submit }}
@@ -341,6 +353,14 @@ async function copy() {
               </option>
             </NativeSelect>
           </LabelledField>
+          <p
+            v-if="inviting.errors.invitation"
+            role="alert"
+            class="text-destructive text-sm"
+            data-testid="invite-refusal"
+          >
+            {{ inviting.errors.invitation }}
+          </p>
           <div>
             <Button type="submit" :disabled="inviting.processing" data-invitation-create>
               {{ t.invite_submit }}

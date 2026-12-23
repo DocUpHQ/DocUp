@@ -176,7 +176,7 @@ final class ApiTokensPageTest extends TestCase
 
         $this->actingAs($projectAdmin)->from($this->url())
             ->post($this->url(), ['name' => 'made up', 'capabilities' => ['project.everything']])
-            ->assertSessionHasErrors(['token' => RefusalWording::token('token.capability_unknown')]);
+            ->assertSessionHasErrors(['capabilities' => RefusalWording::token('token.capability_unknown')]);
 
         $this->actingAs($projectAdmin)->from($this->url())
             ->post($this->url(), [
@@ -184,7 +184,12 @@ final class ApiTokensPageTest extends TestCase
                 'capabilities' => ['project.view'],
                 'expires_on' => now()->addDays(ApiTokens::MAXIMUM_LIFETIME_DAYS + 2)->toDateString(),
             ])
-            ->assertSessionHasErrors(['token' => RefusalWording::token('token.expiry_too_far')]);
+            ->assertSessionHasErrors(['expires_on' => RefusalWording::token('token.expiry_too_far')]);
+
+        // RM-785 (B39-11): a refusal about one field is keyed to that field, so it is shown there.
+        $this->actingAs($projectAdmin)->from($this->url())
+            ->post($this->url(), ['name' => 'net', 'capabilities' => ['project.view'], 'cidr_allowlist' => 'not a range'])
+            ->assertSessionHasErrors('cidr_allowlist');
 
         $this->assertSame(0, $this->tokens()->count());
     }

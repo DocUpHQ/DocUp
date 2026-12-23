@@ -92,6 +92,15 @@ async function copy() {
 }
 
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString() : props.t.never)
+
+/*
+ * An expiry is a calendar day the person chose, stored as its last second in
+ * UTC. Read in local time it was the next day for anyone east of UTC, so a
+ * token shown as good for 1 July had stopped early that morning (RM-785,
+ * B39-8). It is the chosen day in UTC, which is the day the server means.
+ */
+const expiryDay = (iso) =>
+  iso ? new Date(iso).toLocaleDateString(undefined, { timeZone: 'UTC' }) : props.t.never
 </script>
 
 <template>
@@ -101,7 +110,12 @@ const day = (iso) => (iso ? new Date(iso).toLocaleDateString() : props.t.never)
     <PageHeader :title="t.title" :intro="t.intro" />
 
     <PageNotice v-if="status" tone="success" data-testid="tokens-status">{{ status }}</PageNotice>
-    <PageNotice v-if="errors.token" tone="danger" role="alert" data-testid="tokens-refusal">
+    <PageNotice
+      v-if="errors.token && !form.errors.token"
+      tone="danger"
+      role="alert"
+      data-testid="tokens-refusal"
+    >
       {{ errors.token }}
     </PageNotice>
 
@@ -155,7 +169,7 @@ const day = (iso) => (iso ? new Date(iso).toLocaleDateString() : props.t.never)
                 {{ t.states?.[token.state] ?? token.state }}
               </StatusBadge>
             </td>
-            <td>{{ day(token.expires_at) }}</td>
+            <td>{{ expiryDay(token.expires_at) }}</td>
             <td>{{ day(token.last_used_at) }}</td>
             <td class="text-right">
               <span
@@ -273,6 +287,15 @@ const day = (iso) => (iso ? new Date(iso).toLocaleDateString() : props.t.never)
           maxlength="512"
         />
 
+        <!-- RM-785 (B39-11): a refusal of this form is shown in it, not above the page. -->
+        <p
+          v-if="form.errors.token"
+          role="alert"
+          class="text-destructive text-sm"
+          data-testid="create-refusal"
+        >
+          {{ form.errors.token }}
+        </p>
         <div>
           <Button type="submit" :disabled="form.processing" data-token-create>
             <RefreshCw v-if="form.processing" aria-hidden="true" class="animate-spin" />

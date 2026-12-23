@@ -10,9 +10,9 @@
   - An event's detail is shown on request, in full, never cut.
 -->
 <script setup>
-import { Head, Link, router } from '@inertiajs/vue3'
+import { Head, Link, router, usePage } from '@inertiajs/vue3'
 import { ChevronRight } from '@lucide/vue'
-import { reactive } from 'vue'
+import { computed, reactive } from 'vue'
 import FormField from '@/Components/FormField.vue'
 import PageBody from '@/Components/PageBody.vue'
 import PageHeader from '@/Components/PageHeader.vue'
@@ -36,6 +36,13 @@ const base = `/o/${props.organisation.slug}/audit`
 
 const chosen = reactive({ ...props.filters })
 
+/*
+ * WCAG 3.3.1: a filter the server refuses is named at its field, and what was
+ * typed stays. It went back to the unfiltered list without a word, which is
+ * easy to take for the answer (RM-785, B39-10).
+ */
+const errors = computed(() => usePage().props.errors ?? {})
+
 // Only what is filled in goes in the address.
 const query = (extra = {}) =>
   Object.fromEntries(
@@ -47,6 +54,7 @@ const query = (extra = {}) =>
 function apply() {
   router.get(base, Object.fromEntries(Object.entries(chosen).filter(([, value]) => value !== '')), {
     preserveScroll: true,
+    preserveState: 'errors',
   })
 }
 
@@ -78,13 +86,20 @@ const when = (value) => new Date(`${value.replace(' ', 'T')}Z`).toLocaleString()
         data-testid="audit-filters"
         @submit.prevent="apply"
       >
-        <FormField v-model="chosen.from" name="from" type="date" :label="t.from" />
-        <FormField v-model="chosen.to" name="to" type="date" :label="t.to" />
+        <FormField
+          v-model="chosen.from"
+          name="from"
+          type="date"
+          :label="t.from"
+          :error="errors.from"
+        />
+        <FormField v-model="chosen.to" name="to" type="date" :label="t.to" :error="errors.to" />
         <FormField
           v-model="chosen.action"
           name="action"
           :label="t.action"
           :help="t.action_help"
+          :error="errors.action"
           maxlength="64"
         />
         <div class="flex flex-wrap gap-2 sm:col-span-3">

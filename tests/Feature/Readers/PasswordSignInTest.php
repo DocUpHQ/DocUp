@@ -505,6 +505,27 @@ final class PasswordSignInTest extends TestCase
     }
 
     /**
+     * 🛑 A reader is not told which protections are off. With an unsafe mode
+     * open, the dashboard's pages carry its banner and the reader's sign-in
+     * page does not (RM-785, B39-15).
+     */
+    public function test_the_reader_sign_in_page_carries_no_unsafe_banner(): void
+    {
+        config(['docup.unsafe.allow_unverified_build_images' => true]);
+
+        [$form] = $this->credentialPage();
+
+        $form->assertInertia(static fn (AssertableInertia $page): AssertableInertia => $page
+            ->component('Auth/ReaderSignIn')
+            ->where('unsafeBanners', [])
+            ->etc());
+
+        $this->get('/login')->assertInertia(static fn (AssertableInertia $page): AssertableInertia => $page
+            ->where('unsafeBanners', static fn (mixed $banners): bool => is_iterable($banners) && collect($banners)->isNotEmpty())
+            ->etc());
+    }
+
+    /**
      * 🛑 A post is checked against a sign-in this browser started. With none
      * it is refused, and a sign-in that succeeded is spent: the same post a
      * second time mints nothing. The redirect that carries the code is

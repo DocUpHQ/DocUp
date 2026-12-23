@@ -10,11 +10,17 @@
   seconds for the list alone, so it turns Ready without a manual refresh,
   and stops asking once nothing is pending.
 
+  🛑 It asks `/installation/audit-export/state`, which is outside §8.13.5's
+  five-minute step-up, and not this page, which is behind it. Polling the
+  page turned it into the password prompt when the five minutes ran out,
+  while somebody was reading it (RM-785, B39-13). Asking and downloading
+  keep the step-up.
+
   🛑 The download is a plain link, not an Inertia visit: it answers with a
   file, which Inertia would try to read as a page.
 -->
 <script setup>
-import { Head, useForm, usePoll } from '@inertiajs/vue3'
+import { Head, useForm } from '@inertiajs/vue3'
 import { Download } from '@lucide/vue'
 import FormField from '@/Components/FormField.vue'
 import PageBody from '@/Components/PageBody.vue'
@@ -22,7 +28,7 @@ import PageHeader from '@/Components/PageHeader.vue'
 import PagePanel from '@/Components/PagePanel.vue'
 import StatusBadge from '@/Components/StatusBadge.vue'
 import { Button } from '@/Components/ui/button'
-import { computed, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { fill } from '@/messages.js'
 
 const props = defineProps({
@@ -38,10 +44,33 @@ const intro = computed(
 
 /* Five seconds: an export of a small log is written in about that. */
 const POLL_MS = 5000
-const poll = usePoll(POLL_MS, { only: ['exports'] }, { autoStart: false })
-const pending = computed(() => props.exports.some((item) => item.state === 'pending'))
+const items = ref(props.exports)
+watch(
+  () => props.exports,
+  (now) => (items.value = now),
+)
+const pending = computed(() => items.value.some((item) => item.state === 'pending'))
 
-watch(pending, (now) => (now ? poll.start() : poll.stop()), { immediate: true })
+let timer = null
+async function refresh() {
+  const response = await fetch('/installation/audit-export/state', {
+    headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+  }).catch(() => null)
+  if (response?.ok) items.value = (await response.json()).exports ?? items.value
+}
+function stop() {
+  clearInterval(timer)
+  timer = null
+}
+watch(
+  pending,
+  (now) => {
+    if (now && timer === null) timer = setInterval(refresh, POLL_MS)
+    if (!now) stop()
+  },
+  { immediate: true },
+)
+onBeforeUnmount(stop)
 
 /* How each export's state looks. The sentence beside it says the same in words. */
 const TONES = { ready: 'success', failed: 'danger' }
@@ -84,11 +113,11 @@ const ask = () => form.post('/installation/audit-export', { onSuccess: () => for
     </PagePanel>
 
     <PagePanel :title="t.held" flush>
-      <p v-if="exports.length === 0" class="text-muted-foreground p-5 text-sm">{{ t.none }}</p>
+      <p v-if="items.length === 0" class="text-muted-foreground p-5 text-sm">{{ t.none }}</p>
 
       <ul v-else class="divide-y">
         <li
-          v-for="item in exports"
+          v-for="item in items"
           :key="item.id"
           class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3 text-sm"
         >

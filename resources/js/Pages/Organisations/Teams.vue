@@ -30,6 +30,14 @@ const base = computed(() => `/o/${props.organisation.slug}/teams`)
 
 const form = useForm({ name: '', slug: '' })
 
+/*
+ * The server's rule, CollectionAlias: a letter or digit at each end, and
+ * hyphens and underscores between. Browsers compile `pattern` with the `v`
+ * flag, where the old class's bare trailing hyphen is an error, so they
+ * dropped the check (RM-785, B39-9). The hyphen is escaped here.
+ */
+const SLUG_PATTERN = '[a-z0-9]([a-z0-9_\\-]*[a-z0-9])?'
+
 function create() {
   form.post(base.value, { preserveScroll: true })
 }
@@ -41,7 +49,12 @@ function create() {
   <PageBody>
     <PageHeader :title="t.title" :intro="t.intro" />
 
-    <PageNotice v-if="errors.team" tone="danger" role="alert" data-testid="teams-refusal">
+    <PageNotice
+      v-if="errors.team && !form.errors.team"
+      tone="danger"
+      role="alert"
+      data-testid="teams-refusal"
+    >
       {{ errors.team }}
     </PageNotice>
     <PageNotice v-if="!may.manage" role="note">{{ t.no_manage }}</PageNotice>
@@ -95,11 +108,20 @@ function create() {
           :error="form.errors.slug"
           class="max-w-xl"
           required
-          maxlength="80"
-          pattern="[a-z0-9-]+"
+          maxlength="64"
+          :pattern="SLUG_PATTERN"
           autocapitalize="none"
           spellcheck="false"
         />
+        <!-- RM-785 (B39-11): a refusal of this form is shown in it, not above the page. -->
+        <p
+          v-if="form.errors.team"
+          role="alert"
+          class="text-destructive text-sm"
+          data-testid="create-refusal"
+        >
+          {{ form.errors.team }}
+        </p>
         <div>
           <Button type="submit" :disabled="form.processing" data-team-create>{{ t.submit }}</Button>
         </div>
