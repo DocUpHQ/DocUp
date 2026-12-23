@@ -9,6 +9,7 @@ const remove = vi.fn()
 const post = vi.fn()
 let errors = {}
 let formErrors = {}
+const forms = []
 
 vi.mock('@inertiajs/vue3', () => ({
   Link: {
@@ -25,8 +26,19 @@ vi.mock('@inertiajs/vue3', () => ({
     delete: (...args) => remove(...args),
   },
   usePage: () => ({ props: { errors } }),
-  useForm: (fields) =>
-    reactive({ ...fields, errors: formErrors, processing: false, post: vi.fn(), reset: vi.fn() }),
+  useForm: (fields) => {
+    const form = reactive({ ...fields, errors: formErrors, processing: false, reset: vi.fn() })
+    // RM-703: transform() is kept, so a test can see what is posted.
+    form.transform = (callback) => {
+      form.transformed = callback
+      return form
+    }
+    form.post = vi.fn(() => {
+      form.posted = form.transformed ? form.transformed({ ...form }) : { ...form }
+    })
+    forms.push(form)
+    return form
+  },
 }))
 
 const { default: Access } = await import('../../resources/js/Pages/Projects/Access.vue')
@@ -289,6 +301,25 @@ describe('Access page', () => {
     const form = page.el.querySelector('[data-testid="change-password-form"]')
     expect(form.querySelector('input[name="password"]').getAttribute('type')).toBe('password')
     expect(form.querySelector('input[name="password_confirmation"]')).not.toBeNull()
+  })
+
+  // 🛑 RM-703: a share link's expiry is posted as an absolute time, not as the field's local time.
+  it("posts a share link's expiry as an absolute time", async () => {
+    forms.length = 0
+    page = await mount(Access, {
+      ...props(null),
+      bindings: [
+        { id: 'b-1', name: 'handbook', type: 'shared_link', state: 'active', probe: null },
+      ],
+    })
+
+    const share = forms.find((form) => 'expires_at' in form)
+    share.expires_at = '2027-01-15T18:00'
+    page.el.querySelector('[data-testid="share-form"]').dispatchEvent(new Event('submit'))
+    await settle()
+
+    expect(share.post).toHaveBeenCalled()
+    expect(share.posted.expires_at).toBe(new Date('2027-01-15T18:00').toISOString())
   })
 
   // RM-373: every reader session on the project, ended now, after the question.

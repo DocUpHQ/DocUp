@@ -319,6 +319,47 @@ test('the version switcher is a button-and-listbox with full keyboard support (�
     context.close()
 })
 
+test('🛑 RM-700: a version list opened by a click closes on Escape, Tab and a press outside', async () => {
+    const context = await run()
+    const switcher = context.shadow.querySelector('[data-docup-switcher]')
+
+    for (const close of [
+        () => press(switcher, 'Escape'),
+        () => press(switcher, 'Tab'),
+        () => context.window.document.body.dispatchEvent(new context.window.Event('pointerdown', { bubbles: true })),
+    ]) {
+        switcher.click()
+        assert.equal(switcher.getAttribute('aria-expanded'), 'true', 'a click opens the list')
+
+        close()
+
+        assert.equal(switcher.getAttribute('aria-expanded'), 'false', 'the list stayed open over the page')
+    }
+
+    // A press inside the list does not close it.
+    switcher.click()
+    context.shadow.querySelector('#docup-versions').dispatchEvent(new context.window.Event('pointerdown', { bubbles: true }))
+    assert.equal(switcher.getAttribute('aria-expanded'), 'true', 'a press inside the list closed it')
+
+    context.close()
+})
+
+test('🛑 RM-700: Tab closes the search dialog, which is modal', async () => {
+    const context = await run()
+    const input = context.shadow.querySelector('[data-docup-search]')
+    const button = Array.from(context.shadow.querySelectorAll('button'))
+        .find((node) => node.textContent === 'Search')
+
+    button.click()
+    press(input, 'Tab')
+
+    const modal = input.closest('[aria-modal="true"]')
+
+    assert.ok(modal === null || modal.hasAttribute('hidden') || !modal.matches(':popover-open'), 'the modal stayed open behind the focus')
+
+    context.close()
+})
+
 test('prefers-reduced-motion is honoured by construction (§8.15.8)', async () => {
     const context = await run()
     const css = context.shadow.querySelector('style').textContent

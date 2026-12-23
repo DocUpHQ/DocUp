@@ -188,10 +188,24 @@ function removeRule(rule) {
 
 function issue() {
   if (shareForm.kind !== 'shared_link' && !shareForm.for_agents) shareForm.max_uses = ''
-  shareForm.post(`${base.value}/share-links`, {
-    preserveScroll: true,
-    onFinish: () => shareForm.reset('password'),
-  })
+  // RM-703: the field is local time, and the server reads UTC, so the
+  // expiry is sent as an absolute time; it lasted hours too long or short.
+  shareForm
+    .transform((data) => ({
+      ...data,
+      expires_at: data.expires_at ? new Date(data.expires_at).toISOString() : '',
+    }))
+    .post(`${base.value}/share-links`, {
+      preserveScroll: true,
+      onFinish: () => shareForm.reset('password'),
+    })
+}
+
+/** An instant in the reader's own time zone (RM-703); the server's text when it is not one. */
+function localTime(value) {
+  const instant = new Date(value)
+
+  return Number.isNaN(instant.getTime()) ? value : instant.toLocaleString()
 }
 
 function revoke(link) {
@@ -805,7 +819,12 @@ const nextStates = {
                 · {{ t.for_agents_short }}</span
               >
             </td>
-            <td>{{ link.expires_at ?? '—' }}</td>
+            <td>
+              <time v-if="link.expires_at" :datetime="link.expires_at">{{
+                localTime(link.expires_at)
+              }}</time>
+              <template v-else>—</template>
+            </td>
             <td class="tabular-nums">
               {{ link.uses }}<template v-if="link.max_uses"> / {{ link.max_uses }}</template>
             </td>

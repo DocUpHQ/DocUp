@@ -258,9 +258,18 @@ final class CryptographyArchitectureTest extends TestCase
         foreach ($this->phpSources() as $path => $source) {
             $code = $this->withoutCommentsOrStrings($source);
 
-            if (preg_match_all('/random_bytes\(\s*(\d+)\s*\)/', $code, $matches) === 0) {
+            /*
+             * 🛑 Every draw, not only the literal ones (RM-712). The pattern
+             * matched digits alone, so `random_bytes(self::BYTES)`, which is
+             * how SecretToken mints every credential, was never seen, and
+             * nine ASVS rows cited a test that could not fail for it. A class
+             * constant or a global one is resolved; anything else fails.
+             */
+            if (preg_match_all('/random_bytes\(\s*([^()]+?)\s*\)/', $code, $matches) === 0) {
                 continue;
             }
+
+            $matches[1] = array_map(fn (string $argument): string => (string) $this->bytesOf($path, $argument), $matches[1]);
 
             /*
              * 🛑 One named exception with its reason, rather than a lower
@@ -292,6 +301,37 @@ final class CryptographyArchitectureTest extends TestCase
             $found,
             'no literal random_bytes() draw was found at all, so this test measured nothing',
         );
+    }
+
+    /**
+     * The number of bytes a `random_bytes()` argument asks for: a literal, a
+     * `self::`/`static::` constant of the file's own class, or a global
+     * constant. Anything else fails the test, so a draw cannot hide its size.
+     */
+    private function bytesOf(string $path, string $argument): int
+    {
+        if (ctype_digit($argument)) {
+            return (int) $argument;
+        }
+
+        if (preg_match('/^(?:self|static)::([A-Z_][A-Z0-9_]*)$/', $argument, $constant) === 1) {
+            $class = 'App\\'.str_replace('/', '\\', substr($path, strlen('app/'), -strlen('.php')));
+            $this->assertTrue(class_exists($class), $path.': cannot find the class to read '.$argument.' from');
+
+            $value = (new \ReflectionClassConstant($class, $constant[1]))->getValue();
+            $this->assertIsInt($value, $path.': '.$argument.' is not a number of bytes');
+
+            return $value;
+        }
+
+        if (preg_match('/^[A-Z_][A-Z0-9_]*$/', $argument) === 1 && defined($argument)) {
+            $value = constant($argument);
+            $this->assertIsInt($value, $path.': '.$argument.' is not a number of bytes');
+
+            return $value;
+        }
+
+        $this->fail($path.' draws random_bytes('.$argument.'), whose size this test cannot read; use a literal or a constant');
     }
 
     /**
