@@ -179,6 +179,9 @@ final class BuildPipeline
     /** The hold on the step being run, renewed while the runner works on it. */
     private ?StepLease $lease = null;
 
+    /** Which attempt of the current stage is running (§8.5.16). */
+    private int $attempt = 1;
+
     /** The build being run, so the cancel check knows which row to read. */
     private ?Build $running = null;
 
@@ -338,25 +341,11 @@ final class BuildPipeline
             }
 
             /*
-             * Still running, or genuinely superseded. Settled with an
-             * identifier that says which, because "my project did not
-             * publish and another did" is a question an operator will ask
-             * and `superseded.build_already_in_flight` does not answer it.
-             *
-             * 🛑 **Owed, and stated rather than hidden:** this version is
-             * not published by the build it was waiting on. The next
-             * trigger — the §8.5.3 schedule, the next push, a manual build
-             * — finds that build published and reuses it in under a
-             * second. A pending-publish queue would close the gap and is
-             * P14's, where several mounts per version make it necessary
-             * anyway.
+             * 🛑 Still running: held, not thrown away (RM-572, §8.5.4). It
+             * runs again once the build in flight ends, and then builds its
+             * newer commit or reuses that build. See WaitingRequests.
              */
-            $request->settle(
-                'superseded',
-                $identity->isInFlight()
-                    ? 'superseded.identical_build_in_flight_elsewhere'
-                    : 'superseded.build_already_in_flight',
-            );
+            WaitingRequests::hold($request);
 
             return null;
         }
@@ -1237,7 +1226,7 @@ final class BuildPipeline
     ): RunOutcome {
         $probe = $this->fetchPass($build, $repository, $source, $ref, 'probe', [], $waitSeconds, $target, $slot);
 
-        $sparse = $this->sparsePatternsFrom($probe);
+        $sparse = ConfigParser::sparseOf($probe->configBytes());
 
         $outcome = $this->fetchPass($build, $repository, $source, $ref, 'checkout', $sparse, $waitSeconds, $target, $slot);
 
@@ -1357,30 +1346,6 @@ final class BuildPipeline
         }
 
         return $primary;
-    }
-
-    /**
-     * §8.4.11's patterns, from a configuration nothing has validated yet.
-     *
-     * Deliberately forgiving: anything that is not a clean parse yielding a
-     * `sparse` list means no narrowing, and `validate_config` will report
-     * whatever was actually wrong. The one thing this must not do is throw.
-     *
-     * @return list<string>
-     */
-    private function sparsePatternsFrom(RunOutcome $probe): array
-    {
-        $bytes = $probe->configBytes();
-
-        if ($bytes === null) {
-            return [];
-        }
-
-        try {
-            return ConfigParser::parse($bytes, 'probe')->sparse();
-        } catch (ConfigRefused) {
-            return [];
-        }
     }
 
     /**
@@ -2232,6 +2197,11 @@ final class BuildPipeline
          * repository that is an authentication failure reported as a
          * missing ref, which is the least useful true thing we could say.
          */
+        // A retry's job starts clean: the last attempt's answer is still there (RM-571).
+        if ($this->attempt > 1) {
+            $this->spool->discard($this->spool->jobId($spec));
+        }
+
         $channel = $credential === null
             ? null
             : $this->spool->openCredentialChannel($this->spool->jobId($spec), $credential);
@@ -2672,7 +2642,7 @@ final class BuildPipeline
         $this->narrate($stage->value.': started');
 
         try {
-            $result = $work();
+            $result = $this->attempts($stage, $work);
         } catch (BuildFailure $failure) {
             $recorder->fail($step, $failure);
             $this->narrate($stage->value.': '.$failure->identifier().' — '.$failure->userMessage());
@@ -2704,6 +2674,35 @@ final class BuildPipeline
         $this->narrate($stage->value.': ok');
 
         return $result;
+    }
+
+    /**
+     * §8.5.16: a stage's work, again where its failure was ours (RM-571).
+     *
+     * 🛑 Only an infrastructure failure, in a stage that may retry
+     * ({@see BuildFailure::isRetryable()}), and only one whose job came back:
+     * a runner that never answered may still be running it, and a second
+     * attempt under it would be two of us at once. Each attempt starts from
+     * fresh job files, because the last attempt's answer is still in the spool.
+     *
+     * @throws BuildFailure the last attempt's failure
+     */
+    private function attempts(Stage $stage, \Closure $work): mixed
+    {
+        for ($this->attempt = 1; ; $this->attempt++) {
+            try {
+                return $work();
+            } catch (BuildFailure $failure) {
+                if (! $failure->isRetryable() || $this->attempt >= $stage->maxAttempts()
+                    || in_array($failure->identifier(), ['infra.runner_lost', 'infra.runner_did_not_answer'], true)) {
+                    throw $failure;
+                }
+
+                $this->narrate(sprintf('%s: %s — trying again in %d s (attempt %d of %d)', $stage->value, $failure->identifier(), 2 ** $this->attempt, $this->attempt + 1, $stage->maxAttempts()));
+                $this->lease?->keep();
+                usleep(2 ** $this->attempt * 1_000_000);
+            }
+        }
     }
 
     /**

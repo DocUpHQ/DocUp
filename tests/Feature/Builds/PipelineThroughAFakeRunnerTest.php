@@ -17,6 +17,7 @@ use App\Builds\Log\BuildLogArchive;
 use App\Builds\ManualBuilds;
 use App\Builds\Runner\Spool;
 use App\Builds\Stage;
+use App\Builds\WaitingRequests;
 use App\Composition\Components;
 use App\Composition\CompositionRejection;
 use App\Composition\SelectorResolver;
@@ -430,6 +431,59 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->assertSame([$build->id], $seen, '🛑 the build was not queued while it waited for a slot');
         $this->assertSame('cancelled.cancelled_by_request', $build->failure_identifier, $this->explain($build));
         $this->assertSame([], $this->runner->jobs(), 'a build with no slot reached the runner');
+    }
+
+    /**
+     * 🛑 RM-572 (§8.5.4): a request that finds its version building is held,
+     * not thrown away as superseded.
+     */
+    public function test_a_request_that_finds_its_version_building_is_held(): void
+    {
+        $inFlight = new Build;
+        $inFlight->forceFill([
+            'organisation_id' => $this->version->organisation_id,
+            'project_version_id' => $this->version->id,
+            'component_id' => $this->component->id,
+            'content_key' => bin2hex(random_bytes(32)),
+            'state' => 'running',
+            'kind' => 'full',
+            'started_at' => now(),
+        ])->save();
+
+        $request = app(BuildTrigger::class)->record(version: $this->version, trigger: 'webhook', componentId: $this->component->id);
+        $this->assertNull(app(BuildPipeline::class)->run($request, waitSeconds: 20));
+
+        $this->assertSame('queued', $request->refresh()->state, '🛑 a push that arrived during a build was thrown away');
+        $this->assertSame(WaitingRequests::HELD, $request->outcome_identifier);
+        $this->assertSame([], $this->runner->jobs());
+    }
+
+    /**
+     * 🛑 RM-571 (§8.5.16): a fetch the container runtime refuses once is
+     * tried again, and the build publishes. Infrastructure failures were
+     * never retried, so a scheduled build failed for good on one refusal.
+     */
+    public function test_a_fetch_the_runtime_refuses_once_is_tried_again(): void
+    {
+        $this->runner->refusesFetches(1);
+
+        [, $build] = $this->build();
+
+        $this->assertSame('published', $build->state, $this->explain($build));
+        $this->assertStringContainsString('fetch: infra.runtime_refused_the_container — trying again', $this->log($build));
+    }
+
+    /** A fetch the runtime keeps refusing fails after §8.5.16's three attempts, not one. */
+    public function test_a_fetch_the_runtime_keeps_refusing_fails_after_three_attempts(): void
+    {
+        $this->runner->refusesFetches(10);
+
+        $request = app(BuildTrigger::class)->record(version: $this->version, trigger: 'manual', componentId: $this->component->id);
+        app(BuildPipeline::class)->run($request, waitSeconds: 20);
+        $build = Build::query()->where('project_version_id', $this->version->id)->latest('id')->firstOrFail();
+
+        $this->assertSame('infra.runtime_refused_the_container', $build->failure_identifier, $this->explain($build));
+        $this->assertCount(3, array_filter(array_column($this->runner->jobs(), 'stage'), static fn (string $stage): bool => $stage === 'fetch'));
     }
 
     /**

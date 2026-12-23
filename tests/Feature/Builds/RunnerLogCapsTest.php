@@ -105,7 +105,11 @@ final class RunnerLogCapsTest extends TestCase
         $bytes = strlen(implode("\n", $outcome->log));
 
         $this->assertLessThan(11 * 1024 * 1024, $bytes, 'the log exceeded §8.5.21s 10 MiB cap');
-        $this->assertStringContainsString('log capped at', implode("\n", array_slice($outcome->log, -3)));
+        $this->assertStringContainsString('log capped at', implode("\n", $outcome->log));
+
+        // 🛑 RM-575: the end survives. The runner kept the first 10 MiB, so
+        // the line a failing build prints last never reached anyone.
+        $this->assertSame('AFTER-THE-FLOOD', $outcome->log[count($outcome->log) - 1], 'the tail of a capped log was lost');
 
         // Capped, not killed.
         $this->assertSame(0, $outcome->exitCode);

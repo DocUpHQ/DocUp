@@ -42,9 +42,6 @@ final class DockerRunnerDriver implements RunnerDriver
      */
     private const MAX_LINE_BYTES = 16384;
 
-    /** §8.5.21: "cap the log at 10 MiB". Enforced while reading, not after. */
-    private const MAX_LOG_BYTES = 10 * 1024 * 1024;
-
     /** §8.5.15: "a stall is ten minutes without output". */
     private const STALL_SECONDS = 600;
 
@@ -593,10 +590,7 @@ final class DockerRunnerDriver implements RunnerDriver
         stream_set_blocking($pipes[1], false);
         stream_set_blocking($pipes[2], false);
 
-        $log = [];
-        $bytes = 0;
         $buffer = ['', ''];
-        $capped = false;
         $sampler = null;
         $sample = new CgroupSample;
         $overQuota = false;
@@ -617,6 +611,9 @@ final class DockerRunnerDriver implements RunnerDriver
          */
         $spool = $this->spool();
         $live = new LiveLogWriter($spool->liveLog($spool->jobId($spec)), $credential);
+
+        // §8.5.21's cap, head and tail (RM-575). See CappedLog.
+        $capture = new CappedLog($live);
 
         $deadline = microtime(true) + $spec->timeoutSeconds;
         $lastOutput = microtime(true);
@@ -654,18 +651,7 @@ final class DockerRunnerDriver implements RunnerDriver
                     $line = substr($buffer[$slot], 0, $newline);
                     $buffer[$slot] = substr($buffer[$slot], $newline + 1);
 
-                    if (! $capped) {
-                        $line = $this->sanitiseLine($line);
-                        $live->write($line, $slot === 0 ? 'out' : 'err');
-                        $bytes += strlen($line) + 1;
-
-                        if ($bytes > self::MAX_LOG_BYTES) {
-                            $log[] = '[log capped at '.self::MAX_LOG_BYTES.' bytes (§8.5.21)]';
-                            $capped = true;
-                        } else {
-                            $log[] = $line;
-                        }
-                    }
+                    $capture->add($this->sanitiseLine($line), $slot === 0 ? 'out' : 'err');
                 }
             }
 
@@ -779,13 +765,12 @@ final class DockerRunnerDriver implements RunnerDriver
         proc_close($process);
 
         foreach ($buffer as $slot => $remainder) {
-            if ($remainder !== '' && ! $capped) {
-                $sanitised = $this->sanitiseLine($remainder);
-                $live->write($sanitised, $slot === 0 ? 'out' : 'err');
-                $log[] = $sanitised;
+            if ($remainder !== '') {
+                $capture->add($this->sanitiseLine($remainder), $slot === 0 ? 'out' : 'err');
             }
         }
 
+        $log = $capture->finish();
         $live->close();
 
         /*
