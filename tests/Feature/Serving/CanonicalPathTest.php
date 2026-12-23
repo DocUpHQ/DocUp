@@ -197,4 +197,21 @@ final class CanonicalPathTest extends TestCase
 
         $this->assertSame(['/en/latest/guide.html'], $accepted);
     }
+
+    /**
+     * §8.9.1 (RM-435): the address of a name is one the gate accepts, and gives
+     * the name back. What no address may carry stays unreachable (§8.9.6).
+     */
+    public function test_a_name_and_its_address_are_the_same_file(): void
+    {
+        foreach (['guide/', 'Screen Shot.png', 'café/入門.html', "it's (a) [draft] {x}, ~50 @ £5 & more!.html", 'a:b=c*$+.txt', 'x"y<z>|^`.txt'] as $name) {
+            $address = CanonicalPath::encode($name);
+            $this->assertNull(CanonicalPath::reject('/'.$address), $name.' → '.$address);
+            $this->assertSame($name, CanonicalPath::decode($address));
+        }
+
+        foreach (['100%.html', 'why?.html', 'c#.html', 'a;b.html', 'a\\b.html'] as $name) {
+            $this->assertNotNull(CanonicalPath::reject('/'.CanonicalPath::encode($name)), $name);
+        }
+    }
 }

@@ -450,7 +450,7 @@ final readonly class SearchScopes
                  * serving will resolve and decide with.
                  */
                 language: $fact->language,
-                paths: array_map(static fn (SearchCandidate $candidate): string => $candidate->remainder, $group),
+                paths: array_map(static fn (SearchCandidate $candidate): string => ReaderGate::linkTo($candidate->remainder), $group),
                 surface: AccessSurface::Search,
                 /*
                  * 🛑 §8.7.7's ceiling per path, from the published manifest
@@ -468,7 +468,7 @@ final readonly class SearchScopes
         foreach ($candidates as $candidate) {
             $key = self::batchOf($candidate->fact)['key'] ?? null;
 
-            if ($key !== null && ($answers[$key][$candidate->remainder] ?? false)) {
+            if ($key !== null && ($answers[$key][ReaderGate::linkTo($candidate->remainder)] ?? false)) {
                 $readable[] = $candidate;
             }
         }

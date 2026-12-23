@@ -102,11 +102,25 @@ final class PathPrefix
         }
     }
 
-    /** A leading slash, no trailing slash, and `/` for the root. */
+    /**
+     * A leading slash, no trailing slash, and `/` for the root, as a name.
+     *
+     * 🛑 The two sides must meet however each was written (RM-435). A rule may
+     * have been saved as `/café` or, copied from an address bar, as
+     * `/caf%C3%A9`; and a file made on a Mac spells `é` as two characters where
+     * a keyboard types one. A rule that missed its page over a spelling would
+     * leave that page to whatever rule comes next.
+     */
     private static function normalise(string $path): string
     {
         if ($path === '' || $path === '/') {
             return '/';
+        }
+
+        if (preg_match('/[%\x80-\xFF]/', $path) === 1) {
+            $path = rawurldecode($path);
+            $composed = \Normalizer::normalize($path, \Normalizer::FORM_C);
+            $path = $composed === false ? $path : $composed;
         }
 
         return '/'.trim($path, '/');

@@ -91,7 +91,7 @@ final readonly class CrossReferenceMap
             mount: $context->mount,
             version: $version,
             language: $context->route->language,
-            paths: array_values($roots),
+            paths: array_map(ReaderGate::linkTo(...), array_values($roots)),
             surface: AccessSurface::Addons,
             componentCeiling: fn (string $path): ComponentCeiling => $this->manifests->ceilingForPath($manifestId, $path),
             reader: $context->reader,
@@ -101,7 +101,7 @@ final readonly class CrossReferenceMap
         $map = [];
 
         foreach ($roots as $key => $root) {
-            if ($readable[$root] ?? false) {
+            if ($readable[ReaderGate::linkTo($root)] ?? false) {
                 $map[(string) $key] = VersionUrl::document($context->mount, $scheme, $version, $root);
             }
         }

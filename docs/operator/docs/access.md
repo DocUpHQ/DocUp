@@ -158,6 +158,8 @@ you can rely on, and it is the opposite of how a list of allows reads.
 - **Paths match whole segments, as literal prefixes.** A path is written from
   where the component is mounted. `/internal` covers `/internal` and
   `/internal/runbook.html`, and not `/internal-notes/`.
+- **Write a path as it reads.** `/café` and `/caf%C3%A9` are the same path, and
+  `/internal docs` needs no escaping.
 - **There is no regular-expression matching, and there will not be.** A
   pattern with regular-expression characters is refused when you save it,
   rather than stored as a literal that matches nothing.

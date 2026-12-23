@@ -102,6 +102,12 @@ The loop check works on the paths you wrote. It cannot see a loop that a
 at most four redirects for one request. A longer chain answers with a 404
 page rather than looping.
 
+## Spaces and accents
+
+Write an address as it reads: a rule from `/café/` also matches a browser asking
+for `/caf%C3%A9/`. A `regex` rule is the exception. It is compared with the
+address as the browser sends it, so write `caf%C3%A9` in its pattern.
+
 ## Regular expressions are limited
 
 Six limits apply to `regex` rules:

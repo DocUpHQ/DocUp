@@ -160,7 +160,7 @@ final class RoutingSnapshotLoader
 
         foreach ($candidates as $candidate) {
             foreach ($rows as $row) {
-                if ($row->kind === $candidate->kind->value && self::isServable($row)) {
+                if (HostKind::ofRow((string) $row->kind) === $candidate->kind && self::isServable($row)) {
                     /** @var \stdClass $row */
                     return [$row, $candidate->kind];
                 }
@@ -193,7 +193,7 @@ final class RoutingSnapshotLoader
              */
             return new RoutingSnapshot(
                 host: $host,
-                kind: HostKind::tryFrom($rows[0]->kind) ?? HostKind::Custom,
+                kind: HostKind::ofRow((string) $rows[0]->kind) ?? HostKind::Custom,
                 servable: false,
                 mounts: [],
             );

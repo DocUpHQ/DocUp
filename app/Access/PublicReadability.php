@@ -99,11 +99,10 @@ final readonly class PublicReadability
         $addresses = [];
 
         foreach ($files as $file) {
-            $address = implode('/', array_map(rawurlencode(...), explode('/', $file)));
-            $addresses[$file] = [$address];
+            $addresses[$file] = [ReaderGate::linkTo($file)];
 
-            if ($address === 'index.html' || str_ends_with($address, '/index.html')) {
-                $addresses[$file][] = substr($address, 0, -strlen('index.html'));
+            if ($file === 'index.html' || str_ends_with($file, '/index.html')) {
+                $addresses[$file][] = ReaderGate::linkTo(substr($file, 0, -strlen('index.html')));
             }
         }
 

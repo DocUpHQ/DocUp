@@ -10,6 +10,8 @@ namespace App\Access;
 use App\Auth\AccessLevel;
 use App\Metrics\Sli;
 use App\Metrics\Stopwatch;
+use App\Serving\CanonicalPath;
+use App\Serving\RouteOutcome;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
 
@@ -541,6 +543,19 @@ final readonly class ReaderGate
     }
 
     /**
+     * A file of a version as a link its batch entry points can be asked about.
+     *
+     * 🛑 They read a link the way a browser does, so `op:list.html` would be an
+     * address with a scheme and be refused. `./` in front says it is a file.
+     *
+     * @param  string  $name  relative to the version root, not percent-encoded
+     */
+    public static function linkTo(string $name): string
+    {
+        return './'.CanonicalPath::encode($name);
+    }
+
+    /**
      * The shared walk of the two batch entry points: resolve, memoise, decide.
      *
      * @param  list<string>  $links
@@ -560,30 +575,25 @@ final readonly class ReaderGate
                 continue;
             }
 
-            $spellings = self::spellingsOf($link);
-            $readable = $spellings !== null;
+            $path = self::nameOf($link);
 
-            foreach ($spellings ?? [] as $path) {
-                $ceiling = self::ceilingAt($componentCeiling, $path);
-                $key = self::signature($path, $prefixes, $ceiling);
+            if ($path === null) {
+                $answers[$link] = false;
 
-                $memo[$key] ??= $decide($path, $ceiling);
-
-                if (! $memo[$key]) {
-                    $readable = false;
-
-                    break;
-                }
+                continue;
             }
 
-            $answers[$link] = $readable;
+            $ceiling = self::ceilingAt($componentCeiling, $path);
+            $key = self::signature($path, $prefixes, $ceiling);
+            $memo[$key] ??= $decide($path, $ceiling);
+            $answers[$link] = $memo[$key];
         }
 
         return $answers;
     }
 
     /**
-     * Every spelling under which a client may request the page a link names,
+     * The page a link names, as the file name a request for it is decided by,
      * or null when the link cannot be judged from this version at all.
      *
      * 🛑 Null is a refusal, and every doubtful case is one. The resolution
@@ -595,16 +605,14 @@ final readonly class ReaderGate
      * one with a scheme or a `//` authority lands on another origin; neither is
      * a page of this version, so neither can be judged by its policy.
      *
-     * Then three spellings, because a path rule is a literal prefix compared
-     * with the bytes a request arrives with: the link as resolved, the link
-     * percent-decoded, and the decoded link percent-encoded segment by segment.
-     * A rule written `/café` and a link spelled `caf%C3%A9/` must still meet.
-     * A decoded spelling that grows a control character or a backslash is
-     * refused rather than guessed at.
+     * Then the link as a file name, percent-decoded, because that is the form
+     * serving decides a request in ({@see RouteOutcome::$remainder}) and
+     * {@see PathPrefix} compares. A decoded name that grows a control character
+     * or a backslash is refused rather than guessed at.
      *
-     * @return list<string>|null
+     * @return string|null relative to the version root
      */
-    private static function spellingsOf(string $link): ?array
+    private static function nameOf(string $link): ?string
     {
         $path = str_replace(["\t", "\n", "\r"], '', $link);
         $path = str_replace('\\', '/', substr($path, 0, strcspn($path, '?#')));
@@ -661,9 +669,7 @@ final readonly class ReaderGate
             return null;
         }
 
-        $encoded = implode('/', array_map(rawurlencode(...), $parts));
-
-        return array_values(array_unique([$resolved, $decoded, $encoded]));
+        return $decoded;
     }
 
     /**
