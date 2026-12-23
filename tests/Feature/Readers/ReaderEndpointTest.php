@@ -295,28 +295,26 @@ final class ReaderEndpointTest extends TestCase
      */
     public function test_an_installation_with_nothing_private_is_not_applicable(): void
     {
+        /*
+         * Every other project is soft-deleted for this transaction, so the
+         * installation really has nothing private (RM-765, B62-4). The old
+         * version accepted all four states, which is every state there is.
+         */
+        DB::table('projects')->where('id', '!=', $this->version->project_id)->update(['deleted_at' => now()]);
+        $this->version->forceFill(['visibility' => 'public'])->save();
+        DB::table('projects')->where('id', $this->version->project_id)->update(['visibility' => 'public']);
+        Cache::flush();
+
         /** @var Containment $containment */
         $containment = app(Containment::class);
 
-        /*
-         * The fixture's project is public, but the test database may hold
-         * private projects from other fixtures, so this asserts the mechanism
-         * rather than the installation: a public project is not a plan.
-         */
-        $plan = $containment->plan();
+        $this->assertNull($containment->plan(), 'there is nothing private to probe');
+        $this->assertSame('not_applicable', $containment->state());
 
-        if ($plan !== null) {
-            $this->assertNotSame(
-                $this->host,
-                $plan['host'],
-                '🛑 a public project must never be chosen as the private probe',
-            );
-        }
+        $response = $this->getFrom('https://'.config('docup.origins.app').'/_/health/self-test', '127.0.0.1');
 
-        $this->assertContains(
-            $containment->state(),
-            ['not_applicable', 'never_run', 'passed', 'failed'],
-        );
+        $this->assertSame('not_applicable', $response->json('private_asset_containment'));
+        $this->assertNotSame(503, $response->getStatusCode(), 'an installation with nothing private is healthy');
     }
 
     /**

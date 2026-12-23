@@ -21,6 +21,7 @@ use App\Readers\Grants\GrantVerifier;
 use App\Readers\Grants\KeyState;
 use App\Readers\SessionRecord;
 use App\Support\Uuid;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
@@ -569,10 +570,12 @@ final class GrantTest extends TestCase
     }
 
     /**
-     * 🛑 §8.12.23's case (a) needs "a credential was presented and rejected" to
-     * be distinguishable from "no credential", so the weaker question exists.
+     * §8.12.23's case (a) needs "a credential was presented and rejected" to
+     * be distinguishable from "no credential", so the weaker question exists;
+     * an expired grant does not pass even that, because the library's own
+     * `exp` check runs first. Named for what it asserts (RM-765, B62-10).
      */
-    public function test_an_expired_grant_still_looks_like_a_credential(): void
+    public function test_an_expired_grant_is_not_a_credential_even_weakly(): void
     {
         $token = $this->mint(now: time() - 3600);
 
@@ -797,6 +800,17 @@ final class GrantTest extends TestCase
             GrantSigningKey::query()->where('state', KeyState::Active)->count(),
             '🛑 a unique index over a generated column, not a convention',
         );
+
+        /*
+         * And the index itself refuses a second one, which counting after
+         * two careful rotations could not show (RM-765, B62-10).
+         */
+        try {
+            $this->keys->create(activate: true);
+            $this->fail('a second active key was stored');
+        } catch (QueryException $refused) {
+            $this->assertStringContainsString('grant_signing_keys_active_unique', $refused->getMessage());
+        }
     }
 
     /**

@@ -361,10 +361,27 @@ final class ReaderProviderTest extends TestCase
         $binding = $this->activeBinding('reader_token', 'the strict token');
         $this->ruleFor($binding, versionSlugs: ['v1', 'v2'], leaf: 'bearer');
 
-        foreach (['Bearer', 'Basic abcdefghijklmnop', 'Bearer a b', 'Bearerxyz', ''] as $header) {
+        /*
+         * A real token in every malformed wrapping: a lenient parser that
+         * took `Token x`, `Basic <token>` or `Bearer x extra` would admit it.
+         * The values used to carry no credential, so no parser could fail
+         * them (RM-765, B62-7).
+         */
+        $token = $this->issueToken($binding, versionSlugs: ['v1']);
+        $this->read('v1', bearer: $token)->assertOk();
+
+        foreach ([
+            'Bearer',
+            'Basic '.$token,
+            'Token '.$token,
+            'Bearer '.$token.' extra',
+            'Bearer'.$token,
+            $token,
+            '',
+        ] as $header) {
             $this->assertNotFound(
                 $this->read('v1', authorization: $header),
-                'malformed header must not authorise: "'.$header.'"',
+                'malformed header must not authorise: "'.str_replace($token, '<token>', $header).'"',
             );
         }
     }

@@ -250,10 +250,16 @@ final class ContainmentTest extends TestCase
      */
     public function test_a_private_version_with_no_address_is_not_probed(): void
     {
+        // The premise: before the change this version is the plan (RM-765, B62-4).
+        $before = app(Containment::class)->plan();
+        $this->assertNotNull($before, 'the premise: a private version is planned');
+        $this->assertSame($this->host, $before['host']);
+
         DB::table('projects')->where('id', $this->version->project_id)
             ->update(['versioning_scheme' => 'single_version', 'default_version_id' => null]);
 
-        $this->assertNotSame($this->host, app(Containment::class)->plan()['host'] ?? null);
+        $after = app(Containment::class)->plan();
+        $this->assertNotSame($this->host, $after === null ? null : $after['host']);
     }
 
     /**

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Access;
 
 use App\Access\AccessLeaf;
+use App\Access\CredentialScope;
 use App\Access\ReaderContext;
 use App\Auth\AccessLevel;
 use PHPUnit\Framework\TestCase;
@@ -33,13 +34,25 @@ final class ReaderContextTest extends TestCase
 
     public function test_marking_a_rejection_keeps_everything_else(): void
     {
+        /*
+         * A real scope and per-leaf scopes, so dropping either from the copy
+         * fails here; null and [] compared equal to their own defaults
+         * (RM-765, B67-2).
+         */
+        $share = new CredentialScope(projectId: 'project-a', versionSlugs: ['v1'], pathPrefixes: ['/guide']);
+
         $before = new ReaderContext(
             level: AccessLevel::Authenticated,
-            satisfiedLeaves: [AccessLeaf::Public, AccessLeaf::Binding],
+            satisfiedLeaves: [AccessLeaf::Public, AccessLeaf::Binding, AccessLeaf::Share],
             satisfiedBindings: ['binding-a'],
+            scope: $share,
             subject: 'dana',
+            scopes: [AccessLeaf::Share->value => $share],
             breakGlassId: str_repeat("\x01", 16),
         );
+
+        $this->assertNotNull($before->scope, 'the premise');
+        $this->assertNotSame([], $before->scopes, 'the premise');
 
         $after = $before->withCredentialRejected();
 

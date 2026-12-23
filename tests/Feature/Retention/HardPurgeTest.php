@@ -250,23 +250,25 @@ final class HardPurgeTest extends TestCase
     {
         $window = app(Retention::class)->days(RetentionClass::SoftDeletedRows);
 
-        $team = $this->makeOne(Team::class);
-        $teamId = (string) $team->getKey();
-        $team->delete();
+        // Every purgeable model, not one (RM-765, B62-10).
+        foreach (array_keys(Purgeable::MODELS) as $class) {
+            $row = $this->makeOne($class);
+            $id = (string) $row->getKey();
+            $row->delete();
 
-        Carbon::setTestNow(now()->addDays($window + 1));
-        $this->assertSame(0, Artisan::call('docup:purge', [], new BufferedOutput));
+            Carbon::setTestNow(now()->addDays($window + 1));
+            $this->assertSame(0, Artisan::call('docup:purge', [], new BufferedOutput));
+            Carbon::setTestNow();
 
-        /** @var list<object{action: string, subject_type: string}> $events */
-        $events = DB::select(
-            'SELECT `action`, `subject_type` FROM `audit_events` WHERE `subject_id` = ? ORDER BY `sequence`',
-            [$teamId],
-        );
+            /** @var list<object{action: string}> $events */
+            $events = DB::select('SELECT `action` FROM `audit_events` WHERE `subject_id` = ? ORDER BY `sequence`', [$id]);
 
-        $actions = array_map(static fn (object $event): string => $event->action, $events);
-
-        $this->assertContains(Purgeable::actionFor(Team::class), $actions);
-        $this->assertSame('team', $events[count($events) - 1]->subject_type);
+            $this->assertContains(
+                Purgeable::actionFor($class),
+                array_map(static fn (object $event): string => $event->action, $events),
+                '🛑 '.$class.' was purged with no audit event naming it',
+            );
+        }
 
         // 🛑 And the chain still verifies: the purge writes events, it does not
         // rewrite them. This is the Phase 35 exit criterion in miniature.
