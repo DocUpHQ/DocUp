@@ -77,7 +77,31 @@ final class DependencyWatchTest extends TestCase
 
         foreach ($steps as $job => $script) {
             $this->assertStringNotContainsString('|| true', $script, "the {$job} audit cannot fail");
+            $this->assertStringNotContainsString('set +e', $script, "the {$job} audit cannot fail");
             $this->assertStringNotContainsString('--omit=dev', $script, "the {$job} audit skips the tree L-06's advisory was in");
+        }
+
+        /*
+         * Nor may the job or a step be told to carry on, or be skipped by a
+         * condition: either leaves the run green while the audit never fails
+         * (RM-761, B51-6).
+         */
+        $workflow = self::audit();
+
+        foreach (['composer', 'npm'] as $job) {
+            /** @var array<string, mixed> $definition */
+            $definition = $workflow['jobs'][$job];
+
+            $this->assertArrayNotHasKey('continue-on-error', $definition, "the {$job} audit job carries on after a failure");
+            $this->assertArrayNotHasKey('if', $definition, "the {$job} audit job can be skipped");
+
+            /** @var list<array<string, mixed>> $jobSteps */
+            $jobSteps = $definition['steps'];
+
+            foreach ($jobSteps as $index => $step) {
+                $this->assertArrayNotHasKey('continue-on-error', $step, "step {$index} of the {$job} audit carries on after a failure");
+                $this->assertArrayNotHasKey('if', $step, "step {$index} of the {$job} audit can be skipped");
+            }
         }
     }
 

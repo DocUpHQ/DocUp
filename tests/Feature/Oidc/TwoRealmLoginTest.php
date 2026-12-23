@@ -111,6 +111,13 @@ final class TwoRealmLoginTest extends TestCase
 
     private string $answersAt = '/_/auth/oidc/callback';
 
+    /**
+     * The newest audit event before the last request, so assertAudited()
+     * reads only what that request wrote (RM-764, B59-9): reading the last
+     * twenty let one case's event satisfy the next case's assertion.
+     */
+    private ?string $auditMark = null;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -259,6 +266,22 @@ final class TwoRealmLoginTest extends TestCase
             OidcRejection::SignatureInvalid,
             OidcRejection::IssuerMismatch,
         ]);
+
+        /*
+         * 🛑 And past the keys (RM-764, B59-9): a token globex itself signed,
+         * so it clears key pinning and the signature, but naming acme as its
+         * issuer and audience. The acme-signed token above is refused at key
+         * pinning, so on its own it never reached a shared iss comparison.
+         */
+        $started = $this->start('globex');
+        $this->stubTokenEndpoint($globex, $globex['provider']->idToken($acme['issuer'], 'client-acme', $started['nonce']));
+
+        $this->assertSame(404, $this->visit($this->dashboard(), $this->answersAt(), [
+            'code' => 'the-code',
+            'state' => $started['state'],
+        ])->getStatusCode());
+
+        $this->assertAudited([OidcRejection::IssuerMismatch, OidcRejection::AudienceMismatch]);
     }
 
     /**
@@ -987,6 +1010,8 @@ final class TwoRealmLoginTest extends TestCase
     private function visit(string $host, string $path, array $query = []): TestResponse
     {
         $url = 'https://'.$host.$path.($query === [] ? '' : '?'.http_build_query($query));
+        $mark = DB::table('audit_events')->max('id');
+        $this->auditMark = is_string($mark) ? $mark : null;
 
         $request = Request::create(
             $url,
@@ -1059,7 +1084,10 @@ final class TwoRealmLoginTest extends TestCase
     {
         $actions = [];
 
-        foreach (DB::table('audit_events')->orderByDesc('occurred_at')->limit(20)->get(['action']) as $row) {
+        // UUIDv7 keys, so a later event has a greater id.
+        $since = DB::table('audit_events')->when($this->auditMark !== null, fn ($query) => $query->where('id', '>', $this->auditMark));
+
+        foreach ($since->get(['action']) as $row) {
             $actions[] = (string) $row->action;
         }
 

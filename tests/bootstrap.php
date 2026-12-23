@@ -89,6 +89,19 @@ $pinned = [
     'DB_CONNECTION' => 'mysql',
     'DB_DATABASE' => 'docup_test',
     /*
+     * RM-761 (B48-6): config/database.php takes the whole connection from
+     * DB_URL when it is set, ahead of DB_DATABASE. A container exporting the
+     * development database's URL ran the suite against it, and
+     * RefreshDatabase drops what it finds. Empty, so the pins above decide.
+     */
+    'DB_URL' => '',
+    /*
+     * And a cached configuration would replace every pin here with whatever
+     * `config:cache` saw. Pointed at a file nothing writes, so the suite
+     * always reads config/ afresh.
+     */
+    'APP_CONFIG_CACHE' => sys_get_temp_dir().'/docup-tests-never-cache-config.php',
+    /*
      * S2-03: `.env.example` ships `APP_DEBUG=false`, and CI copies it, while
      * the development container exports `true`. Left inherited, the same suite
      * would run with debug off in CI and on locally, and a test that reads an

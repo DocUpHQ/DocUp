@@ -180,7 +180,8 @@ final class WorkflowSupplyChainTest extends TestCase
     /** @return array<string, string> */
     private static function workflows(): array
     {
-        $files = glob(self::WORKFLOWS.'/*.yml') ?: [];
+        // `.yaml` too: GitHub runs both, and a `.yaml` workflow escaped every check here (RM-761, B52-5).
+        $files = [...glob(self::WORKFLOWS.'/*.yml') ?: [], ...glob(self::WORKFLOWS.'/*.yaml') ?: []];
         $sources = [];
 
         foreach ($files as $file) {

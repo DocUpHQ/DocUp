@@ -105,6 +105,15 @@ final class EgressProxyConfigTest extends TestCase
             CONF;
         $this->assertStringContainsString($rules, $conf);
 
+        /*
+         * Present first, then in order: strpos() gives false for a missing
+         * line, and false < int is true, so the order checks alone passed
+         * with the deny rule deleted (RM-762, B54-3).
+         */
+        $this->assertMatchesRegularExpression('/^acl docup_forbidden_dst dst /m', $conf, 'the private destinations are not declared');
+        $this->assertMatchesRegularExpression('/^http_access deny docup_forbidden_dst$/m', $conf, 'a private address is not refused');
+        $this->assertMatchesRegularExpression('/^http_access deny CONNECT !TLS_port$/m', $conf, 'other ports are not refused');
+
         $this->assertLessThan(strpos($conf, $rules), strpos($conf, 'http_access deny docup_forbidden_dst'), 'a private address is refused first');
         $this->assertLessThan(strpos($conf, 'http_access deny CONNECT !TLS_port'), strpos($conf, $rules), 'and every other port is refused after');
     }

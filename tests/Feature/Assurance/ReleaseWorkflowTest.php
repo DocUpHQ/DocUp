@@ -90,8 +90,16 @@ final class ReleaseWorkflowTest extends TestCase
     {
         $script = self::script('publish');
 
-        $this->assertStringContainsString('--draft', $script, 'the release is created already public');
-        $this->assertStringContainsString('--draft=false', $script, 'the draft is never promoted');
+        /*
+         * The create command on its own, with its continuation lines: the
+         * later `--draft=false` contains `--draft`, so a check on the whole
+         * script passed with the flag gone from the create (RM-761, B52-1).
+         */
+        [, $afterCreate] = explode('gh release create', $script, 2) + [1 => ''];
+        $create = self::command($afterCreate);
+
+        $this->assertMatchesRegularExpression('/--draft(?!=)/', $create, 'the release is created already public');
+        $this->assertMatchesRegularExpression('/gh release edit [^\n]*--draft=false/', $afterCreate, 'the draft is never promoted after it is created');
     }
 
     /**

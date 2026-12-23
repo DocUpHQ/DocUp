@@ -113,7 +113,9 @@ jobs:
   baseline:
     name: baseline gate (${{ matrix.php }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # RM-815: 11 to 17 minutes on most runners. A slow one took the same
+    # tests 60 percent longer, and 20 cut them off in the last class.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -1279,13 +1281,14 @@ jobs:
           docker build -q -t docup/build-node:1   -f deploy/Dockerfile.node   .
           docker build -q -t docup/build-mdbook:1 -f deploy/Dockerfile.mdbook .
 
-          # 🛑 busybox:stable, pinned by digest (CI-10). The
-          # runner's workspace export and its isolation self-test run
-          # `busybox:stable` by that name, so the pinned image is tagged with
-          # it: `docker run` uses a local tag and pulls nothing, and a moved
-          # upstream tag cannot change what this job tests. Refresh the
-          # digest by hand with `docker buildx imagetools inspect
-          # busybox:stable`; Dependabot does not read a `run:` script.
+          # 🛑 busybox, pinned by digest (CI-10). The runner's workspace
+          # export and its isolation self-test run ArgvTemplate::UTILITY_IMAGE,
+          # `busybox:stable@sha256:…`, which Docker resolves by its digest, so
+          # pulling the same digest here means the job tests that image and
+          # pulls nothing mid-run. The tag keeps any bare-name use on it too.
+          # ScannerStackTest holds the two digests equal. Refresh both by hand
+          # with `docker buildx imagetools inspect busybox:stable`;
+          # Dependabot does not read a `run:` script.
           busybox='busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662'
           docker pull -q "$busybox"
           docker tag "$busybox" busybox:stable

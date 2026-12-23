@@ -306,6 +306,19 @@ final class FragmentReuseTest extends TestCase
     }
 
     /**
+     * Skip where the runner is absent, but fail under `DOCUP_E2E=1`, where
+     * the job is meant to have the spool and the key (RM-762, B54-4).
+     */
+    private function skipOrFail(string $why): never
+    {
+        if (getenv('DOCUP_E2E') === '1') {
+            $this->fail('DOCUP_E2E=1, so this cannot be skipped: '.$why);
+        }
+
+        $this->markTestSkipped($why);
+    }
+
+    /**
      * 🛑 The application zone, and nowhere else.
      *
      * The same guard {@see EndToEndBuildTest} uses and for the same reason:
@@ -320,11 +333,11 @@ final class FragmentReuseTest extends TestCase
         $spool = (string) config('builds.spool');
 
         if (! is_dir($spool) || ! is_writable($spool)) {
-            $this->markTestSkipped('no runner spool at '.$spool.'; start the `runner` service');
+            $this->skipOrFail('no runner spool at '.$spool.'; start the `runner` service');
         }
 
         if (! is_string(config('app.key')) || config('app.key') === '') {
-            $this->markTestSkipped('no APP_KEY: run this in the `app` container, not the runner (§11.2)');
+            $this->skipOrFail('no APP_KEY: run this in the `app` container, not the runner (§11.2)');
         }
     }
 

@@ -7,8 +7,20 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Builds;
 
+use App\Auth\OrganisationContext;
+use App\Auth\Role;
 use App\Builds\Log\BuildLogAppended;
+use App\Models\Build;
+use App\Models\Component;
+use App\Models\Organisation;
+use App\Models\Project;
+use App\Models\ProjectVersion;
+use App\Models\User;
+use App\Support\Uuid;
 use Illuminate\Broadcasting\PrivateChannel;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Broadcast;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
 
@@ -28,6 +40,8 @@ use Tests\TestCase;
  */
 final class BuildLogBroadcastTest extends TestCase
 {
+    use DatabaseTransactions;
+
     /** 🛑 "...the only thing in the core compose file." */
     public function test_the_core_compose_file_contains_no_websocket_service(): void
     {
@@ -126,6 +140,80 @@ final class BuildLogBroadcastTest extends TestCase
      * callback is registered from `bootstrap/app.php` whether or not a
      * broadcaster is configured, for exactly that reason.
      */
+    /**
+     * 🛑 §8.5.22: the channel's own callback, called as Laravel calls it
+     * (RM-762, B54-5). Reading the file for strings passed a callback that
+     * returned true early, negated the answer or checked the wrong
+     * organisation.
+     */
+    public function test_only_somebody_who_may_view_the_project_may_listen(): void
+    {
+        $context = app(OrganisationContext::class);
+        $context->spanAllOrganisations();
+
+        $organisation = Organisation::query()->create(['name' => 'Logs Co', 'slug' => 'logs-'.bin2hex(random_bytes(4))]);
+        $elsewhere = Organisation::query()->create(['name' => 'Other Co', 'slug' => 'other-'.bin2hex(random_bytes(4))]);
+        $context->for($organisation->id);
+
+        $project = Project::query()->create(['slug' => 'logs-'.bin2hex(random_bytes(3)), 'name' => 'Docs', 'visibility' => 'members']);
+        $sibling = Project::query()->create(['slug' => 'sibling-'.bin2hex(random_bytes(3)), 'name' => 'Sibling', 'visibility' => 'members']);
+        $version = new ProjectVersion;
+        $version->forceFill([
+            'organisation_id' => $organisation->id, 'project_id' => $project->id,
+            'slug' => 'latest', 'kind' => 'channel', 'language' => 'en', 'visibility' => 'members',
+        ])->save();
+
+        $component = Component::query()->create(['key' => 'part-'.bin2hex(random_bytes(3)), 'name' => 'Part', 'min_access' => 'public']);
+        $build = new Build;
+        $build->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisation->id,
+            'project_version_id' => $version->id,
+            'component_id' => $component->id,
+            'content_key' => hash('sha256', random_bytes(16)),
+            'state' => 'running',
+            'started_at' => now(),
+        ])->save();
+        $context->forget();
+
+        $member = $this->holder(Role::OrgMember, $organisation->id, 'organisation', $organisation->id);
+        $projectReader = $this->holder(Role::ProjectReader, $organisation->id, 'project', $project->id);
+        $siblingReader = $this->holder(Role::ProjectReader, $organisation->id, 'project', $sibling->id);
+        $outsider = $this->holder(Role::OrgAdmin, $elsewhere->id, 'organisation', $elsewhere->id);
+
+        $authorise = Broadcast::getChannels()['builds.{buildHex}'] ?? null;
+        $this->assertIsCallable($authorise, 'the build-log channel has no callback');
+
+        $hex = bin2hex($build->id);
+
+        $this->assertTrue($authorise($member, $hex), 'a member of the organisation may listen');
+        $this->assertTrue($authorise($projectReader, $hex), 'a project-scoped role counts');
+        $this->assertFalse($authorise($siblingReader, $hex), 'a role on another project does not');
+        $this->assertFalse($authorise($outsider, $hex), 'an administrator of another organisation may not');
+        $this->assertFalse($authorise($member, str_repeat('0', 32)), 'a build that does not exist');
+        $this->assertFalse($authorise($member, 'not-hex'), 'a malformed identifier');
+    }
+
+    private function holder(Role $role, string $organisationId, string $scopeType, string $scopeId): User
+    {
+        $user = User::factory()->create();
+
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisationId,
+            'subject_type' => 'user',
+            'subject_id' => $user->id,
+            'role' => $role->value,
+            'scope_type' => $scopeType,
+            'scope_id' => $scopeId,
+            'source' => 'manual',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return $user;
+    }
+
     public function test_the_channel_authorisation_is_registered(): void
     {
         $channels = (string) file_get_contents(base_path('routes/channels.php'));

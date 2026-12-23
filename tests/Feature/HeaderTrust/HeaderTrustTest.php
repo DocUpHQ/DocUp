@@ -407,12 +407,28 @@ final class HeaderTrustTest extends TestCase
         }
     }
 
+    /**
+     * The 320-byte ceiling itself, with addresses the email pattern accepts:
+     * a short local part and a long dotted domain (RM-763, B58-3). The old
+     * subject had a 300-character local part, which the pattern refused on
+     * its own, so the ceiling could be removed with this test green.
+     */
     public function test_a_subject_over_the_ceiling_is_refused(): void
     {
-        $this->assertFalse($this->drive([
-            self::SUBJECT_HEADER => str_repeat('a', 300).'@example.com',
+        $domain = str_repeat(str_repeat('b', 62).'.', 5).'com';
+        $atCeiling = 'a@'.$domain;
+
+        $this->assertSame(320, strlen($atCeiling), 'the premise: exactly at the ceiling');
+
+        $this->assertTrue($this->drive([
+            self::SUBJECT_HEADER => $atCeiling,
             self::SECRET_HEADER => self::SECRET,
-        ], config: ['subject_format' => 'email'])->satisfied);
+        ], config: ['subject_format' => 'email'])->satisfied, 'a well-formed address of 320 bytes is accepted');
+
+        $this->assertFalse($this->drive([
+            self::SUBJECT_HEADER => 'aa@'.$domain,
+            self::SECRET_HEADER => self::SECRET,
+        ], config: ['subject_format' => 'email'])->satisfied, 'one byte over the ceiling is refused');
     }
 
     public function test_a_subject_suffix_narrows_the_audience(): void

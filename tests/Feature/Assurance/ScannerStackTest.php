@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Assurance;
 
+use App\Builds\Runner\ArgvTemplate;
 use Illuminate\Process\Factory;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
@@ -42,6 +43,9 @@ final class ScannerStackTest extends TestCase
     private const string WORKFLOW = __DIR__.'/../../../.github/workflows/scanners.yml';
 
     private const string GATE = __DIR__.'/../../../.github/workflows/gate.yml';
+
+    /** The per-change gate since RM-374: gate.yml runs only on releases into main. */
+    private const string CHECKS = __DIR__.'/../../../.github/workflows/checks.yml';
 
     /** The repository the schedule watchdog is run against: any name will do. */
     private const string REPOSITORY = 'octo/docs';
@@ -721,7 +725,8 @@ final class ScannerStackTest extends TestCase
      */
     public function test_the_per_change_gate_still_holds_the_fast_checks(): void
     {
-        $gate = (string) file_get_contents(self::GATE);
+        // checks.yml, which runs on every pull request; gate.yml no longer does (RM-761, B52-6).
+        $gate = (string) file_get_contents(self::CHECKS);
 
         foreach ([
             'docup:asvs --check',
@@ -736,6 +741,26 @@ final class ScannerStackTest extends TestCase
                 .'stack it now runs weekly instead of on every push',
             );
         }
+    }
+
+    /**
+     * The busybox the gate pulls is the one the runner names: both pin a
+     * digest, and nothing else stopped them drifting apart while the gate's
+     * comment said it tested the runner's image (RM-761, B52-6).
+     */
+    public function test_the_gate_pulls_the_busybox_the_runner_runs(): void
+    {
+        $gate = (string) file_get_contents(self::GATE);
+
+        if (preg_match("/busybox='busybox@(sha256:[0-9a-f]{64})'/", $gate, $pulled) !== 1) {
+            $this->fail('the gate no longer pins busybox by digest');
+        }
+
+        if (preg_match('/@(sha256:[0-9a-f]{64})$/', ArgvTemplate::UTILITY_IMAGE, $runner) !== 1) {
+            $this->fail('ArgvTemplate::UTILITY_IMAGE is not pinned by digest');
+        }
+
+        $this->assertSame($runner[1], $pulled[1], 'the gate tests a different busybox from the one the runner runs');
     }
 
     /**

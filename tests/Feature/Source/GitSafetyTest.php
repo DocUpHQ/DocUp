@@ -205,10 +205,15 @@ final class GitSafetyTest extends TestCase
         // a `url.<base>.insteadOf` rule in a system or user config rewrites
         // the remote AFTER it has been validated.
         foreach (GitSafety::environment() as $name => $value) {
-            $this->assertStringContainsString(
-                'export '.$name.'='.$value,
+            /*
+             * The whole line, so an empty value is empty: `export
+             * GIT_ASKPASS=` was a prefix of any askpass program at all
+             * (RM-762, B65-6).
+             */
+            $this->assertMatchesRegularExpression(
+                '/^\s*export '.preg_quote($name, '/').'='.preg_quote($value, '/').'\s*$/m',
                 $script,
-                'deploy/fetch-entrypoint.sh does not export '.$name,
+                'deploy/fetch-entrypoint.sh does not export exactly '.$name.'='.$value,
             );
         }
     }

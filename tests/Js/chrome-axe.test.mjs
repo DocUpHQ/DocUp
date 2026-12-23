@@ -14,8 +14,10 @@
  * `prefers-reduced-motion` honouring and §8.15.8's combobox behaviour are
  * runtime properties.
  *
- * So this runs the real runtime, takes the shadow root it built, and audits the
- * markup inside it.
+ * So this runs the real runtime, takes the shadow roots it built, and audits a
+ * copy of the markup inside them in the light DOM (axe cannot take a closed
+ * root as its context), with `popover` stripped so jsdom shows what a browser
+ * would.
  *
  * ## 🛑 What is NOT checked, said rather than implied
  *
@@ -35,7 +37,7 @@
 import { strict as assert } from 'node:assert'
 import test from 'node:test'
 import axe from 'axe-core'
-import { payload, run } from './harness.mjs'
+import { payload, run, typeSearch } from './harness.mjs'
 
 /** WCAG 2.2 AA: A and AA at 2.0, 2.1 and 2.2, as `npm run axe` uses. */
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
@@ -76,7 +78,19 @@ async function audit(context) {
     for (const root of context.shadows) {
         for (const child of Array.from(root.children)) {
             if (child.tagName.toLowerCase() !== 'style') {
-                fragment.appendChild(child.cloneNode(true))
+                const clone = child.cloneNode(true)
+
+                /*
+                 * 🛑 The root's own stylesheet that shows an open `[popover]`
+                 * does not apply out here, and jsdom 31 hides a popover by
+                 * default, so axe would skip the search dialog unseen
+                 * (RM-761, B69-2). The attribute is only how it opens.
+                 */
+                for (const node of [clone, ...clone.querySelectorAll('[popover]')]) {
+                    node.removeAttribute?.('popover')
+                }
+
+                fragment.appendChild(clone)
             }
         }
     }
@@ -214,10 +228,14 @@ test('the search modal, open, has no WCAG 2.2 AA violations', async () => {
 
     const input = context.shadow.querySelector('[data-docup-search]')
 
-    input.value = 'install'
-    input.dispatchEvent(new context.window.Event('input', { bubbles: true }))
+    // Past the debounce, so the results are in the listbox when axe looks (RM-761, B69-2).
+    await typeSearch(context, input, 'install')
 
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.equal(
+        context.shadow.querySelectorAll('#docup-search [role="option"]').length,
+        2,
+        'the results are not in the dialog yet, so the audit would check an empty listbox',
+    )
 
     const violations = await audit(context)
 
@@ -237,18 +255,34 @@ test('the checker still finds a planted violation', async () => {
      * be auditing an empty fragment. An `<img>` with no alt and a `<button>`
      * with no name are planted inside it, and both must be found.
      */
-    const context = await run()
+    const context = await run({
+        data: payload({
+            search: { enabled: true, endpoint: '/_/search', takeover: false, selector: "input[type='search']" },
+        }),
+    })
 
     const planted = context.document.createElement('div')
 
     planted.innerHTML = '<img src="x.png"><button></button>'
     context.shadow.appendChild(planted)
 
+    // And one inside the search dialog, opened, which a hidden popover would hide from axe.
+    Array.from(context.shadow.querySelectorAll('button')).find((node) => node.textContent === 'Search').click()
+
+    const inDialog = context.document.createElement('button')
+    inDialog.setAttribute('data-planted-in-dialog', '')
+    context.shadow.querySelector('#docup-search').appendChild(inDialog)
+
     const violations = await audit(context)
     const ids = violations.map((violation) => violation.id)
 
     assert.ok(ids.includes('image-alt'), 'axe must find an image with no alternative text')
     assert.ok(ids.includes('button-name'), 'axe must find a button with no accessible name')
+    assert.ok(
+        violations.some((violation) => violation.id === 'button-name'
+            && violation.nodes.some((node) => node.html.includes('data-planted-in-dialog'))),
+        'axe must look inside the search dialog',
+    )
 
     context.close()
 })

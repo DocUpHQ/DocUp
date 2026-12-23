@@ -144,7 +144,13 @@ final class MtlsBoundaryTest extends TestCase
      */
     public function test_it_refuses_a_value_over_the_ceiling(): void
     {
+        /*
+         * Refused for its size, by name: 16,385 'A's are also unreadable to
+         * OpenSSL, which throws the same exception, so the class alone
+         * passed with the ceiling removed (RM-764, B59-6).
+         */
         $this->expectException(MtlsRefused::class);
+        $this->expectExceptionMessage('exceeds 16384 bytes');
 
         ClientCertificate::parse(str_repeat('A', 16_385), CertificateFormat::DerBase64);
     }

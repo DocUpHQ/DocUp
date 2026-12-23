@@ -12,6 +12,9 @@ use App\Auth\OrganisationContext;
 use App\Automation\AutomationEngine;
 use App\Builds\Jobs\RunBuild;
 use App\Builds\RepositoryFanout;
+use App\Egress\DnsResolver;
+use App\Egress\HardenedEgressClient;
+use App\Egress\Transport;
 use App\Models\BuildRequest;
 use App\Models\Component;
 use App\Models\ComponentMount;
@@ -28,6 +31,8 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\FakeDnsResolver;
+use Tests\Support\FakeTransport;
 use Tests\TestCase;
 
 /**
@@ -212,10 +217,42 @@ final class RepositoryPollTest extends TestCase
         );
     }
 
-    /** And it does poll one that needs it. */
+    /**
+     * And it does poll one that needs it: the repository's advertisement is
+     * read, the moved branch is built, and nothing failed (RM-762, B55-7).
+     * The stamp alone was set after a failed poll too, so a command whose
+     * every poll failed passed.
+     */
     public function test_the_command_polls_a_repository_with_no_webhook(): void
     {
+        // A public host: the egress client refuses `git.internal`, as it should.
+        $this->repository->forceFill([
+            'provider_host' => 'github.com',
+            'clone_url' => 'https://github.com/docup/docs.git',
+            'normalised_url' => 'https://github.com/docup/docs',
+        ])->save();
+
+        $line = static fn (string $payload): string => sprintf('%04x', strlen($payload) + 4).$payload;
+        $moved = str_repeat('9', 40);
+        $transport = (new FakeTransport)->raw(
+            'https://github.com/docup/docs.git/info/refs?service=git-upload-pack',
+            $line("# service=git-upload-pack\n").'0000'
+                .$line("{$moved} HEAD\0symref=HEAD:refs/heads/main\n")
+                .$line("{$moved} refs/heads/main\n").'0000',
+            200,
+            ['content-type' => ['application/x-git-upload-pack-advertisement']],
+        );
+        $this->app->instance(Transport::class, $transport);
+        $this->app->instance(DnsResolver::class, (new FakeDnsResolver)->stable('github.com', ['140.82.112.3']));
+        // The egress client is a singleton, already built in setUp() over the real transport.
+        $this->app->forgetInstance(HardenedEgressClient::class);
+
         $this->assertSame(0, Artisan::call('docup:repositories:poll --json'));
+        $output = Artisan::output();
+        $this->assertSame(['polled' => 1, 'triggered' => 1, 'failed' => 0], json_decode($output, true), $output);
+
+        $this->assertSame(1, $transport->callsFor('https://github.com/docup/docs.git/info/refs?service=git-upload-pack'));
+        $this->assertSame($this->version->id, BuildRequest::query()->sole()->project_version_id, 'the moved branch is built');
 
         $this->assertNotNull(
             $this->repository->refresh()->webhook_checked_at,

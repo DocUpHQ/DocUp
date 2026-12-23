@@ -16,6 +16,8 @@ use App\Auth\Providers\Oidc\OidcRefused;
 use App\Auth\Providers\Oidc\OidcRejection;
 use App\Auth\Scope;
 use App\Egress\DnsResolver;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\Readers\GrantTest;
 use Tests\Support\FakeDnsResolver;
 use Tests\TestCase;
@@ -178,6 +180,73 @@ final class OidcCorpusTest extends TestCase
             $this->fail('an organisation-scoped binding mapped an installation role');
         } catch (BindingRefused $refused) {
             $this->assertSame(BindingRejection::DashboardRoleNotPermitted, $refused->rejection);
+        }
+    }
+
+    /**
+     * 🛑 The project-scoped ban on its own (RM-764, B59-7): a role that is not
+     * installation-scope, so the later installation-scope check cannot be
+     * what refuses it.
+     */
+    public function test_a_project_scoped_binding_may_not_map_even_an_organisation_role(): void
+    {
+        try {
+            app(GroupMappings::class)->add(
+                bindingId: random_bytes(16),
+                bindingScopeType: 'project',
+                organisationId: random_bytes(16),
+                providerGroup: 'admins',
+                target: 'role',
+                targetValue: 'org_admin',
+                scope: Scope::Organisation,
+                scopeId: random_bytes(16),
+            );
+            $this->fail('a project-scoped binding mapped an organisation role');
+        } catch (BindingRefused $refused) {
+            $this->assertSame(BindingRejection::DashboardRoleNotPermitted, $refused->rejection);
+        }
+    }
+
+    /**
+     * 🛑 And the database's half, which nothing exercised: the CHECK refuses
+     * a role mapping on a project-scoped binding written past the service
+     * (RM-764, B59-7). Foreign keys are off for the inserts, so the CHECK is
+     * the only thing that can refuse them; the control shows a group
+     * mapping on the same binding is accepted.
+     */
+    public function test_the_database_refuses_a_role_mapping_on_a_project_scoped_binding(): void
+    {
+        $row = static fn (string $target, ?string $scopeType): array => [
+            'id' => random_bytes(16),
+            'organisation_id' => random_bytes(16),
+            'binding_id' => random_bytes(16),
+            'binding_scope_type' => 'project',
+            'provider_group' => 'admins',
+            'target' => $target,
+            'target_value' => $target === 'role' ? 'org_admin' : 'staff',
+            'scope_type' => $scopeType,
+            'scope_id' => $scopeType === null ? null : random_bytes(16),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ];
+
+        DB::beginTransaction();
+        DB::statement('SET FOREIGN_KEY_CHECKS=0');
+
+        try {
+            $group = $row('group', null);
+            DB::table('provider_group_mappings')->insert($group);
+            $this->assertTrue(DB::table('provider_group_mappings')->where('id', $group['id'])->exists(), 'the control: a group mapping is accepted');
+
+            try {
+                DB::table('provider_group_mappings')->insert($row('role', 'organisation'));
+                $this->fail('the database accepted a role mapping on a project-scoped binding');
+            } catch (QueryException $refused) {
+                $this->assertStringContainsString('provider_group_mappings_project_scope_no_role', $refused->getMessage());
+            }
+        } finally {
+            DB::statement('SET FOREIGN_KEY_CHECKS=1');
+            DB::rollBack();
         }
     }
 

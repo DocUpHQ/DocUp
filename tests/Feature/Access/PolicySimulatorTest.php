@@ -453,6 +453,8 @@ final class PolicySimulatorTest extends TestCase
             DB::table('access_decisions')->count(),
             '🛑 §20.3: a simulation is not a reader request and must leave no row',
         );
+
+        $this->assertSame((int) AbuseCorpus::expect('policy-005'), DB::table('access_decisions')->count() - $afterLive, 'corpus case policy-005');
     }
 
     /**
@@ -472,6 +474,12 @@ final class PolicySimulatorTest extends TestCase
         }
 
         $this->assertSame($sessions, DB::table('docs_sessions')->count());
+
+        /*
+         * policy-004: nothing was minted, so a reader with no session of their
+         * own is still refused, as the corpus expects (RM-763, B49-5).
+         */
+        $this->read('/en/v1/', withSession: false)->assertStatus((int) AbuseCorpus::expect('policy-004'));
     }
 
     // ------------------------------------------- honest answers
@@ -704,7 +712,7 @@ final class PolicySimulatorTest extends TestCase
             $this->simulate(SimulatedIdentity::reader($stranger->id), '/en/v1/');
             $this->fail('another organisation’s identity was simulated');
         } catch (SimulationRefused $refused) {
-            $this->assertSame('no_such_identity', $refused->reasonCode);
+            $this->assertSame(AbuseCorpus::expect('policy-001'), $refused->reasonCode);
         }
     }
 
@@ -832,7 +840,7 @@ final class PolicySimulatorTest extends TestCase
             $this->simulate(SimulatedIdentity::reader($this->reader->id), '/en/v1/');
             $this->fail('a deprovisioned identity was simulated');
         } catch (SimulationRefused $refused) {
-            $this->assertSame('identity_deprovisioned', $refused->reasonCode);
+            $this->assertSame(AbuseCorpus::expect('policy-002'), $refused->reasonCode);
         }
     }
 

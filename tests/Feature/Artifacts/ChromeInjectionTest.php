@@ -154,15 +154,33 @@ final class ChromeInjectionTest extends TestCase
         yield 'trailing tab' => ["</head\t>"];
     }
 
-    /** The FIRST close, when a document somehow contains two. */
+    /**
+     * The FIRST close, when a document somehow contains two real ones. The
+     * second used to be entity-encoded, which is no delimiter at all, so an
+     * injector that went before the last would have passed (RM-762, B51-3).
+     */
     public function test_it_injects_before_the_first_delimiter_only(): void
     {
-        $injection = $this->injector->inject(
-            '<html><head></head><body><pre>&lt;/head&gt;</pre></body></html>',
-            'build-1',
-        );
+        $original = '<html><head><title>T</title></head><body><p>x</p></head></body></html>';
+
+        $injection = $this->injector->inject($original, 'build-1');
 
         $this->assertSame(1, substr_count($injection->bytes, 'name="docup"'));
+
+        $first = strpos($original, '</head>');
+        $this->assertIsInt($first);
+
+        // Everything before the first close is untouched, the tags come next, then that close.
+        $this->assertSame(substr($original, 0, $first), substr($injection->bytes, 0, $first));
+        $afterTags = substr($injection->bytes, $first);
+        $this->assertStringStartsNotWith('</head>', $afterTags, 'the tags were not put before the first </head>');
+        $rest = substr($original, $first);
+        $this->assertSame($rest, substr($injection->bytes, -strlen($rest)), 'the rest of the document, the second </head> included, is untouched');
+        $this->assertLessThan(
+            strpos($afterTags, '</head>'),
+            strpos($afterTags, 'name="docup"'),
+            'the meta tag sits before the first </head>',
+        );
     }
 
     /**
