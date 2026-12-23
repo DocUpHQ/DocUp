@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Search;
 
 use App\Access\ReaderContext;
+use App\Search\Engines\MysqlVocabulary;
 use App\Serving\RoutingSnapshot;
 use App\Serving\SnapshotMount;
 
@@ -86,6 +87,7 @@ final readonly class SearchQuery
      * @param  SearchUrls  $urls  a result's URL, computed at query time (§8.16.5)
      * @param  SearchReach  $reach  which mounts a query may look at (§8.16.10)
      * @param  SearchPlaces  $places  how many searches the default engine runs at once (RM-413)
+     * @param  MysqlVocabulary  $vocabulary  the words the default engine cannot look up (RM-422)
      */
     public function __construct(
         private SearchEngine $engine,
@@ -94,6 +96,7 @@ final readonly class SearchQuery
         private SearchUrls $urls,
         private SearchReach $reach,
         private SearchPlaces $places,
+        private MysqlVocabulary $vocabulary,
     ) {}
 
     /**
@@ -173,8 +176,71 @@ final readonly class SearchQuery
             return new SearchOutcome([], $state, $this->engine->driver());
         }
 
+        return $this->answer($query, $scope, $reader, $limit);
+    }
+
+    /**
+     * §8.24.5's agent search: one query over several projects' canonical
+     * mounts, for one reader, answered with the same pipeline as
+     * {@see self::forMount()} — the §8.12.21 gate, then {@see self::answer()}.
+     *
+     * One engine query rather than one per project, because §9.2's MCP
+     * search budget is the search budget plus 20 ms and a query per project
+     * would multiply the FULLTEXT predicate's cost (§18.4) by their number.
+     * The query's own `project:` and `collection:` scopes are ignored: the
+     * caller has already decided which mounts an agent may search, and a
+     * scope in the text must not reach past that.
+     *
+     * @param  list<SnapshotMount>  $mounts  the projects in scope, already exposed (§8.24.1)
+     * @param  string|null  $version  one version's slug, applied to every mount
+     */
+    public function forMounts(
+        string $queryString,
+        array $mounts,
+        ?ReaderContext $reader,
+        int $limit = self::DEFAULT_LIMIT,
+        ?string $version = null,
+    ): SearchOutcome {
+        $limit = max(1, min(self::MAX_LIMIT, $limit));
+        $query = $this->parser->parse($queryString);
+
+        if ($query->isEmpty() || $mounts === []) {
+            return new SearchOutcome([], SearchState::EmptyQuery, $this->engine->driver());
+        }
+
+        $requests = $version === null ? [] : [new ScopeRequest(ScopeKind::Project, '', $version)];
+        $scope = $this->scopes->forMounts($mounts, $reader, $requests);
+
+        if ($scope->gateClosed && $scope->isEmpty()) {
+            return new SearchOutcome([], SearchState::GenerationStale, $this->engine->driver());
+        }
+
+        if ($scope->isEmpty()) {
+            return new SearchOutcome([], SearchState::NotAuthorised, $this->engine->driver());
+        }
+
+        return $this->answer($query, $scope, $reader, $limit);
+    }
+
+    /**
+     * What the engine finds in an authorised scope, each hit decided for this
+     * reader (§8.12.9), with one refill.
+     *
+     * 🛑 Shared by {@see self::forMount()} and {@see self::forMounts()}, so
+     * that a limit on the engine is a limit on both. Agents' searches had
+     * their own copy of this and would have run outside
+     * {@see SearchPlaces}: fifty agents could still have stopped MySQL after
+     * RM-413 limited everybody else (RM-417).
+     */
+    private function answer(ParsedQuery $query, AuthorisedScope $scope, ?ReaderContext $reader, int $limit): SearchOutcome
+    {
         if (! $this->engine->isReachable()) {
             return new SearchOutcome([], SearchState::EngineUnavailable, $this->engine->driver());
+        }
+
+        // Here and not in the engine, so that the excerpts are made from the words that were looked for.
+        if ($this->engine->driver() === SearchDriver::MysqlFulltext) {
+            $query = $this->vocabulary->searchable($query);
         }
 
         /*

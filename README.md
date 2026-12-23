@@ -156,7 +156,7 @@ hold them. All three are safe to run twice.
 docker compose exec app php artisan docup:doctor
 ```
 
-Fifty-two checks (52). It is meant to be read, not merely to exit zero: it
+Fifty-four checks (54). It is meant to be read, not merely to exit zero: it
 finds a missing DNS wildcard, weak Argon2 parameters, an exposed phpMyAdmin, a
 non-TLS database link, debug mode left on in production, a serving domain with
 no HSTS policy, a shared-origin hostname nobody acknowledged, an unsandboxed build runtime, a missing next-month partition, a
@@ -292,6 +292,7 @@ broken DocUp cannot take its own manual offline.
 |---|---|
 | [Operating DocUp](docs/operator/docs/index.md) | install, run, back up, upgrade |
 | [Incident runbooks](docs/operator/docs/incidents.md) | a flood you cannot cache away; certificates that have stopped issuing |
+| [AI agents](docs/operator/docs/agents.md) | let AI assistants search your documentation over MCP: read-only, off by default, and limited to what each reader may read |
 | [Writing for DocUp](docs/author/docs/index.md) | `.docup.yaml`, builds, navigation |
 | [`.docup.yaml` reference](docs/reference/docs/index.md) | every key, generated from the schema |
 | [Documentation skills](skills/README.md) | teach an AI agent to write documentation, in every toolchain DocUp builds |

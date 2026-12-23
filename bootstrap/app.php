@@ -13,6 +13,7 @@ use App\Http\Middleware\DashboardSecurityHeaders;
 use App\Http\Middleware\EnforceSessionLifetime;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RedirectForwardedPlaintext;
+use App\Http\Middleware\RefuseOversizedMcpRequest;
 use App\Http\Middleware\RefuseOversizedWebhook;
 use App\Http\Middleware\RegenerateSessionOnPrivilegeChange;
 use App\Http\Middleware\RequireDashboardHost;
@@ -116,6 +117,10 @@ return Application::configure(basePath: dirname(__DIR__))
             Route::middleware('web')->group(__DIR__.'/../routes/web.php');
 
             require __DIR__.'/../routes/api.php';
+
+            // §8.24.2: outside the `web` group, so no session, cookie or CSRF
+            // middleware can reach the MCP endpoint. See routes/mcp.php.
+            require __DIR__.'/../routes/mcp.php';
         },
         commands: __DIR__.'/../routes/console.php',
 
@@ -173,6 +178,9 @@ return Application::configure(basePath: dirname(__DIR__))
              */
             RefuseOversizedWebhook::class,
 
+            // §8.24.3's 64 KiB, for the same reason and in the same place.
+            RefuseOversizedMcpRequest::class,
+
             /*
              * 🛑 §8.10.18's HTTPS redirect for plaintext the edge handed on
              * because it carried X-Forwarded-Proto (RM-311). Global, because
@@ -193,9 +201,19 @@ return Application::configure(basePath: dirname(__DIR__))
          */
         $middleware->trimStrings(except: [
             static fn (Request $request): bool => $request->is(RefuseOversizedWebhook::PATH),
+            // §8.24.3: the MCP controller reads its body raw, as JSON-RPC.
+            static fn (Request $request): bool => $request->is(RefuseOversizedMcpRequest::PATH),
+            /*
+             * §8.24.10: RFC 6749 returns `state` "exactly" as the client sent
+             * it, and compares PKCE verifiers and secrets byte for byte. A
+             * trimmed parameter is a different parameter.
+             */
+            static fn (Request $request): bool => $request->is('oauth/*'),
         ]);
         $middleware->convertEmptyStringsToNull(except: [
             static fn (Request $request): bool => $request->is(RefuseOversizedWebhook::PATH),
+            static fn (Request $request): bool => $request->is(RefuseOversizedMcpRequest::PATH),
+            static fn (Request $request): bool => $request->is('oauth/*'),
         ]);
 
         // 🛑 One call. Two separate web(append:) calls did not accumulate — the
@@ -432,18 +450,23 @@ return Application::configure(basePath: dirname(__DIR__))
          * body while leaving a caller to guess — which is a retry storm
          * against an installation that is already refusing.
          *
-         * Scoped to `api/v3` for the reason the refusal handler is: the
+         * Scoped to the programmatic endpoints for the reason the refusal handler is: the
          * dashboard's 429 must render as a page.
          */
         $exceptions->render(function (ThrottleRequestsException $throttled, Request $request): ?JsonResponse {
-            if (! $request->is('api/v3/*') && ! $request->is('api/v3')) {
+            // §8.24.15: the MCP and token endpoints are called by programs too, never by a page.
+            $agent = $request->is('mcp/*', 'oauth/token', 'oauth/revoke');
+
+            if (! $agent && ! $request->is('api/v3/*') && ! $request->is('api/v3')) {
                 return null;
             }
 
             return new JsonResponse(
                 [
                     'error' => RateLimits::REFUSAL,
-                    'message' => 'Too many requests. See the Retry-After header, and GET /api/v3 for the limits.',
+                    'message' => $agent
+                        ? 'Too many requests. See the Retry-After header.'
+                        : 'Too many requests. See the Retry-After header, and GET /api/v3 for the limits.',
                 ],
                 429,
                 $throttled->getHeaders(),

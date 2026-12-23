@@ -31,6 +31,18 @@ final class SearchGenerationsTest extends TestCase
         $this->assertFalse($generations->lagsPolicy());
     }
 
+    /** Read together, a missing project still answers for itself, and closed. */
+    public function test_several_projects_are_read_at_once_and_a_missing_one_is_never_indexed(): void
+    {
+        $missing = [Uuid::v7(), Uuid::v7()];
+        $generations = SearchGenerations::forProjects($missing);
+
+        $this->assertSame($missing, array_keys($generations));
+        $this->assertFalse($generations[$missing[0]]->isIndexed());
+        $this->assertFalse($generations[$missing[1]]->isIndexed());
+        $this->assertSame([], SearchGenerations::forProjects([]));
+    }
+
     /** Generation 1 is the first live index; the comparison is strict. */
     public function test_the_first_generation_is_indexed(): void
     {

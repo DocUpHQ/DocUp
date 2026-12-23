@@ -203,6 +203,7 @@ final readonly class PolicySimulator
              * fault.
              */
             degradedBinding: $established->degradedBinding,
+            projectId: $project->id,
         );
     }
 

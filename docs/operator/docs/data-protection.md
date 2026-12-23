@@ -199,7 +199,7 @@ a maximum. To see the periods in force:
 docker compose exec app php artisan docup:retention:report
 ```
 
-Add `--json` for output a program can read. For each of the twenty-one
+Add `--json` for output a program can read. For each of the twenty-six
 **retention classes**, the report shows the period in force, its limits, the
 setting that changes it, and the job that deletes what is older. Three things
 about the report are worth knowing:
@@ -213,8 +213,8 @@ about the report are worth knowing:
   command exits with an error, because a period that nothing enforces would be a
   false promise. Today there is none.
 
-Each class has exactly one owner, and seven owners share the twenty-one classes.
-`docup:purge` owns most of them. Four other commands delete beside the data they
+Each class has exactly one owner, and eight owners share the twenty-six classes.
+`docup:purge` owns most of them. Five other commands delete beside the data they
 produce, the maintenance account removes old audit log entries, and the log
 channel rotates itself. The scheduler runs all of them.
 
@@ -245,6 +245,12 @@ The defaults are below. The report shows what your settings put in force.
 | `application_logs` | 90 days | 7 – 400 days | `logging.channels.daily` | — |
 | `notification_deliveries` | 90 days | 7 – 400 days | `docup:purge` | `notification_digest_items`, `notification_suppressions` |
 | `webhook_deliveries` | 30 days | 7 – 90 days | `docup:webhooks:prune` | `webhook_deliveries`, `incoming_webhook_deliveries` |
+| `agent_usage_hourly` | 90 days | 1 – 400 days | `docup:purge` | `agent_usage_hourly` |
+| `oauth_grants` | 30 days | fixed | `docup:purge` | `oauth_grants`, `oauth_tokens` |
+| `oauth_codes` | 10 minutes | at most 10 minutes | `docup:readers:maintain` | `oauth_authorization_codes` |
+| `oauth_pending` | 60 minutes | fixed | `docup:readers:maintain` | `oauth_pending_authorizations` |
+| `id_jag_replays` | 7 minutes | at most 7 minutes | `docup:readers:maintain` | `id_jag_replays` |
+| `oauth_client_metadata` | 24 hours | at most 24 hours | `docup:readers:maintain` | `oauth_clients` |
 
 <!-- END GENERATED: retention-owners -->
 
@@ -256,6 +262,19 @@ The `daily` log channel owns its own retention: it keeps one file a day, and
 deletes the oldest once they pass the application log period. The copy written
 to standard error is kept by your container log driver, which DocUp does not
 configure.
+
+### What AI agents leave behind
+
+DocUp counts what AI agents do by the hour: how many requests, for whom, through
+which application, in which project. 🛑 It never records what they asked in those
+counts. They are kept for 90 days, and `DOCUP_AGENT_USAGE_RETENTION_DAYS`
+changes that.
+
+A connection a person made is deleted 30 days after it ends, with its tokens. The
+audit log keeps the record that it existed and how it ended.
+
+Both belong to the person. `docup:dsar:export` includes them, and `docup:erase`
+ends the person's connections at once and deletes them and the counts.
 
 ### The audit log
 

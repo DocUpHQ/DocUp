@@ -130,4 +130,37 @@ describe('PolicySimulator', () => {
     expect(text).toContain('engineering')
     expect(text.includes('lapsed')).toBe(shown)
   })
+
+  // SPEC 8.24.7: the agent row shows the server's state, filled with the two
+  // exposure settings, and is absent when the server sends no agent view.
+  it.each([
+    [
+      { state: 'unexposed', organisation_access: 'opt_in', project_exposure: 'inherit' },
+      '[agent_unexposed]',
+    ],
+    [
+      { state: 'denied', organisation_access: 'opt_out', project_exposure: 'inherit' },
+      '[agent_denied]',
+    ],
+    [null, null],
+  ])('shows the agent view the server sends (%#)', async (agent, words) => {
+    page = await mount(PolicySimulator, {
+      ...base,
+      answer: {
+        summary: 'decided',
+        resolved: true,
+        decision: decision({ allowed: false }),
+        identity_groups: [],
+        unsimulatable: [],
+        agent,
+      },
+    })
+
+    const row = page.el.querySelector('[data-testid="as-an-agent"]')
+    if (words === null) {
+      expect(row).toBeNull()
+    } else {
+      expect(row.textContent).toContain(words)
+    }
+  })
 })

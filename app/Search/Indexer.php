@@ -10,8 +10,10 @@ namespace App\Search;
 use App\Artifacts\ArtifactStore;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Knowledge\KnowledgeSections;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Seo\GeneratedArtifacts;
 use App\Serving\ManifestReader;
 use App\Support\Invalidation;
 use App\Support\Uuid;
@@ -86,6 +88,13 @@ final class Indexer
      */
     public const int BATCH_SECTIONS = 500;
 
+    /**
+     * The page a generator writes for an address that is not there. It is in
+     * no generator's own index, and as a search result it would send a reader
+     * to "Page not found".
+     */
+    private const string NOT_FOUND_PAGE = '404.html';
+
     /** Rows deleted per statement by the generation sweep. */
     public const int SWEEP_BATCH = 1_000;
 
@@ -101,6 +110,8 @@ final class Indexer
      * @param  SearchBuildIndex  $builds  which index generation of each build is live
      * @param  OpenApiSections|null  $openApi  §8.23.9's reader of API references;
      *                                         the configured one when null
+     * @param  KnowledgeSections  $knowledge  §8.24.9's knowledge sections,
+     *                                        written beside each search batch
      */
     public function __construct(
         private readonly SearchEngine $engine,
@@ -111,6 +122,7 @@ final class Indexer
         private readonly OrganisationContext $context,
         private readonly SearchBuildIndex $builds,
         private readonly ?OpenApiSections $openApi = null,
+        private readonly KnowledgeSections $knowledge = new KnowledgeSections,
     ) {}
 
     /**
@@ -294,6 +306,23 @@ final class Indexer
 
         $this->sweep($project, $generation);
 
+        /*
+         * §8.24.16: `llms.txt` and `llms-full.txt` carry the knowledge this
+         * pass just wrote. They are generated at pointer flip, and indexing is
+         * hourly rather than hooked onto publish (see routes/console.php), so
+         * a pass that extracted any build regenerates them; one that reused
+         * every build changed no text and leaves them alone. A failure does
+         * not fail the pass, for the reason the publish gives: these files
+         * are a courtesy, search is the product.
+         */
+        if ($indexed > 0) {
+            try {
+                app(GeneratedArtifacts::class)->regenerate($project);
+            } catch (\Throwable $failure) {
+                report($failure);
+            }
+        }
+
         return new IndexOutcome(
             generation: $generation,
             policyGeneration: $policyGeneration,
@@ -476,7 +505,7 @@ final class Indexer
         $documents = $apiDocuments;
 
         foreach ($files->documents() as $path) {
-            if ($ranking->ignores($path) || isset($referencePages[$path])) {
+            if ($ranking->ignores($path) || isset($referencePages[$path]) || $path === self::NOT_FOUND_PAGE) {
                 continue;
             }
 
@@ -590,14 +619,23 @@ final class Indexer
             return 0;
         }
 
-        $this->engine->writeSections(new SectionBatch(
+        $sections = new SectionBatch(
             buildId: $buildId,
             buildGeneration: $generation,
             language: $language,
             extractedFrom: $from,
             extractorVersion: SectionExtractor::VERSION,
             sections: $batch,
-        ));
+        );
+
+        /*
+         * 🛑 §8.24.9: the knowledge sections of the same batch, under the same
+         * generation, so the generation swap that makes the search sections
+         * live makes these live too, and there is never a window in which an
+         * agent reads one generation's text and search finds another's.
+         */
+        $this->engine->writeSections($sections);
+        $this->knowledge->write($sections);
 
         return count($batch);
     }

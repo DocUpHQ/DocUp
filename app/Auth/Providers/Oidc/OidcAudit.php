@@ -45,11 +45,14 @@ final readonly class OidcAudit
      * @param  BindingContext|null  $binding  null where the failure happened
      *                                        before a binding was resolved —
      *                                        an unknown `state`, say
+     * @param  array<string, string>  $also  fixed vocabulary and identifiers
+     *                                       this flow adds to the payload
      */
     public static function refused(
         OidcRefused $refused,
         ?BindingContext $binding,
         ?string $organisationId,
+        array $also = [],
     ): void {
         /*
          * The callback's own context first, and the refusal's where the
@@ -83,7 +86,7 @@ final readonly class OidcAudit
             payload: [
                 'driver' => 'oidc',
                 'binding' => $bindingId === null ? 'unresolved' : Uuid::toText($bindingId),
-            ],
+            ] + $also,
         );
 
         /*
@@ -94,9 +97,15 @@ final readonly class OidcAudit
          * and the chain keeps only identifiers (§8.22.5). C-14's exit
          * criterion: a reused nonce writes its own `security_events` row.
          */
-        if ($refused->rejection === OidcRejection::NonceReplayed) {
+        $replay = match ($refused->rejection) {
+            OidcRejection::NonceReplayed => SecurityEvent::OidcNonceReplayed,
+            OidcRejection::AssertionReplayed => SecurityEvent::OidcAssertionReplayed,
+            default => null,
+        };
+
+        if ($replay !== null) {
             SecurityEvents::record(
-                SecurityEvent::OidcNonceReplayed,
+                $replay,
                 organisationId: $organisationId,
                 subjectType: $subjectType,
                 subjectId: $bindingId,

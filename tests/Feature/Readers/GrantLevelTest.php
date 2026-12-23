@@ -34,6 +34,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\ArchiveWriter;
+use Tests\Support\SeedsKnowledge;
 use Tests\TestCase;
 
 /**
@@ -48,6 +49,7 @@ use Tests\TestCase;
 final class GrantLevelTest extends TestCase
 {
     use DatabaseTransactions;
+    use SeedsKnowledge;
 
     private OrganisationContext $context;
 
@@ -60,6 +62,9 @@ final class GrantLevelTest extends TestCase
     private string $domainId;
 
     private string $fixtures;
+
+    /** @var array<string, ProjectVersion> by slug */
+    private array $versions = [];
 
     protected function setUp(): void
     {
@@ -140,6 +145,25 @@ final class GrantLevelTest extends TestCase
     }
 
     /**
+     * 🛑 The same through a page's Markdown (§8.24.16), which sets the same
+     * grant and is decided from it: neither that page's Markdown nor its HTML
+     * opens another version, in either form.
+     *
+     * @param  array<string, string>  $wildcard
+     */
+    #[DataProvider('wildcardRequirements')]
+    public function test_a_grant_from_a_named_versions_markdown_opens_no_other_version(array $wildcard): void
+    {
+        foreach (['named', 'unnamed', 'team'] as $slug) {
+            $this->seedKnowledge($this->versions[$slug], 'index.html', "# {$slug}");
+        }
+
+        $this->policy(['versionSlugs' => ['named']], $wildcard);
+
+        $this->assertTheGrantOpensNothingElse('/_/md/en/named/');
+    }
+
+    /**
      * 🛑 The same by a path: a partner's pages inside a public version do not
      * open the team's version or a draft.
      *
@@ -210,8 +234,10 @@ final class GrantLevelTest extends TestCase
         $this->assertArrayHasKey(ReaderCookies::GRANT, $set, 'the read set a grant, or this test proves nothing');
         $cookies = array_merge($cookies, $set);
 
-        $this->get404('/en/unnamed/', $cookies, '🛑 the grant opened a restricted version no rule names');
-        $this->get404('/en/team/', $cookies, '🛑 the grant opened a members version to a reader with no role');
+        foreach (['', '/_/md'] as $form) {
+            $this->get404($form.'/en/unnamed/', $cookies, '🛑 the grant opened a restricted version no rule names');
+            $this->get404($form.'/en/team/', $cookies, '🛑 the grant opened a members version to a reader with no role');
+        }
 
         $project = Project::query()->findOrFail($this->project->id);
         $grant = app(GrantVerifier::class)->grantFor($set[ReaderCookies::GRANT], $this->domainId, self::epochOf($project));
@@ -353,7 +379,7 @@ final class GrantLevelTest extends TestCase
             ->add('html/partners/index.html', $page)
             ->toTarGz($this->fixtures.'/'.$slug.'.tar.gz'));
 
-        return $version;
+        return $this->versions[$slug] = $version;
     }
 
     private function serveAt(string $host): void

@@ -2,8 +2,9 @@
 
 Let readers sign in to private documentation with your organisation's
 accounts, through an OpenID Connect identity provider such as Keycloak, Entra
-ID or Okta. You connect a provider to one project at a time: DocUp 1.0 has no
-way to create one for a whole organisation or installation.
+ID or Okta. The dashboard connects a provider to one project. To connect one
+to every project of an organisation, use the
+[command line](#for-a-whole-organisation).
 
 For passwords, share links and reader tokens instead, see [Private
 documentation without an identity provider](providers.md). For SAML, see
@@ -62,8 +63,8 @@ it, so that what you typed and what DocUp compares are the same string.
 
 ### From the command line
 
-`docup:auth:create` takes every setting, including the provisioning modes the
-dashboard does not offer. It reads the client secret from standard input:
+`docup:auth:create` takes every setting, and reads the client secret from
+standard input:
 
 ```bash
 printf '%s' "$CLIENT_SECRET" | docker compose exec -T app php artisan docup:auth:create handbook oidc "Engineering sign-in" \
@@ -81,6 +82,21 @@ docker compose exec app php artisan docup:auth:test-login <binding-id> --as=you@
 `docup:auth:test-login` prints the address to open. After you sign in there,
 move the binding on with `docup:auth:transition`, first to `verifying`, then to
 `active`.
+
+### For a whole organisation
+
+One provider can serve every project of an organisation, and people can then
+use it to [connect AI applications](agents.md) too. Create it with
+`--scope=organisation`, and give the organisation's short name in place of the
+project:
+
+```bash
+printf '%s' "$CLIENT_SECRET" | docker compose exec -T app php artisan docup:auth:create acme oidc "Acme sign-in" --scope=organisation \
+    --config=issuer=https://idp.example.com/realms/acme --config=client_id=docup \
+    --config=provisioning=create_reader_and_map_groups --secret=client_secret
+```
+
+Then probe it, complete a test login and make it active, as above.
 
 ### What the probe tells you
 
@@ -193,6 +209,55 @@ Rotation still works by itself. Publish a new key before you sign with it, as
 every major provider does, and DocUp has fetched it long before the first token
 signed with it arrives.
 
+## Let your identity provider connect AI applications
+
+People normally connect an AI application themselves, and agree to it on a
+page DocUp shows them. Your identity provider can do it for them instead: it
+signs a short-lived statement that a person may use an application here, and
+DocUp accepts it. Nobody is asked, and your provider's own policy decides who
+may connect what.
+
+This is MCP's Enterprise-Managed Authorization. Your provider must be able to
+issue an **Identity Assertion JWT Authorization Grant** (ID-JAG). It is new,
+and many providers cannot yet, so check yours first.
+
+!!! warning "Use a provider that serves your organisation alone"
+    Every application your provider serves can ask it for one of these
+    statements. If its issuer address is shared with other companies, their
+    people could be let in as well. DocUp refuses a statement that names a
+    tenant, but a provider that shares an issuer may not say so.
+
+To turn it on, as an organisation administrator:
+
+1. Ask the operator to add the provider
+    [for the whole organisation](#for-a-whole-organisation), and to activate
+    it. A single project's own provider cannot be used.
+
+2. Open **AI agents**, and under **Connect through your identity provider**
+    choose it.
+
+3. Give the **audience**, **resource** and **scope** shown there to whoever runs
+    your provider.
+
+4. Allow each application under **Which applications may connect**, or approve
+    it when it first asks. Your provider vouches for the person. You still
+    decide where your documentation may be sent.
+
+What to expect afterwards:
+
+- **What they can read does not change.** Each person's application reads what
+  that person may read, project by project.
+- **It lasts an hour at a time.** The application then asks your provider
+  again, so somebody you remove there is out within the hour. Remove their
+  reader in DocUp to stop it at once.
+- **Groups count only if the statement names them**, in the binding's groups
+  claim. If your projects are opened by group, have your provider include it.
+  Without it, the application reads as somebody in no group.
+- **Disconnecting an application does not keep it out.** Your provider can
+  connect it again. Refuse the application instead.
+- **Turning it off, or choosing another provider, ends every connection it
+  made**, at once.
+
 ## When a sign-in fails
 
 🛑 **The reader is told nothing.** A failed sign-in gets the project's ordinary
@@ -212,6 +277,21 @@ your setup from an attack:
 | `oidc.nonce_replayed.refused`, `oidc.state_expired.refused` | A reader took too long or tried again, or someone is replaying a sign-in. |
 | `oidc.provisioning_disabled.refused` | Someone signed in who has no reader in DocUp. |
 | `oidc.implicit_flow_refused.refused` | A token arrived in the callback's query, which DocUp never asks for. |
+
+An AI application your provider connects has these as well. The event's
+`flow` is `id_jag`, and the application itself is told only `invalid_grant`:
+
+| Audit action | What it usually means |
+|---|---|
+| `oidc.audience_mismatch.refused` | The provider's audience is not the one on the **AI agents** page, or it named several. |
+| `oidc.resource_mismatch.refused` | It is for another address than your organisation's. |
+| `oidc.scope_missing.refused` | The provider did not grant `docs:read`. |
+| `oidc.client_mismatch.refused` | It was issued to a different application. |
+| `oidc.assertion_replayed.refused` | It was used before. The application is retrying wrongly, or somebody has a copy. |
+| `oidc.lifetime_too_long.refused` | It is good for more than five minutes. |
+| `oidc.assertion_type_mismatch.refused` | It is another kind of token, such as an ID token. |
+| `oidc.tenant_unsupported.refused` | The provider's issuer is shared by several tenants. |
+| `oidc.proof_required.refused` | It is tied to a key, which DocUp does not support. |
 
 To find them in the audit log:
 

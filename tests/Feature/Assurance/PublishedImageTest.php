@@ -35,6 +35,7 @@ final class PublishedImageTest extends TestCase
     private const array NOT_CARRIED = [
         'DB_ROOT_PASSWORD' => 'goes to the database alone',
         'DB_MAINTENANCE_PASSWORD' => 'goes to the scheduler alone (§8.22.1)',
+        'DB_BUFFER_POOL_SIZE' => 'is the database server\'s own setting',
         'DOCUP_CGROUP_ROOT' => 'is where compose.builds.yaml mounts the cgroups, so that file decides it',
         'MEMCACHED_HOST' => 'names a cache the stack does not have',
         'BROADCAST_CONNECTION' => 'is compose.websocket.yaml\'s, and the core file names none of that profile (§8.5.22)',

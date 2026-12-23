@@ -7,6 +7,9 @@ declare(strict_types=1);
 
 namespace App\Search;
 
+use App\Knowledge\InvisibleCodePoints;
+use App\Knowledge\KnowledgeCap;
+use App\Knowledge\RemovedCodePoints;
 use App\Versions\PageExistence;
 
 /**
@@ -42,17 +45,37 @@ use App\Versions\PageExistence;
  */
 final readonly class MaterialIndexReader
 {
+    /**
+     * 🛑 The setting only MkDocs' own search plugin writes into its index.
+     *
+     * That plugin writes a file of the same name and shape, for every theme
+     * but Material, and it is not a structured index: its text has every tag
+     * taken out and every space collapsed, so lists, tables and code blocks
+     * are gone (§8.24.9), a literal `<project>` reads as markup and vanishes,
+     * and each page's first entry repeats the whole page (RM-421). Material's
+     * plugin writes `lang`, `separator` and `pipeline`, and never this.
+     */
+    private const string MKDOCS_SETTING = 'prebuild_index';
+
     /** The most entries read from one index. */
     public const int MAX_ENTRIES = 200_000;
 
     /**
+     * @param  SectionExtractor  $extractor  parses each entry's text, which
+     *                                       Material writes as an HTML fragment
+     *                                       keeping `p`, lists and `pre`
+     *                                       (§8.24.9's one extraction)
+     */
+    public function __construct(private SectionExtractor $extractor = new SectionExtractor) {}
+
+    /**
      * Read the index, or null when there is none to read.
      *
-     * Null means "no structured index here" — absent, oversized, unparseable or
-     * empty — and the caller falls back to §8.16.3's HTML extraction. An empty
-     * **list** would mean "a structured index saying there is nothing to
-     * index", which is a different and much less likely claim, so it is not
-     * what absence returns.
+     * Null means "no structured index here" — absent, oversized, unparseable,
+     * empty, or MkDocs' own plain-text one — and the caller falls back to
+     * §8.16.3's HTML extraction. An empty **list** would mean "a structured
+     * index saying there is nothing to index", which is a different and much
+     * less likely claim, so it is not what absence returns.
      *
      * @return list<Section>|null
      */
@@ -93,6 +116,10 @@ final readonly class MaterialIndexReader
             return null;
         }
 
+        if (is_array($decoded['config'] ?? null) && array_key_exists(self::MKDOCS_SETTING, $decoded['config'])) {
+            return null;
+        }
+
         $published = $this->publishedDocuments($files);
         $sections = [];
         $positions = [];
@@ -130,10 +157,25 @@ final readonly class MaterialIndexReader
             $position = $positions[$path] ?? 0;
             $positions[$path] = $position + 1;
 
+            /*
+             * 🛑 §8.24.9: the entry's text is parsed, stripped and cleaned as a
+             * page is, and rendered twice from the same nodes. Its title is a
+             * string the walk never sees, so it is cleaned and counted here.
+             */
+            $removed = new RemovedCodePoints;
+            $title = is_string($title) ? InvisibleCodePoints::clean($title, $removed) : null;
+            [$searchText, $blocks] = is_string($text) ? $this->extractor->entry($text, $removed) : ['', []];
+            $heading = $this->text($title, 500);
+
+            if ($heading !== '') {
+                // Material names no heading levels; the page's own entry is its h1.
+                array_unshift($blocks, ($anchor === null ? '# ' : '## ').$heading);
+            }
+
             $section = new Section(
                 path: $path,
                 anchor: $anchor,
-                title: $this->text($title, 500),
+                title: $heading,
                 /*
                  * 🛑 Material's index carries no heading ancestry — its
                  * `title` is the section's own heading and nothing names the
@@ -148,9 +190,12 @@ final readonly class MaterialIndexReader
                  */
                 headingPath: '',
                 pageTitle: $this->pageTitleFor($path, $title, $anchor, $sections),
-                content: $this->text($text, SectionExtractor::MAX_CONTENT_CHARS),
+                content: $this->text($searchText, SectionExtractor::MAX_CONTENT_CHARS),
                 rank: $ranking->rankFor($path),
                 position: $position,
+                markdown: implode("\n\n", $blocks),
+                removedCodePoints: $removed->removed,
+                flaggedCodePoints: $removed->flagged,
             );
 
             if (! $section->isEmpty()) {
@@ -158,7 +203,27 @@ final readonly class MaterialIndexReader
             }
         }
 
-        return $sections === [] ? null : $sections;
+        if ($sections === []) {
+            return null;
+        }
+
+        // §8.24.9's cap is per page; Material lists a page's sections together.
+        $byPage = [];
+
+        foreach ($sections as $section) {
+            $byPage[$section->path][] = $section;
+        }
+
+        $capped = [];
+
+        foreach ($byPage as $path => $page) {
+            // Appended one by one: spreading into a growing list is quadratic.
+            foreach (KnowledgeCap::apply($page, (string) $path) as $section) {
+                $capped[] = $section;
+            }
+        }
+
+        return $capped;
     }
 
     /**

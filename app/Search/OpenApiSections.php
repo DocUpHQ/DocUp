@@ -11,6 +11,10 @@ use App\Artifacts\Exceptions\IngestRejected;
 use App\Artifacts\OpenApi\MemoryBudget;
 use App\Artifacts\OpenApi\OpenApiIngest;
 use App\Artifacts\OpenApi\OperationIndex;
+use App\Knowledge\InvisibleCodePoints;
+use App\Knowledge\KnowledgeCap;
+use App\Knowledge\OpenApiMarkdown;
+use App\Knowledge\RemovedCodePoints;
 
 /**
  * §8.23.9's search documents for a build's API references.
@@ -116,8 +120,14 @@ final readonly class OpenApiSections
             return null;
         }
 
-        $title = OpenApiIngest::title($document, $name);
+        /*
+         * 🛑 §8.24.9: every string is cleaned before search or an agent sees
+         * it. The Markdown holds every string the search text does, so the
+         * removals are counted there, once, and the search side only strips.
+         */
+        $title = InvisibleCodePoints::forSearch(OpenApiIngest::title($document, $name));
         $index = OperationIndex::of($document);
+        $markdown = new OpenApiMarkdown($document);
         $rank = $ranking->rankFor($page);
         $sections = [];
         $position = 0;
@@ -125,14 +135,15 @@ final readonly class OpenApiSections
         foreach ($index->operations as $operation) {
             $heading = strtoupper($operation['method']).' '.$operation['path'];
             $tag = $operation['tags'][0] ?? null;
+            $removed = new RemovedCodePoints;
 
             $sections[] = new Section(
                 path: $page,
                 anchor: $operation['address'],
-                title: $operation['summary'] !== '' ? $operation['summary'] : $heading,
-                headingPath: $tag === null ? $title : $title.Section::HEADING_SEPARATOR.$tag,
+                title: InvisibleCodePoints::forSearch($operation['summary'] !== '' ? $operation['summary'] : $heading),
+                headingPath: InvisibleCodePoints::forSearch($tag === null ? $title : $title.Section::HEADING_SEPARATOR.$tag),
                 pageTitle: $title,
-                content: implode(' ', array_filter([
+                content: InvisibleCodePoints::forSearch(implode(' ', array_filter([
                     $heading,
                     $operation['operation_id'],
                     $operation['summary'],
@@ -140,9 +151,12 @@ final readonly class OpenApiSections
                     implode(' ', $operation['tags']),
                     implode(' ', $operation['parameters']),
                     implode(' ', $operation['properties']),
-                ], static fn (?string $part): bool => $part !== null && $part !== '')),
+                ], static fn (?string $part): bool => $part !== null && $part !== ''))),
                 rank: $rank,
                 position: $position++,
+                markdown: $markdown->operation($operation, $removed),
+                removedCodePoints: $removed->removed,
+                flaggedCodePoints: $removed->flagged,
             );
         }
 
@@ -151,18 +165,23 @@ final readonly class OpenApiSections
                 continue;
             }
 
+            $removed = new RemovedCodePoints;
+
             $sections[] = new Section(
                 path: $page,
                 anchor: $tag['address'],
-                title: $tag['name'],
+                title: InvisibleCodePoints::forSearch($tag['name']),
                 headingPath: $title,
                 pageTitle: $title,
-                content: $tag['description'],
+                content: InvisibleCodePoints::forSearch($tag['description']),
                 rank: $rank,
                 position: $position++,
+                markdown: $markdown->tag($tag['name'], $tag['description'], $removed),
+                removedCodePoints: $removed->removed,
+                flaggedCodePoints: $removed->flagged,
             );
         }
 
-        return $sections;
+        return KnowledgeCap::apply($sections, $page);
     }
 }

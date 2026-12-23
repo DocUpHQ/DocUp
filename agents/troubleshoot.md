@@ -38,6 +38,11 @@ docker compose exec -T app php artisan docup:doctor </dev/null | grep -E 'FAIL|w
 | The connection times out | A firewall, at the host or at the hosting provider | Ask the person to open ports 80 and 443 |
 | Every page redirects to itself, or `308` behind a proxy | DocUp does not trust the proxy's address | Set `DOCUP_TRUSTED_PROXIES`, and check that the proxy sends `X-Forwarded-Proto: https` |
 | `404` on the dashboard's hostname | The request arrives with another `Host` | Compare it with `DOCUP_APP_HOST`. Have the proxy keep the `Host` header |
+| The dashboard redirects to another sign-in page, such as one at `cloudflareaccess.com` | A gateway asks people to sign in first | That is right for people. For programs, read [When a gateway asks people to sign in](dns-and-tls.md#when-a-gateway-asks-people-to-sign-in) |
+| An AI assistant cannot connect, or no page to allow it ever opens | A gateway stopped it, or assistants are off | [Check it from outside](operate.md#check-it-from-outside): the code says which |
+| An AI assistant's sign-in stops at "This sign-in link is not valid (invalid_client)" | DocUp could not fetch the assistant's description of itself, or does not accept it | Check that the server can reach the internet, then [upgrade](operate.md#upgrade). If it still happens, an administrator can register the assistant: "Register an application that cannot identify itself" in `docs/operator/docs/agents.md`, in the checkout |
+| An AI assistant's search says that search is busy | As many searches were running as `DOCUP_SEARCH_CONCURRENCY` allows, 8 unless it is set. It does not mean that nothing was found | Search again in a few seconds. If it happens often, show the person "How many searches run at once" in `docs/operator/docs/search.md`, in the checkout. A higher number needs more memory for MySQL, so they decide |
+| An AI assistant gets pages with no lists, tables or commands, `get_outline` says "No pages.", or a question finds nothing although its main words do | A fault in earlier builds of DocUp | [Upgrade](operate.md#upgrade). DocUp then reads every site again within the hour. To do it at once, run `docker compose exec app php artisan docup:search-index` |
 | Links in emails go to another address | `APP_URL` is set to something else | Leave `APP_URL` empty, then `docker compose up -d` |
 
 ## A document is not there

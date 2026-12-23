@@ -86,7 +86,7 @@ final class DogfoodPlan
                 'mount' => '',
                 'directory' => 'docs/operator',
                 'repository' => 'https://github.com/DocUpHQ/docup-docs-operator',
-                'pages' => ['index', 'installing', 'first-project', 'repositories', 'composition', 'redirects', 'project-index', 'tls', 'migrating', 'access', 'providers', 'oidc', 'saml', 'directories', 'assurance', 'authentication', 'roles', 'sessions', 'branding', 'addons', 'search', 'analytics', 'webhooks', 'notifications', 'operations', 'monitoring', 'error-reporting', 'storage', 'audit', 'backup', 'keys', 'upgrading', 'incidents', 'data-protection', 'configuration', 'cli', 'asvs', 'accessibility', 'accessibility-report'],
+                'pages' => ['index', 'installing', 'first-project', 'repositories', 'composition', 'redirects', 'project-index', 'tls', 'migrating', 'access', 'providers', 'oidc', 'saml', 'directories', 'assurance', 'authentication', 'roles', 'sessions', 'branding', 'addons', 'search', 'analytics', 'agents', 'agents-security', 'agents-connect', 'webhooks', 'notifications', 'operations', 'monitoring', 'error-reporting', 'storage', 'audit', 'backup', 'keys', 'upgrading', 'incidents', 'data-protection', 'configuration', 'cli', 'asvs', 'accessibility', 'accessibility-report'],
             ],
             [
                 'key' => 'docup-author',
@@ -94,7 +94,7 @@ final class DogfoodPlan
                 'mount' => 'author',
                 'directory' => 'docs/author',
                 'repository' => 'https://github.com/DocUpHQ/docup-docs-author',
-                'pages' => ['index', 'builds', 'navigation', 'uploads', 'api-references'],
+                'pages' => ['index', 'builds', 'navigation', 'uploads', 'api-references', 'agents'],
             ],
             [
                 'key' => 'docup-reference',

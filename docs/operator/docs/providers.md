@@ -13,8 +13,9 @@ explains how DocUp decides; this page covers what a reader presents.
 Each way a reader can prove who they are is a **binding**: one configured
 sign-in method. Every binding has:
 
-- **A scope**: the whole installation, one organisation, or one project.
-  DocUp 1.0 creates bindings for one project only.
+- **A scope**: the whole installation, one organisation, or one project. The
+  dashboard creates bindings for one project; the command line creates all
+  three.
 - **A type**, such as `password`, `shared_link`, `reader_token`,
   `ip_allowlist` or `oidc`.
 - **A name**, which readers see when the binding breaks, so choose one they

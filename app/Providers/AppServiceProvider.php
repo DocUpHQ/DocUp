@@ -9,20 +9,36 @@ namespace App\Providers;
 
 use App\Api\RateLimits;
 use App\Auth\OrganisationContext;
+use App\Auth\Providers\Oidc\IdentityAssertionVerifier;
 use App\Branding\Assets\AssetStore;
 use App\Branding\StylesheetStore;
 use App\Domains\DomainVerifier;
 use App\Egress\MeilisearchTransport;
+use App\Enums\LimiterName;
 use App\Features\Features;
 use App\Http\Middleware\AuthenticateApiToken;
+use App\Limits\LimiterRegistry;
 use App\Listeners\RecordAccountEvent;
 use App\Listeners\StampAuthenticatedSession;
 use App\Listeners\StampSecondFactor;
 use App\Listeners\TellAccountHolder;
 use App\Logging\RequestId;
+use App\Mcp\AgentAccess;
+use App\Mcp\McpAuthenticator;
+use App\Mcp\McpCatalogue;
+use App\Mcp\McpTools;
+use App\Mcp\OAuthTokenResolver;
+use App\Mcp\ReaderTokenResolver;
 use App\Metrics\Stopwatch;
 use App\Models\ApiToken;
 use App\Notifications\AttachUnsubscribeHeader;
+use App\OAuth\AgentConsent;
+use App\OAuth\AuthorizationPrompt;
+use App\OAuth\ClientDirectory;
+use App\OAuth\Clients;
+use App\OAuth\ConsentScreen;
+use App\OAuth\OAuthIssuer;
+use App\OAuth\SignInPrompt;
 use App\Operations\DevelopmentServices;
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
@@ -58,6 +74,25 @@ final class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        /*
+         * §8.24's MCP server. The catalogue is the tools and resources; the
+         * authenticator asks each kind of bearer token in turn (§8.24.8).
+         */
+        $this->app->bind(McpCatalogue::class, McpTools::class);
+        $this->app->bind(McpAuthenticator::class, static fn ($app): McpAuthenticator => new McpAuthenticator([
+            $app->make(OAuthTokenResolver::class),
+            $app->make(ReaderTokenResolver::class),
+        ]));
+
+        /*
+         * §8.24.10's three steps, each behind an interface so a test can stand
+         * in one without the others: who the client is, how its reader signs
+         * in, and what they are asked to agree to.
+         */
+        $this->app->bind(ClientDirectory::class, Clients::class);
+        $this->app->bind(AuthorizationPrompt::class, SignInPrompt::class);
+        $this->app->bind(AgentConsent::class, ConsentScreen::class);
+
         /*
          * 🛑 §20.3's application-log period, enforced by the daily channel's
          * rotation (RM-59). The registry is the one place the figure and its
@@ -326,6 +361,52 @@ final class AppServiceProvider extends ServiceProvider
          * delivery per push; a monorepo with a script pushing twenty tags
          * in a loop is the busiest honest shape, and it fits.
          */
+        /*
+         * §8.24.15's route limiters, whose figures are the registry's
+         * (§9.3.5). The `mcp` limits per principal and per client are not
+         * here: they have no key until the credential is known, so
+         * McpController asks for them (App\Limits\LimiterRegistry::hit).
+         *
+         * `mcp_anonymous` is per client address as §9.3.5 derives it
+         * (`docup.trust_proxies` runs first), and only for a request with no
+         * bearer.
+         */
+        RateLimiter::for('mcp_anonymous', static function (Request $request): Limit {
+            if ($request->bearerToken() !== null) {
+                return Limit::none();
+            }
+
+            $organisation = app(AgentAccess::class)->endpointOrganisation((string) $request->route('organisation'));
+
+            return app(LimiterRegistry::class)->limit(LimiterName::McpAnonymous, (string) $request->ip(), $organisation?->id);
+        });
+
+        // Before anyone is authenticated, so keyed on the address.
+        RateLimiter::for('oauth_authorize', static fn (Request $request): Limit => app(LimiterRegistry::class)->limit(
+            LimiterName::OAuthAuthorize,
+            (string) $request->ip(),
+            self::requestedOrganisation($request, $request->query('resource')),
+        ));
+
+        /*
+         * The token and revocation endpoints. 🛑 The per-client key is the
+         * unverified `client_id`, hashed: a limiter key reaches the cache, and
+         * a client identifier is an arbitrary URL.
+         */
+        RateLimiter::for('oauth_token', static function (Request $request): array {
+            $clientId = $request->request->get('client_id');
+            $assertion = $request->request->get('assertion');
+            // §8.24.12: an assertion names the endpoint inside itself. As unverified here as the parameter is.
+            $organisationId = self::requestedOrganisation($request, $request->request->get('resource')
+                ?? (is_string($assertion) ? IdentityAssertionVerifier::claimedResource($assertion) : null));
+            $limits = app(LimiterRegistry::class);
+
+            return [
+                $limits->limit(LimiterName::OAuthToken, (string) $request->ip(), $organisationId),
+                $limits->limit(LimiterName::OAuthTokenClient, hash('sha256', is_string($clientId) ? $clientId : ''), $organisationId),
+            ];
+        });
+
         RateLimiter::for('webhooks', function (Request $request): array {
             $integration = (string) $request->route('integration');
 
@@ -334,6 +415,18 @@ final class AppServiceProvider extends ServiceProvider
                 Limit::perMinute(600)->by('webhook-ip:'.(string) $request->ip()),
             ];
         });
+    }
+
+    /**
+     * The organisation an OAuth request says it is for, raw 16 bytes, so an
+     * operator's exception for that organisation applies (§8.24.15).
+     *
+     * The request's own claim, and safe as one: naming an organisation with an
+     * override buys that organisation's own bucket and no other's.
+     */
+    private static function requestedOrganisation(Request $request, mixed $resource): ?string
+    {
+        return is_string($resource) ? app(OAuthIssuer::class)->organisationFor($request, $resource)?->id : null;
     }
 
     /**

@@ -134,6 +134,10 @@ x-app-environment: &app-environment
   DOCUP_ADMISSION_SLOTS:
   DOCUP_ADVISORY_CHECK:
   DOCUP_ADVISORY_ENDPOINT:
+  DOCUP_AGENT_USAGE_RETENTION_DAYS:
+  DOCUP_AI_SEARCH_CRAWLERS:
+  DOCUP_AI_TRAINING_CRAWLERS:
+  DOCUP_AI_USER_AGENTS:
   DOCUP_ALLOW_RAW_HTML_BRANDING:
   DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES:
   DOCUP_ANALYTICS_BOT_CACHE_SECONDS:
@@ -200,11 +204,20 @@ x-app-environment: &app-environment
   DOCUP_IMAGE_SPHINX: ${DOCUP_IMAGE_SPHINX:-ghcr.io/docuphq/docup-build-sphinx:${DOCUP_VERSION:-unreleased}}
   DOCUP_IMAGE_SPHINX_DIGEST:
   DOCUP_IMAGE_WARDEN: ${DOCUP_IMAGE_WARDEN:-ghcr.io/docuphq/docup-warden:${DOCUP_VERSION:-unreleased}}
+  DOCUP_LIMIT_MCP_ANONYMOUS:
+  DOCUP_LIMIT_MCP_CLIENT:
+  DOCUP_LIMIT_MCP_PRINCIPAL:
+  DOCUP_LIMIT_OAUTH_AUTHORIZE:
+  DOCUP_LIMIT_OAUTH_TOKEN:
+  DOCUP_LIMIT_OAUTH_TOKEN_CLIENT:
   DOCUP_LOG_FORMAT:
   DOCUP_LOG_RETENTION_DAYS:
   DOCUP_MAINTENANCE_WINDOW:
   DOCUP_MAINTENANCE_WINDOW_MINUTES:
   DOCUP_MANIFEST_REVISIONS:
+  DOCUP_MCP_ANONYMOUS:
+  DOCUP_MCP_ENABLED:
+  DOCUP_MCP_ORIGINS:
   DOCUP_MEILISEARCH_INDEX:
   DOCUP_MEILISEARCH_KEY:
   DOCUP_MEILISEARCH_TIMEOUT:
@@ -367,7 +380,10 @@ services:
     security_opt:
       - no-new-privileges:true
     command:
-      - --innodb-buffer-pool-size=512M
+      # What MySQL keeps in memory. Search is fast while its index fits, and
+      # reads the disk for every search once it does not: the operator guide's
+      # Search page has the size to set.
+      - --innodb-buffer-pool-size=${DB_BUFFER_POOL_SIZE:-512M}
       # SPEC 8.16.2 / ADR 0004: the three-character minimum token is the default
       # and is stated here so the search driver's documented limits are visible
       # in the deployment rather than only in the manual.

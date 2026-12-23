@@ -7,12 +7,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Readers;
 
+use App\Auth\Providers\BindingContext;
 use App\Auth\Providers\Oidc\AuthorisationRequest;
 use App\Auth\Providers\Oidc\Discovery;
 use App\Auth\Providers\Oidc\OidcAudit;
 use App\Auth\Providers\Oidc\OidcExchange;
 use App\Auth\Providers\Oidc\OidcRefused;
-use App\Models\Domain;
+use App\OAuth\AgentSignIn;
 use App\Readers\ReaderRejection;
 use App\Readers\ReaderSso;
 use Illuminate\Http\Request;
@@ -42,6 +43,14 @@ use Symfony\Component\HttpFoundation\Response;
  * with {@see SamlStartController}, so the two protocols cannot drift apart.
  *
  * Everything else — `state`, `nonce`, the PKCE verifier — DocUp generates.
+ *
+ * ## An agent's reader (§8.24.8)
+ *
+ * With `agent=<binding>` instead, the reader is signing in for an agent: the
+ * browser's pending authorization and a binding its organisation offers,
+ * both resolved by {@see AgentSignIn::start()}. Everything from here to the
+ * provider and back is the same exchange, so the callback checks an agent's
+ * reader exactly as it checks a documentation origin's.
  */
 final readonly class OidcStartController
 {
@@ -54,19 +63,55 @@ final readonly class OidcStartController
         private ReaderSso $sso,
         private Discovery $discovery,
         private OidcExchange $exchange,
+        private AgentSignIn $agents,
     ) {}
 
     /** Send a reader to the OIDC provider to sign in (§8.12.18). */
     public function __invoke(Request $request): Response
     {
+        if (AgentSignIn::requested($request)) {
+            $agent = $this->agents->start($request, 'oidc');
+
+            return $agent === null ? ReaderRejection::notFound() : $this->toProvider(
+                $agent->binding,
+                $agent->pending->organisationId,
+                fn (): array => $this->exchange->openForAgent(
+                    organisationId: $agent->pending->organisationId,
+                    bindingId: $agent->binding->id,
+                    pendingId: $agent->pending->id,
+                ),
+            );
+        }
+
         $start = $this->sso->start($request, 'oidc');
 
         if ($start === null) {
             return ReaderRejection::notFound();
         }
 
-        $binding = $start->binding;
+        return $this->toProvider(
+            $start->binding,
+            $start->organisationId,
+            fn (): array => $this->exchange->open(
+                organisationId: $start->organisationId,
+                bindingId: $start->binding->id,
+                domainId: $start->domainId,
+                projectId: $start->projectId,
+                handoffChallenge: $start->challenge,
+                returnPath: $start->returnPath,
+            ),
+        );
+    }
 
+    /**
+     * The authorisation request for a binding, with the exchange opened by
+     * whichever destination the reader came for.
+     *
+     * @param  string  $organisationId  raw 16 bytes, for the audit
+     * @param  \Closure(): array{state: string, nonce: string, verifier: string}  $open
+     */
+    private function toProvider(BindingContext $binding, string $organisationId, \Closure $open): Response
+    {
         $issuer = $binding->string('issuer');
         $clientId = $binding->string('client_id');
 
@@ -77,14 +122,7 @@ final readonly class OidcStartController
         try {
             $metadata = $this->discovery->metadataFor($binding->id, $issuer);
 
-            $opened = $this->exchange->open(
-                organisationId: $start->organisationId,
-                bindingId: $binding->id,
-                domainId: $start->domainId,
-                projectId: $start->projectId,
-                handoffChallenge: $start->challenge,
-                returnPath: $start->returnPath,
-            );
+            $opened = $open();
 
             $url = AuthorisationRequest::url(
                 metadata: $metadata,
@@ -107,7 +145,7 @@ final readonly class OidcStartController
              * reader learning which part of it failed tells them about the
              * installation's internals.
              */
-            OidcAudit::refused($refused, $binding, $start->organisationId);
+            OidcAudit::refused($refused, $binding, $organisationId);
 
             return ReaderRejection::notFound();
         }

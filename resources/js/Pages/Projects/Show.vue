@@ -52,6 +52,10 @@ const props = defineProps({
   // error with its identifier, so nothing here second-guesses the service.
   breakGlass: { type: Object, default: null },
 
+  // 🛑 SPEC 8.24.9: live pages whose hidden text was removed, counted only for
+  // the project's administrators (zero for anyone else).
+  hiddenText: { type: Number, default: 0 },
+
   // RM-368: whether this person may change the project's visibility, and
   // the level it was just changed to, for the notice after a change.
   mayChangeVisibility: { type: Boolean, default: false },
@@ -140,6 +144,23 @@ function wait(seconds) {
       with it, and it is not drawn twice.
     -->
     <h1 class="sr-only">{{ project.name }}</h1>
+
+    <PageNotice
+      v-if="hiddenText > 0"
+      tone="warning"
+      role="note"
+      :title="t.hidden_notice_title"
+      data-testid="hidden-text-notice"
+    >
+      {{ fill(t.hidden_notice, { count: hiddenText.toLocaleString() }) }}
+      <Link
+        v-if="tabs.agents"
+        :href="tabs.agents.href"
+        class="text-primary font-semibold underline-offset-4 hover:underline"
+      >
+        {{ t.hidden_notice_link }}
+      </Link>
+    </PageNotice>
 
     <PageNotice v-if="opened" tone="success" data-testid="component-opened">
       {{ fill(t.locked_opened, { name: opened.name }) }}

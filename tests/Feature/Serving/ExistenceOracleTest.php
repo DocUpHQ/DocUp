@@ -15,6 +15,7 @@ use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Projects\AiCrawlerSettings;
 use App\Seo\GeneratedArtifacts;
 use App\Seo\GeneratedStore;
 use App\Support\Uuid;
@@ -582,6 +583,24 @@ final class ExistenceOracleTest extends TestCase
                 "the /{$file} oracle",
             );
         }
+    }
+
+    /**
+     * 🛑 The TDMRep file (§8.24.17, RM-401). A private project that refuses AI
+     * training answered 200 with its mount's address in it.
+     */
+    public function test_the_text_mining_file_answers_an_unknown_host_and_a_private_one_alike(): void
+    {
+        $this->context->spanAllOrganisations();
+        app(AiCrawlerSettings::class)->set(Project::query()->findOrFail($this->privateProjectId), ['training' => 'refuse'], null);
+        Cache::flush();
+
+        $this->assertIndistinguishable(
+            $this->read($this->unknownHost, '/.well-known/tdmrep.json'),
+            $this->read($this->privateHost, '/.well-known/tdmrep.json'),
+            AbuseCorpus::expect('authz-035'),
+            'the TDMRep oracle',
+        );
     }
 
     /**

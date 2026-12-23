@@ -1,0 +1,100 @@
+# SPDX-FileCopyrightText: 2026 The DocUp contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# §8.24.17: the AI crawlers and agents DocUp's generated robots.txt names, by
+# what each operator says its user agent is for.
+#
+#   training  collects pages to train models
+#   search    indexes pages so an AI search product can answer from them
+#   user      fetches a page because a person asked an assistant to
+#
+# Each entry is the token the operator documents for robots.txt, its operator,
+# and the operator's own page that says what it is for. Nothing is listed on a
+# third party's word. The list is updated with DocUp's releases;
+# `docup:doctor` reports its date, because a list that has fallen behind
+# leaves out the crawlers that matter most.
+#
+# 🛑 These are requests. A crawler may ignore robots.txt, and only access
+# control (§12) stops one.
+
+reviewed: "2026-12-20"
+
+agents:
+  # OpenAI — https://platform.openai.com/docs/bots
+  - token: GPTBot
+    category: training
+    operator: OpenAI
+    source: https://platform.openai.com/docs/bots
+  - token: OAI-SearchBot
+    category: search
+    operator: OpenAI
+    source: https://platform.openai.com/docs/bots
+  - token: ChatGPT-User
+    category: user
+    operator: OpenAI
+    source: https://platform.openai.com/docs/bots
+
+  # Anthropic
+  - token: ClaudeBot
+    category: training
+    operator: Anthropic
+    source: https://support.claude.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler
+  - token: Claude-SearchBot
+    category: search
+    operator: Anthropic
+    source: https://support.claude.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler
+  - token: Claude-User
+    category: user
+    operator: Anthropic
+    source: https://support.claude.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler
+
+  # Google: a robots.txt token, not a crawler of its own. Googlebot's crawl
+  # is unaffected; the token controls use for Gemini training and grounding.
+  - token: Google-Extended
+    category: training
+    operator: Google
+    source: https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers
+
+  # Apple: likewise a token that controls training use of Applebot's crawl.
+  - token: Applebot-Extended
+    category: training
+    operator: Apple
+    source: https://support.apple.com/en-us/119829
+
+  - token: CCBot
+    category: training
+    operator: Common Crawl
+    source: https://commoncrawl.org/ccbot
+
+  - token: PerplexityBot
+    category: search
+    operator: Perplexity
+    source: https://docs.perplexity.ai/guides/bots
+  - token: Perplexity-User
+    category: user
+    operator: Perplexity
+    source: https://docs.perplexity.ai/guides/bots
+
+  - token: meta-externalagent
+    category: training
+    operator: Meta
+    source: https://developers.facebook.com/docs/sharing/webmasters/web-crawlers/
+  - token: meta-externalfetcher
+    category: user
+    operator: Meta
+    source: https://developers.facebook.com/docs/sharing/webmasters/web-crawlers/
+
+  - token: Amazonbot
+    category: training
+    operator: Amazon
+    source: https://developer.amazon.com/amazonbot
+
+  - token: DuckAssistBot
+    category: search
+    operator: DuckDuckGo
+    source: https://duckduckgo.com/duckduckgo-help-pages/results/duckassistbot
+
+  - token: MistralAI-User
+    category: user
+    operator: Mistral AI
+    source: https://docs.mistral.ai/robots

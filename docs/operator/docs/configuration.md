@@ -98,6 +98,12 @@ certificates.
 | `DOCUP_METRICS_TOKEN` | The token Prometheus must present to read `/metrics`. Unset, `/metrics` answers 404. | Empty |
 | `DOCUP_MAINTENANCE_WINDOW` | A weekly time when DocUp may run table maintenance that locks tables, such as `sun 04:00`, in UTC. | Unset |
 | `DOCUP_MAINTENANCE_WINDOW_MINUTES` | How long that window lasts. | Unset |
+| `DOCUP_MCP_ENABLED` | Whether AI agents can connect to this installation over MCP. Each organisation still chooses for itself, and is off until it does. Once an installation owner saves the AI agent access page, or you run `docup:mcp`, that choice is used and this variable is not. | `false` |
+| `DOCUP_MCP_ANONYMOUS` | Whether agents with no sign-in may read the public pages of exposed projects. `docup:doctor` warns while it is on. | `false` |
+| `DOCUP_MCP_ORIGINS` | Comma-separated browser origins allowed to call the MCP endpoint. Empty, any request carrying an `Origin` header is refused. | Empty |
+| `DOCUP_AI_TRAINING_CRAWLERS` | Whether projects that inherit the setting ask AI training crawlers to stay away: `allow` or `refuse`. Refusing also sends the W3C TDMRep reservation. A request, not access control. | `allow` |
+| `DOCUP_AI_SEARCH_CRAWLERS` | The same, for AI search crawlers. | `allow` |
+| `DOCUP_AI_USER_AGENTS` | The same, for agents that fetch a page because a person asked them to. | `allow` |
 | `DOCUP_SENTRY_DSN` | The Sentry project DocUp's server errors are sent to. Empty, nothing is sent. | Empty |
 | `DOCUP_SENTRY_ENVIRONMENT` | The environment name those errors carry in Sentry, such as `production`. Empty means `APP_ENV`. | Empty |
 | `DOCUP_SENTRY_BROWSER_DSN` | The Sentry project the dashboard's browser errors are sent to. Empty, the dashboard loads no Sentry code. | Empty |
@@ -129,6 +135,10 @@ setting that does not exist.
 | `DOCUP_ADMISSION_SLOTS` | `4` (commented out) | `config/builds.php` |
 | `DOCUP_ADVISORY_CHECK` | `false` | `config/docup.php` |
 | `DOCUP_ADVISORY_ENDPOINT` | *empty* | `config/docup.php` |
+| `DOCUP_AGENT_USAGE_RETENTION_DAYS` | `90` (commented out) | `config/retention.php` |
+| `DOCUP_AI_SEARCH_CRAWLERS` | `allow` | `config/docup.php` |
+| `DOCUP_AI_TRAINING_CRAWLERS` | `allow` | `config/docup.php` |
+| `DOCUP_AI_USER_AGENTS` | `allow` | `config/docup.php` |
 | `DOCUP_ALLOW_RAW_HTML_BRANDING` | `false` | `config/docup.php` |
 | `DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES` | `false` | `config/docup.php` |
 | `DOCUP_ANALYTICS_BOT_CACHE_SECONDS` | `86400` (commented out) | `config/analytics.php` |
@@ -207,11 +217,20 @@ setting that does not exist.
 | `DOCUP_IMAGE_SPHINX_DIGEST` | *empty* (commented out) | `config/builds.php` |
 | `DOCUP_IMAGE_WARDEN` | `docup/warden:1` (commented out) | `config/builds.php` |
 | `DOCUP_INGRESS_ADDRESSES` | *empty* | `config/domains.php` |
+| `DOCUP_LIMIT_MCP_ANONYMOUS` | `60` (commented out) | `config/docup.php` |
+| `DOCUP_LIMIT_MCP_CLIENT` | `1200` (commented out) | `config/docup.php` |
+| `DOCUP_LIMIT_MCP_PRINCIPAL` | `120` (commented out) | `config/docup.php` |
+| `DOCUP_LIMIT_OAUTH_AUTHORIZE` | `30` (commented out) | `config/docup.php` |
+| `DOCUP_LIMIT_OAUTH_TOKEN` | `60` (commented out) | `config/docup.php` |
+| `DOCUP_LIMIT_OAUTH_TOKEN_CLIENT` | `120` (commented out) | `config/docup.php` |
 | `DOCUP_LOG_FORMAT` | `json` | `config/docup.php` |
 | `DOCUP_LOG_RETENTION_DAYS` | `90` (commented out) | `config/retention.php` |
 | `DOCUP_MAINTENANCE_WINDOW` | *empty* | `config/docup.php` |
 | `DOCUP_MAINTENANCE_WINDOW_MINUTES` | `120` | `config/docup.php` |
 | `DOCUP_MANIFEST_REVISIONS` | `20` (commented out) | `config/retention.php` |
+| `DOCUP_MCP_ANONYMOUS` | `false` | `config/docup.php` |
+| `DOCUP_MCP_ENABLED` | `false` | `config/docup.php` |
+| `DOCUP_MCP_ORIGINS` | *empty* | `config/docup.php` |
 | `DOCUP_MEILISEARCH_INDEX` | `docup_search` | `config/docup.php` |
 | `DOCUP_MEILISEARCH_KEY` | *empty* | `config/docup.php` |
 | `DOCUP_MEILISEARCH_TIMEOUT` | `5` | `config/docup.php` |

@@ -119,12 +119,15 @@ final readonly class MysqlFulltextEngine implements SearchEngine
      * the same whatever the term, so it wins on a common one and loses a
      * little on a rare one, and both differences grow with the scope.
      *
-     * Ten thousand is the scope both were measured at, over 500,000 sections
-     * on GitHub-hosted runners. From the term, the p95 was 48 ms for a rare
-     * one, 204 ms for one in 5% of the corpus and 3.0 s for one in nearly all
-     * of it. From the scope it was 80 ms, 118 ms and 1.2 s.
+     * Measured over 500,000 sections on four processors (RM-365). From the
+     * term, whatever the scope: 10 ms for a rare one, 107 ms for one in 5% of
+     * the corpus and 1.9 s for one in nearly all of it. From the scope, at
+     * 14,000 sections: 25 ms, 55 ms and 0.75 s. At 24,000: 36 ms, 75 ms and
+     * 0.74 s. At 38,000: 52 ms, 99 ms and 0.84 s, where all that is left of the
+     * gain is the commonest terms', and every rare search pays for it. So the
+     * limit is twenty thousand. It was ten, the only size RM-284 measured.
      */
-    private const int SCOPE_FIRST_SECTIONS = 10_000;
+    private const int SCOPE_FIRST_SECTIONS = 20_000;
 
     /** @param  int  $scopeFirstSections  the largest scope a search starts from; the default is the measured one */
     public function __construct(private int $scopeFirstSections = self::SCOPE_FIRST_SECTIONS) {}

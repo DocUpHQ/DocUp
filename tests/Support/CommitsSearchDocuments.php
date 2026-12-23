@@ -9,6 +9,7 @@ namespace Tests\Support;
 
 use App\Analytics\DailySalt;
 use App\Auth\OrganisationContext;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -67,9 +68,26 @@ trait CommitsSearchDocuments
      */
     private array $searchOrganisations = [];
 
+    /**
+     * 🛑 Users created after the first fixture, committed like everything
+     * else here. Left behind, they accumulated run after run (530 of them
+     * when this was found, RM-361) until a factory's random address met one
+     * and an unrelated test failed on the unique index.
+     *
+     * @var list<string>|null raw 16-byte ids; null until the listener is registered
+     */
+    private ?array $committedUsers = null;
+
     /** A tracked fixture; {@see self::cleanUpCommittedSearchData()} removes its rows. */
     protected function searchFixture(string $label): SearchFixture
     {
+        if ($this->committedUsers === null) {
+            $this->committedUsers = [];
+            User::created(function (User $user): void {
+                $this->committedUsers[] = $user->id;
+            });
+        }
+
         $fixture = new SearchFixture(app(OrganisationContext::class), $label);
 
         $this->searchFixtures[] = $fixture;
@@ -148,6 +166,10 @@ trait CommitsSearchDocuments
         DB::table('analytics_salts')->delete();
         DailySalt::flushMemo();
 
+        // No foreign key restricts a user's deletion: their roles go with them, and the audit chain names none by key.
+        DB::table('users')->whereIn('id', $this->committedUsers ?? [])->delete();
+        $this->committedUsers = null;
+
         if ($organisations === []) {
             return;
         }
@@ -162,6 +184,9 @@ trait CommitsSearchDocuments
          * than this one.
          */
         DB::table('search_documents')->delete();
+        // §8.24.9's knowledge sections: committed beside their search
+        // documents, with no foreign key for the same reason, so they go too.
+        DB::table('knowledge_sections')->delete();
         DB::table('search_build_index')->delete();
         DB::table('organisations')->whereIn('id', $organisations)->delete();
 

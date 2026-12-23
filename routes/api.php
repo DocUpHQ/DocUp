@@ -6,6 +6,15 @@
 declare(strict_types=1);
 
 use App\Auth\Capability;
+use App\Http\Controllers\Api\AgentAccessController;
+use App\Http\Controllers\Api\AgentApprovalsController;
+use App\Http\Controllers\Api\AgentClientPolicyController;
+use App\Http\Controllers\Api\AgentClientsController;
+use App\Http\Controllers\Api\AgentConnectionsController;
+use App\Http\Controllers\Api\AgentExposureController;
+use App\Http\Controllers\Api\AgentIdentityProviderController;
+use App\Http\Controllers\Api\AgentUsageController;
+use App\Http\Controllers\Api\AiCrawlerPolicyController;
 use App\Http\Controllers\Api\ApiReferenceRendererController;
 use App\Http\Controllers\Api\ApiReferenceSettingsController;
 use App\Http\Controllers\Api\ApiReferenceTryItOutController;
@@ -250,6 +259,67 @@ Route::prefix('api/v3')
             ->middleware('token.can:'.Capability::OrganisationUpdate->value)
             ->name('api.v3.organisation.update');
 
+        // §8.24.1: the organisation's agent access, as the dashboard sets it.
+        Route::get('organisation/agent-access', [AgentAccessController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.agent-access');
+
+        Route::put('organisation/agent-access', [AgentAccessController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-access.update');
+
+        // §8.24.11 and §8.24.13: AI applications and what is connected, as the dashboard has them.
+        // 🛑 Who has connected what is for whoever may change it, not for every member.
+        Route::get('organisation/agent-client-policy', [AgentClientPolicyController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.agent-client-policy');
+
+        Route::put('organisation/agent-client-policy', [AgentClientPolicyController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-client-policy.update');
+
+        // §8.24.12: names the organisation's identity providers, so for the same administrators as the connections.
+        Route::get('organisation/agent-identity-provider', [AgentIdentityProviderController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-identity-provider');
+
+        Route::put('organisation/agent-identity-provider', [AgentIdentityProviderController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-identity-provider.update');
+
+        Route::get('organisation/agent-clients', [AgentClientsController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.agent-clients.index');
+
+        Route::post('organisation/agent-clients', [AgentClientsController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-clients.store');
+
+        Route::delete('organisation/agent-clients/{client}', [AgentClientsController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-clients.destroy');
+
+        Route::get('organisation/agent-approvals', [AgentApprovalsController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-approvals.index');
+
+        Route::put('organisation/agent-approvals/{approval}', [AgentApprovalsController::class, 'update'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-approvals.update');
+
+        Route::get('organisation/agent-connections', [AgentConnectionsController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-connections.index');
+
+        Route::delete('organisation/agent-connections/{connection}', [AgentConnectionsController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-connections.destroy');
+
+        // §8.24.14: names people, so for the same administrators as the connections.
+        Route::get('organisation/agent-usage', [AgentUsageController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.agent-usage');
+
         Route::get('projects', [ProjectController::class, 'index'])
             ->middleware('token.can:'.Capability::OrganisationView->value)
             ->name('api.v3.projects.index');
@@ -306,6 +376,28 @@ Route::prefix('api/v3')
         Route::put('projects/{project}/api-references/{component}/{reference}/try-it-out', ApiReferenceTryItOutController::class)
             ->middleware('token.can:'.Capability::ProjectUpdate->value)
             ->name('api.v3.projects.api-references.try-it-out');
+
+        /*
+         * §8.24.17's AI crawler policy, through the dashboard's service
+         * (§8.19.1's parity). Reads need `project.view`, writes
+         * `project.update`, as the dashboard's page does.
+         */
+        Route::get('projects/{project}/ai-crawlers', [AiCrawlerPolicyController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.ai-crawlers');
+
+        Route::put('projects/{project}/ai-crawlers', [AiCrawlerPolicyController::class, 'update'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.ai-crawlers.update');
+
+        // §8.24.1: the project's exposure to agents, as the dashboard sets it.
+        Route::get('projects/{project}/agent-exposure', [AgentExposureController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.agent-exposure');
+
+        Route::put('projects/{project}/agent-exposure', [AgentExposureController::class, 'update'])
+            ->middleware('token.can:'.Capability::ProjectUpdate->value)
+            ->name('api.v3.projects.agent-exposure.update');
 
         /*
          * §8.19.1's access families (RM-2, RM-26): a project's

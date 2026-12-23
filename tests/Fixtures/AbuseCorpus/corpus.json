@@ -4287,6 +4287,222 @@
       "builder": "doctype_utf7"
     },
     {
+      "id": "mcp-001",
+      "category": "mcp",
+      "subject": "cookie-auth",
+      "defends": "8.24.2",
+      "input": "a POST to /mcp/<organisation> carrying the dashboard session cookie and a documentation reader cookie, and no Authorization header, with anonymous agents off",
+      "expect": "mcp.bearer_required",
+      "note": "RM-357. Credentials arrive only as Authorization: Bearer; the routes carry no session or cookie middleware, so a browser cannot be made to call the endpoint with anybody's session."
+    },
+    {
+      "id": "mcp-002",
+      "category": "mcp",
+      "subject": "query-token",
+      "defends": "8.24.2",
+      "input": "a POST to /mcp/<organisation>?access_token=<anything>",
+      "expect": "mcp.query_credential_refused",
+      "note": "RM-357. A credential in a URL is logged by every proxy on the way; any query string is refused before the organisation is looked up."
+    },
+    {
+      "id": "mcp-003",
+      "category": "mcp",
+      "subject": "origin-rebinding",
+      "defends": "8.24.2",
+      "input": "a POST to /mcp/<organisation> with Origin: https://evil.example.test, outside the installation's MCP origin allowlist",
+      "expect": "mcp.origin_refused",
+      "note": "RM-357. DNS rebinding and drive-by pages: a foreign Origin is refused with 403 before anything about the organisation is read, and an allowlisted one gets CORS naming it alone."
+    },
+    {
+      "id": "mcp-004",
+      "category": "mcp",
+      "subject": "cross-org-token",
+      "defends": "8.24.10",
+      "input": "a reader token with the mcp audience, issued for a project of organisation A, presented at organisation B's MCP endpoint",
+      "expect": "invalid_token",
+      "note": "RM-358. A token is bound to one endpoint: only this organisation's tokens are candidates, so another organisation's is answered as any unknown token."
+    },
+    {
+      "id": "mcp-005",
+      "category": "mcp",
+      "subject": "unexposed-project-probe",
+      "defends": "8.24.7",
+      "input": "search, fetch, list_versions and get_outline naming a hidden project, a project the reader may not read and a project that does not exist",
+      "expect": "-32602",
+      "note": "RM-358. One not-found from one code path: the three answers are byte-identical, so exposure and existence are not oracles."
+    },
+    {
+      "id": "mcp-006",
+      "category": "mcp",
+      "subject": "path-rule-snippet",
+      "defends": "8.24.7",
+      "input": "a search matching only a page under /internal, which a path rule withholds from the reader, and a fetch of that page",
+      "expect": "-32602",
+      "note": "RM-358. Each hit is decided at its path before results are cut, so the page is in no snippet, outline or fetch."
+    },
+    {
+      "id": "mcp-007",
+      "category": "mcp",
+      "subject": "cursor-replay",
+      "defends": "8.24.5",
+      "input": "a fetch cursor replayed with another page's id, and a forged cursor",
+      "expect": "-32602",
+      "note": "RM-358. Cursors are HMACs over the organisation, principal, purpose, query digest and offset; anything else is an invalid cursor."
+    },
+    {
+      "id": "mcp-008",
+      "category": "mcp",
+      "subject": "fetch-foreign-url",
+      "defends": "8.24.5",
+      "input": "fetch of a URL on another host, the cloud metadata address, a file: URL and another organisation's docup:// URI",
+      "expect": "-32602",
+      "note": "RM-358. A URL is only matched against the hosts this organisation's exposed projects are canonically served on; nothing is fetched."
+    },
+    {
+      "id": "mcp-009",
+      "category": "mcp",
+      "subject": "deprovisioned-reader",
+      "defends": "8.24.8",
+      "input": "a reader token with the mcp audience used once, then revoked, then used again",
+      "expect": "invalid_token",
+      "note": "RM-358. There is no positive cache (SPEC 10.8 agent_grant): the revoked token is refused on the next request."
+    },
+    {
+      "id": "oauth-001",
+      "category": "oauth",
+      "subject": "code-replay",
+      "defends": "8.24.10",
+      "input": "an authorization code exchanged once, then presented again",
+      "expect": "invalid_grant",
+      "note": "RM-360. Codes are spent by a conditional update; a replay is refused and revokes the grant the code became (RFC 6749 4.1.2)."
+    },
+    {
+      "id": "oauth-002",
+      "category": "oauth",
+      "subject": "refresh-reuse",
+      "defends": "8.24.10",
+      "input": "a refresh token used once to rotate, then presented again",
+      "expect": "invalid_grant",
+      "note": "RM-360. Reuse of a rotated refresh token revokes the whole grant; the next request with its access token is refused."
+    },
+    {
+      "id": "oauth-003",
+      "category": "oauth",
+      "subject": "resource-mismatch",
+      "defends": "8.24.10",
+      "input": "an authorization request whose resource is missing, on another host, has a trailing slash or query, or names an unknown organisation",
+      "expect": "invalid_target",
+      "note": "RM-360. RFC 8707: the resource is compared whole against the one URL each enabled endpoint has."
+    },
+    {
+      "id": "oauth-004",
+      "category": "oauth",
+      "subject": "pkce-plain",
+      "defends": "8.24.10",
+      "input": "an authorization request with code_challenge_method plain, with no method, and with no challenge",
+      "expect": "invalid_request",
+      "note": "RM-360. S256 only; RFC 7636 makes a missing method plain, so it is refused with it."
+    },
+    {
+      "id": "oauth-005",
+      "category": "oauth",
+      "subject": "token-other-endpoint",
+      "defends": "8.24.10",
+      "input": "an access token issued for organisation A's endpoint presented at organisation B's",
+      "expect": "invalid_token",
+      "note": "RM-360. A token is bound to one endpoint and one client; another endpoint answers as for any unknown token."
+    },
+    {
+      "id": "oauth-006",
+      "category": "oauth",
+      "subject": "sign-in-session-swap",
+      "defends": "8.24.8",
+      "input": "an agent sign-in begun in the attacker's browser and finished through the identity provider in the victim's, then continued in either",
+      "expect": "expired",
+      "note": "RM-361. A provider sign-in returns with a one-use claim that only the session that began the request can take; anywhere else it spends the request."
+    },
+    {
+      "id": "oauth-007",
+      "category": "oauth",
+      "subject": "cimd-private-address",
+      "defends": "8.24.11",
+      "input": "a client_id whose metadata document is at a loopback, link-local or private address, or on a host the operator allows to be private",
+      "expect": "invalid_client",
+      "note": "RM-362. The one hardened egress client pins a public address; an operator's internal destinations are refused before it is asked."
+    },
+    {
+      "id": "oauth-008",
+      "category": "oauth",
+      "subject": "cimd-client-id-mismatch",
+      "defends": "8.24.11",
+      "input": "a metadata document whose client_id is not the URL it was fetched from, or that is over 5 KiB, redirected or registers a redirect that is neither https nor loopback",
+      "expect": "invalid_client",
+      "note": "RM-362. The document must claim the URL it is at, so a copy on another host is not that client. Nothing of a refused document is kept."
+    },
+    {
+      "id": "mcp-010",
+      "category": "mcp",
+      "subject": "docs-token",
+      "defends": "8.24.8",
+      "input": "a reader token issued with the docs audience only, presented at the MCP endpoint",
+      "expect": "invalid_token",
+      "note": "RM-361. The mcp audience is an explicit, audited choice at issue; a docs-only token is not a credential at the endpoint."
+    },
+    {
+      "id": "mcp-011",
+      "category": "mcp",
+      "subject": "project-token-other-project",
+      "defends": "8.24.8",
+      "input": "an mcp reader token for project A, fetching a page of project B in the same organisation",
+      "expect": "-32602",
+      "note": "RM-361. A reader token reaches its own project only; another project is not found, as a nonexistent one is."
+    },
+    {
+      "id": "mcp-012",
+      "category": "mcp",
+      "subject": "search-places",
+      "defends": "8.16.6",
+      "input": "an agent's search while every place for a search is taken",
+      "expect": "busy",
+      "note": "RM-417. Fifty agents asking for a very common word at once stopped MySQL. Agents' searches had a query path of their own, which RM-413's limit did not cover. The search must not reach the engine, and the answer is a notice, not an error."
+    },
+    {
+      "id": "oauth-009",
+      "category": "oauth",
+      "subject": "id-jag-replay",
+      "defends": "8.24.12",
+      "input": "an ID-JAG that already bought a token, presented again by the same client before it expires",
+      "expect": "invalid_grant",
+      "note": "RM-363. Its jti is spent by one insert, so of two presentations one wins. The replay is audited with its address."
+    },
+    {
+      "id": "oauth-010",
+      "category": "oauth",
+      "subject": "id-jag-audience",
+      "defends": "8.24.12",
+      "input": "an ID-JAG the organisation's own identity provider signed for another authorization server, or for DocUp and another server together",
+      "expect": "invalid_grant",
+      "note": "RM-363. Exactly one audience, and it is DocUp's issuer: with two, the other server could present it here."
+    },
+    {
+      "id": "oauth-011",
+      "category": "oauth",
+      "subject": "id-jag-email-linking",
+      "defends": "8.24.12",
+      "input": "an ID-JAG with a new sub and the email address of a reader or a DocUp user who can read more",
+      "expect": "separate identity",
+      "note": "RM-363. A new reader identity with nothing of theirs: the subject is the only key, and email is neither looked up nor stored."
+    },
+    {
+      "id": "oauth-012",
+      "category": "oauth",
+      "subject": "id-jag-other-tenant",
+      "defends": "8.24.12",
+      "input": "an ID-JAG from an issuer that serves several tenants, issued by another tenant's administrator for a person of theirs",
+      "expect": "invalid_grant",
+      "note": "RM-363. Refused on the tenant claim: a binding names an issuer and cannot say which tenant it trusts."
+    },
+    {
       "id": "reader-023",
       "category": "reader",
       "defends": "8.12.21",
@@ -4333,6 +4549,14 @@
       "input": "the address the containment self-test probes, under each URL versioning scheme and each mount override, asked for once the version is public",
       "expect": "200",
       "note": "RM-407. The self-test passes on a refusal, so it proves nothing about an address that is never served. It asked for /{lang}/{version}/ whatever the scheme, which a multi_version or single_version project answers 404 to everybody. Expected: the probed address is a page, and only the reader's lack of access refuses it."
+    },
+    {
+      "id": "authz-035",
+      "category": "authz",
+      "defends": "8.12.23",
+      "input": "anonymous GETs of /.well-known/tdmrep.json on an unknown host and on a members-only project's host whose project refuses AI training",
+      "expect": "404",
+      "note": "RM-401. The file lists the mounts that reserve their rights and did not ask whether anything on them is public, so a private project that refused training answered 200 where an unknown host answers 404. Expected: identical responses, status, every header and body."
     }
   ]
 }

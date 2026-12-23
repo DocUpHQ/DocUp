@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Readers;
 
 use App\Auth\OrganisationContext;
+use App\Knowledge\MarkdownAddress;
 use App\Metrics\SwallowedErrors;
 use App\Metrics\SwallowSite;
 use App\Serving\ManifestReader;
@@ -72,6 +73,15 @@ final readonly class Containment
 
     /** §8.7.21's composition document, which names every component a host serves. */
     private const string COMPOSITION = '/_/composition';
+
+    /**
+     * §8.24.16's Markdown of the probed page: the segments §7.3's path is
+     * built from, of which there may be none (`single_version` at a root).
+     */
+    private const string MARKDOWN_PROBE = '#^/_/md/([a-z0-9][a-z0-9._-]{0,99}/){0,8}$#';
+
+    /** §8.24.17's TDMRep file, which answers for every project on its host. */
+    private const string TDMREP = '/.well-known/tdmrep.json';
 
     /** §8.11.6's four files, at the root of the mount being probed. */
     private const array GENERATED = ['/robots.txt', '/sitemap.xml', '/llms.txt', '/llms-full.txt'];
@@ -200,8 +210,44 @@ final readonly class Containment
             ? $this->derivedProbes($row->published_manifest_id, $versionless)
             : [];
 
+        /*
+         * 🛑 The address the resolver serves it at, by the scheme in force
+         * (RM-407). Written as `/{lang}/{version}/` for every project, this
+         * named a page that `/{version}/` and `/` projects never serve, and
+         * the self-test passed there whatever the edge did.
+         */
+        $path = VersionUrl::path(
+            pathPrefix: '',
+            urlPrefix: is_string($row->url_prefix) ? $row->url_prefix : '',
+            scheme: VersioningScheme::of(match (true) {
+                is_string($row->versioning_scheme_override) => $row->versioning_scheme_override,
+                is_string($row->versioning_scheme) => $row->versioning_scheme,
+                default => null,
+            })->value,
+            language: $language,
+            slug: $slug,
+        );
+
+        /*
+         * 🛑 §8.24.16: "§8.12.22's containment self-test MUST also fetch a
+         * known-private page's `/_/md/` with no credentials and fail on any
+         * 200." The same page, through the Markdown surface, which is
+         * "authorised exactly as the page", so at the page's own address: under
+         * another scheme `/_/md/{lang}/{version}/` is a 404 to everybody.
+         * Checked against the path's character classes before it is printed, for the reason
+         * {@see self::derivedProbes()} gives.
+         */
+        $markdown = MarkdownAddress::for($path);
+
+        if (preg_match(self::MARKDOWN_PROBE, $markdown) === 1) {
+            $probes[] = $markdown;
+        }
+
         if ($row->project_visibility !== 'public' && is_string($row->domain_id) && $this->aloneOnItsHost($row->domain_id)) {
             $probes[] = self::COMPOSITION;
+            // RM-401: one file for the whole host, so it is this project's
+            // disclosure on the same condition as the composition.
+            $probes[] = self::TDMREP;
         }
 
         /*
@@ -217,23 +263,7 @@ final readonly class Containment
 
         return [
             'host' => $row->host,
-            /*
-             * 🛑 The address the resolver serves it at, by the scheme in force
-             * (RM-407). Written as `/{lang}/{version}/` for every project, this
-             * named a page that `/{version}/` and `/` projects never serve, and
-             * the self-test passed there whatever the edge did.
-             */
-            'path' => VersionUrl::path(
-                pathPrefix: '',
-                urlPrefix: is_string($row->url_prefix) ? $row->url_prefix : '',
-                scheme: VersioningScheme::of(match (true) {
-                    is_string($row->versioning_scheme_override) => $row->versioning_scheme_override,
-                    is_string($row->versioning_scheme) => $row->versioning_scheme,
-                    default => null,
-                })->value,
-                language: $language,
-                slug: $slug,
-            ),
+            'path' => $path,
             'probes' => $probes,
         ];
     }

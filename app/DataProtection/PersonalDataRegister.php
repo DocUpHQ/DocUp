@@ -40,6 +40,9 @@ use App\Models\DocsSession;
  * - `subject` — whose data this is ({@see DataSubject}).
  * - `via` — the column that ties a row to that subject, or `null` where the
  *   table is the subject (`users`) or has no tie at all.
+ * - `also` — another kind of subject the same table holds rows of, and the
+ *   column that ties a row to one. A person connects an AI agent as a DocUp
+ *   user or as a reader identity (§8.24.8), and it is one table either way.
  * - `match` — `key` when `via` holds the subject's primary key, `email` when
  *   it holds their address. An address tie is weaker and is marked so: an
  *   invitation is addressed to an email, not to an account.
@@ -368,6 +371,41 @@ final class PersonalDataRegister
             'note' => '🛑 A reader, not a dashboard account — erased with `--reader`, never by a user erasure.',
         ],
 
+        'oauth_grants' => [
+            'subject' => DataSubject::ReaderIdentity,
+            'via' => 'reader_identity_id',
+            'also' => [DataSubject::User->value => 'user_id'],
+            'match' => 'key',
+            'columns' => [
+                /*
+                 * §8.24.10's grant to an AI agent. Deleted, not overwritten: a
+                 * reader who is erased should not leave an agent able to read
+                 * as them, and the grant's tokens go with it by cascade. The
+                 * audit chain keeps that the grant existed (§8.24.14).
+                 */
+                'last_used_at' => ['action' => ErasureAction::DeleteRow],
+            ],
+            'export' => ['organisation_id', 'client', 'resource', 'scope', 'expires_at', 'revoked_at', 'created_at'],
+            'note' => 'An AI agent the reader connected (§8.24.13).',
+        ],
+
+        'agent_usage_hourly' => [
+            'subject' => DataSubject::ReaderIdentity,
+            'via' => 'principal_id',
+            'also' => [DataSubject::User->value => 'principal_id'],
+            'match' => 'key',
+            'columns' => [
+                /*
+                 * §8.24.14's rollup of what this person's agents did. Deleted
+                 * rather than made anonymous: a row for one hour, one project
+                 * and one application can say who it was without its id.
+                 */
+                'hour' => ['action' => ErasureAction::DeleteRow],
+            ],
+            'export' => ['organisation_id', 'client', 'project_id', 'tool', 'calls', 'results', 'bytes', 'refusals'],
+            'note' => 'How much the AI agents acting for this person read, by the hour (§8.24.14). Never what they searched for.',
+        ],
+
         'acme_accounts' => [
             'subject' => DataSubject::Installation,
             'via' => null,
@@ -451,7 +489,7 @@ final class PersonalDataRegister
         $tables = [];
 
         foreach (self::TABLES as $table => $entry) {
-            if ($entry['subject'] === $subject) {
+            if ($entry['subject'] === $subject || isset($entry['also'][$subject->value])) {
                 $tables[] = $table;
             }
         }
@@ -460,8 +498,9 @@ final class PersonalDataRegister
     }
 
     /**
-     * One table's declaration.
+     * One table's declaration, as one kind of subject is tied to it.
      *
+     * @param  DataSubject|null  $as  the subject asking; null for the declaration's own
      * @return array{
      *     subject: DataSubject,
      *     via: string|null,
@@ -473,12 +512,20 @@ final class PersonalDataRegister
      *
      * @throws \InvalidArgumentException when the table is not declared
      */
-    public static function table(string $table): array
+    public static function table(string $table, ?DataSubject $as = null): array
     {
         if (! array_key_exists($table, self::TABLES)) {
             throw new \InvalidArgumentException($table.' holds no declared personal data');
         }
 
-        return self::TABLES[$table];
+        $entry = self::TABLES[$table];
+        $also = $entry['also'] ?? [];
+        unset($entry['also']);
+
+        if ($as !== null && $entry['subject'] !== $as && isset($also[$as->value])) {
+            return ['subject' => $as, 'via' => $also[$as->value]] + $entry;
+        }
+
+        return $entry;
     }
 }

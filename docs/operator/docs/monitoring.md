@@ -61,6 +61,10 @@ the period you will want to look at later.
 | `docup_search_index_lagging_projects` | Gauge | Projects whose search is switched **off** because their index is older than their access rules. |
 | `docup_not_found_total` | Counter | 404 pages served on a documentation host. |
 | `docup_penalty_box_trips_total` | Counter | Sources that were held off for making too many requests. |
+| `docup_mcp_requests_total` | Counter | Requests from AI agents, by method, tool and outcome. |
+| `docup_mcp_request_duration_seconds` | Histogram | How long an AI agent's request takes, by the tool it used. Budget for reading a page: under 50 ms for 95% of requests. |
+| `docup_oauth_tokens_total` | Counter | Tokens AI applications asked for, by kind, and whether each was issued or refused. |
+| `docup_limiter_hits_total` | Counter | Requests refused with a 429, by the limit they went over. |
 
 Two more describe the metrics endpoint itself. A non-zero
 `docup_metrics_collection_errors` explains why a series is missing from a
@@ -114,6 +118,10 @@ These are worth an alert, roughly in order of how likely they are to matter:
 - **`rate(docup_certificate_issuance_attempts_total{outcome="failed"}[1h]) > 0`.**
   Read the [certificate runbook](incidents.md#certificates-have-stopped-issuing)
   before the budget is spent.
+- **`increase(docup_limiter_hits_total{limiter="mcp_client"}[15m]) > 0`.** One
+  AI application reached its limit for a whole organisation, so everybody there
+  who uses it is being refused. `docup:limits` shows the limits and changes one
+  organisation's.
 - **The log line `Searches are being answered busy`, every minute.** Readers
   are being told search is busy, because the default engine was already
   running as many searches as `DOCUP_SEARCH_CONCURRENCY` allows. It is logged
@@ -162,7 +170,7 @@ the same place as the one that fills up.
 | **Build log** | One project's build output, with secrets removed as it is written | `build_steps` | Anyone who can read that project | 90 days (`DOCUP_BUILD_LOG_RETENTION_DAYS`) |
 
 This table shows the shape. For the periods in force right now, run
-`docup:retention:report`, which lists all 21 retention classes, as [Storage,
+`docup:retention:report`, which lists all 26 retention classes, as [Storage,
 quotas and retention](storage.md#retention) describes.
 
 ### Log format
@@ -284,22 +292,29 @@ CDN's logs.
 
 ## Performance, as measured
 
-DocUp has seven performance budgets. Two CI jobs measure six of them on every run. The seventh, the search indexer's peak memory, is limited and declared for each search engine, as [Search](search.md) describes.
+DocUp has twelve performance budgets. Two CI jobs measure eleven of them on every run. The twelfth, the search indexer's peak memory, is limited and declared for each search engine, as [Search](search.md) describes.
 
 | Budget | Limit | Measured by | Last recorded |
 |---|---|---|--:|
-| `resolution` | p95 < 15 ms | `docup:perf:measure` | p95 0.97 ms |
-| `authorisation` | p95 < 10 ms | `docup:perf:measure` | p95 0.24 ms |
-| `search` | p95 < 200 ms | `docup:perf:measure` | p95 71.1 ms |
-| `search_common` | p95 < 5000 ms | `docup:perf:measure` | p95 995 ms |
-| `manifest` | p99 < 1 ms | `docup:perf:measure` | p99 0.072 ms |
-| `permission` | p99 < 5 ms | `docup:perf:measure` | p99 0.042 ms |
+| `resolution` | p95 < 15 ms | `docup:perf:measure` | p95 2.06 ms |
+| `authorisation` | p95 < 10 ms | `docup:perf:measure` | p95 0.49 ms |
+| `search` | p95 < 200 ms | `docup:perf:measure` | p95 101 ms |
+| `search_common` | p95 < 5000 ms | `docup:perf:measure` | p95 1335 ms |
+| `manifest` | p99 < 1 ms | `docup:perf:measure` | p99 0.10 ms |
+| `permission` | p99 < 5 ms | `docup:perf:measure` | p99 0.10 ms |
+| `mcp_search` | p95 < 500 ms | `docup:perf:measure` | p95 363 ms |
+| `mcp_search_common` | p95 < 5020 ms | `docup:perf:measure` | p95 4631 ms |
+| `mcp_fetch` | p95 < 50 ms | `docup:perf:measure` | p95 25.1 ms |
+| `mcp_token` | p95 < 3 ms | `docup:perf:measure` | p95 1.23 ms |
 | Sending large files | PHP memory stays flat | `deploy/verify-edge.sh` | 500 MB under a 128M limit, `Range` exact |
 
-The command's figures were recorded on 17 December 2026, at the commit `de53609`. They come from a GitHub-hosted runner, seeded with 500 projects, 10,000 versions, 2,000 domains and 500,000 search sections. The runner is not reference hardware, so treat each figure as one run's.
+The command's figures were recorded on 22 December 2026, at the commit `98fd686`. They come from a GitHub-hosted runner with four virtual processors, with [2 GB of memory for MySQL](search.md#give-mysql-enough-memory). It was seeded with 500 projects, 10,000 versions, 2,000 domains and 500,000 search sections. The runner is not reference hardware, so treat each figure as one run's.
 
-- **Search.** `search` is a word in up to about 5% of sections: a rare one measured 41.3 ms, and a more common one 71.1 ms. Over eleven runs, the common word took 68 to 101 ms ten times, and 202 ms once. `search_common` is a word in nearly every section, which took 1.0 s on the default MySQL engine, searching one project of 10,000 sections. It has its own, higher budget, so that a slowdown in either still fails the job. Meilisearch has not been measured at this scale.
+- **Search.** `search` is a word in up to about 5% of sections: a rare one measured 55 ms, and a more common one 101 ms. Over eleven earlier runs, the common word took 68 to 101 ms ten times, and 202 ms once. `search_common` is a word in nearly every section, which took 1.3 s on the default MySQL engine, searching one project of 10,000 sections. It has its own, higher budget, so that a slowdown in either still fails the job. Meilisearch has not been measured at this scale.
 - **Permission.** Each domain sampled is decided once without the cache, then timed on cache hits. Any database query during the hits voids the figure, because answering from the cache alone is half the budget.
+- **AI agents.** The `mcp_` rows are measured with 50 agents connected at once, each asking something every ten seconds on average. `mcp_fetch` reads 32 KB of a long page, and `mcp_token` checks an agent's sign-in among 100,000 connections.
+- **AI agents' searches.** Each search covers 25 projects, the most it can, with 44,000 sections between them. `mcp_search` is a word in up to about 5% of sections: a rare one measured 151 ms, and a more common one 363 ms. `mcp_search_common` is a word in nearly every section, asked once in every forty calls. An agent told that [search is busy](search.md#how-many-searches-run-at-once) asks again two seconds later, and its time includes the wait.
+- **When agents ask more often.** With all 50 asking every three seconds, the four processors could not keep up, and searches waited for several seconds. A server with more or faster processors carries more.
 - **Sending large files.** A CI job publishes a 500 MB file of random bytes on both web servers, then downloads it. The download must be whole and byte-identical, and a `Range` request must return exactly the bytes asked for. PHP's memory limit is under half the file's size throughout, so none of the file can have passed through PHP's memory.
 
 The `perf.yml` job runs every Wednesday, and on pull requests that change serving, access or search. When a budget is exceeded, it measures again two minutes later, and fails if that is over too. It keeps each run's output for 90 days, and on a scheduled failure opens an issue labelled `performance`.

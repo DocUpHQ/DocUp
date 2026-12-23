@@ -157,6 +157,48 @@ return [
         'failed' => 'That password did not work. Please try again.',
     ],
 
+    'agent_sign_in' => [
+        'title' => 'Sign in to connect an AI agent',
+        'intro' => ':client wants to read :organisation documentation for you. Sign in so it reads only what you can.',
+        'docup' => 'Sign in with your DocUp account',
+        'oidc' => 'Sign in with :name',
+        'saml' => 'Sign in with :name',
+        'password' => 'Enter the password for :name',
+        'next' => 'You will be asked to agree before anything is shared.',
+    ],
+
+    'agent_consent' => [
+        'title' => 'Allow this AI application?',
+        'intro' => ':client wants to read :organisation documentation for you.',
+        'client' => 'Application',
+        'host' => 'Its address',
+        'registered' => 'Registered by your organisation',
+        'redirect' => 'Your answer goes to',
+        'redirect_device' => 'An application on this device (:host)',
+        'organisation' => 'Organisation',
+        'reads' => 'What it can do',
+        'reads_value' => 'Search and read the documentation you can read. It cannot change anything.',
+        'lasts' => 'For how long',
+        'days' => 'Up to :count days, or until you disconnect it',
+        'hours' => 'Up to :count hours, or until you disconnect it',
+        'sent_title' => 'What it reads leaves DocUp',
+        'sent' => 'Everything it reads is sent to the service that runs :client. Allow it only if you trust :host with private documentation.',
+        'sent_registered' => 'Everything it reads is sent to the service that runs :client. Allow it only if you trust that service with private documentation.',
+        'allow' => 'Allow',
+        'refuse' => 'Do not allow',
+    ],
+
+    'agent_approval' => [
+        'title' => 'Waiting for approval',
+        'intro' => 'An administrator of :organisation must approve :client before you can connect it. They have been asked.',
+        'again' => 'Check again',
+        'later' => 'Once they approve it, reload this page. If it has expired, connect again from the application.',
+        'refused_title' => 'This application is not allowed',
+        'refused_intro' => 'An administrator of :organisation has decided that :client may not read its documentation.',
+        'refused_later' => 'Ask them if you think this is a mistake. You can close this page.',
+        'address' => 'Its address is :host.',
+    ],
+
     'reader_sign_in' => [
         'title' => 'Sign in to continue',
         'intro' => 'This documentation is private. Sign in with your :directory account.',

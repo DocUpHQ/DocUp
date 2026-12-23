@@ -72,6 +72,12 @@ final class AnalyticsReports
     /** Rows returned by a list, so a report cannot become an export by accident. */
     public const int MAX_ROWS = 100;
 
+    /** Searches readers made in the documentation. */
+    public const string READERS = 'reader';
+
+    /** Searches AI agents made for somebody, over MCP (§8.24.14). */
+    public const string AGENTS = 'agent';
+
     /**
      * Daily traffic for a project: views and unique visitors per UTC day.
      *
@@ -217,13 +223,14 @@ final class AnalyticsReports
      * seven-day window will read it as six people that week and it is not
      * that number, nor is that number knowable.
      *
+     * @param  string  $source  {@see READERS} or {@see AGENTS}; §8.24.14 reports them apart
      * @return list<array{query: string, searches: int, peak_daily_visitors: int, zero_result_searches: int}>
      */
-    public function topQueries(string $projectId, CarbonImmutable $from, CarbonImmutable $to): array
+    public function topQueries(string $projectId, CarbonImmutable $from, CarbonImmutable $to, string $source = self::READERS): array
     {
         /** @var list<object{query: string, searches: int|string, peak: int|string, zero: int|string}> $rows */
         $rows = DB::query()
-            ->fromSub($this->daily($projectId, $from, $to), 'daily')
+            ->fromSub($this->daily($projectId, $from, $to, $source), 'daily')
             ->selectRaw(
                 '`query`, '.
                 'SUM(`searches`) AS `searches`, '.
@@ -262,8 +269,10 @@ final class AnalyticsReports
      * silently short list. An operator who does not know the list is truncated
      * will conclude their readers search for nothing, and the next thing they
      * do is look for a setting to turn the threshold off.
+     *
+     * @param  string  $source  {@see READERS} or {@see AGENTS}
      */
-    public function suppressedQueryCount(string $projectId, CarbonImmutable $from, CarbonImmutable $to): int
+    public function suppressedQueryCount(string $projectId, CarbonImmutable $from, CarbonImmutable $to, string $source = self::READERS): int
     {
         /** @var object{total: int|string}|null $row */
         $row = DB::query()
@@ -277,7 +286,7 @@ final class AnalyticsReports
                  * threshold is arbitrary.
                  */
                 DB::query()
-                    ->fromSub($this->daily($projectId, $from, $to), 'daily')
+                    ->fromSub($this->daily($projectId, $from, $to, $source), 'daily')
                     ->select('query')
                     ->groupBy('query')
                     ->havingRaw('MAX(`visitors`) < ?', [$this->threshold()]),
@@ -298,7 +307,7 @@ final class AnalyticsReports
      * copies are two things to keep in step and the cost of them drifting is a
      * query published to somebody it identifies.
      */
-    private function daily(string $projectId, CarbonImmutable $from, CarbonImmutable $to): Builder
+    private function daily(string $projectId, CarbonImmutable $from, CarbonImmutable $to, string $source): Builder
     {
         return DB::table('search_queries')
             ->selectRaw(
@@ -307,6 +316,7 @@ final class AnalyticsReports
                 'SUM(`zero_result_searches`) AS `zero`, '.
                 'COUNT(DISTINCT `visitor_hash`) AS `visitors`',
             )
+            ->where('source', $source)
             ->where('project_id', $projectId)
             ->whereBetween('day', [$from->toDateString(), $to->toDateString()])
             ->groupBy('query', 'day');

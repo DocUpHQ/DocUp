@@ -259,7 +259,8 @@ final class CommandInventory
         $commands = [];
 
         foreach (Artisan::all() as $name => $command) {
-            if (! str_starts_with($name, self::PREFIX)) {
+            // A hidden command is one another command runs, not an operator.
+            if (! str_starts_with($name, self::PREFIX) || $command->isHidden()) {
                 continue;
             }
 

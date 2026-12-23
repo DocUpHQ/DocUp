@@ -57,6 +57,23 @@ whatever rule comes next.
 simulator reports a version you did not expect, the problem is in the project's
 versioning scheme, not in your policy.
 
+### What an AI agent would get
+
+**As an agent** answers for an AI agent acting as the same identity through
+DocUp's MCP server. It checks agent exposure first, then gives the reader's own
+verdict, unchanged:
+
+| Shown | Meaning |
+|---|---|
+| No agent can ask | The installation has MCP turned off. |
+| No agent can act as this identity | A dashboard member is never an agent's identity. Anonymous agents also need the installation's anonymous switch. |
+| Not found: not exposed to agents | The organisation's **AI agents** setting, or the project's, keeps agents out. The organisation and project values are shown. |
+| Allowed, as for the reader | The project is exposed, and the reader may read the page. |
+| Not found, as the reader is refused | Exposure is on, and the reader is refused. Exposure never widens what a reader may read. |
+
+An agent is told "not found" for anything it may not read, never "forbidden",
+so it cannot tell a hidden project from one that does not exist.
+
 ### What the simulator can and cannot pretend to be
 
 You can simulate:

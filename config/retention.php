@@ -411,6 +411,82 @@ return [
             'note' => 'including replay payloads, which is why the maximum is 90 days and not 400',
         ],
 
+        'agent_usage_hourly' => [
+            'days' => env('DOCUP_AGENT_USAGE_RETENTION_DAYS'),
+            'default' => 90,
+            'min' => 1,
+            'max' => 400,
+            'variable' => 'DOCUP_AGENT_USAGE_RETENTION_DAYS',
+            'tables' => ['agent_usage_hourly'],
+            'owner' => 'docup:purge',
+            'note' => '§8.24.14\'s rollups of what AI agents did. No query text',
+        ],
+
+        /*
+         * Counted from the day a grant was revoked or ran out, not from the
+         * day it was made. 🛑 A rotated refresh token goes with its grant and
+         * not before: it is what shows that a stolen one was used again
+         * (§8.24.10).
+         */
+        'oauth_grants' => [
+            'days' => null,
+            'default' => 30,
+            'min' => null,
+            'max' => null,
+            'variable' => null,
+            'tables' => ['oauth_grants', 'oauth_tokens'],
+            'owner' => 'docup:purge',
+            'note' => 'after a grant is revoked or runs out; the audit chain keeps the events (§8.24.14)',
+        ],
+
+        'oauth_codes' => [
+            'minutes' => null,
+            'default' => 10,
+            'min' => null,
+            'max' => 10,
+            'variable' => null,
+            'tables' => ['oauth_authorization_codes'],
+            'owner' => 'docup:readers:maintain',
+            'note' => 'after a code runs out: single use, live for 60 seconds. Swept hourly; both rules hold on every use',
+        ],
+
+        'oauth_pending' => [
+            'minutes' => null,
+            'default' => 60,
+            'min' => null,
+            'max' => null,
+            'variable' => null,
+            'tables' => ['oauth_pending_authorizations'],
+            'owner' => 'docup:readers:maintain',
+            'note' => 'after its ten minutes run out: a reader who left before consenting (§8.24.8)',
+        ],
+
+        /*
+         * Not a figure anybody sets: the assertion's own five minutes and two
+         * of clock skew, after which it is refused as expired without asking.
+         */
+        'id_jag_replays' => [
+            'minutes' => null,
+            'default' => 7,
+            'min' => null,
+            'max' => 7,
+            'variable' => null,
+            'tables' => ['id_jag_replays'],
+            'owner' => 'docup:readers:maintain',
+            'note' => 'that an identity provider\'s assertion was used, as a hash, until it would be refused as expired (§8.24.12). Swept hourly',
+        ],
+
+        'oauth_client_metadata' => [
+            'hours' => 24,
+            'default' => 24,
+            'min' => null,
+            'max' => 24,
+            'variable' => null,
+            'tables' => ['oauth_clients'],
+            'owner' => 'docup:readers:maintain',
+            'note' => 'a fetched client metadata document (§8.24.11). Kept past this, unused, only while something is connected through it, so its connections still have a name',
+        ],
+
     ],
 
 ];

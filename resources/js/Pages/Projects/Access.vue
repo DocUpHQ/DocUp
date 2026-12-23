@@ -30,6 +30,7 @@ import PagePanel from '@/Components/PagePanel.vue'
 import ProjectFrame from '@/Components/ProjectFrame.vue'
 import StatusBadge from '@/Components/StatusBadge.vue'
 import { Button } from '@/Components/ui/button'
+import { Checkbox } from '@/Components/ui/checkbox'
 import { Input } from '@/Components/ui/input'
 import { NativeSelect } from '@/Components/ui/native-select'
 import { Table } from '@/Components/ui/table'
@@ -93,6 +94,8 @@ const shareForm = useForm({
   expires_at: '',
   max_uses: '',
   password: '',
+  // SPEC 8.24.8: a reader token reaches the MCP endpoint only when this is chosen.
+  for_agents: false,
 })
 const choice = ref(0)
 
@@ -773,6 +776,9 @@ const nextStates = {
             <th scope="row" class="break-words">{{ link.label }}</th>
             <td>
               <code class="font-mono">{{ link.kind }}</code>
+              <span v-if="link.for_agents" class="text-muted-foreground text-sm">
+                · {{ t.for_agents_short }}</span
+              >
             </td>
             <td>{{ link.expires_at ?? '—' }}</td>
             <td class="tabular-nums">
@@ -876,6 +882,22 @@ const nextStates = {
             data-bwignore
           />
         </LabelledField>
+        <label
+          v-if="shareForm.kind === 'reader_token'"
+          for="share-for-agents"
+          class="hover:bg-muted flex min-h-11 cursor-pointer items-start gap-3 rounded-md px-2 py-2 sm:col-span-2"
+        >
+          <Checkbox
+            id="share-for-agents"
+            v-model="shareForm.for_agents"
+            class="mt-0.5"
+            data-testid="share-for-agents"
+          />
+          <span class="flex flex-col">
+            <span class="text-sm">{{ t.for_agents }}</span>
+            <span class="text-muted-foreground text-sm">{{ t.for_agents_hint }}</span>
+          </span>
+        </label>
         <div class="sm:col-span-2">
           <Button type="submit" :disabled="shareForm.processing">{{ t.issue }}</Button>
         </div>

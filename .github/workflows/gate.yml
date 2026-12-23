@@ -1020,6 +1020,8 @@ jobs:
           DOCUP_PASSWORD_READER_SEED: docker compose exec -T app php tests/Browser/seed-password-reader.php
           # SPEC 8.23.5/8.23.6: API references, per renderer, through this edge.
           DOCUP_API_REFERENCE_SEED: docker compose exec -T app php tests/Browser/seed-api-reference.php
+          # SPEC 8.24.11: an AI application connected through the consent screen.
+          DOCUP_AGENT_CONSENT_SEED: docker compose exec -T app php tests/Browser/seed-agent-consent.php
           # RM-58: one unsafe mode on, so "every active mode shows its banner
           # on every dashboard page" is checked against a mode that is active.
           # Raw-HTML branding is inert here; nothing in this job brands a page.
@@ -2053,6 +2055,74 @@ jobs:
         run: |
           docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml logs --tail 120 app
           docker compose -f compose.yaml -f compose.source.yaml -f compose.oidc.yaml logs --tail 60 keycloak
+
+  # ---------------------------------------------------------------------------
+  # 🛑 The official MCP client against a running DocUp (SPEC 8.24.3, 8.24.19).
+  #
+  # DocUp implements MCP's messages itself (SPEC 19/67), so its own tests can
+  # only show that it does what DocUp believes the protocol says. Here
+  # `@modelcontextprotocol/client`, the one most AI applications are built on,
+  # connects from a cold start over TLS, on both revisions: it finds the
+  # server, signs a reader in, waits for an administrator's approval, calls
+  # every tool, reads a resource, refreshes, and is refused where it should be.
+  #
+  # The client's own metadata document is served by the rig, on a network with
+  # no route out; compose.mcp.yaml says why that network has the address it has.
+  mcp:
+    name: MCP against the official client
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compose an environment
+        run: |
+          set -euo pipefail
+          cp .env.example .env && sed -i 's/^DB_PASSWORD=$/DB_PASSWORD=docup/; s/^DB_ROOT_PASSWORD=$/DB_ROOT_PASSWORD=docup-root/' .env
+          {
+            printf 'APP_KEY=base64:%s\n' "$(openssl rand -base64 32)"
+            printf 'APP_ENV=local\n'
+            printf 'DOCUP_AUDIT_KEY=%s\n' "$(openssl rand -hex 32)"
+            printf 'DOCUP_APP_HOST=docup.test\n'
+            printf 'DOCUP_DOCS_APEX=docup-docs.test\n'
+            printf 'DOCUP_PREVIEW_APEX=docup-previews.test\n'
+            printf 'DOCUP_ASSET_HOST=assets.docup-docs.test\n'
+          } >> .env
+
+      - name: Build the image
+        run: docker compose -f compose.yaml -f compose.source.yaml -f compose.mcp.yaml build app
+
+      - name: Install dependencies
+        run: |
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.mcp.yaml run --rm --no-deps app \
+            composer install --no-interaction --prefer-dist --no-progress
+
+      # The reader signs in at the dashboard's own /login, whose layout needs
+      # the Vite manifest; the client itself is a development dependency.
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Build the front end
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: The official client, on both revisions
+        run: |
+          set -euo pipefail
+          bash deploy/verify-mcp.sh
+
+      - name: Logs, on failure
+        if: failure()
+        run: |
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.mcp.yaml logs --tail 120 app
+          docker compose -f compose.yaml -f compose.source.yaml -f compose.mcp.yaml logs --tail 60 mcp-edge
 
   # ---------------------------------------------------------------------------
   # 🛑 SPEC 17's Phase 29 exit criterion 4, against a REAL engine.

@@ -17,6 +17,7 @@ use App\Serving\ManifestReader;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
 use App\Support\Uuid;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -71,6 +72,8 @@ use Illuminate\Support\Facades\DB;
  * public version was still searchable in the same breath as the private one.
  *
  * Written down because the empty result looked exactly like the filter working.
+ *
+ * @phpstan-type ScopeRow array{project_slug: string, version_id: string, version_slug: string, build_id: string, build_generation: int, language: string, scope: string, min_access: ComponentCeiling, channel: string}
  */
 final readonly class SearchScopes
 {
@@ -159,6 +162,9 @@ final readonly class SearchScopes
 
         $facts = [];
         $gateClosed = false;
+        $projectIds = array_values(array_unique(array_map(static fn (SnapshotMount $mount): string => $mount->project->id, $mounts)));
+        $generations = SearchGenerations::forProjects($projectIds);
+        $rows = $this->rowsFor($generations);
 
         /*
          * 🛑 One budget for the whole query, not one per project. The cap is a
@@ -169,14 +175,15 @@ final readonly class SearchScopes
         $budget = self::MAX_SCOPE_ROWS;
 
         // One write for every version decided below (RM-302).
-        DecisionLog::together(function () use ($mounts, $reader, $versionFilter, &$budget, &$facts, &$gateClosed): void {
+        DecisionLog::together(function () use ($mounts, $reader, $versionFilter, $generations, $rows, &$budget, &$facts, &$gateClosed): void {
             foreach ($mounts as $mount) {
                 if ($budget <= 0) {
                     break;
                 }
 
                 $before = count($facts);
-                $gateClosed = $this->collect($mount, $reader, $versionFilter, $budget, $facts) || $gateClosed;
+                $project = $mount->project->id;
+                $gateClosed = $this->collect($mount, $reader, $versionFilter, $generations[$project], array_slice($rows[$project] ?? [], 0, $budget), $facts) || $gateClosed;
                 $budget -= count($facts) - $before;
             }
         });
@@ -187,6 +194,7 @@ final readonly class SearchScopes
     /**
      * Append one mount's authorised facts, and say whether its gate was closed.
      *
+     * @param  list<ScopeRow>  $rows  the project's live scope rows, within the query's budget
      * @param  list<ScopeFact>  $facts  appended to in place
      * @return bool whether §8.12.21's gate refused this project
      */
@@ -194,11 +202,11 @@ final readonly class SearchScopes
         SnapshotMount $mount,
         ?ReaderContext $reader,
         ?string $versionFilter,
-        int $budget,
+        SearchGenerations $generations,
+        array $rows,
         array &$facts,
     ): bool {
         $project = $mount->project;
-        $generations = SearchGenerations::forProject($project->id);
 
         if (! $generations->isIndexed()) {
             return false;
@@ -273,7 +281,7 @@ final readonly class SearchScopes
          * where §8.16.10's cross-project half of it lives. The narrowing is
          * still nothing, which is why there is no branch for it here.
          */
-        foreach ($this->rowsFor($project->id, $generations->searchGeneration, $budget) as $row) {
+        foreach ($rows as $row) {
             if ($versionFilter !== null && $row['version_slug'] !== $versionFilter) {
                 continue;
             }
@@ -491,7 +499,7 @@ final readonly class SearchScopes
     }
 
     /**
-     * The live scope rows for one project.
+     * The live scope rows of every project a query covers, in one read.
      *
      * 🛑 Read **across organisations**, with the tenant decided by the host.
      * `ManifestReader::loadMounts()` states the reason this pattern is correct
@@ -501,25 +509,42 @@ final readonly class SearchScopes
      * disagree." The `project_id` predicate is what scopes the read, and it
      * came from the routing snapshot.
      *
-     * @param  int  $budget  rows left in this query's share of
-     *                       {@see self::MAX_SCOPE_ROWS} — one budget across every
-     *                       mount reached, so a collection search cannot spend
-     *                       the cap once per member
-     * @return list<array{project_slug: string, version_id: string, version_slug: string, build_id: string, build_generation: int, language: string, scope: string, min_access: ComponentCeiling, channel: string}>
+     * A project never indexed, or whose index lags its policy (§8.12.21), has
+     * none: nothing of it may be searched.
+     *
+     * @param  array<string, SearchGenerations>  $generations  by project id
+     * @return array<string, list<ScopeRow>> by project id, at most {@see self::MAX_SCOPE_ROWS} each
      */
-    private function rowsFor(string $projectId, int $generation, int $budget): array
+    private function rowsFor(array $generations): array
     {
-        /** @var list<array{project_slug: string, version_id: string, version_slug: string, build_id: string, build_generation: int, language: string, scope: string, min_access: ComponentCeiling, channel: string}> */
-        return $this->context->acrossAllOrganisations(function () use ($projectId, $generation, $budget): array {
-            $rows = DB::table('search_mount_scopes as s')
+        $live = array_filter($generations, static fn (SearchGenerations $of): bool => $of->isIndexed() && ! $of->lagsPolicy());
+
+        if ($live === []) {
+            return [];
+        }
+
+        /** @var array<string, list<ScopeRow>> */
+        return $this->context->acrossAllOrganisations(function () use ($live): array {
+            // The cap is each project's, in the order the class comment gives,
+            // so that one project's rows never crowd out another's here. The
+            // query's own budget is applied as the projects are walked.
+            $numbered = DB::table('search_mount_scopes')
+                ->select(['project_id', 'project_version_id', 'build_id', 'build_generation', 'language', 'scope', 'min_access', 'channel'])
+                ->selectRaw('ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY project_version_id, build_id) AS place')
+                ->where(static function (Builder $any) use ($live): void {
+                    foreach ($live as $projectId => $of) {
+                        $any->orWhere(static fn (Builder $one) => $one->where('project_id', (string) $projectId)->where('generation', $of->searchGeneration));
+                    }
+                });
+
+            $rows = DB::query()->fromSub($numbered, 's')
                 ->join('projects as p', 'p.id', '=', 's.project_id')
                 ->join('project_versions as v', 'v.id', '=', 's.project_version_id')
-                ->where('s.project_id', $projectId)
-                ->where('s.generation', $generation)
-                ->orderBy('s.project_version_id')
-                ->orderBy('s.build_id')
-                ->limit(max(1, min(self::MAX_SCOPE_ROWS, $budget)))
+                ->where('s.place', '<=', self::MAX_SCOPE_ROWS)
+                ->orderBy('s.project_id')
+                ->orderBy('s.place')
                 ->get([
+                    's.project_id',
                     'p.slug as project_slug',
                     'v.id as version_id',
                     'v.slug as version_slug',
@@ -534,7 +559,7 @@ final readonly class SearchScopes
             $out = [];
 
             foreach ($rows as $row) {
-                $out[] = [
+                $out[(string) $row->project_id][] = [
                     'project_slug' => is_string($row->project_slug) ? $row->project_slug : '',
                     'version_id' => is_string($row->version_id) ? $row->version_id : '',
                     'version_slug' => is_string($row->version_slug) ? $row->version_slug : '',

@@ -60,6 +60,9 @@ list of commands, so it cannot miss one.
 
 | Command | What it does | `--json` |
 |---|---|---|
+| `docup:agents` | Show or set whether AI agents may read an organisation's or a project's documentation | yes |
+| `docup:agents:clients` | Show or change which AI applications an organisation allows, and what is connected | yes |
+| `docup:ai-crawlers` | Show or set which AI crawlers a project's robots.txt asks to stay away | yes |
 | `docup:analytics-retention` | Purge expired analytics rollups and destroy rotated visitor salts | yes |
 | `docup:api-references:renderer` | List or choose the viewer that draws a project's API references | yes |
 | `docup:asvs` | Check the ASVS 5.0.0 self-assessment against the standard and the test suite | yes |
@@ -92,12 +95,14 @@ list of commands, so it cannot miss one.
 | `docup:install` | Prepare this installation for first use | no — writes |
 | `docup:keys:export` | Export the operator-held keys for escrow | yes |
 | `docup:keys:rotate` | Re-wrap every sealed data key under the current APP_KEY | yes |
+| `docup:limits` | Show the limits on AI agents' requests, or set one organisation's own | yes |
 | `docup:maintenance` | Take the dashboard down while documentation keeps serving | yes |
+| `docup:mcp` | Show or set MCP for the whole installation, and block AI applications | yes |
 | `docup:notifications:digest` | Send the notification digests that are due | yes |
 | `docup:organisations:create` | Create an organisation and its first administrator | yes |
 | `docup:organisations:inheritance-approval` | Require a second approver for role-inheritance changes | no — writes |
 | `docup:partitions:maintain` | Keep the partition horizon ahead of now, retire the audit log past retention, and alert when either cannot | yes |
-| `docup:perf:measure` | Measure the resolution, authorisation, search, manifest and permission budgets at seeded scale | yes |
+| `docup:perf:measure` | Measure the resolution, authorisation, search, manifest, permission and agent budgets at seeded scale | yes |
 | `docup:perf:seed` | Seed the measurement scale: 500 projects, 10,000 versions, 2,000 domains | no — writes |
 | `docup:policy:create` | Give a project a reader policy | no — writes |
 | `docup:policy:lint` | Re-validate every reader access rule and alert on reachability changes | yes |

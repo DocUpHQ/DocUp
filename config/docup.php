@@ -140,7 +140,7 @@ return [
              * pass is precisely what that rule exists to catch. Raise this
              * only in the commit that adds the cases.
              */
-            'corpus_min_cases' => 478,
+            'corpus_min_cases' => 532,
 
             /*
              * The floor under how many test files defend corpus cases
@@ -595,6 +595,52 @@ return [
      */
     'error_reporting' => [
         'browser_dsn' => env('DOCUP_SENTRY_BROWSER_DSN') ?: null,
+    ],
+
+    /*
+     * §8.24.17: the installation's default for each kind of AI user agent a
+     * project's robots.txt may ask to stay away, used where a project says
+     * `inherit`. `allow` or `refuse`; shipped as allow, so an upgrade changes
+     * no installation's robots.txt. Anything but `refuse` reads as allow.
+     * These are requests a crawler may ignore: only access control stops one.
+     */
+    /*
+     * §8.24's MCP server: AI agents reading the documentation as their reader
+     * may. 🛑 Off by default, and off at every level until turned on (§8.24.1):
+     * the operator enables it here, an organisation administrator chooses
+     * `opt_in` or `opt_out`, and a project may be hidden.
+     *
+     * `anonymous` lets an agent with no credential read the public pages of
+     * exposed projects. Off by default too, and `docup:doctor` reports it while
+     * it is on. `origins` is the browser-origin allowlist (§8.24.2): empty, a
+     * request carrying an `Origin` header is refused, so no web page can drive
+     * the endpoint from a reader's browser.
+     */
+    'mcp' => [
+        'enabled' => (bool) env('DOCUP_MCP_ENABLED', false),
+        'anonymous' => (bool) env('DOCUP_MCP_ANONYMOUS', false),
+        'origins' => array_values(array_filter(array_map('trim', explode(',', (string) env('DOCUP_MCP_ORIGINS', ''))))),
+    ],
+
+    /*
+     * §8.24.15's limiters, in requests a minute, each uncast so that a value
+     * that is not a number leaves App\Enums\LimiterName's default in force
+     * instead of a limit of nought. `docup:limits` shows what is in force and
+     * sets an organisation's own.
+     */
+    'limits' => [
+        'mcp_principal' => env('DOCUP_LIMIT_MCP_PRINCIPAL'),
+        'mcp_client' => env('DOCUP_LIMIT_MCP_CLIENT'),
+        'mcp_anonymous' => env('DOCUP_LIMIT_MCP_ANONYMOUS'),
+        'oauth_authorize' => env('DOCUP_LIMIT_OAUTH_AUTHORIZE'),
+        'oauth_token' => env('DOCUP_LIMIT_OAUTH_TOKEN'),
+        'oauth_token_client' => env('DOCUP_LIMIT_OAUTH_TOKEN_CLIENT'),
+    ],
+
+    'ai_crawlers' => [
+        'training' => env('DOCUP_AI_TRAINING_CRAWLERS', 'allow'),
+        'search' => env('DOCUP_AI_SEARCH_CRAWLERS', 'allow'),
+        'user' => env('DOCUP_AI_USER_AGENTS', 'allow'),
     ],
 
     /*

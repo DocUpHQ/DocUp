@@ -25,10 +25,12 @@ use App\Http\Controllers\Serving\CrossReferenceController;
 use App\Http\Controllers\Serving\DocumentController;
 use App\Http\Controllers\Serving\DownloadController;
 use App\Http\Controllers\Serving\GeneratedFileController;
+use App\Http\Controllers\Serving\MarkdownController;
 use App\Http\Controllers\Serving\OpenApiLoaderController;
 use App\Http\Controllers\Serving\OpenApiRendererController;
 use App\Http\Controllers\Serving\ProvenanceController;
 use App\Http\Controllers\Serving\SearchController;
+use App\Http\Controllers\Serving\TdmRepController;
 use App\Http\Middleware\ConvertShareLink;
 use App\Http\Middleware\PenaltyBoxLimiter;
 use App\Http\Middleware\RecordServingMetrics;
@@ -359,6 +361,25 @@ foreach ($apexes as $index => $apex) {
                 ->name('docs.composition.'.$index);
 
             /*
+             * 🛑 §8.24.16's per-page Markdown, authorised exactly as the page:
+             * `MarkdownController` resolves the rest of the path as the page
+             * and refuses with the page's own refusals. Inside this group, so
+             * it shares the documentation penalty box (§9.3.5).
+             */
+            Route::get('/_/md/{docupMdPath?}', MarkdownController::class)
+                ->where('docupHostLabel', '[a-z0-9]([a-z0-9-]*[a-z0-9])?')
+                ->where('docupMdPath', '.*')
+                ->name('docs.markdown.'.$index);
+
+            /*
+             * §8.24.17's W3C TDMRep file. §7.3 reserves `/.well-known/`, so the
+             * resolver refuses it and the route must come before the catch-all.
+             */
+            Route::get('/.well-known/tdmrep.json', TdmRepController::class)
+                ->where('docupHostLabel', '[a-z0-9]([a-z0-9-]*[a-z0-9])?')
+                ->name('docs.tdmrep.'.$index);
+
+            /*
              * 🛑 SPEC 8.11.6's four generated files, BEFORE the catch-all and
              * outside SPEC 7.3's grammar.
              *
@@ -606,6 +627,15 @@ Route::domain('{docupCustomHost}')
 
         Route::get('/_/composition', CompositionController::class)
             ->name('docs.custom.composition');
+
+        // §8.24.16's per-page Markdown; see the apex groups above.
+        Route::get('/_/md/{docupMdPath?}', MarkdownController::class)
+            ->where('docupMdPath', '.*')
+            ->name('docs.custom.markdown');
+
+        // §8.24.17's W3C TDMRep file; see the apex groups above.
+        Route::get('/.well-known/tdmrep.json', TdmRepController::class)
+            ->name('docs.custom.tdmrep');
 
         // 🛑 SPEC 8.11.6's four, before the catch-all, and two routes rather
         // than one optional prefix. See the note on the apex groups above for

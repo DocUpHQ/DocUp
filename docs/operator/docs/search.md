@@ -23,6 +23,12 @@ On the default engine, these searches behave as follows:
 | `deploying` | No match for `deploy` | There is no stemming: a word matches only itself. |
 | `api` | About 100,000 results at 200,000 sections | Three characters is long enough, so a common word matches half the index. |
 
+**In a longer search, such words are left out.** `how do I back up DocUp` finds
+the sections that hold both `back` and `DocUp`, because `how`, `do`, `I` and
+`up` are too short or too common to look up. A search made only of such words
+still finds nothing. Every other word must be in the section, or it is not a
+result.
+
 Each project's **Search** page in the dashboard shows these limits, read from
 the running database server rather than from this page. The shortest word is a
 MySQL setting, so changing it changes the answer.
@@ -63,7 +69,7 @@ searches, and every real search is filtered, because DocUp applies access rules
 on the server.
 
 At 500,000 sections, the answer depends on the word. On a GitHub-hosted runner,
-95% of searches of one 10,000-section project finished within:
+95% of searches of one project of 10,000 sections finished within:
 
 | The word appears in | Time |
 |---|--:|
@@ -77,12 +83,32 @@ Meilisearch has not been measured at this size.
 
 MySQL cannot combine a full-text index with any other index, so it reads either
 every section that holds the word, or every section the reader can search.
-DocUp chooses the second when the reader's search covers 10,000 sections or
+DocUp chooses the second when the reader's search covers 20,000 sections or
 fewer, which is the usual search of one project. A wider search, such as one
 across every project a reader can see, reads every section that holds the word,
 however few results it asks for.
 
 `docup:doctor` warns when an installation crosses the threshold.
+
+### Give MySQL enough memory
+
+MySQL searches quickly while its tables and search index fit in memory. Once
+they do not, it reads the disk for each search. In a test with 500,000 short
+sections, a search that took 0.1 s from memory took up to 3 s from disk.
+
+`DB_BUFFER_POOL_SIZE` in `.env` sets how much memory MySQL may use for this. It
+ships as `512M`, which suits up to about 100,000 sections. For 500,000 short
+sections, the tables and index came to about 1.2 GB, so use `2G`. Longer
+sections need more.
+
+To change it, check that the server has that much memory to spare, edit
+`.env`, then recreate the database container:
+
+```bash
+docker compose up -d db
+```
+
+DocUp is unavailable while MySQL restarts, usually for less than a minute.
 
 ### How many searches run at once
 
@@ -100,6 +126,8 @@ pages:
   moment.**
 - The search API answers `503` with `"error": "search.busy"` and a
   `Retry-After` header.
+- An [AI application](agents.md) is told that search is busy and to try again
+  in a few seconds.
 
 While searches are being refused, DocUp logs a warning, at most once a
 minute: `Searches are being answered busy: every place for one was taken
@@ -160,7 +188,11 @@ section, not to the top of the page.
   every search.
 - **Your generator's own index, where it has one.** DocUp reads it instead of
   the HTML. Material for MkDocs' `search/search_index.json` is read
-  automatically.
+  automatically. MkDocs with any other theme writes a file of the same name,
+  but it holds plain text with no lists, tables or code blocks, so DocUp reads
+  the pages instead.
+- **No `404.html`.** It is what a reader sees for an address that does not
+  exist, not a page of your documentation.
 
 ### Sphinx's JSON output
 
@@ -288,10 +320,12 @@ component cheap.
 
 ## Search syntax
 
-Both engines use the same syntax, so switching engines changes speed, not
-results:
+Both engines use the same syntax:
 
 - **Words are combined with AND.** `access token` finds pages with both words.
+  The default engine leaves out [words it cannot
+  find](#what-the-default-engine-cannot-find). Meilisearch has no such words,
+  so it needs every one.
 - **A phrase in double quotes is matched exactly.** `"access token"` finds the
   words in that order.
 - **Filters narrow a search**: `project:my-docs`, `project:my-docs/v2`,
@@ -301,8 +335,9 @@ Everything else is searched for as text. `OR`, `~`, `*`, a leading `-` and a
 trailing `^5` are not operators, so a search never fails with a syntax error. A
 reader searching for `C++` gets a search for `C++`. Two results of that:
 
-- **`foo OR bar` finds nothing**, because `OR` is a word, and no page contains
-  it next to both of the others.
+- **`foo OR bar` does not find pages with only one of them.** `OR` is a word
+  like any other. The default engine leaves it out and finds pages with both
+  `foo` and `bar`. Meilisearch finds pages with all three words.
 - **A leading `-` cannot leave anything out.** That is deliberate: DocUp filters
   results by access on the server, and a minus sign would let a reader subtract
   from a result set the access filter had just defined.

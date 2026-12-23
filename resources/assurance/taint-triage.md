@@ -164,6 +164,13 @@ every path:
 - `LocalPath::withQuery()` sets the test login's `?status=` so that a stored
   path cannot override it, by a second `status`, an encoded name, `status[]`
   or a fragment (`TaintedUrlComponent`, one of the 15).
+- `AuthorizationRequests::state()` (§8.24.10, RM-360) confines an OAuth
+  `state` to RFC 6749's VSCHAR by rebuilding it from an allowlist, and
+  `AuthorizationRequest::redirectTo()` percent-encodes it into the query of a
+  redirect taken from the client's registration after an exact match, never
+  from the request. No escape annotation was needed, so neither ceiling moved.
+  `OAuthAuthorizationCodeTest::test_a_hostile_state_cannot_move_the_redirect`
+  is the evidence.
 - `ThemeController` redirects to the named route instead of
   `$request->url()`. `DriverRegistry` types its config read `mixed`: the
   plugin had typed it as the shipped empty default (`EmptyArrayAccess`).
@@ -322,6 +329,16 @@ or LF in any name or value (`PinnedCurlTransport.php:263–264`):
 `curl_setopt_array` call. RM-177 added `CURLOPT_PROXY => ''` to it, which only
 narrows where the request can go. The sources and the sink are as triaged
 above, so the three entries were re-pinned to the new text, not re-triaged.
+
+**A client's metadata URL (RM-362, §8.24.11)** reaches the same line from an
+anonymous visitor's `client_id`, by design: DocUp fetches the document that says
+who the client is. Psalm reported it as `TaintedFile`, because curl would follow
+a `file:` URL. `ClientIdentifier::metadataUrl()` rebuilds the URL from a literal
+`https://` and RFC 3986's own characters and refuses it when the result differs,
+so no other scheme reaches curl. Psalm no longer follows the value past that
+point. The SSRF half of the flow is still real, and the control for it is the
+one above: `ClientIdMetadataDocumentTest` holds private, loopback and link-local
+addresses, redirects and the operator's internal hosts to no fetch at all.
 
 **The TLS prober** opens its own socket, inside `app/Egress`, to a custom
 domain's host, which a tenant chose (`TlsProber.php:74`). It asks

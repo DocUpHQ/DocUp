@@ -42,39 +42,80 @@ final class RoleResolver
     public function rolesFor(User $user, ?Project $project = null, ?string $organisationId = null): array
     {
         $organisationId ??= $project?->organisation_id;
+        $inherited = self::inherited($project, $organisationId);
 
+        return self::bearing(
+            $this->held($user, $inherited === null ? [] : [$inherited], $project === null ? [] : [$project->id]),
+            $inherited,
+            $project?->id,
+        );
+    }
+
+    /**
+     * {@see self::rolesFor()} for several projects, in one read.
+     *
+     * @param  list<Project>  $projects
+     * @return array<string, list<Role>> by raw project id, one entry for each project
+     */
+    public function rolesForEach(User $user, array $projects): array
+    {
+        if ($projects === []) {
+            return [];
+        }
+
+        $organisations = array_values(array_unique(array_map(static fn (Project $project): string => $project->organisation_id, $projects)));
+        $held = $this->held($user, $organisations, array_map(static fn (Project $project): string => $project->id, $projects));
+        $roles = [];
+
+        foreach ($projects as $project) {
+            $roles[$project->id] = self::bearing($held, self::inherited($project, $project->organisation_id), $project->id);
+        }
+
+        return $roles;
+    }
+
+    /**
+     * The organisation whose assignments reach the target, or null for none.
+     *
+     * §8.2.9: a project may opt out of organisation-level inheritance by a
+     * single audited flag, and that flag is "the only escape from additive
+     * inheritance". So the organisation's assignments are included unless
+     * this specific project has opted out.
+     *
+     * Note the asymmetry: opting out removes the ORGANISATION's grants but
+     * never the installation's. An installation owner who could be locked
+     * out of a project by a project-level flag would have no way back in,
+     * which is how an organisation accidentally takes a project hostage.
+     */
+    private static function inherited(?Project $project, ?string $organisationId): ?string
+    {
+        return $project === null || $project->inherit_organisation_roles ? $organisationId : null;
+    }
+
+    /**
+     * The user's unexpired assignments at installation scope and on the named
+     * organisations and projects.
+     *
+     * @param  list<string>  $organisationIds  raw 16 bytes each
+     * @param  list<string>  $projectIds  raw 16 bytes each
+     * @return list<object{role: string, scope_type: string, scope_id: string|null}>
+     */
+    private function held(User $user, array $organisationIds, array $projectIds): array
+    {
         // Installation scope always applies: it is the top of the chain.
         $clauses = ['(`scope_type` = ? AND `scope_id` IS NULL)'];
         $bindings = ['installation'];
 
-        /*
-         * §8.2.9: a project may opt out of organisation-level inheritance by a
-         * single audited flag, and that flag is "the only escape from additive
-         * inheritance". So the organisation's assignments are included unless
-         * this specific project has opted out.
-         *
-         * Note the asymmetry: opting out removes the ORGANISATION's grants but
-         * never the installation's. An installation owner who could be locked
-         * out of a project by a project-level flag would have no way back in,
-         * which is how an organisation accidentally takes a project hostage.
-         */
-        $inherits = $project === null || $project->inherit_organisation_roles;
-
-        if ($organisationId !== null && $inherits) {
-            $clauses[] = '(`scope_type` = ? AND `scope_id` = ?)';
-            $bindings[] = 'organisation';
-            $bindings[] = $organisationId;
+        foreach (['organisation' => $organisationIds, 'project' => $projectIds] as $scope => $ids) {
+            if ($ids !== []) {
+                $clauses[] = '(`scope_type` = ? AND `scope_id` IN ('.implode(', ', array_fill(0, count($ids), '?')).'))';
+                $bindings = [...$bindings, $scope, ...$ids];
+            }
         }
 
-        if ($project !== null) {
-            $clauses[] = '(`scope_type` = ? AND `scope_id` = ?)';
-            $bindings[] = 'project';
-            $bindings[] = $project->id;
-        }
-
-        /** @var list<object{role: string}> $rows */
+        /** @var list<object{role: string, scope_type: string, scope_id: string|null}> $rows */
         $rows = DB::select(
-            'SELECT DISTINCT `role`
+            'SELECT DISTINCT `role`, `scope_type`, `scope_id`
                FROM `role_assignments`
               WHERE `subject_type` = ?
                 AND `subject_id` = ?
@@ -83,16 +124,37 @@ final class RoleResolver
             array_merge(['user', $user->id, now()], $bindings),
         );
 
+        return $rows;
+    }
+
+    /**
+     * The roles among those assignments that bear on one target: the
+     * installation's, the inherited organisation's and the project's own.
+     *
+     * @param  list<object{role: string, scope_type: string, scope_id: string|null}>  $held
+     * @param  string|null  $organisationId  raw 16 bytes, null when none is inherited
+     * @param  string|null  $projectId  raw 16 bytes
+     * @return list<Role>
+     */
+    private static function bearing(array $held, ?string $organisationId, ?string $projectId): array
+    {
         $roles = [];
 
-        foreach ($rows as $row) {
-            $role = Role::tryFrom($row->role);
+        foreach ($held as $row) {
+            $bears = match ($row->scope_type) {
+                'installation' => true,
+                'organisation' => $organisationId !== null && $row->scope_id === $organisationId,
+                'project' => $projectId !== null && $row->scope_id === $projectId,
+                default => false,
+            };
 
             // A stored value the enum does not know is ignored rather than
             // fatal. The column is an ENUM so this needs a schema change to
             // happen at all, and failing closed on one unknown row is better
             // than denying every capability the person legitimately holds.
-            if ($role !== null) {
+            $role = $bears ? Role::tryFrom($row->role) : null;
+
+            if ($role !== null && ! in_array($role, $roles, true)) {
                 $roles[] = $role;
             }
         }

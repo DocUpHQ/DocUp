@@ -675,6 +675,8 @@ final class HandoffHeaderParityTest extends TestCase
             // §8.10.19's per-domain HSTS (RM-205): lost on the
             // internal redirect, a domain that opted in is served without it.
             'Strict-Transport-Security' => 'max-age=31536000',
+            // §8.24.17's TDMRep reservation, from a project that refuses AI training.
+            'TDM-Reservation' => '1',
         ];
     }
 }

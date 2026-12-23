@@ -14,6 +14,7 @@ use App\Auth\OrganisationContext;
 use App\Auth\Providers\Federation\ReaderProvisioning;
 use App\Auth\Providers\Federation\ReaderSubject;
 use App\Auth\Providers\Ldap\DirectoryGroups;
+use App\Auth\Role;
 use App\Auth\RoleAssignments;
 use App\Auth\RoleResolver;
 use App\Models\DocsSession;
@@ -395,12 +396,13 @@ final readonly class ReaderSessions
              * Groups an LDAP directory confirmed too long ago no longer reach
              * `members`, whatever the column says; see
              * {@see self::groupsStillConfirmed()}.
+             *
+             * 🛑 **Nor for an agent whose provider did not say (§8.24.12).** An
+             * organisation's agents reconnect with no sign-in, so the groups on
+             * record may be from months ago. Such a connection reads as a
+             * reader in no group.
              */
-            $identity = $this->identityFor($session);
-
-            return self::hasGroups($identity) && self::groupsStillConfirmed($identity, $now ?? time())
-                ? ReaderContext::member($session->id)
-                : ReaderContext::authenticated($session->id);
+            return $this->identityContext($session, $now);
         }
 
         /*
@@ -441,8 +443,61 @@ final readonly class ReaderSessions
             return ReaderContext::anonymous();
         }
 
-        $roles = $this->roles->rolesFor($user, $project instanceof Project ? $project : null);
+        return self::userContext($session, $this->roles->rolesFor($user, $project instanceof Project ? $project : null));
+    }
 
+    /**
+     * {@see self::contextFor()} for several projects, reading the user, their
+     * roles and the identity once.
+     *
+     * @param  list<Project>  $projects
+     * @return array<string, ReaderContext> by raw project id, one for each project
+     */
+    public function contextsFor(SessionRecord $session, array $projects): array
+    {
+        $contexts = [];
+
+        if ($session->userId === null) {
+            // An identity's level comes from its own groups, on every project alike.
+            $context = $this->identityContext($session, null);
+
+            foreach ($projects as $project) {
+                $contexts[$project->id] = $context;
+            }
+
+            return $contexts;
+        }
+
+        $user = $this->context->acrossAllOrganisations(static fn (): ?User => User::query()->find($session->userId));
+        $roles = $user instanceof User ? $this->roles->rolesForEach($user, $projects) : [];
+
+        foreach ($projects as $project) {
+            // A deleted user is nobody, as in contextFor().
+            $contexts[$project->id] = $user instanceof User
+                ? self::userContext($session, $roles[$project->id])
+                : ReaderContext::anonymous();
+        }
+
+        return $contexts;
+    }
+
+    /** A reader identity's level: `members` while a directory vouches for its groups. */
+    private function identityContext(SessionRecord $session, ?int $now): ReaderContext
+    {
+        $identity = $this->identityFor($session);
+
+        return $session->groupsVouched && self::hasGroups($identity) && self::groupsStillConfirmed($identity, $now ?? time())
+            ? ReaderContext::member($session->id)
+            : ReaderContext::authenticated($session->id);
+    }
+
+    /**
+     * A dashboard user's level: `members` with any role that bears on the project.
+     *
+     * @param  list<Role>  $roles
+     */
+    private static function userContext(SessionRecord $session, array $roles): ReaderContext
+    {
         return $roles === []
             ? ReaderContext::authenticated($session->id)
             : ReaderContext::member($session->id);

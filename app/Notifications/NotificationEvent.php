@@ -86,6 +86,10 @@ enum NotificationEvent: string
     // --------------------------------------------------------- policies
     case PolicyReachabilityChanged = 'policy.reachability_changed';
 
+    // --------------------------------------------------------- AI agents
+    /** §8.24.11: a reader tried an AI application that awaits an administrator. */
+    case AgentClientRequested = 'agents.client_requested';
+
     /**
      * 🛑 Whether this event may leave the installation over a webhook
      * (§8.18.3, §8.19.4).
@@ -138,6 +142,7 @@ enum NotificationEvent: string
              * admits it.
              */
             self::BreakGlassOpened,
+            self::AgentClientRequested,
             self::PolicyReachabilityChanged => true,
         };
     }
@@ -178,7 +183,8 @@ enum NotificationEvent: string
             self::MfaEnrolled,
             self::IdpBindingCreated,
             self::AuditExportReady,
-            self::ErasureCompleted => false,
+            self::ErasureCompleted,
+            self::AgentClientRequested => false,
 
             /*
              * Both name one project: a break-glass grant is scoped to a
@@ -212,6 +218,7 @@ enum NotificationEvent: string
             self::ErasureCompleted => 'Your personal data was erased from this installation (§8.22.9).',
             self::BreakGlassOpened => 'Somebody opened a break-glass grant on a project (§8.12.20).',
             self::PolicyReachabilityChanged => 'A reader policy changed what it admits (§8.12.9).',
+            self::AgentClientRequested => 'A reader asked to connect an AI application that is waiting for approval (§8.24.11).',
         };
     }
 
@@ -248,7 +255,8 @@ enum NotificationEvent: string
             self::DomainVerificationExpiring,
             self::CertificateIssuanceFailing,
             self::MemberInvited,
-            self::IdpBindingCreated => NotificationAudience::OrganisationOwners,
+            self::IdpBindingCreated,
+            self::AgentClientRequested => NotificationAudience::OrganisationOwners,
 
             /*
              * 🛑 One mailbox each: facts about one person. Mailing an

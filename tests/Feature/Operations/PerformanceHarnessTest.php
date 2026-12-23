@@ -9,8 +9,13 @@ namespace Tests\Feature\Operations;
 
 use App\Console\Commands\PerfMeasureCommand;
 use App\Console\Commands\PerfSeedCommand;
+use App\Console\Perf\AgentLoad;
+use App\Console\Perf\AgentScale;
+use App\Models\Organisation;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\PendingCommand;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -36,6 +41,13 @@ use Tests\TestCase;
 final class PerformanceHarnessTest extends TestCase
 {
     use RefreshDatabase;
+
+    /** The seed creates its agents' projects as the product does, which gives each one a directory. */
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake('artifacts');
+    }
 
     /**
      * 🛑 §9.2's figures are meaningless below §9.2's scale, and a fast number
@@ -157,11 +169,16 @@ final class PerformanceHarnessTest extends TestCase
                 'search_common' => 5.0,
                 'manifest' => 0.001,
                 'permission' => 0.005,
+                'mcp_search' => 0.500,
+                'mcp_search_common' => 5.020,
+                'mcp_fetch' => 0.050,
+                'mcp_token' => 0.003,
             ],
             $budgets,
             '§9.2: resolution p95 < 15 ms, authorisation p95 < 10 ms, search p95 < 200 ms '
             .'and < 5 s for a term in nearly every section, '
-            .'manifest decode + longest-prefix match p99 < 1 ms, TLS permission endpoint < 5 ms from cache. '
+            .'manifest decode + longest-prefix match p99 < 1 ms, TLS permission endpoint < 5 ms from cache, '
+            .'MCP search p95 within the search budgets plus 20 ms, MCP fetch p95 < 50 ms, MCP token check p95 < 3 ms. '
             .'Lowering one of these to make a run pass is the thing §9.4 exists to prevent.',
         );
     }
@@ -185,9 +202,10 @@ final class PerformanceHarnessTest extends TestCase
                 'project_versions' => 10_000,
                 'domains' => 2_000,
                 'search_documents' => 500_000,
+                'oauth_grants' => 100_000,
             ],
             $scale,
-            '§9.2 and §17 Phase 37: 500 projects, 10,000 versions, 2,000 domains, 500,000 sections.',
+            '§9.2 and §17 Phase 37: 500 projects, 10,000 versions, 2,000 domains, 500,000 sections, and 100,000 agent connections.',
         );
     }
 
@@ -203,10 +221,10 @@ final class PerformanceHarnessTest extends TestCase
     public function test_an_unmeasured_budget_is_named(): void
     {
         $row = ['samples' => 200];
-        $measured = ['resolution' => $row, 'authorisation' => $row, 'search: rare term (<1% of corpus)' => $row, 'search_common: corpus-wide term (>95%)' => $row, 'manifest' => $row, 'permission' => $row];
+        $measured = ['resolution' => $row, 'authorisation' => $row, 'search: rare term (<1% of corpus)' => $row, 'search_common: corpus-wide term (>95%)' => $row, 'manifest' => $row, 'permission' => $row, 'mcp_search: rare term (<1% of corpus)' => $row, 'mcp_search_common: corpus-wide term (>95%)' => $row, 'mcp_fetch' => $row, 'mcp_token' => $row];
 
         $this->assertSame([], PerfMeasureCommand::unmeasured($measured));
-        $this->assertSame(['search', 'search_common', 'manifest', 'permission'], PerfMeasureCommand::unmeasured(['resolution' => $row, 'authorisation' => $row]));
+        $this->assertSame(['search', 'search_common', 'manifest', 'permission', 'mcp_search', 'mcp_search_common', 'mcp_fetch', 'mcp_token'], PerfMeasureCommand::unmeasured(['resolution' => $row, 'authorisation' => $row]));
         $this->assertSame(['resolution'], PerfMeasureCommand::unmeasured(array_diff_key($measured, ['resolution' => true])));
         $this->assertSame(
             ['authorisation', 'search'],
@@ -229,10 +247,10 @@ final class PerformanceHarnessTest extends TestCase
     public function test_every_seeded_version_is_published_and_a_fresh_seed_removes_it(): void
     {
         /** @var PendingCommand $seed */
-        $seed = $this->artisan('docup:perf:seed --projects=2 --versions-per-project=3 --domains=2 --sections=2000');
+        $seed = $this->artisan('docup:perf:seed --projects=2 --versions-per-project=3 --domains=2 --sections=2000 --grants=10');
         $seed->assertExitCode(0)->run();
 
-        $versions = DB::table('project_versions')->get(['id', 'published', 'published_manifest_id']);
+        $versions = self::seededVersions()->get(['v.id', 'v.published', 'v.published_manifest_id']);
 
         $this->assertCount(6, $versions);
 
@@ -246,12 +264,59 @@ final class PerformanceHarnessTest extends TestCase
         }
 
         /** @var PendingCommand $seed */
-        $seed = $this->artisan('docup:perf:seed --fresh --projects=1 --versions-per-project=2 --domains=1 --sections=2000');
+        $seed = $this->artisan('docup:perf:seed --fresh --projects=1 --versions-per-project=2 --domains=1 --sections=2000 --grants=10');
 
         $seed->assertExitCode(0)->run();
 
-        $this->assertSame(2, DB::table('project_versions')->count());
-        $this->assertSame(2, DB::table('project_version_manifests')->count(), 'the first seed\'s manifests went with its versions');
+        $this->assertSame(2, self::seededVersions()->count());
+        $this->assertSame(3, DB::table('project_version_manifests')->count(), 'the first seed\'s manifests went with its versions, and the agents\' page kept its own');
+    }
+
+    /**
+     * §9.2's agent half: the projects a search covers are exposed and hold
+     * three builds each of the average size, the connections exist, and the
+     * page `fetch` is timed on fills one answer. A second `--fresh` leaves one
+     * of everything.
+     */
+    #[Test]
+    public function test_the_seed_gives_agents_what_section_9_2_measures(): void
+    {
+        $command = 'docup:perf:seed --projects=40 --versions-per-project=12 --domains=40 --sections=26000 --grants=1500';
+
+        foreach ([$command, $command.' --fresh'] as $line) {
+            /** @var PendingCommand $seed */
+            $seed = $this->artisan($line);
+            $seed->assertExitCode(0)->run();
+        }
+
+        $organisation = DB::table('organisations')->where('slug', 'perfseed-org-0')->first();
+        $this->assertNotNull($organisation);
+        $exposed = DB::table('projects')->where('organisation_id', $organisation->id)->where('agent_exposure', 'exposed')->orderBy('id')->pluck('id')->all();
+
+        $this->assertSame('opt_in', $organisation->agent_access);
+        $this->assertCount(2, $exposed, 'every twentieth project');
+        $this->assertSame(2, DB::table('domain_mounts')->whereIn('project_id', $exposed)->where('mode', 'canonical')->count());
+        $this->assertSame(1_500, DB::table('oauth_grants')->count());
+        $this->assertSame(3_000, DB::table('oauth_tokens')->count());
+
+        // 26,000 sections over 40 projects of three builds.
+        $builds = DB::table('search_mount_scopes')->where('project_id', $exposed[1])->pluck('build_id')->all();
+        $this->assertCount(3, $builds);
+        $this->assertSame([216, 216, 216], array_map(static fn (string $build): int => DB::table('search_documents')->where('build_id', $build)->count(), $builds));
+        $this->assertSame(26_000, DB::table('search_documents')->where('path', 'like', '/page-%')->count());
+
+        $page = DB::table('organisations')->where('slug', AgentScale::PAGE_ORGANISATION)->sole();
+        $this->assertSame(1, DB::table('projects')->where('organisation_id', $page->id)->count());
+
+        config(['docup.mcp.enabled' => true]);
+        $model = Organisation::query()->withoutGlobalScopes()->where('id', $page->id)->sole();
+        $token = app(AgentLoad::class)->open($model, 1)[0];
+        $this->assertCount(1, app(AgentLoad::class)->tokenChecks($model, [$token], 1)[0]);
+    }
+
+    private static function seededVersions(): Builder
+    {
+        return DB::table('project_versions as v')->join('organisations as o', 'o.id', '=', 'v.organisation_id')->where('o.slug', 'like', 'perfseed-%');
     }
 
     /**
@@ -266,12 +331,13 @@ final class PerformanceHarnessTest extends TestCase
     public function test_seeded_search_scopes_carry_the_indexers_levels(): void
     {
         /** @var PendingCommand $seed */
-        $seed = $this->artisan('docup:perf:seed --projects=4 --versions-per-project=4 --domains=4 --sections=8000');
+        $seed = $this->artisan('docup:perf:seed --projects=4 --versions-per-project=4 --domains=4 --sections=8000 --grants=10');
         $seed->assertExitCode(0)->run();
 
         $rows = DB::table('search_mount_scopes as s')
             ->join('projects as p', 'p.id', '=', 's.project_id')
             ->join('project_versions as v', 'v.id', '=', 's.project_version_id')
+            ->where('p.slug', 'like', 'perfseed-%')
             ->get(['s.scope', 's.min_access', 'p.visibility as project', 'v.visibility as version']);
 
         $this->assertCount(4, $rows);

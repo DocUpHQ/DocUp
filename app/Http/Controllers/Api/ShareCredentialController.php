@@ -72,6 +72,8 @@ final class ShareCredentialController
             'expires_at' => ['sometimes', 'nullable', 'date', 'after:now'],
             'max_uses' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'password' => ['sometimes', 'nullable', 'string', 'min:8', 'max:200'],
+            // §8.24.8: an explicit choice, never a default.
+            'for_agents' => ['sometimes', 'boolean'],
         ]);
 
         /** @var list<string> $versions */
@@ -91,6 +93,7 @@ final class ShareCredentialController
             maxUses: isset($validated['max_uses']) ? (int) $validated['max_uses'] : null,
             password: isset($validated['password']) ? (string) $validated['password'] : null,
             actorId: $this->actor($request),
+            forAgents: ($validated['for_agents'] ?? false) === true,
         );
 
         $row = $this->credentials->rowForProject($resolved, $issued['id']) ?? throw $this->notFound();

@@ -107,6 +107,12 @@ parameters:
         # character: a type error in the single-use latch mints two sessions
         # from one code, and one in the return path is an open redirect.
         - app/Readers
+        # §8.24.10's authorization server mints access to every private
+        # project an agent's reader may read. A type error in the code's
+        # single-use latch, the PKCE comparison, the resource binding or the
+        # refresh-rotation check issues a token it must refuse: §9.4's
+        # criterion, stated by the requirement.
+        - app/OAuth
         - app/Support
         - app/Concerns
         - app/Models

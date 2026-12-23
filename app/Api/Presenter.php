@@ -14,6 +14,7 @@ use App\Branding\BrandingToken;
 use App\Branding\DeliveredTheme;
 use App\Domains\DnsInstructions;
 use App\Domains\HeaderPolicies;
+use App\Mcp\AgentSimulationView;
 use App\Models\ApiToken;
 use App\Models\AutomationRule;
 use App\Models\BuildRequest;
@@ -925,11 +926,22 @@ final class Presenter
      *
      * @return array<string, mixed>
      */
-    public static function policySimulation(SimulationAnswer $answer): array
+    public static function policySimulation(SimulationAnswer $answer, ?AgentSimulationView $agent = null): array
     {
         $decision = $answer->decision;
 
         return [
+            /*
+             * §8.24.7: exposure first, then the decision, for an agent acting
+             * as this identity. Null when the URL reached no version.
+             */
+            'agent' => $agent === null ? null : [
+                'state' => $agent->state,
+                'organisation_access' => $agent->organisationAccess,
+                'project_exposure' => $agent->projectExposure,
+                'exposed' => $agent->exposed,
+                'allowed' => $agent->allowed,
+            ],
             'summary' => $answer->summary(),
             'resolved' => $answer->reachedAVersion(),
             'route_rule' => $answer->routeRule,
@@ -1081,12 +1093,165 @@ final class Presenter
             'versions' => is_array($versions) ? array_values($versions) : [],
             'paths' => is_array($paths) ? array_values($paths) : [],
             'has_password' => ($row->password_hash ?? null) !== null,
+            // §8.24.8: whether AI agents may present it at the MCP endpoint.
+            'for_agents' => str_contains((string) ($row->audiences ?? ''), 'mcp'),
             'expires_at' => self::stamp($row->expires_at ?? null),
             'max_uses' => $row->max_uses === null ? null : (int) $row->max_uses,
             'uses' => (int) $row->uses,
             'last_used_at' => self::stamp($row->last_used_at ?? null),
             'revoked_at' => self::stamp($row->revoked_at ?? null),
             'created_at' => self::stamp($row->created_at ?? null),
+        ];
+    }
+
+    /**
+     * §8.24.1's organisation level, as both of its endpoints answer it.
+     *
+     * @param  array{agent_access: string, installation: array{enabled: bool, anonymous: bool}, endpoint: string}  $access
+     * @return array{agent_access: string, installation: array{enabled: bool, anonymous: bool}, endpoint: string}
+     */
+    public static function agentAccess(array $access): array
+    {
+        return [
+            'agent_access' => $access['agent_access'],
+            'installation' => $access['installation'],
+            'endpoint' => $access['endpoint'],
+        ];
+    }
+
+    /**
+     * §8.24.13: which clients readers may connect, and for how long.
+     *
+     * @param  array{client_policy: string, grant_days: int}  $row
+     * @return array{client_policy: string, grant_days: int}
+     */
+    public static function agentClientPolicy(array $row): array
+    {
+        return [
+            'client_policy' => $row['client_policy'],
+            'grant_days' => $row['grant_days'],
+        ];
+    }
+
+    /**
+     * §8.24.12: the identity provider that may connect applications, and those that could be chosen.
+     *
+     * @param  array{binding_id: string|null, active: bool, choices: list<array{id: string, name: string, issuer: string|null}>}  $row
+     * @return array{binding_id: string|null, active: bool, choices: list<array{id: string, name: string, issuer: string|null}>}
+     */
+    public static function agentIdentityProvider(array $row): array
+    {
+        return [
+            'binding_id' => $row['binding_id'],
+            'active' => $row['active'],
+            'choices' => $row['choices'],
+        ];
+    }
+
+    /**
+     * §8.24.13: a pre-registered client; its secret is in the creating response alone.
+     *
+     * @param  array{id: string, client_id: string, name: string, redirect_uris: list<string>, confidential: bool, created_at: string|null}  $row
+     * @return array{id: string, client_id: string, name: string, redirect_uris: list<string>, confidential: bool, created_at: string|null}
+     */
+    public static function agentClient(array $row): array
+    {
+        return [
+            'id' => $row['id'],
+            'client_id' => $row['client_id'],
+            'name' => $row['name'],
+            'redirect_uris' => $row['redirect_uris'],
+            'confidential' => $row['confidential'],
+            'created_at' => $row['created_at'],
+        ];
+    }
+
+    /**
+     * §8.24.13: a client a reader tried, and the administrators' decision.
+     *
+     * @param  array{id: string, client_id: string, host: string|null, name: string, state: string, requested_at: string, decided_at: string|null}  $row
+     * @return array{id: string, client_id: string, host: string|null, name: string, state: string, requested_at: string, decided_at: string|null}
+     */
+    public static function agentClientApproval(array $row): array
+    {
+        return [
+            'id' => $row['id'],
+            'client_id' => $row['client_id'],
+            'host' => $row['host'],
+            'name' => $row['name'],
+            'state' => $row['state'],
+            'requested_at' => $row['requested_at'],
+            'decided_at' => $row['decided_at'],
+        ];
+    }
+
+    /**
+     * §8.24.14: how much agents read, through what and for whom.
+     *
+     * @param  array{window: array<string, mixed>, totals: array<string, int>, days: list<array<string, mixed>>, clients: list<array<string, mixed>>, readers: list<array<string, mixed>>, projects: list<array<string, mixed>>, tools: list<array<string, mixed>>, limits: array<string, int>}  $report
+     * @return array{window: array<string, mixed>, totals: array<string, int>, days: list<array<string, mixed>>, clients: list<array<string, mixed>>, readers: list<array<string, mixed>>, projects: list<array<string, mixed>>, tools: list<array<string, mixed>>, limits: array<string, int>}
+     */
+    public static function agentUsage(array $report): array
+    {
+        return [
+            'window' => $report['window'],
+            'totals' => $report['totals'],
+            'days' => $report['days'],
+            'clients' => $report['clients'],
+            'readers' => $report['readers'],
+            'projects' => $report['projects'],
+            'tools' => $report['tools'],
+            'limits' => $report['limits'],
+        ];
+    }
+
+    /**
+     * §8.24.13: an agent that can read the organisation now, and for whom.
+     *
+     * @param  array{id: string, client: string, host: string|null, reader: string, binding: string|null, agreed_by: string, granted_at: string, last_used_at: string|null, expires_at: string}  $row
+     * @return array{id: string, client: string, host: string|null, reader: string, binding: string|null, agreed_by: string, granted_at: string, last_used_at: string|null, expires_at: string}
+     */
+    public static function agentConnection(array $row): array
+    {
+        return [
+            'id' => $row['id'],
+            'client' => $row['client'],
+            'host' => $row['host'],
+            'reader' => $row['reader'],
+            'binding' => $row['binding'],
+            'agreed_by' => $row['agreed_by'],
+            'granted_at' => $row['granted_at'],
+            'last_used_at' => $row['last_used_at'],
+            'expires_at' => $row['expires_at'],
+        ];
+    }
+
+    /**
+     * §8.24.1's project level, as both of its endpoints answer it.
+     *
+     * @param  array{agent_exposure: string, organisation_access: string, exposed: bool}  $exposure
+     * @return array{agent_exposure: string, organisation_access: string, exposed: bool}
+     */
+    public static function agentExposure(array $exposure): array
+    {
+        return [
+            'agent_exposure' => $exposure['agent_exposure'],
+            'organisation_access' => $exposure['organisation_access'],
+            'exposed' => $exposure['exposed'],
+        ];
+    }
+
+    /**
+     * §8.24.17's AI crawler policy, as both of its endpoints answer it.
+     *
+     * @param  array{kinds: list<array{kind: string, choice: string, effective: string, installation: string, agents: list<string>}>, reviewed: string}  $policy
+     * @return array{kinds: list<array{kind: string, choice: string, effective: string, installation: string, agents: list<string>}>, reviewed: string}
+     */
+    public static function aiCrawlerPolicy(array $policy): array
+    {
+        return [
+            'kinds' => $policy['kinds'],
+            'reviewed' => $policy['reviewed'],
         ];
     }
 
@@ -1129,6 +1294,8 @@ final class Presenter
             'pages' => $report['pages'],
             'domains' => $report['domains'],
             'queries' => $report['queries'],
+            'agent_queries' => $report['agent_queries'],
+            'suppressed_agent_queries' => $report['suppressed_agent_queries'],
             'feedback' => $report['feedback'],
             'broken_links' => $report['broken_links'],
         ];

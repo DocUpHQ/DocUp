@@ -96,6 +96,8 @@ final readonly class ReaderCredentials
      * @param  int|null  $expiresAt  unix seconds; 🛑 required for a share link
      * @param  string|null  $password  a share link's only (§8.12.16); an empty
      *                                 one is none
+     * @param  bool  $forAgents  🛑 §8.24.8: also the `mcp` audience, so an AI
+     *                           agent may present it. Off unless chosen.
      * @return array{id: string, secret: string}
      *
      * @throws BindingRefused
@@ -111,6 +113,7 @@ final readonly class ReaderCredentials
         ?int $maxUses = null,
         ?string $password = null,
         ?string $actorId = null,
+        bool $forAgents = false,
     ): array {
         /*
          * 🛑 §8.1.5's "disable private-document sharing" (A-01).
@@ -155,6 +158,18 @@ final readonly class ReaderCredentials
             throw BindingRefused::of(
                 BindingRejection::ConfigInvalid,
                 'a reader token takes no password; a password is for a share link (§8.12.16)',
+            );
+        }
+
+        /*
+         * 🛑 §8.24.8: only a reader token can carry the `mcp` audience. A
+         * share link is a browser's cookie, and an agent that held one would
+         * be reading as whoever the link was sent to.
+         */
+        if ($forAgents && $kind !== 'reader_token') {
+            throw BindingRefused::of(
+                BindingRejection::ConfigInvalid,
+                'only a reader token can be used by AI agents; a share link cannot (§8.24.8)',
             );
         }
 
@@ -228,6 +243,8 @@ final readonly class ReaderCredentials
             'expires_at' => $expiresAt === null ? null : date('Y-m-d H:i:s.v', $expiresAt),
             'max_uses' => $maxUses,
             'uses' => 0,
+            // §8.24.8: `docs` always; `mcp` only by the issuer's explicit choice.
+            'audiences' => $forAgents ? 'docs,mcp' : 'docs',
             'created_by' => $actorId,
             'created_at' => now()->format('Y-m-d H:i:s.v'),
             'updated_at' => now()->format('Y-m-d H:i:s.v'),
@@ -251,6 +268,7 @@ final readonly class ReaderCredentials
                 'project' => Uuid::toText($project->id),
                 'expires' => $expiresAt === null ? 'never' : 'set',
                 'passworded' => $password === null ? 'no' : 'yes',
+                'audiences' => $forAgents ? 'docs,mcp' : 'docs',
             ],
         );
 
@@ -343,6 +361,49 @@ final readonly class ReaderCredentials
                     ? max((int) strtotime((string) $row->expires_at) - $now, 1)
                     : self::DEFAULT_COOKIE_SECONDS,
             ];
+        }
+
+        return null;
+    }
+
+    /**
+     * A reader token presented to an agent endpoint (§8.24.8): the live
+     * token of this organisation whose audiences include `$audience`, or null.
+     *
+     * 🛑 Verified by {@see self::resolve()}, so revocation, expiry, use
+     * limits and the binding's state are decided exactly as for a
+     * documentation origin. Here because this class is the sole reader of
+     * the table (§8.12.2): a second reader is a second place a secret can
+     * escape. A token of another organisation is never a candidate, and the
+     * audience is checked on the verified credential, not on a sibling that
+     * shares its hash prefix.
+     *
+     * @param  string  $organisationId  raw 16 bytes, the endpoint's organisation
+     * @param  'mcp'  $audience
+     * @return array{id: string, projectId: string}|null
+     */
+    public function resolveForAudience(
+        #[\SensitiveParameter]
+        string $secret,
+        string $organisationId,
+        string $audience,
+        ?int $now = null,
+    ): ?array {
+        $candidates = DB::table('reader_credentials')
+            ->where('secret_hash_prefix', SecretToken::prefix($secret))
+            ->where('organisation_id', $organisationId)
+            ->where('kind', 'reader_token')
+            ->whereNull('revoked_at')
+            ->whereRaw('FIND_IN_SET(?, audiences) > 0', [$audience])
+            ->limit(8)
+            ->get(['id', 'project_id']);
+
+        foreach ($candidates as $row) {
+            $credential = $this->resolve($secret, 'reader_token', (string) $row->project_id, $now);
+
+            if ($credential !== null && hash_equals((string) $row->id, $credential['id'])) {
+                return ['id' => $credential['id'], 'projectId' => (string) $row->project_id];
+            }
         }
 
         return null;
@@ -529,6 +590,23 @@ final readonly class ReaderCredentials
         );
 
         return true;
+    }
+
+    /**
+     * What an administrator calls each of these, and nothing else of them.
+     *
+     * @param  list<string>  $credentialIds  raw 16 bytes each
+     * @return array<string, string> by id; a credential that is gone is absent
+     */
+    public function labelsOf(array $credentialIds): array
+    {
+        $labels = [];
+
+        foreach ($credentialIds === [] ? [] : DB::table(self::TABLE)->whereIn('id', $credentialIds)->get(['id', 'label']) as $row) {
+            $labels[(string) $row->id] = (string) $row->label;
+        }
+
+        return $labels;
     }
 
     /**

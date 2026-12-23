@@ -183,6 +183,12 @@ const PAGES = {
   'Auth/TwoFactorChallenge': { installationName: 'DocUp', t },
   'Auth/TwoFactorEnrol': { required: true, t },
   'Dashboard/Home': { organisations: [organisation], can_export_audit: true, t },
+  'Installation/Mcp': {
+    settings: { enabled: true, anonymous: false, origins: ['https://app.example.com'] },
+    blocks: [{ id: 'b1', kind: 'host', value: 'agent.example.com', created_at: null }],
+    status: 'saved',
+    t: tWith({ statuses: { saved: 'Saved.' }, kinds: { host: 'A host', client: 'One' } }),
+  },
   'Installation/Health': {
     t,
     checks: [
@@ -253,6 +259,33 @@ const PAGES = {
       },
     ],
   },
+  'OAuth/AgentAwaitingApproval': {
+    client: 'Example Agent',
+    host: 'agent.example.com',
+    organisation: 'Acme',
+    refused: false,
+    again: '/oauth/authorize/consent',
+    t,
+  },
+  'OAuth/AgentConsent': {
+    client: 'Example Agent',
+    host: 'agent.example.com',
+    redirectHost: 'agent.example.com',
+    organisation: 'Acme',
+    lasts: { unit: 'days', count: 30 },
+    csrfToken: 'token',
+    t,
+  },
+  'OAuth/AgentSignIn': {
+    client: 'Example Agent',
+    organisation: 'Acme',
+    choices: [
+      { kind: 'docup', name: '', href: '/oauth/authorize/docup' },
+      { kind: 'oidc', name: 'Acme SSO', href: '/_/auth/oidc/start?agent=1' },
+      { kind: 'password', name: 'Partner portal', href: '/_/auth/password?agent=2' },
+    ],
+    t,
+  },
   'Organisations/Repositories': {
     t,
     organisation,
@@ -300,6 +333,17 @@ const PAGES = {
   'Account/Show': {
     account: { name: 'Ada Lovelace', email: 'ada@example.test' },
     two_factor: false,
+    agents: [
+      {
+        id: 'a1',
+        client: 'Example Agent',
+        host: 'agent.example.com',
+        organisation: 'Acme',
+        granted_at: '2026-12-21 09:00:00.000',
+        last_used_at: null,
+        expires_at: '2027-01-20 09:00:00.000',
+      },
+    ],
     t,
   },
   'Organisations/Overview': {
@@ -868,6 +912,10 @@ const PAGES = {
     pages: [{ path: '/en/latest/', views: 80, visitors: 30 }],
     domains: [{ host: 'docs.example.test', views: 120, peak_daily_visitors: 40 }],
     queries: [{ query: 'install', searches: 6, zero_result_searches: 0 }],
+    agent_queries: [
+      { query: 'rotate keys', searches: 7, peak_daily_visitors: 5, zero_result_searches: 7 },
+    ],
+    suppressed_agent_queries: 1,
     feedback: [{ path: '/en/latest/', helpful: 5, unhelpful: 1 }],
     broken_links: [{ path: '/en/latest/old', referer: '/en/latest/', hits: 3 }],
   },
@@ -914,6 +962,161 @@ const PAGES = {
         rule: { position: 1, label: 'staff read v1', allow: true },
         shadow_rule: null,
       },
+    },
+  },
+  'Organisations/Agents': {
+    t: tWith({
+      choices: { off: 'None', opt_in: 'Only exposed', opt_out: 'All but hidden' },
+      policies: { approved: 'Only approved', any: 'Any' },
+      states: { pending: 'Waiting', approved: 'Approved', refused: 'Refused' },
+      statuses: { registered: 'Registered.' },
+    }),
+    policy: { client_policy: 'approved', grant_days: 30, grant_days_max: 90 },
+    identity_provider: {
+      binding_id: 'b1',
+      active: false,
+      choices: [{ id: 'b2', name: 'Acme SSO', issuer: 'https://login.acme.example' }],
+      audience: 'https://docup.example.test',
+      resource: 'https://docup.example.test/mcp/acme',
+      scope: 'docs:read',
+    },
+    approvals: ['pending', 'approved', 'refused'].map((state) => ({
+      id: state,
+      client_id: `https://${state}.example.com/client.json`,
+      host: `${state}.example.com`,
+      name: `Agent ${state}`,
+      state,
+      requested_at: '2026-12-21 09:00:00.000',
+      decided_at: null,
+    })),
+    connections: [
+      {
+        id: 'c1',
+        client: 'Example Agent',
+        host: 'agent.example.com',
+        reader: 'Ada Lovelace',
+        binding: 'Acme SSO',
+        granted_at: '2026-12-21 09:00:00.000',
+        last_used_at: null,
+        expires_at: '2027-01-20 09:00:00.000',
+      },
+    ],
+    clients: [
+      {
+        id: 'r1',
+        client_id: 'docup_app_1',
+        name: 'Build bot',
+        redirect_uris: [],
+        confidential: true,
+      },
+    ],
+    registered: { name: 'Build bot', client_id: 'docup_app_1', secret: 'shown-once' },
+    status: 'registered',
+    organisation: { slug: 'acme', name: 'Acme' },
+    access: {
+      agent_access: 'opt_in',
+      installation: { enabled: false, anonymous: false },
+      endpoint: 'https://docup.example.test/mcp/acme',
+    },
+    saved: true,
+  },
+  'Organisations/AgentUsage': {
+    t: tWith({
+      without_client: { reader_token: 'An access token', anonymous: 'Agents without a sign-in' },
+      unnamed: { user: 'Someone who is no longer here', reader_token: 'A deleted token' },
+      tools: { search: 'Search', fetch: 'Read a page' },
+    }),
+    organisation: { slug: 'acme', name: 'Acme' },
+    usage: {
+      window: {
+        days: 7,
+        from: '2026-12-15',
+        to: '2026-12-21',
+        options: [7, 28, 90],
+        retention_days: 90,
+      },
+      totals: { calls: 12, results: 30, bytes: 48000, refusals: 1 },
+      days: [{ day: '2026-12-21', calls: 12, results: 30, bytes: 48000, refusals: 1 }],
+      clients: [
+        {
+          client: 'Example Agent',
+          host: 'agent.example.com',
+          via: 'application',
+          calls: 10,
+          results: 28,
+          bytes: 47000,
+          refusals: 1,
+        },
+        {
+          client: null,
+          host: null,
+          via: 'reader_token',
+          calls: 2,
+          results: 2,
+          bytes: 1000,
+          refusals: 0,
+        },
+      ],
+      readers: [
+        { reader: 'Ada Lovelace', kind: 'user', calls: 10, results: 28, bytes: 47000, refusals: 1 },
+        { reader: 'CI', kind: 'reader_token', calls: 2, results: 2, bytes: 1000, refusals: 0 },
+      ],
+      projects: [
+        { slug: 'manual', name: 'Manual', calls: 9, results: 9, bytes: 40000, refusals: 0 },
+        { slug: null, name: null, calls: 3, results: 21, bytes: 8000, refusals: 1 },
+      ],
+      tools: [
+        { tool: 'search', calls: 3, results: 21, bytes: 8000, refusals: 1 },
+        { tool: 'fetch', calls: 9, results: 9, bytes: 40000, refusals: 0 },
+      ],
+      limits: { per_principal: 120, per_client: 1200, anonymous: 60 },
+    },
+  },
+  'Projects/Agents': {
+    // The page reads two nested groups of copy, which the shared proxy has not.
+    t: tWith({
+      kinds: {
+        training: 'Training crawlers',
+        search: 'AI search crawlers',
+        user: 'Agents for a person',
+      },
+      choices: { allow: 'Allow', refuse: 'Ask them to stay away' },
+      exposure_choices: { inherit: 'As the organisation', exposed: 'Exposed', hidden: 'Hidden' },
+    }),
+    project,
+    nav: projectNav,
+    crawlers: {
+      reviewed: '2026-12-20',
+      kinds: [
+        {
+          kind: 'training',
+          choice: 'refuse',
+          effective: 'refuse',
+          installation: 'allow',
+          agents: ['GPTBot'],
+        },
+        {
+          kind: 'search',
+          choice: 'inherit',
+          effective: 'allow',
+          installation: 'allow',
+          agents: ['OAI-SearchBot'],
+        },
+        {
+          kind: 'user',
+          choice: 'allow',
+          effective: 'allow',
+          installation: 'allow',
+          agents: ['ChatGPT-User'],
+        },
+      ],
+    },
+    exposure: { agent_exposure: 'inherit', organisation_access: 'opt_out', exposed: true },
+    saved: true,
+    hidden: {
+      pages: [{ version: 'latest', path: 'guide/setup.html', flagged: 6, removed: 6 }],
+      total: 501,
+      limit: 500,
     },
   },
   'Projects/ApiReferences': {

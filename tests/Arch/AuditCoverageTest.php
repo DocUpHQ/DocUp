@@ -30,8 +30,7 @@ use App\Console\Commands\DoctorCommand;
 use App\Console\Commands\ErrorReportingTestCommand;
 use App\Console\Commands\GeneratedFilesCommand;
 use App\Console\Commands\NotificationDigestCommand;
-use App\Console\Commands\PerfMeasureCommand;
-use App\Console\Commands\PerfSeedCommand;
+use App\Console\Commands\PerfAgentClientCommand;
 use App\Console\Commands\PolicyShowCommand;
 use App\Console\Commands\ProbeTlsCommand;
 use App\Console\Commands\PruneWebhookDeliveriesCommand;
@@ -176,6 +175,8 @@ final class AuditCoverageTest extends TestCase
     private const array NO_AUDITED_CHANGE = [
         // Routes.
         'Illuminate\Broadcasting\BroadcastController@authenticate' => 'signs a private-channel subscription for the signed-in user and writes nothing',
+        // §8.24.4: the MCP server is read-only; POST carries a JSON-RPC read.
+        'App\Http\Controllers\Mcp\McpController' => 'answers JSON-RPC reads over POST and changes nothing in DocUp (§8.24.4); there is no MCP method that writes',
         'Laravel\Fortify\Http\Controllers\ConfirmablePasswordController@store' => 'stamps the session with the time of a step-up (§8.13.5); nothing outside the session changes, and what the step-up unlocks is audited itself',
 
         // Commands that read and report.
@@ -185,7 +186,7 @@ final class AuditCoverageTest extends TestCase
         ClassifyCommand::class => 'checks that every column carries a data classification, and reports (§8.22.7)',
         DoctorCommand::class => 'checks the installation for misconfiguration, and reports (§8.1.9)',
         ErrorReportingTestCommand::class => 'sends one test event to the Sentry project the operator configured, and reports (§15.1); nothing in the installation changes',
-        PerfMeasureCommand::class => "measures §9.2's budgets against seeded data, and reports",
+        PerfAgentClientCommand::class => "makes one simulated agent's calls for docup:perf:measure, and reports how long each took",
         PolicyShowCommand::class => "shows a project's reader policy and rules (§8.12.9)",
         RetentionReportCommand::class => 'reports the retention table in force (§20.3)',
         RolesListCommand::class => 'lists role assignments (§8.13.1)',
@@ -212,7 +213,6 @@ final class AuditCoverageTest extends TestCase
         DeliverWebhooksCommand::class => 'queues the webhook deliveries that are due; the endpoint changes that decide what is sent are audited (webhook.endpoint.*)',
         DeliverWebhook::class => 'sends one webhook delivery and records the attempt in webhook_deliveries, which is that attempt\'s record',
         NotificationDigestCommand::class => 'sends the digests that are due (§8.18.4); the subscriptions that ask for them are audited (notification.subscription.*)',
-        PerfSeedCommand::class => "invents §9.2's measurement data, and refuses to run in production",
         RunnerCommand::class => 'runs the build containers the spool holds (§8.5.13); each build was admitted and audited as build.requested',
         WriteAuditExport::class => 'writes the export that `audit.exported` recorded when it was asked for, before the job was queued (§8.22.1)',
     ];

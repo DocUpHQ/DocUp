@@ -73,7 +73,20 @@ final readonly class MemoryBudget
      */
     public function admit(string $entry, int $bytes, bool $yaml): void
     {
-        $need = memory_get_usage() + $bytes * ($yaml ? self::YAML_FACTOR : self::JSON_FACTOR);
+        $cost = $bytes * ($yaml ? self::YAML_FACTOR : self::JSON_FACTOR);
+        $need = memory_get_usage() + $cost;
+
+        /*
+         * Garbage is not memory in use. PHP collects reference cycles only
+         * when enough of them have gathered, so a worker that has run many
+         * jobs can hold twice what it needs, and a file that fits would be
+         * refused for it. Collected only when it would change the answer:
+         * the common case costs nothing.
+         */
+        if ($need > $this->bytes) {
+            gc_collect_cycles();
+            $need = memory_get_usage() + $cost;
+        }
 
         if ($need > $this->bytes) {
             throw IngestRejected::because(

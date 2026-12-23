@@ -59,6 +59,10 @@ nav:
           - Reader chrome: operator/docs/addons.md
           - Search: operator/docs/search.md
           - Analytics and page feedback: operator/docs/analytics.md
+      - AI agents:
+          - Let AI agents read your documentation: operator/docs/agents.md
+          - What an AI agent can do with what it reads: operator/docs/agents-security.md
+          - Connect an AI application: operator/docs/agents-connect.md
       - Connect other systems:
           - Webhooks: operator/docs/webhooks.md
           - Notifications: operator/docs/notifications.md
@@ -86,6 +90,7 @@ nav:
       - Navigation: author/docs/navigation.md
       - What DocUp will accept: author/docs/uploads.md
       - Publishing an API reference: author/docs/api-references.md
+      - How AI agents read your pages: author/docs/agents.md
   - Reference:
       - .docup.yaml: reference/docs/index.md
 

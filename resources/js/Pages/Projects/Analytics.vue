@@ -33,6 +33,7 @@ const props = defineProps({
   // operator looks for is the setting that turns the threshold off.
   k_anonymity: { type: Number, required: true },
   suppressed_queries: { type: Number, default: 0 },
+  suppressed_agent_queries: { type: Number, default: 0 },
 
   traffic: { type: Array, default: () => [] },
   pages: { type: Array, default: () => [] },
@@ -41,6 +42,8 @@ const props = defineProps({
   domains: { type: Array, default: () => [] },
 
   queries: { type: Array, default: () => [] },
+  // SPEC 8.24.14: what AI agents searched for, under the same threshold.
+  agent_queries: { type: Array, default: () => [] },
   feedback: { type: Array, default: () => [] },
   broken_links: { type: Array, default: () => [] },
 
@@ -318,6 +321,55 @@ function save() {
           {{
             fill(suppressed_queries === 1 ? t.suppressed_one : t.suppressed_many, {
               count: suppressed_queries,
+              k: k_anonymity,
+            })
+          }}
+        </p>
+      </PagePanel>
+
+      <!-- ─────────────── SPEC 8.24.14: what AI agents looked for, and missed -->
+      <PagePanel
+        :title="t.agent_searches"
+        :intro="fill(t.agent_searches_intro, { k: k_anonymity })"
+        flush
+        data-testid="analytics-agent-queries"
+      >
+        <Table v-if="agent_queries.length" :label="t.agent_searches" class="min-w-[32rem]">
+          <thead>
+            <tr>
+              <th scope="col">{{ t.col_query }}</th>
+              <th scope="col" class="text-right">{{ t.col_searches }}</th>
+              <th scope="col" class="text-right">{{ t.col_peak_people }}</th>
+              <th scope="col" class="text-right">{{ t.col_no_results }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in agent_queries" :key="row.query">
+              <td class="break-words">{{ row.query }}</td>
+              <td class="text-right tabular-nums">{{ row.searches }}</td>
+              <td class="text-right tabular-nums">{{ row.peak_daily_visitors }}</td>
+              <td
+                class="text-right tabular-nums"
+                :class="row.zero_result_searches ? 'text-warning font-semibold' : ''"
+              >
+                {{ row.zero_result_searches }}
+              </td>
+            </tr>
+          </tbody>
+        </Table>
+
+        <p v-else class="text-muted-foreground p-5 text-sm">
+          {{ fill(t.no_agent_queries, { k: k_anonymity }) }}
+        </p>
+
+        <p
+          v-if="suppressed_agent_queries > 0"
+          class="text-muted-foreground border-t px-5 py-3 text-xs"
+          data-testid="suppressed-agent-queries"
+        >
+          {{
+            fill(suppressed_agent_queries === 1 ? t.suppressed_one : t.suppressed_many, {
+              count: suppressed_agent_queries,
               k: k_anonymity,
             })
           }}

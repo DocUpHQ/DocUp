@@ -130,6 +130,10 @@ final class BindingScopesTest extends TestCase
             app(Bindings::class)->forProject($this->project->id, $this->organisation->id, 1),
         );
         $this->assertContains((string) $row->id, $offered, 'an organisation-wide binding applies to its projects');
+
+        // §8.24.8: an active one is also how the organisation's people sign an AI application in.
+        DB::table('auth_provider_bindings')->where('id', $row->id)->update(['state' => 'active']);
+        $this->assertSame(['Everyone'], array_column(app(Bindings::class)->forAgents($this->organisation->id), 'name'));
     }
 
     /** 🛑 The API manages the organisation's own bindings under `organisation.update`, through the shared lifecycle routes. */

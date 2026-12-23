@@ -16,6 +16,7 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Http\Controllers\Api\Concerns\ResolvesApiSubjects;
 use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
+use App\Mcp\AgentSimulation;
 use App\Models\Project;
 use App\Support\Uuid;
 use Illuminate\Http\JsonResponse;
@@ -52,8 +53,14 @@ final class PolicySimulationController
     use ResolvesApiSubjects;
     use ResolvesTokenActor;
 
-    /** @param  PolicySimulator  $simulator  the policy simulator (§8.12.25) */
-    public function __construct(private readonly PolicySimulator $simulator) {}
+    /**
+     * @param  PolicySimulator  $simulator  the policy simulator (§8.12.25)
+     * @param  AgentSimulation  $agents  its agent view (§8.24.7)
+     */
+    public function __construct(
+        private readonly PolicySimulator $simulator,
+        private readonly AgentSimulation $agents,
+    ) {}
 
     /**
      * Simulate one access decision (§8.12.25).
@@ -126,7 +133,7 @@ final class PolicySimulationController
             ],
         );
 
-        return new JsonResponse(['data' => Presenter::policySimulation($answer)]);
+        return new JsonResponse(['data' => Presenter::policySimulation($answer, $this->agents->view($answer))]);
     }
 
     /**

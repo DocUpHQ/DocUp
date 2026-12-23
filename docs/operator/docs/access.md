@@ -182,6 +182,14 @@ build's own search index, such as `searchindex.js`. If a page's existence or tit
 secret, a path rule is the wrong tool. **For a hard boundary, put those pages
 in another version or another project.**
 
+The same holds for AI agents reading through DocUp's MCP server. Each search
+hit, fetched page, outline entry and resource is checked against these rules,
+for the agent's reader, before results are counted. A page a path rule
+withholds is in no search snippet, no outline and no fetch. But an agent that
+fetches a page it may read gets that page's text as your generator wrote it,
+cross-references included. **Path rules are best-effort for agents exactly as
+they are for readers.**
+
 Expect two side effects:
 
 - **A search can return fewer results than it asked for**, when some matches

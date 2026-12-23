@@ -29,9 +29,11 @@ Ask them together, before you touch anything. Use the answers in place of the ex
 | What is the documentation's hostname? | `docs.example.net` | 🛑 It must be on a **different registrable domain** from the dashboard: `example.com` and `example.net`, not two names under `example.com`. DocUp does not start otherwise. If they own one domain, they need a second. |
 | Who can change DNS for both, and at which provider? | | The records are in [Hostnames and HTTPS](dns-and-tls.md). |
 | Is there a proxy, load balancer or tunnel that already provides HTTPS? | no | No: DocUp serves HTTPS itself, on ports 80 and 443. Yes: it goes in front of DocUp. |
+| Does anything in front ask people to sign in before they reach a site, such as Cloudflare Access? | no | Yes: it stops programs as well as people. Read [When a gateway asks people to sign in](dns-and-tls.md#when-a-gateway-asks-people-to-sign-in) before step 7. |
 | Will you use a free certificate from Let's Encrypt, or does your organisation issue its own? | Let's Encrypt | Let's Encrypt needs their agreement to its terms. For their own, they need one certificate for [three names](dns-and-tls.md#use-a-certificate-the-person-already-has). |
 | Will people open it from the internet, or only from inside your network? | the internet | Only inside: the DNS records can exist on their own DNS server alone. |
 | What email address and name are for the first administrator? | `grace@example.com` | They choose the password themselves, in step 8. |
+| Should people's AI assistants be able to search and read the documentation? | no | Off unless they say yes, because what an assistant reads goes to the company that runs it. Yes: [turn it on](operate.md#let-ai-assistants-read-the-documentation) once something is published. |
 
 Mail (SMTP) can wait. Without it, DocUp works and sends no email.
 
@@ -200,7 +202,7 @@ curl -sS -o /dev/null -w 'dashboard %{http_code}\n' https://docs-admin.example.c
 curl -sS -o /dev/null -w 'documentation %{http_code}\n' https://docs.example.net/
 ```
 
-Expect `200` from both, with no certificate error. Do not add `-k`: a certificate error is a failure to fix.
+Expect `200` from both, with no certificate error. Do not add `-k`: a certificate error is a failure to fix. If a gateway asks people to sign in, the dashboard answers `302` or `403` instead, and the person checks it in their browser.
 
 **Trial:** use `http://docup.localhost:8080/login` and `http://docup-docs.localhost:8080/`.
 
@@ -212,7 +214,7 @@ Tell the person:
 2. **Back up two keys, separately.** `APP_KEY` and `DOCUP_AUDIT_KEY` are in `/srv/docup/.env`. Without `APP_KEY`, every stored secret is lost. They copy them to their password manager themselves. Do not print them.
 3. **Backups are not scheduled.** Offer to [set that up](operate.md#back-up).
 4. **When the certificate expires,** and whether it renews by itself.
-5. **What is off:** mail, building from repositories, and previews.
+5. **What is off:** mail, building from repositories, previews, and reading by AI assistants.
 6. **What `docup:doctor` still warns about.**
 
-Then offer the next step: [publish their documentation](publish.md).
+Then offer the next step: [publish their documentation](publish.md). If they said yes to AI assistants, [turn that on](operate.md#let-ai-assistants-read-the-documentation) after it.

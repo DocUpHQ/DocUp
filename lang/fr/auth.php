@@ -139,6 +139,48 @@ return [
         'failed' => 'Ce mot de passe n’a pas fonctionné. Veuillez réessayer.',
     ],
 
+    'agent_sign_in' => [
+        'title' => 'Connectez-vous pour relier un agent IA',
+        'intro' => ':client souhaite lire la documentation de :organisation pour vous. Connectez-vous pour qu’il ne lise que ce que vous pouvez lire.',
+        'docup' => 'Se connecter avec votre compte DocUp',
+        'oidc' => 'Se connecter avec :name',
+        'saml' => 'Se connecter avec :name',
+        'password' => 'Saisir le mot de passe de :name',
+        'next' => 'Votre accord vous sera demandé avant tout partage.',
+    ],
+
+    'agent_consent' => [
+        'title' => 'Autoriser cette application d’IA ?',
+        'intro' => ':client souhaite lire la documentation de :organisation pour vous.',
+        'client' => 'Application',
+        'host' => 'Son adresse',
+        'registered' => 'Enregistrée par votre organisation',
+        'redirect' => 'Votre réponse est envoyée à',
+        'redirect_device' => 'Une application sur cet appareil (:host)',
+        'organisation' => 'Organisation',
+        'reads' => 'Ce qu’elle peut faire',
+        'reads_value' => 'Rechercher et lire la documentation que vous pouvez lire. Elle ne peut rien modifier.',
+        'lasts' => 'Pendant combien de temps',
+        'days' => 'Jusqu’à :count jours, ou jusqu’à ce que vous la déconnectiez',
+        'hours' => 'Jusqu’à :count heures, ou jusqu’à ce que vous la déconnectiez',
+        'sent_title' => 'Ce qu’elle lit quitte DocUp',
+        'sent' => 'Tout ce qu’elle lit est envoyé au service qui exploite :client. Ne l’autorisez que si vous faites confiance à :host pour de la documentation privée.',
+        'sent_registered' => 'Tout ce qu’elle lit est envoyé au service qui exploite :client. Ne l’autorisez que si vous faites confiance à ce service pour de la documentation privée.',
+        'allow' => 'Autoriser',
+        'refuse' => 'Ne pas autoriser',
+    ],
+
+    'agent_approval' => [
+        'title' => 'En attente d’approbation',
+        'intro' => 'Un administrateur de :organisation doit approuver :client avant que vous puissiez la connecter. La demande lui a été envoyée.',
+        'again' => 'Vérifier à nouveau',
+        'later' => 'Une fois l’application approuvée, rechargez cette page. Si elle a expiré, reconnectez-vous depuis l’application.',
+        'refused_title' => 'Cette application n’est pas autorisée',
+        'refused_intro' => 'Un administrateur de :organisation a décidé que :client ne peut pas lire sa documentation.',
+        'refused_later' => 'Contactez-le si vous pensez qu’il s’agit d’une erreur. Vous pouvez fermer cette page.',
+        'address' => 'Son adresse est :host.',
+    ],
+
     'reader_sign_in' => [
         'title' => 'Connectez-vous pour continuer',
         'intro' => 'Cette documentation est privée. Connectez-vous avec votre compte :directory.',

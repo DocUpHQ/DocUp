@@ -492,6 +492,88 @@ final readonly class Bindings
     }
 
     /**
+     * Whether a binding is `active`, reading its state and nothing else.
+     *
+     * §8.24.8 (RM-361): an agent's grant is refused on its next request once
+     * the binding its reader signed in through is disabled, degraded or gone.
+     * Read on every such request, so it touches no secret: one indexed read
+     * of one column.
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     */
+    public function isActive(string $bindingId): bool
+    {
+        return DB::table('auth_provider_bindings')->where('id', $bindingId)->value('state') === BindingState::Active->value;
+    }
+
+    /**
+     * What an operator calls each of these bindings, and nothing else of them.
+     *
+     * @param  list<string>  $bindingIds  raw 16 bytes each
+     * @return array<string, string> by id; a binding that is gone is absent
+     */
+    public function namesOf(array $bindingIds): array
+    {
+        $names = [];
+
+        foreach ($bindingIds === [] ? [] : DB::table('auth_provider_bindings')->whereIn('id', $bindingIds)->get(['id', 'name']) as $row) {
+            $names[(string) $row->id] = (string) $row->name;
+        }
+
+        return $names;
+    }
+
+    /**
+     * The binding types an agent's reader may sign in through (§8.24.8):
+     * those that establish a reader identity. `portal_session` is the
+     * dashboard's own sign-in and is offered whether or not a row names it.
+     */
+    public const array AGENT_SIGN_IN_TYPES = ['oidc', 'saml', 'password'];
+
+    /**
+     * §8.24.8's sign-in choices for an agent: the organisation's active,
+     * identity-bearing bindings of installation or organisation scope.
+     *
+     * 🛑 Never a project's own binding. "A project reachable only through a
+     * project-scoped binding is reachable by agents only through a reader
+     * token": a grant reaches the whole organisation, and a project's own
+     * provider vouches for that project's readers only.
+     *
+     * @param  string  $organisationId  raw 16 bytes
+     * @return list<BindingContext> installation scope first, then by name
+     */
+    public function forAgents(string $organisationId): array
+    {
+        $rows = DB::table('auth_provider_bindings')
+            ->whereIn('type', self::AGENT_SIGN_IN_TYPES)
+            ->where(static function ($query) use ($organisationId): void {
+                $query->where('scope_type', 'installation')
+                    ->orWhere(static function ($scoped) use ($organisationId): void {
+                        $scoped->where('scope_type', 'organisation')->where('scope_id', $organisationId);
+                    });
+            })
+            ->orderByRaw("scope_type = 'organisation'")
+            ->orderBy('name')
+            ->get([
+                'id', 'scope_type', 'scope_id', 'organisation_id', 'type', 'name',
+                'config', 'shareable', 'state', 'epoch',
+                'envelope_version', 'kek_fingerprint', 'wrapped_key', 'ciphertext',
+            ]);
+
+        $contexts = [];
+
+        foreach ($rows as $row) {
+            $context = $this->contextFor((array) $row);
+
+            if ($context->isUsable() && DriverRegistry::scopePermits($context->type, (string) $row->scope_type)) {
+                $contexts[] = $context;
+            }
+        }
+
+        return $contexts;
+    }
+
+    /**
      * Run a binding's own probe and record the result. Consecutive failures
      * degrade an active binding, and a pass moves a degraded one back to
      * verifying. A binding that is gone, or has no driver, fails the probe

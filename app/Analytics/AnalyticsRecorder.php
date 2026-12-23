@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Analytics;
 
+use App\Mcp\McpPrincipal;
 use App\Support\Uuid;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -159,6 +160,55 @@ final readonly class AnalyticsRecorder
              * the column's comment in the migration for the two ways that goes
              * wrong.
              */
+            ['zero_result_searches' => $resultsFound <= 0 ? 1 : 0],
+            day: $day,
+        );
+
+        return AnalyticsRefusal::Permitted;
+    }
+
+    /**
+     * §8.24.14's agent searches: what an agent looked for in one project.
+     *
+     * The same table, redaction and day as a reader's search, under its own
+     * `source`, so neither changes the other's figures. 🛑 `$principal` is
+     * hashed with the day's salt and never stored: k-anonymity counts distinct
+     * principals (§8.24.14).
+     *
+     * @param  string  $principal  who the agent acts as, from {@see McpPrincipal::key()}
+     */
+    public function agentSearch(Request $request, AnalyticsTarget $target, string $principal, string $query, int $resultsFound): AnalyticsRefusal
+    {
+        $decision = $this->gate->decideAgent($request, $target);
+
+        if (! $decision->recorded()) {
+            return $decision;
+        }
+
+        $redacted = QueryRedactor::redact($query);
+
+        if ($redacted === '') {
+            return AnalyticsRefusal::NothingToRecord;
+        }
+
+        $day = $this->day();
+        $visitor = $this->visitors->forAgent($principal, $target->projectId, $day);
+
+        if ($visitor === null) {
+            return AnalyticsRefusal::NoVisitor;
+        }
+
+        $this->increment(
+            'search_queries',
+            [
+                'project_id' => $target->projectId,
+                'day' => $day->toDateString(),
+                'query' => $redacted,
+                'visitor_hash' => $visitor,
+                'source' => 'agent',
+            ],
+            'searches',
+            ['results_found' => max(0, $resultsFound)],
             ['zero_result_searches' => $resultsFound <= 0 ? 1 : 0],
             day: $day,
         );

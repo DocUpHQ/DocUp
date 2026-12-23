@@ -160,6 +160,30 @@ final class OidcTokens
     }
 
     /**
+     * An ID-JAG (§8.24.12), as an identity provider signs one. No released
+     * Keycloak issues them, so this is the fixture signer §18.35 allows for.
+     *
+     * @param  array<string, mixed>  $claims  added to or replacing the defaults; null removes one
+     * @param  array<string, mixed>  $headers  header members to replace
+     */
+    public function assertion(string $issuer, string $audience, string $clientId, string $resource, array $claims = [], array $headers = []): string
+    {
+        $now = time();
+
+        return JWT::encode(array_filter($claims + [
+            'iss' => $issuer,
+            'sub' => 'reader-subject-1',
+            'aud' => $audience,
+            'client_id' => $clientId,
+            'resource' => $resource,
+            'scope' => 'docs:read',
+            'jti' => bin2hex(random_bytes(12)),
+            'iat' => $now,
+            'exp' => $now + 300,
+        ], static fn (mixed $value): bool => $value !== null), $this->privateKey, $this->algorithm, $this->kid, $headers + ['typ' => 'oauth-id-jag+jwt']);
+    }
+
+    /**
      * 🛑 `alg: none`, assembled by hand because no library will emit it.
      *
      * Two serialisations exist and both are tried by real attackers: three

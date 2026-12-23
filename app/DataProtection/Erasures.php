@@ -12,6 +12,7 @@ use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
+use App\OAuth\Grants;
 use App\Support\Uuid;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -56,10 +57,12 @@ final class Erasures
     /**
      * @param  OrganisationContext  $context  reads across organisations
      * @param  Notifications  $notifications  sends the receipt (§8.18.1's `erasure.completed`)
+     * @param  Grants  $agentGrants  §8.24.10's grants, ended when a person is erased
      */
     public function __construct(
         private readonly OrganisationContext $context,
         private readonly Notifications $notifications,
+        private readonly Grants $agentGrants,
     ) {}
 
     /**
@@ -122,8 +125,19 @@ final class Erasures
         $deleted = 0;
         $overwritten = 0;
 
+        /*
+         * 🛑 §8.24.8, §8.24.14: an erased person's agents stop reading as
+         * them. Revoked first, so the chain records each grant's end, and then
+         * deleted with their tokens by the register's walk below.
+         */
+        match ($subject) {
+            DataSubject::User => $this->agentGrants->revokeForUser($subjectId, null, 'user_erased'),
+            DataSubject::ReaderIdentity => $this->agentGrants->revokeForReader($subjectId, 'reader_erased'),
+            DataSubject::Installation => 0,
+        };
+
         foreach (PersonalDataRegister::tablesFor($subject) as $table) {
-            $entry = PersonalDataRegister::table($table);
+            $entry = PersonalDataRegister::table($table, $subject);
             $outcome = ['deleted' => 0, 'overwritten' => 0];
 
             $overwrites = [];

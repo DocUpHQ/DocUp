@@ -265,6 +265,8 @@ final class OpenApiIngestTest extends TestCase
      */
     public function test_a_document_too_large_for_the_memory_budget_is_refused_before_it_is_parsed(): void
     {
+        // The budget collects garbage before it refuses, so what is in use is measured without any.
+        gc_collect_cycles();
         $tight = new ArtifactIngestor(
             new LocalArtifactStore('artifacts'),
             $this->caps,
@@ -280,6 +282,28 @@ final class OpenApiIngestTest extends TestCase
         $this->assertSame('openapi/api.yaml', $rejected->entry);
         $this->assertStringContainsString('DOCUP_OPENAPI_MEMORY_MB', (string) $rejected->detail);
         $this->assertSame([], Storage::disk('artifacts')->allFiles());
+    }
+
+    /**
+     * A worker that has run many jobs holds garbage PHP has not collected yet.
+     * That is not memory in use, and a file that fits is not refused for it.
+     */
+    public function test_uncollected_garbage_does_not_refuse_a_file_that_fits(): void
+    {
+        gc_collect_cycles();
+        $budget = new MemoryBudget(memory_get_usage() + 8 * 1024 * 1024);
+        $before = memory_get_usage();
+
+        $first = new \stdClass;
+        $first->bytes = str_repeat('x', 32 * 1024 * 1024);
+        $first->self = $first;
+        unset($first);
+
+        $this->assertGreaterThan($before + 30 * 1024 * 1024, memory_get_usage(), 'the garbage is there, uncollected');
+
+        $budget->admit('openapi/api.yaml', 1024, true);
+
+        $this->assertLessThan($before + 8 * 1024 * 1024, memory_get_usage());
     }
 
     /** The budget is PHP's limit for the OpenAPI ingest alone, and the image's limit afterwards. */

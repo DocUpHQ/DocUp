@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Search;
 
 use App\Auth\OrganisationContext;
+use App\Knowledge\KnowledgeSections;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
@@ -58,10 +59,13 @@ final readonly class SearchRetention
     /**
      * @param  SearchEngine  $engine  the configured search driver (§8.16.1)
      * @param  OrganisationContext  $context  reads across organisations
+     * @param  KnowledgeSections  $knowledge  §8.24.9's knowledge sections,
+     *                                        swept with their search documents
      */
     public function __construct(
         private SearchEngine $engine,
         private OrganisationContext $context,
+        private KnowledgeSections $knowledge = new KnowledgeSections,
     ) {}
 
     /**
@@ -76,6 +80,9 @@ final readonly class SearchRetention
 
         foreach ($orphans as [$buildId, $generation]) {
             $documents += $this->engine->forgetSections($buildId, $generation);
+
+            // §10.10: "swept with its build's search documents".
+            $this->knowledge->forget($buildId, $generation);
 
             DB::table('search_build_index')
                 ->where('build_id', Uuid::tryToBytes($buildId) ?? str_repeat("\xff", 16))

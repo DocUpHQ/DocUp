@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Console\Doctor;
 
+use App\Console\Doctor\Checks\AiCrawlerListCheck;
 use App\Console\Doctor\Checks\AnalyticsCheck;
 use App\Console\Doctor\Checks\ApplicationKeyCheck;
 use App\Console\Doctor\Checks\ArgonCheck;
@@ -36,6 +37,7 @@ use App\Console\Doctor\Checks\HstsCheck;
 use App\Console\Doctor\Checks\InstallationOwnerCheck;
 use App\Console\Doctor\Checks\MailCheck;
 use App\Console\Doctor\Checks\MaintenanceWindowCheck;
+use App\Console\Doctor\Checks\McpCheck;
 use App\Console\Doctor\Checks\MetricsEndpointCheck;
 use App\Console\Doctor\Checks\MetricsStoreCheck;
 use App\Console\Doctor\Checks\OpenApiRenderersCheck;
@@ -112,6 +114,8 @@ final class Doctor
         AssetHostCheck::class,
         SearchCheck::class,
         OpenApiRenderersCheck::class,
+        AiCrawlerListCheck::class,
+        McpCheck::class,
         AnalyticsCheck::class,
         CompiledAssetsCheck::class,
     ];

@@ -99,6 +99,13 @@ interface ArtifactHandoff
          * redirect like every header it was not told to keep.
          */
         'Strict-Transport-Security',
+
+        /*
+         * §8.24.17's W3C TDMRep reservation, on the responses of a project
+         * that refuses AI training. Dropped under `nginx-accel`, the project's
+         * refusal would be in its robots.txt and missing from its pages.
+         */
+        'TDM-Reservation',
     ];
 
     /**
@@ -134,6 +141,7 @@ interface ArtifactHandoff
         'X-Robots-Tag',
         'X-Content-Type-Options',
         'Strict-Transport-Security',
+        'TDM-Reservation',
     ];
 
     /**

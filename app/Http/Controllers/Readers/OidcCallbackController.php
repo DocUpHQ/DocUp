@@ -230,13 +230,7 @@ final readonly class OidcCallbackController
             return ReaderRejection::notFound();
         }
 
-        $url = $this->sso->handOff(
-            identity: $identity,
-            domainId: $exchange['domain_id'],
-            projectId: $exchange['project_id'],
-            challenge: $exchange['handoff_challenge'],
-            returnPath: $exchange['return_path'],
-        );
+        $url = $this->sso->finish($identity, $exchange);
 
         if ($url === null) {
             return ReaderRejection::notFound();

@@ -44,7 +44,7 @@ final class PerformanceJobTest extends TestCase
     {
         $rows = \PerfJudge::parse("  search scope ........ 20 builds\n".self::json(self::rows()));
 
-        $this->assertSame(['resolution', 'authorisation', 'search: rare term', 'search_common: corpus-wide term', 'manifest', 'permission'], array_keys($rows));
+        $this->assertSame(['resolution', 'authorisation', 'search: rare term', 'search_common: corpus-wide term', 'manifest', 'permission', 'mcp_token', 'mcp_fetch', 'mcp_search: rare term', 'mcp_search_common: corpus-wide term'], array_keys($rows));
         $this->assertSame('p95', $rows['resolution']['gated'], 'a row that states no percentile is judged at p95');
         $this->assertSame('p99', $rows['manifest']['gated']);
         $this->assertSame(200, $rows['resolution']['samples']);
@@ -57,7 +57,7 @@ final class PerformanceJobTest extends TestCase
     {
         $rows = \PerfJudge::parse(self::json(self::rows())."\n   ERROR  §9.2 budget breached: search: rare term.\n");
 
-        $this->assertCount(6, $rows);
+        $this->assertCount(10, $rows);
     }
 
     #[Test]
@@ -169,9 +169,19 @@ final class PerformanceJobTest extends TestCase
     {
         $rows = self::rows();
         unset($rows['authorisation'], $rows['search: rare term'], $rows['search_common: corpus-wide term'], $rows['permission']);
+        unset($rows['mcp_token'], $rows['mcp_fetch'], $rows['mcp_search: rare term'], $rows['mcp_search_common: corpus-wide term']);
 
         $this->assertSame(
-            ['authorisation was not measured', 'permission was not measured', 'no search band was measured', 'no search_common band was measured'],
+            [
+                'authorisation was not measured',
+                'permission was not measured',
+                'mcp_fetch was not measured',
+                'mcp_token was not measured',
+                'no search band was measured',
+                'no search_common band was measured',
+                'no mcp_search band was measured',
+                'no mcp_search_common band was measured',
+            ],
             \PerfJudge::judge(self::typed($rows), self::KNOWN)['failures'],
         );
     }
@@ -357,6 +367,10 @@ final class PerformanceJobTest extends TestCase
             'search_common: corpus-wide term' => ['samples' => 200, 'p50' => 2.100, 'p95' => 2.310, 'p99' => 2.400, 'max' => 2.500, 'budget' => 5.0],
             'manifest' => ['samples' => 200, 'p50' => 0.00005, 'p95' => 0.00006, 'p99' => 0.00008, 'max' => 0.0001, 'budget' => 0.001, 'gated' => 'p99'],
             'permission' => ['samples' => 200, 'p50' => 0.0002, 'p95' => 0.0003, 'p99' => 0.0004, 'max' => 0.0006, 'budget' => 0.005, 'gated' => 'p99'],
+            'mcp_token' => ['samples' => 200, 'p50' => 0.0009, 'p95' => 0.0011, 'p99' => 0.0014, 'max' => 0.002, 'budget' => 0.003],
+            'mcp_fetch' => ['samples' => 200, 'p50' => 0.020, 'p95' => 0.026, 'p99' => 0.035, 'max' => 0.054, 'budget' => 0.050],
+            'mcp_search: rare term' => ['samples' => 100, 'p50' => 0.067, 'p95' => 0.093, 'p99' => 0.101, 'max' => 0.104, 'budget' => 0.500],
+            'mcp_search_common: corpus-wide term' => ['samples' => 30, 'p50' => 2.175, 'p95' => 2.511, 'p99' => 2.559, 'max' => 2.559, 'budget' => 5.020],
         ];
     }
 

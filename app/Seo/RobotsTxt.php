@@ -38,8 +38,13 @@ final readonly class RobotsTxt
      *                           a preview host
      * @param  string|null  $sitemapUrl  absolute, or null when the mount has
      *                                   nothing to offer a crawler
+     * @param  list<string>  $refusedAgents  §8.24.17's AI user agents the project
+     *                                       asks to stay away, from
+     *                                       {@see AiCrawlers::refusedTokens()}
+     * @param  string  $prefix  the mount's path prefix, `''` at the host root:
+     *                          a refusal covers this mount and not its neighbours
      */
-    public static function render(bool $indexable, ?string $sitemapUrl): string
+    public static function render(bool $indexable, ?string $sitemapUrl, array $refusedAgents = [], string $prefix = ''): string
     {
         if (! $indexable) {
             /*
@@ -51,7 +56,25 @@ final readonly class RobotsTxt
             return "User-agent: *\nDisallow: /\n";
         }
 
+        /*
+         * 🛑 §8.24.17: one group per refused agent, ahead of the `*` group.
+         * A crawler obeys the most specific group that names it and ignores
+         * the rest, so a refused agent must be named in a group of its own;
+         * a line inside `*` would be read by nobody it was meant for. With
+         * nothing refused, nothing is added, and the file is byte for byte
+         * what it was before this existed: an upgrade changes no
+         * installation's robots.txt.
+         */
+        $lines = [];
+
+        foreach ($refusedAgents as $agent) {
+            $lines[] = 'User-agent: '.$agent;
+            $lines[] = 'Disallow: '.($prefix === '' ? '' : '/'.trim($prefix, '/')).'/';
+            $lines[] = '';
+        }
+
         $lines = [
+            ...$lines,
             'User-agent: *',
             'Allow: /',
             '',
