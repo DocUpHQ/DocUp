@@ -95,6 +95,7 @@ final readonly class GarbageCollector
         private ArtifactStore $store,
         private ArtifactReaper $reaper,
         private Retention $retention,
+        private int $ceiling = self::CEILING,
     ) {}
 
     /**
@@ -114,14 +115,24 @@ final readonly class GarbageCollector
 
         $considered = 0;
         $marked = 0;
+        $new = 0;
+        $waiting = array_fill_keys($this->ids(GcCandidate::query()->where('state', 'marked')->pluck('build_id')->all()), true);
         $reasons = [];
 
         foreach ($this->collectableBuilds($at) as $build) {
             $considered++;
 
-            if ($considered > self::CEILING) {
+            if (isset($live[$build->id])) {
+                continue;
+            }
+
+            // 🛑 Only what is newly marked counts. Counting the live builds as
+            // well spent every night's allowance on the same ones (RM-441).
+            $isNew = ! isset($waiting[$build->id]);
+
+            if ($isNew && $new >= $this->ceiling) {
                 return [
-                    'considered' => self::CEILING,
+                    'considered' => $considered,
                     'marked' => $marked,
                     'released' => $released,
                     'incomplete' => true,
@@ -131,15 +142,12 @@ final readonly class GarbageCollector
 
             $id = $build->id;
 
-            if (isset($live[$id])) {
-                continue;
-            }
-
             $reason = $this->reasonFor($build);
             $reasons[$reason] = ($reasons[$reason] ?? 0) + 1;
             $marked++;
+            $new += $isNew ? 1 : 0;
 
-            if ($dryRun) {
+            if ($dryRun || ! $isNew) {
                 continue;
             }
 
@@ -197,12 +205,12 @@ final readonly class GarbageCollector
             ->where('state', 'marked')
             ->where('marked_at', '<=', $dwell)
             ->orderBy('marked_at')
-            ->limit(self::CEILING + 1)
+            ->limit($this->ceiling + 1)
             ->get();
 
-        $incomplete = $candidates->count() > self::CEILING;
+        $incomplete = $candidates->count() > $this->ceiling;
 
-        foreach ($candidates->take(self::CEILING) as $candidate) {
+        foreach ($candidates->take($this->ceiling) as $candidate) {
             $eligible++;
             $id = $candidate->build_id;
 
@@ -232,6 +240,7 @@ final readonly class GarbageCollector
                 continue;
             }
 
+            ArtifactReaper::recordRemoval($id);
             $moved = $this->store->movePrefix($from, $prefix.'/'.ltrim($from, '/'));
 
             $grace = $at->copy()->addDays($this->retention->days(RetentionClass::QuarantinedObjects));
@@ -303,14 +312,14 @@ final readonly class GarbageCollector
             ->whereNotNull('grace_until')
             ->where('grace_until', '<=', $at)
             ->orderBy('grace_until')
-            ->limit(self::CEILING + 1)
+            ->limit($this->ceiling + 1)
             ->get();
 
-        $incomplete = $expired->count() > self::CEILING;
+        $incomplete = $expired->count() > $this->ceiling;
         $deleted = 0;
         $bytes = 0;
 
-        foreach ($expired->take(self::CEILING) as $candidate) {
+        foreach ($expired->take($this->ceiling) as $candidate) {
             $size = (int) $candidate->bytes;
 
             if ($dryRun) {
@@ -391,21 +400,36 @@ final readonly class GarbageCollector
     public function discardFailed(bool $dryRun = false): array
     {
         $previews = $this->previewVersionIds();
+        $live = LiveBuilds::ids();
 
         /** @var Collection<int, Build> $failed */
         $failed = Build::query()
             ->where('state', 'failed')
+            ->whereNull('artifacts_removed_at')
             ->where(self::outside($previews))
             ->orderBy('finished_at')
-            ->limit(self::CEILING + 1)
+            ->limit($this->ceiling + 1)
             ->get();
 
-        $incomplete = $failed->count() > self::CEILING;
+        $incomplete = $failed->count() > $this->ceiling;
         $discarded = 0;
         $bytes = 0;
 
-        foreach ($failed->take(self::CEILING) as $build) {
+        $settled = $this->at(null)->subHours($this->ageFloorHours());
+
+        foreach ($failed->take($this->ceiling) as $build) {
+            if (isset($live[$build->id])) {
+                continue;
+            }
+
             if (! $this->reaper->holdsAnything($build)) {
+                // Most failed builds stored nothing. Recorded, so tomorrow's
+                // allowance goes to the next ones. Not while a worker that was
+                // cut off could still be writing.
+                if (! $dryRun && $build->finished_at?->lt($settled) === true) {
+                    ArtifactReaper::recordRemoval($build->id);
+                }
+
                 continue;
             }
 
@@ -510,6 +534,7 @@ final readonly class GarbageCollector
                     ) AS copy_rank
                     FROM builds
                     WHERE state IN ('published', 'success_unpublished')
+                      AND artifacts_removed_at IS NULL
                 ) ranked
                 WHERE copy_rank <= ?
                 SQL,
@@ -556,9 +581,9 @@ final readonly class GarbageCollector
             ->whereNotNull('finished_at')
             ->where('finished_at', '<', $floor)
             ->where(self::outside($previews))
-            ->orderBy('finished_at')
-            ->limit(self::CEILING + 1)
-            ->cursor();
+            ->whereNull('artifacts_removed_at')
+            ->whereNotIn('id', GcCandidate::query()->select('build_id')->where('state', 'quarantined'))
+            ->lazyById();
     }
 
     /**

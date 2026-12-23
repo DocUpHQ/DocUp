@@ -108,6 +108,17 @@ final class RebuildAfterMoveTest extends TestCase
         Queue::assertPushed(RunBuild::class, 1);
     }
 
+    /** 🛑 §8.8.5 (RM-446): the rebuild is of the newest commit, which is what a rollback withdrew. */
+    public function test_a_pinned_version_that_moves_is_not_built_over_its_pin(): void
+    {
+        $version = $this->servedFrom('/en/v2/');
+        $version->forceFill(['pinned' => true])->save();
+
+        app(VersionOperations::class)->rename($version, 'v3', User::factory()->create()->id);
+
+        $this->assertSame(0, BuildRequest::query()->where('project_version_id', $version->id)->count());
+    }
+
     public function test_a_build_with_no_address_works_anywhere_and_is_left_alone(): void
     {
         $version = $this->servedFrom(null);

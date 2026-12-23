@@ -34,6 +34,30 @@ An upload to a channel version, such as `latest`, is published straight
 away. The dashboard's **Versions** page can upload the same archive by hand:
 select **Upload** in the version's row.
 
+### Upload to a version that was rolled back
+
+A rollback **pins** the version, so that the next push does not publish the bad
+release again. DocUp still stores each upload from a pipeline, and answers
+`202` with `"published": false` and `"refusal": "pinned"`.
+
+To let uploads publish again, unpin the version. The token needs the
+`project.version.rollback` capability:
+
+```bash
+curl -s -X DELETE https://docs-admin.example.com/api/v3/projects/$PROJECT/versions/$VERSION/pin -H "Authorization: Bearer $DOCUP_TOKEN"
+```
+
+To publish one upload over the pin and leave the pin in place, add
+`-F publish_over_pin=1` to the upload. An upload made by hand in the dashboard
+always publishes.
+
+### Upload to a version made of several components
+
+A version can need more than one component. Until each required one has a build,
+an upload is refused with `composition.required_mount_unresolved`, and DocUp
+keeps the files. The upload that completes the set publishes the version with
+all of them.
+
 ### Approve an upload to a release
 
 A release, such as `v2.1`, keeps serving what it serves until somebody

@@ -238,6 +238,81 @@ final class PublisherBoundaryTest extends TestCase
     }
 
     /**
+     * 🛑 RM-444: a version that needs two components is uploaded one at a time.
+     * The first is refused, because the second has nothing yet. It was left
+     * running for ever, and every later upload to the version answered 500.
+     */
+    public function test_a_refused_upload_is_kept_and_the_next_one_completes_the_version(): void
+    {
+        $api = app(Components::class)->register(organisationId: $this->organisation->id, key: 'api', name: 'API', minAccess: AccessLevel::Public);
+        $this->publisher()->publishUpload($this->fresh(), $this->tree('zero'));
+        app(Mounts::class)->attach($this->fresh(), $api, 'api', isPrimary: false);
+
+        foreach (['one', 'two'] as $marker) {
+            try {
+                $this->publisher()->publishUpload($this->fresh(), $this->tree($marker));
+                $this->fail('A version with an unresolved required mount was published.');
+            } catch (CompositionRefused $refused) {
+                $this->assertSame(CompositionRejection::RequiredMountUnresolved->value, $refused->identifier());
+            }
+        }
+
+        $this->assertSame(['published', 'success_unpublished', 'success_unpublished'], Build::query()->where('project_version_id', $this->version->id)->orderBy('id')->pluck('state')->all());
+
+        ComponentMount::query()->where('project_version_id', $this->version->id)->where('component_id', $api->id)->update(['is_required' => false]);
+        $this->assertTrue($this->publisher()->publishUpload($this->fresh(), $this->tree('three'))->published);
+    }
+
+    /**
+     * 🛑 RM-444, RM-445: anything else that goes wrong before the flip leaves
+     * the version as it was, a failed build, and no files. Provenance is one
+     * such thing, and it used to be written after readers were on the build.
+     */
+    public function test_a_failure_before_the_flip_leaves_what_readers_have(): void
+    {
+        $served = $this->publisher()->publishUpload($this->fresh(), $this->tree('served'));
+        $source = new readonly class($this->fresh(), $this->tree('late')) implements PublishSource
+        {
+            public function __construct(private ProjectVersion $version, private string $archive) {}
+
+            public function archivePath(): string
+            {
+                return $this->archive;
+            }
+
+            public function version(): ProjectVersion
+            {
+                return $this->version;
+            }
+
+            public function actorId(): ?string
+            {
+                return null;
+            }
+
+            /** @return array<string, mixed> */
+            public function provenanceFacts(): array
+            {
+                throw new \RuntimeException('the disk is full');
+            }
+        };
+
+        try {
+            $this->publisher()->publishFrom($source);
+            $this->fail('the failure was swallowed');
+        } catch (\RuntimeException $failure) {
+            $this->assertSame('the disk is full', $failure->getMessage());
+        }
+
+        $this->assertSame($served->manifest?->id, $this->fresh()->published_manifest_id);
+        $late = Build::query()->where('project_version_id', $this->version->id)->where('state', 'failed')->sole();
+        $this->assertSame('infra.unexpected_error', $late->failure_identifier);
+        $store = app(ArtifactStore::class);
+        $this->assertSame([], $store->list($store->prefixFor($late->id)));
+        $this->assertNotSame([], $store->list($store->prefixFor((string) $served->build?->id)));
+    }
+
+    /**
      * A rollback asked of a version loaded before it was deleted stops at
      * the lock, where the deletion is visible, and moves no pointer.
      */

@@ -14,6 +14,7 @@ use App\Models\ComponentMount;
 use App\Models\ComponentSource;
 use App\Models\ProjectVersion;
 use App\Support\Uuid;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -73,11 +74,11 @@ final readonly class SelectorResolver
         }
 
         if ($kind === SelectorKind::PinnedBuild) {
-            return $this->resolvePinnedBuild($mount, $kind, $value, $fallback);
+            return $this->resolvePinnedBuild($mount, $version, $kind, $value, $fallback);
         }
 
         $candidates = $this->servedHere(
-            $this->candidatesFor($mount->component_id, $justBuilt),
+            $this->candidatesFor($mount->component_id, $version, $justBuilt, $kind === SelectorKind::PinnedCommit),
             ServedAddress::of($version, $mount),
         );
 
@@ -125,6 +126,7 @@ final readonly class SelectorResolver
      */
     private function resolvePinnedBuild(
         ComponentMount $mount,
+        ProjectVersion $version,
         SelectorKind $kind,
         ?string $value,
         ?MirrorFallback $fallback,
@@ -135,11 +137,7 @@ final readonly class SelectorResolver
             return SelectorResolution::unresolved($kind, $value, $fallback, ResolutionOutcome::Misconfigured);
         }
 
-        $build = Build::query()
-            ->whereKey($buildId)
-            ->where('component_id', $mount->component_id)
-            ->whereIn('state', ['published', 'success_unpublished'])
-            ->first();
+        $build = self::selectable($mount->component_id, $version)->whereKey($buildId)->first();
 
         if (! $build instanceof Build) {
             return SelectorResolution::unresolved($kind, $value, $fallback);
@@ -148,6 +146,36 @@ final readonly class SelectorResolver
         [$ref, $label] = $this->refAndLabel($build);
 
         return SelectorResolution::matched($kind, $value, $fallback, $build, $label, $ref, ResolutionOutcome::Pinned);
+    }
+
+    /**
+     * The builds of a component that this version may be composed from.
+     *
+     * 🛑 §8.20.1: a pull request's build is served by its own preview and by
+     * nothing else. It is a build like any other, and the newest, so without
+     * this a mount that follows the newest build put unreviewed pages and
+     * scripts on the live site, in every project that mounts the component.
+     * Its `kind` says so, and not its version, which can be deleted while
+     * another project's preview still serves the build.
+     *
+     * 🛑 §8.6.7, §8.8.9: nor is a build whose files are gone. Its row says it
+     * succeeded, and choosing it publishes a site with no pages.
+     *
+     * @param  bool  $byCommit  whether the mount names a commit. A preview's does:
+     *                          its pull request's head, which another project's
+     *                          preview of the same request may have built
+     * @return Builder<Build>
+     */
+    private static function selectable(string $componentId, ProjectVersion $version, bool $byCommit = false): Builder
+    {
+        return Build::query()
+            ->where('component_id', $componentId)
+            ->whereIn('state', ['published', 'success_unpublished'])
+            ->whereNull('artifacts_removed_at')
+            ->unless($byCommit && $version->kind === 'preview', static fn (Builder $builds): Builder => $builds
+                ->where(static fn (Builder $reviewed): Builder => $reviewed
+                    ->where('kind', '!=', 'preview')
+                    ->when($version->kind === 'preview', static fn (Builder $own): Builder => $own->orWhere('project_version_id', $version->id))));
     }
 
     /**
@@ -161,13 +189,11 @@ final readonly class SelectorResolver
      * @param  string  $componentId  raw 16 bytes
      * @return list<Candidate>
      */
-    private function candidatesFor(string $componentId, ?Build $justBuilt = null): array
+    private function candidatesFor(string $componentId, ProjectVersion $version, ?Build $justBuilt, bool $byCommit): array
     {
         /** @var list<Build> $builds */
         $builds = array_values(
-            Build::query()
-                ->where('component_id', $componentId)
-                ->whereIn('state', ['published', 'success_unpublished'])
+            self::selectable($componentId, $version, $byCommit)
                 ->orderByDesc('finished_at')
                 ->orderByDesc('id')
                 ->limit(self::CANDIDATE_LIMIT)

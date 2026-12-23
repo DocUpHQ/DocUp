@@ -9,6 +9,7 @@ namespace Tests\Feature\Previews;
 
 use Tests\Feature\Access\PolicyCorpusTest;
 use Tests\Feature\Builds\UntrustedSourceTest;
+use Tests\Feature\Composition\SelectableBuildsTest;
 use Tests\Feature\Webhooks\PullRequestNormalisationTest;
 use Tests\TestCase;
 use Tests\Unit\Previews\PreviewDialectTest;
@@ -76,6 +77,7 @@ final class PreviewCorpusTest extends TestCase
         'preview-022' => [PreviewHostTest::class, 'test_the_preview_host_serves_only_the_preview_version'],
         'preview-023' => [UntrustedSourceTest::class, 'test_a_reuse_lookup_never_crosses_the_trust_boundary'],
         'preview-024' => [PreviewAnnouncementTest::class, 'test_a_finished_preview_build_moves_the_status_to_success'],
+        'preview-025' => [SelectableBuildsTest::class, 'test_a_pull_requests_build_is_composed_into_its_own_preview_only'],
     ];
 
     /**
@@ -183,6 +185,8 @@ final class PreviewCorpusTest extends TestCase
             'preview-023',
             /* Round ten: the status check that never left `pending`. */
             'preview-024',
+            // RM-443: a live mount took the pull request's build.
+            'preview-025',
         ];
 
         foreach ($defects as $id) {

@@ -759,6 +759,7 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $source = BuildSource::query()->where('build_id', $build->id)->sole();
         $this->assertSame('my-change', $source->ref);
         $this->assertSame(self::OTHER_COMMIT, $source->commit_sha);
+        $this->assertSame('preview', $build->kind, '🛑 §8.20.1: what keeps it out of a live version');
     }
 
     /**
@@ -777,6 +778,29 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->assertNull(app(BuildPipeline::class)->run($request, waitSeconds: 20));
         $this->assertSame('source.pinned_commit_not_at_ref', $request->refresh()->outcome_identifier);
         $this->assertSame([], $this->runner->jobs(), 'nothing was fetched');
+    }
+
+    /**
+     * 🛑 RM-445: the pointer has moved and readers are on the build when a later
+     * step fails. It was marked failed and its files deleted, so every page of
+     * the live site was gone.
+     */
+    public function test_a_step_that_fails_after_the_publish_does_not_take_the_site_down(): void
+    {
+        $saves = 0;
+        Build::updating(static function (Build $build) use (&$saves): void {
+            if ($build->state === 'published' && ++$saves === 2) {
+                throw new \RuntimeException('the database went away');
+            }
+        });
+
+        [$request, $build] = $this->build();
+
+        $this->assertSame('published', $build->state, $this->explain($build));
+        $this->assertSame('completed', $request->refresh()->state);
+        $this->assertTrue(app(ArtifactReaper::class)->holdsAnything($build));
+        $this->assertNull($build->artifacts_removed_at);
+        $this->assertStringContainsString('the build is stored and stands; a step after it failed: infra.unexpected_error', $this->log($build));
     }
 
     /** @return iterable<string, array{string, string}> */

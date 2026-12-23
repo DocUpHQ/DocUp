@@ -21,13 +21,23 @@ use App\Models\ProjectVersion;
  */
 final readonly class RunnerArtifact implements PublishSource
 {
-    /** @param  array<string, mixed>  $provenance */
+    /**
+     * @param  array<string, mixed>  $provenance
+     * @param  bool  $deliberate  see {@see self::deliberate()}
+     */
     public function __construct(
         private string $archivePath,
         private ProjectVersion $version,
         private ?string $actorId,
         private array $provenance,
+        private bool $deliberate = false,
     ) {}
+
+    /** Whether a person asked for this build in the dashboard, so it may publish over a pin (§8.8.5). */
+    public function deliberate(): bool
+    {
+        return $this->deliberate;
+    }
 
     public function archivePath(): string
     {

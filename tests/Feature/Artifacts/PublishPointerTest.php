@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Artifacts;
 
+use App\Artifacts\ArtifactReaper;
 use App\Artifacts\Exceptions\IngestRejected;
 use App\Artifacts\Publisher;
 use App\Artifacts\Quotas;
@@ -366,6 +367,66 @@ final class PublishPointerTest extends TestCase
         $this->assertNull($events[0]->from_manifest_id);
         $this->assertSame($first->json('manifest.id'), Uuid::toText((string) $events[0]->to_manifest_id));
         $this->assertSame($this->writer->id, $events[2]->actor_id);
+    }
+
+    /**
+     * 🛑 §8.8.5 (RM-446): the next push to the branch does not undo a rollback.
+     * The token carries its owner's id, which used to count as that person
+     * deciding. Asking to publish over the pin is the decision.
+     */
+    public function test_an_upload_with_a_token_does_not_publish_over_a_pin(): void
+    {
+        $first = $this->publish($this->tree('one'))->assertCreated();
+        $this->publish($this->tree('two'))->assertCreated();
+        $this->withToken($this->writerToken)->postJson($this->url('rollback'), ['reason' => 'Bad release'])->assertOk();
+
+        $this->publish($this->tree('three'))
+            ->assertAccepted()
+            ->assertJsonPath('published', false)
+            ->assertJsonPath('refusal', 'pinned')
+            ->assertJsonPath('build.state', 'success_unpublished');
+
+        $this->context->for($this->organisation->id);
+        $this->assertSame($first->json('manifest.id'), Uuid::toText((string) $this->version->refresh()->published_manifest_id));
+        $this->context->forget();
+
+        $this->withToken($this->writerToken)
+            ->postJson($this->url('uploads'), ['archive' => $this->upload($this->tree('four')), 'publish_over_pin' => true])
+            ->assertCreated()
+            ->assertJsonPath('refusal', null);
+    }
+
+    /** 🛑 §8.7.7 (RM-446): work begun before a version was withdrawn does not bring it back, whoever asked for it. */
+    public function test_a_withdrawal_stands_over_a_build_that_was_already_running(): void
+    {
+        $this->publish($this->tree('one'))->assertCreated();
+        $this->context->for($this->organisation->id);
+        $begun = ProjectVersion::query()->findOrFail($this->version->id);
+        $publisher = app(Publisher::class);
+        $publisher->unpublish($this->version->refresh(), 'test.withdrawn', 'withdrawn');
+
+        $outcome = $publisher->publishUpload($begun, $this->tree('two'), $this->writer->id);
+
+        $this->assertSame('pinned', $outcome->refusal());
+        $this->assertFalse($this->version->refresh()->published);
+    }
+
+    /** §8.8.9: a rollback passes over a revision whose files are gone, and says so when none is left. */
+    public function test_a_rollback_returns_only_to_a_revision_that_still_has_its_files(): void
+    {
+        $this->publish($this->tree('one'))->assertCreated();
+        $this->publish($this->tree('two'))->assertCreated();
+        $this->publish($this->tree('three'))->assertCreated();
+        $this->context->for($this->organisation->id);
+        $builds = Build::query()->where('project_version_id', $this->version->id)->orderBy('id')->get()->values();
+        $reaper = app(ArtifactReaper::class);
+        $publisher = app(Publisher::class);
+
+        $reaper->discard($builds->firstOrFail());
+        $reaper->discard($builds->get(1) ?? $builds->firstOrFail());
+
+        $this->expectExceptionMessage('no earlier revision whose files are still stored');
+        $publisher->rollback($this->version->refresh(), 'test', $this->writer->id);
     }
 
     public function test_unpinning_clears_the_block_and_is_a_deliberate_act(): void
