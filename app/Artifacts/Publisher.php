@@ -44,7 +44,7 @@ use App\Models\VersionPointerEvent;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
 use App\Search\Jobs\IndexPublishedProject;
-use App\Seo\GeneratedArtifacts;
+use App\Seo\RegenerateAfterAuthorisation;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use Illuminate\Database\Query\Builder;
@@ -1557,22 +1557,18 @@ final class Publisher
     /**
      * §8.11.6's four files, regenerated for every mount of the project.
      *
-     * Separated so the "this must not break the publish" decision is in one
-     * place with its reason, rather than as a `try` inside a long method.
+     * 🛑 After the publish commits, never inside it (RM-651, RM-654). Inside,
+     * the rebuild read project_versions through the transaction's snapshot
+     * while reading the project row fresh, so a visibility change committed in
+     * between left a sitemap and llms.txt listing a now-private version under
+     * the new epoch; and a rebuild that ran out of memory rolled the publish
+     * back, so a large project could not publish. Scheduled as an access
+     * change schedules it, so a failure is reported and never undoes the
+     * publish.
      */
     private function regenerateSeoArtefacts(ProjectVersion $version): void
     {
-        $project = Project::query()->find($version->project_id);
-
-        if (! $project instanceof Project) {
-            return;
-        }
-
-        try {
-            app(GeneratedArtifacts::class)->regenerate($project);
-        } catch (\Throwable $failure) {
-            report($failure);
-        }
+        RegenerateAfterAuthorisation::schedule((string) $version->project_id);
     }
 
     /**

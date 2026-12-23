@@ -9,13 +9,16 @@ namespace App\Http\Controllers\Api;
 
 use App\Analytics\AnalyticsReports;
 use App\Analytics\AnalyticsRetention;
+use App\Analytics\AnalyticsSwitches;
 use App\Analytics\AnalyticsTarget;
 use App\Api\Presenter;
 use App\Http\Controllers\Api\Concerns\ResolvesApiSubjects;
+use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
 use App\Models\Project;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * §8.19.1's "analytics": a project's §8.17 reports over the API
@@ -35,6 +38,7 @@ use Illuminate\Http\Request;
 final class ProjectAnalyticsController
 {
     use ResolvesApiSubjects;
+    use ResolvesTokenActor;
 
     /** The window when none is asked for: four weeks, as the dashboard's default. */
     private const int DEFAULT_DAYS = 28;
@@ -47,6 +51,27 @@ final class ProjectAnalyticsController
         private readonly AnalyticsReports $reports,
         private readonly AnalyticsRetention $retention,
     ) {}
+
+    /**
+     * 🛑 §8.19.1's parity (RM-634): turn the project's analytics and broken-link
+     * reports on or off, as the dashboard does, and answer with the report.
+     * The switches were the dashboard's alone, so no script could set them.
+     *
+     * @throws ValidationException when either switch is missing or not a boolean
+     */
+    public function update(Request $request, string $project): JsonResponse
+    {
+        $resolved = $this->locate(Project::class, $project);
+
+        $validated = $request->validate([
+            'analytics_enabled' => ['required', 'boolean'],
+            'broken_link_reports_enabled' => ['required', 'boolean'],
+        ]);
+
+        AnalyticsSwitches::set($resolved, (bool) $validated['analytics_enabled'], (bool) $validated['broken_link_reports_enabled'], $this->actor($request));
+
+        return $this->show($request, $project);
+    }
 
     /** A project's analytics reports over a window, four weeks when none is asked for (§8.17). */
     public function show(Request $request, string $project): JsonResponse
@@ -69,6 +94,7 @@ final class ProjectAnalyticsController
             'to' => $to->toDateString(),
             'days' => $days,
             'analytics_enabled' => (bool) $resolved->analytics_enabled,
+            'broken_link_reports_enabled' => (bool) $resolved->broken_link_reports_enabled,
             'installation_enabled' => config('analytics.enabled') === true,
             'k_anonymity' => $this->reports->threshold(),
             'suppressed_queries' => $this->reports->suppressedQueryCount($projectId, $from, $to),

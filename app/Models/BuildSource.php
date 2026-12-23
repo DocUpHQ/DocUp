@@ -31,7 +31,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $organisation_id
  * @property string $build_id
  * @property string|null $component_source_id
- * @property string $repository_id
+ * @property string|null $repository_id null once the repository was purged (RM-682)
+ * @property string|null $repository_url the repository's normalised address when the build ran
  * @property string $ref
  * @property string $commit_sha
  * @property string $source_path
@@ -63,6 +64,21 @@ final class BuildSource extends Model
             'created_at' => 'datetime:Y-m-d H:i:s.v',
             'updated_at' => 'datetime:Y-m-d H:i:s.v',
         ];
+    }
+
+    /**
+     * 🛑 RM-682 (§8.5.1): a source names where it came from, so a build still
+     * being served says so after its repository is purged and the key is
+     * nulled. Filled here rather than by each writer, so none can forget.
+     */
+    protected static function booted(): void
+    {
+        self::creating(static function (self $source): void {
+            if ($source->getAttribute('repository_url') === null && is_string($source->getAttribute('repository_id'))) {
+                $url = Repository::query()->whereKey($source->getAttribute('repository_id'))->value('normalised_url');
+                $source->setAttribute('repository_url', is_string($url) ? $url : null);
+            }
+        });
     }
 
     /** @return BelongsTo<Build, $this> */

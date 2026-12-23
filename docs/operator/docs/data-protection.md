@@ -363,8 +363,15 @@ vulnerability, so it is worth more than telemetry, and `docup:doctor` recommends
 it. To turn it on, set `DOCUP_ADVISORY_CHECK=true` and `DOCUP_ADVISORY_ENDPOINT`.
 
 Its cost: the check reveals **your installation's IP address and its version**
-to whoever serves the advisories. It sends nothing else. It is a plain `GET`
-request, so there is no content to get wrong. To run it now:
+to whoever serves the advisories. The version is sent as the `release` query
+parameter. It sends nothing else. It is a plain `GET` request, so there is no
+content to get wrong.
+
+It runs every day. `docup:doctor` reports what the last run found: a failure
+that names each advisory for your release, or a warning when the check could
+not complete, for example because the address answered with something other
+than an advisory list, or because your installation names no release. To run it
+now:
 
 ```bash
 docker compose exec app php artisan docup:telemetry --advisories

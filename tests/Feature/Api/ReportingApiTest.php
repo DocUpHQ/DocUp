@@ -21,6 +21,7 @@ use App\Support\Uuid;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
@@ -93,6 +94,34 @@ final class ReportingApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.days', 7)
             ->assertJsonPath('data.k_anonymity', app(AnalyticsReports::class)->threshold());
+    }
+
+    /**
+     * 🛑 RM-634 (§8.19.1): the analytics switches by script, as the dashboard
+     * sets them, with the same audit row. They could only be clicked.
+     */
+    public function test_the_analytics_switches_are_set_through_the_api_and_audited(): void
+    {
+        Storage::fake('artifacts');
+        [$organisation, $token, $project] = $this->projectOf();
+        $viewer = $this->mintFor($organisation, [Capability::OrganisationView, Capability::ProjectView]);
+        $switches = ['analytics_enabled' => true, 'broken_link_reports_enabled' => true];
+
+        $this->withToken($viewer)->patchJson('/api/v3/projects/'.$project.'/analytics', $switches)->assertForbidden();
+
+        $this->withToken($token)
+            ->patchJson('/api/v3/projects/'.$project.'/analytics', $switches)
+            ->assertOk()
+            ->assertJsonPath('data.analytics_enabled', true)
+            ->assertJsonPath('data.broken_link_reports_enabled', true);
+
+        $this->context->spanAllOrganisations();
+        $this->assertSame(1, DB::table('audit_events')->where('action', 'project.analytics.changed')->count());
+
+        $this->withToken($token)
+            ->patchJson('/api/v3/projects/'.$project.'/analytics', ['analytics_enabled' => 'sometimes'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['analytics_enabled', 'broken_link_reports_enabled']);
     }
 
     public function test_an_analytics_window_beyond_retention_is_refused(): void

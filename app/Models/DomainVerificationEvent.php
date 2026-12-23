@@ -25,7 +25,8 @@ use Illuminate\Database\Eloquent\Model;
  * rather than the one that failed at 03:00.
  *
  * @property-read string $id
- * @property string $domain_id
+ * @property string|null $domain_id null once the domain was released (RM-681)
+ * @property string|null $host the hostname checked
  * @property string $method parent_claim, dns_txt or cname
  * @property string $outcome passed, failed, disagreed or unresolvable
  * @property array<string, mixed>|null $observed
