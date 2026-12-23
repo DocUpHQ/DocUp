@@ -13,6 +13,7 @@ use App\Models\Component;
 use App\Models\ComponentSource;
 use App\Models\Repository;
 use App\Models\RepositoryCredential;
+use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -113,7 +114,7 @@ final readonly class RepositoryConnector
             );
 
             if ($existing instanceof Repository) {
-                return $this->reconcile($existing, $inspected, $canonicalId, $credential, $provider);
+                return $this->reconcile($existing, $inspected, $canonicalId, $credential, $provider, $actorId);
             }
 
             /*
@@ -139,7 +140,7 @@ final readonly class RepositoryConnector
                     payload: ['provider' => $disconnected->provider->value, 'restored' => true],
                 );
 
-                return $this->reconcile($disconnected, $inspected, $canonicalId, $credential, $provider);
+                return $this->reconcile($disconnected, $inspected, $canonicalId, $credential, $provider, $actorId);
             }
 
             $repository = new Repository;
@@ -221,8 +222,11 @@ final readonly class RepositoryConnector
         ?string $canonicalId,
         ?RepositoryCredential $credential,
         Provider $provider,
+        ?string $actorId = null,
     ): Repository {
         $changes = [];
+        $credentialBefore = $repository->credential_id;
+        $urlBefore = $repository->normalised_url;
 
         /*
          * 🛑 A `generic` repository learns what it is (RM-581, §8.3.6). A
@@ -252,7 +256,7 @@ final readonly class RepositoryConnector
                  * builds to the old one's components.
                  */
                 throw new SourceRefused(
-                    SourceRejection::Malformed,
+                    SourceRejection::AddressReused,
                     $inspected->url->host,
                     ['reason' => 'url_reused_by_a_different_repository'],
                 );
@@ -280,13 +284,25 @@ final readonly class RepositoryConnector
 
         $repository->save();
 
+        /*
+         * 🛑 By whoever connected it again, with what changed. A person always
+         * asks for this, and repointing a repository at another address or
+         * another account was recorded as the system's act, naming nobody
+         * (RM-793, B15-6).
+         */
         Audit::record(
             action: 'repository.reconciled',
-            actorType: ActorType::System,
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
             organisationId: $repository->organisation_id,
+            actorId: $actorId,
             subjectType: 'repository',
             subjectId: $repository->id,
-            payload: ['changed' => $changes],
+            payload: ['changed' => $changes] + array_filter([
+                'credential_from' => in_array('credential_id', $changes, true) && is_string($credentialBefore) ? Uuid::toText($credentialBefore) : null,
+                'credential_to' => in_array('credential_id', $changes, true) && is_string($repository->credential_id) ? Uuid::toText($repository->credential_id) : null,
+                'url_from' => in_array('normalised_url', $changes, true) ? $urlBefore : null,
+                'url_to' => in_array('normalised_url', $changes, true) ? $repository->normalised_url : null,
+            ], static fn (?string $value): bool => $value !== null),
         );
 
         return $repository;

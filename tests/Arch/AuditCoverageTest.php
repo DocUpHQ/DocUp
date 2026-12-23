@@ -47,7 +47,6 @@ use App\Http\Controllers\Readers\OidcCallbackController;
 use App\Listeners\RecordAccountEvent;
 use App\Search\Jobs\IndexPublishedProject;
 use App\Seo\Jobs\RegenerateGeneratedFiles;
-use App\Webhooks\Outgoing\Jobs\DeliverWebhook;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Auth\Events\PasswordResetLinkSent;
@@ -232,7 +231,6 @@ final class AuditCoverageTest extends TestCase
         // Commands and jobs that deliver or execute what an audited change asked for.
         AuditAnchorCommand::class => 'writes the daily signed anchors over the audit chains (§8.22.1); an anchor is itself the record, and an event about anchoring would be a chain entry about the chain',
         DeliverWebhooksCommand::class => 'queues the webhook deliveries that are due; the endpoint changes that decide what is sent are audited (webhook.endpoint.*)',
-        DeliverWebhook::class => 'sends one webhook delivery and records the attempt in webhook_deliveries, which is that attempt\'s record',
         RunnerCommand::class => 'runs the build containers the spool holds (§8.5.13); each build was admitted and audited as build.requested',
         WriteAuditExport::class => 'writes the export that `audit.exported` recorded when it was asked for, before the job was queued (§8.22.1)',
     ];

@@ -182,6 +182,9 @@ Two behaviours to expect:
   shows as **Paused after failures**, so you can tell it from one you paused
   yourself. Select **Send again** on the endpoint to resume it, or send
   `PATCH /api/v3/webhook-endpoints/$ENDPOINT` with `{"state": "active"}`.
+  The pause is in the audit log as `webhook.endpoint.auto_disabled`, and the
+  organisation's owners are told by `webhook.endpoint_disabled`. While it is
+  paused, events are not kept for it, so nothing can be sent again later.
 
 DocUp keeps the delivery log, including what each delivery sent, for **30 days**
 by default, and from 7 to 90 days if you change it.

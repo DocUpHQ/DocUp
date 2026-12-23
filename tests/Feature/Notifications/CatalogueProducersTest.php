@@ -20,8 +20,11 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
 use App\Notifications\CatalogueNotification;
+use App\Notifications\NotificationEvent;
 use App\Support\Uuid;
 use App\Tls\Acme\AcmeAccountKey;
+use App\Webhooks\Outgoing\Endpoints;
+use App\Webhooks\Outgoing\OutgoingWebhooks;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\DB;
@@ -280,6 +283,38 @@ final class CatalogueProducersTest extends TestCase
             'email' => 'member-'.bin2hex(random_bytes(4)).'@example.test',
             'password' => 'x',
         ]);
+    }
+
+    /**
+     * 🛑 A paused webhook endpoint is audited and its organisation's owners
+     * are told. It was neither, so events silently stopped reaching it and
+     * left nothing to replay (RM-793, B16-10). The host, never the address.
+     */
+    #[Test]
+    public function a_paused_webhook_endpoint_tells_the_organisations_owners(): void
+    {
+        [$endpoint] = app(Endpoints::class)->create(
+            organisationId: $this->organisation->id,
+            url: 'https://hooks.example.com/docup/T0K3N',
+            events: [NotificationEvent::BuildFailed->value],
+        );
+        $endpoint->forceFill(['consecutive_failures' => OutgoingWebhooks::AUTO_DISABLE_AFTER - 1])->save();
+
+        $penalise = new \ReflectionMethod(OutgoingWebhooks::class, 'penalise');
+        $penalise->invoke(app(OutgoingWebhooks::class), $endpoint);
+
+        $this->assertSame('auto_disabled', $endpoint->refresh()->state);
+
+        $audit = DB::table('audit_events')->where('action', 'webhook.endpoint.auto_disabled')->where('subject_id', $endpoint->id)->sole();
+        $payload = json_decode((string) $audit->payload, true);
+        $this->assertSame('hooks.example.com', $payload['host'] ?? null);
+        $this->assertSame(OutgoingWebhooks::AUTO_DISABLE_AFTER, $payload['consecutive_failures'] ?? null);
+
+        $this->assertEvent('webhook.endpoint_disabled', ['host: hooks.example.com']);
+
+        // A failure after the pause is not a second pause.
+        $penalise->invoke(app(OutgoingWebhooks::class), $endpoint->refresh());
+        $this->assertSame(1, DB::table('audit_events')->where('action', 'webhook.endpoint.auto_disabled')->where('subject_id', $endpoint->id)->count());
     }
 
     /**

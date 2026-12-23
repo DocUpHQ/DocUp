@@ -516,6 +516,30 @@ final class OutgoingWebhookTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 A changed address is audited with where it went: the hosts and a
+     * keyed fingerprint of each address, never the address, which may hold a
+     * token. The audit said only `changed: [url]` (RM-793, B16-16).
+     */
+    public function test_a_changed_address_is_audited_with_its_hosts_and_not_its_path(): void
+    {
+        [$organisation] = $this->tenant();
+        $this->receiverAnswering(200);
+
+        [$endpoint] = app(Endpoints::class)->create(organisationId: $organisation->id, url: self::URL, events: [NotificationEvent::BuildFailed->value]);
+        app(Endpoints::class)->update($endpoint, url: 'https://elsewhere.example.net/hook/S3CR3T');
+
+        $audit = DB::table('audit_events')->where('action', 'webhook.endpoint.updated')->where('subject_id', $endpoint->id)->orderByDesc('id')->first();
+        $this->assertNotNull($audit);
+        $payload = (string) $audit->payload;
+        $decoded = json_decode($payload, true);
+
+        $this->assertSame('elsewhere.example.net', $decoded['to']['host'] ?? null);
+        $this->assertSame((string) parse_url(self::URL, PHP_URL_HOST), $decoded['from']['host'] ?? null);
+        $this->assertNotSame($decoded['from']['url_fingerprint'] ?? null, $decoded['to']['url_fingerprint'] ?? null);
+        $this->assertStringNotContainsString('S3CR3T', $payload, 'the address reached the audit log');
+    }
+
     public function test_auto_disabled_is_a_consequence_an_operator_cannot_declare(): void
     {
         [$organisation] = $this->tenant();

@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Webhooks;
 
+use App\Builds\PathGlob;
 use App\Source\Provider;
 use App\Versions\RefKind;
 use App\Webhooks\DeliveryHeaders;
@@ -161,6 +162,42 @@ final class PayloadNormalisationTest extends TestCase
 
         $this->assertTrue($events[0]->payloadTruncated, '97 commits reported, 1 sent');
         $this->assertSame('15', $events[0]->repositoryIdentifier);
+    }
+
+    /**
+     * 🛑 A root file named with digits is a string path. PHP made the key
+     * `404` an int, and a path filter then threw a TypeError, so the push
+     * answered 500 and its redelivery was refused as a replay (RM-793,
+     * B16-13).
+     */
+    public function test_a_root_file_named_with_digits_is_a_string_path(): void
+    {
+        $commit = [['id' => 'ee1', 'message' => 'error page', 'modified' => ['404', '2024']]];
+        $sha = 'ee'.str_repeat('0', 38);
+
+        foreach ([
+            [Provider::GitHub, 'push', ['ref' => 'refs/heads/main', 'after' => $sha, 'deleted' => false, 'repository' => ['id' => 4242], 'commits' => $commit]],
+            [Provider::GitLab, 'Push Hook', ['object_kind' => 'push', 'ref' => 'refs/heads/main', 'after' => $sha, 'checkout_sha' => $sha, 'project_id' => 15, 'total_commits_count' => 1, 'commits' => $commit]],
+            [Provider::Gitea, 'push', ['ref' => 'refs/heads/main', 'after' => $sha, 'repository' => ['id' => 9], 'commits' => $commit]],
+        ] as [$provider, $event, $payload]) {
+            $paths = $this->parse($provider, $event, $payload)[0]->changedPaths;
+
+            $this->assertSame(['404', '2024'], $paths, $provider->value);
+            $this->assertFalse(PathGlob::anyMatches(['docs/**'], $paths), $provider->value);
+        }
+    }
+
+    /**
+     * 🛑 Bitbucket Cloud's delivery id is the request's, never the hook's,
+     * which is the same on every delivery: as a fallback it let one delivery
+     * in and refused the rest as replays (RM-793, B16-15).
+     */
+    public function test_bitbucket_has_no_delivery_id_without_its_request_id(): void
+    {
+        $profile = ProviderProfile::for(Provider::BitbucketCloud);
+
+        $this->assertNull($profile->deliveryId(new DeliveryHeaders(['X-Hook-UUID' => 'hook-1'])));
+        $this->assertSame('req-1', $profile->deliveryId(new DeliveryHeaders(['X-Request-UUID' => 'req-1', 'X-Hook-UUID' => 'hook-1'])));
     }
 
     /** GitLab's tag_push is a tag, and the ref must agree with the object kind. */

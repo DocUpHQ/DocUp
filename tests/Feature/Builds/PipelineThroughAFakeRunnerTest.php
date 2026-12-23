@@ -1317,6 +1317,22 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
         $this->assertSame('my-change', BuildSource::query()->where('build_id', $build->id)->sole()->ref);
     }
 
+    /**
+     * 🛑 A repository whose host redirects is named as moved. A renamed
+     * repository answers 301, and the plan called it unreachable, which told
+     * nobody to change its address (RM-793, B15-5).
+     */
+    public function test_a_redirecting_repository_is_named_as_moved(): void
+    {
+        $this->transport->raw(self::CLONE_URL.'/info/refs?service=git-upload-pack', '', 301, ['location' => ['https://github.com/acme/renamed.git/info/refs']]);
+
+        $request = app(BuildTrigger::class)->record(version: $this->version, trigger: 'manual', componentId: $this->component->id);
+        app(BuildPipeline::class)->run($request, waitSeconds: 20);
+
+        $this->assertSame('source.remote_redirected', $request->refresh()->outcome_identifier);
+        $this->assertTrue(FailureCatalogue::has('source.remote_redirected'));
+    }
+
     /** @param  array<string, string>  $refs  full ref name => commit, `refs/heads/main` the default */
     private function advertise(array $refs): void
     {

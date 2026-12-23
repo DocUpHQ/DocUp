@@ -24,7 +24,10 @@ use App\Egress\EgressOptions;
  * Three of those four clauses live here: the scheme rule and the two named
  * attacks in {@see RepositoryUrl::parse()}, and the address rules below. The
  * git configuration clause is {@see GitSafety}, and redirects are refused by
- * the §8.3.9 egress client during the reachability probe.
+ * the §8.3.9 egress client when a build plans, as `source.remote_redirected`
+ * (\App\Builds\RefResolver), and by the fetch. 🛑 No request is made when a
+ * repository is connected: an attach-time probe existed with no caller, and
+ * its comments promised a refusal nobody ever saw (RM-793, B15-5).
  *
  * 🛑 **The order is the control.** Shape first, because a string that is not a
  * URL must never reach a resolver — `ext::sh -c id` has no host to resolve and

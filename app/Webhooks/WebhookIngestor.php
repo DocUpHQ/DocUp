@@ -113,8 +113,14 @@ final readonly class WebhookIngestor
         // Bounded once, here, so the ledger, the build request and the audit
         // entry all hold the same value, and none of their 191-character
         // columns fails an insert on a sender's long id.
-        $deliveryId = $presentedId === null ? null : DeliveryLedger::key($presentedId);
+        //
+        // 🛑 And made valid UTF-8 first, the event cut to its 96-character
+        // column. A forged delivery with a byte like 0xFF in either header
+        // made the audit's JSON throw, so the forgery answered 500 and left no
+        // record; a long event name failed the ledger insert (RM-793, B16-12).
+        $deliveryId = $presentedId === null ? null : DeliveryLedger::key(mb_scrub($presentedId, 'UTF-8'));
         $event = $profile->event($headers);
+        $event = $event === null ? null : mb_substr(mb_scrub($event, 'UTF-8'), 0, 96);
 
         try {
             $secret = $this->secrets->open($integration);

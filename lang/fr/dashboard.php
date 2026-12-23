@@ -1263,6 +1263,7 @@ return [
             'webhook_provisioned' => 'Le webhook est configuré.',
         ],
         'address_refused' => 'DocUp a refusé cette adresse : :code',
+        'address_reused' => 'Un autre dépôt porte maintenant cette adresse : celui que DocUp connaît a été supprimé chez le fournisseur et un nouveau créé sous son nom. Déconnectez d’abord l’ancien dépôt ici, ce qui demande que ses composants cessent de le lire, puis connectez celui-ci. (:code)',
         'connection_in_use' => '[0,1] Ce compte est encore utilisé par :count dépôt. Donnez-lui d’abord un autre compte.|[2,*] Ce compte est encore utilisé par :count dépôts. Donnez-leur d’abord un autre compte.',
         'reasons' => [
             'provider_unsupported' => 'DocUp ne peut pas lister les dépôts de ce fournisseur ni configurer ses webhooks. Connectez le dépôt par son adresse, et ajoutez le webhook à la main.',
@@ -1873,6 +1874,7 @@ return [
             'installation_idp_binding_created' => 'Un fournisseur de connexion a été relié',
             'access_break_glass_opened' => 'Un accès d’urgence a été ouvert',
             'agents_client_requested' => 'Une application d’IA attend une approbation',
+            'webhook_endpoint_disabled' => 'Un point de terminaison webhook a été mis en pause',
             'policy_reachability_changed' => 'Les personnes qui peuvent atteindre un projet ont changé',
         ],
         'open' => 'Ouvrir',

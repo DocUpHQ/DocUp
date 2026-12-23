@@ -166,11 +166,15 @@ final readonly class RefResolver
                  */
             ]);
         } catch (EgressRefused $refused) {
+            // 🛑 A redirect is named, not "unreachable": a renamed repository answers
+            // 301, and the author needs to be told to change its address (RM-793, B15-5).
             throw BuildFailure::of(
                 FailureClass::Source,
-                $refused->rejection === EgressRejection::ResponseTooLarge
-                    ? 'ref_advertisement_too_large'
-                    : 'remote_unreachable',
+                match ($refused->rejection) {
+                    EgressRejection::ResponseTooLarge => 'ref_advertisement_too_large',
+                    EgressRejection::RedirectRefused => 'remote_redirected',
+                    default => 'remote_unreachable',
+                },
                 Stage::Plan,
             );
         }

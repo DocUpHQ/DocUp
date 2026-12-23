@@ -61,10 +61,10 @@ final class FailureCatalogueTest extends TestCase
         $this->assertSame([], $missing, 'these identifiers have no sentence for the author');
     }
 
-    /** The two read from a variable at the source-host refusal are covered too. */
+    /** The three read from a match at the source-host refusal are covered too (RM-793). */
     public function test_the_ref_advertisement_refusals_have_messages(): void
     {
-        foreach (['source.remote_unreachable', 'source.ref_advertisement_too_large'] as $identifier) {
+        foreach (['source.remote_unreachable', 'source.ref_advertisement_too_large', 'source.remote_redirected'] as $identifier) {
             $this->assertTrue(FailureCatalogue::has($identifier), $identifier);
         }
     }

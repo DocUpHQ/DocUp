@@ -163,6 +163,8 @@ final readonly class Endpoints
         return DB::transaction(function () use ($endpoint, $url, $events, $label, $state, $actorId): WebhookEndpoint {
             $changes = [];
 
+            $previousUrl = $endpoint->url;
+
             if ($url !== null) {
                 $this->assertUrlUsable($url);
                 $changes['url'] = $url;
@@ -214,7 +216,13 @@ final readonly class Endpoints
                 actorId: $actorId,
                 subjectType: 'webhook_endpoint',
                 subjectId: $endpoint->id,
-                payload: ['changed' => array_keys($changes)],
+                // 🛑 Where events went and where they go now, as the created event
+                // records an address: host and keyed fingerprint, never the address,
+                // which may hold a token. It said only `changed: [url]` (RM-793, B16-16).
+                payload: ['changed' => array_keys($changes)] + (isset($changes['url']) ? [
+                    'from' => AuditPayloads::destination($previousUrl),
+                    'to' => AuditPayloads::destination($changes['url']),
+                ] : []),
             );
 
             return $endpoint;

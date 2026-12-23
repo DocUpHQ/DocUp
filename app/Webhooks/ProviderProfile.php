@@ -82,13 +82,16 @@ final readonly class ProviderProfile
              * 🛑 §8.3.1 and §11.1: Bitbucket supplies **no timestamp**, so
              * replay protection here is delivery-id uniqueness and nothing
              * else. `X-Request-UUID` is Cloud's; Server sends
-             * `X-Request-Id`. Both are listed because a delivery without one
-             * is refused outright rather than admitted unprotected.
+             * `X-Request-Id`. 🛑 Not `X-Hook-UUID`, which names the webhook
+             * and is the same on every delivery: as a fallback it let one
+             * delivery in and refused every later one as a replay for 30 days
+             * (RM-793, B16-15). A delivery without a request id is refused as
+             * `webhook.delivery_id_missing`, which names the real problem.
              */
             Provider::BitbucketCloud => new self(
                 $provider,
                 ['X-Hub-Signature'],
-                ['X-Request-UUID', 'X-Hook-UUID'],
+                ['X-Request-UUID'],
                 ['X-Event-Key'],
                 SignatureScheme::HmacSha256Prefixed,
                 new BitbucketCloudPayload,

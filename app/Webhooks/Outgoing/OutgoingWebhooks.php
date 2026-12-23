@@ -16,6 +16,7 @@ use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
 use App\Notifications\ChatHookPayload;
 use App\Notifications\NotificationEvent;
+use App\Notifications\Notifications;
 use App\Support\Uuid;
 use App\Webhooks\Outgoing\Jobs\DeliverWebhook;
 use Illuminate\Support\Facades\DB;
@@ -587,11 +588,42 @@ final readonly class OutgoingWebhooks
     private function penalise(WebhookEndpoint $endpoint): void
     {
         $failures = $endpoint->consecutive_failures + 1;
+        $pausing = $failures >= self::AUTO_DISABLE_AFTER && $endpoint->state !== 'auto_disabled';
 
-        $endpoint->forceFill([
-            'consecutive_failures' => $failures,
-            'last_delivery_at' => now(),
-            'state' => $failures >= self::AUTO_DISABLE_AFTER ? 'auto_disabled' : $endpoint->state,
-        ])->save();
+        /*
+         * 🛑 A pause is audited, with the change, and its organisation's
+         * owners are told. It was neither, so later events left no delivery
+         * row to replay and nobody knew when they stopped (RM-793, B16-10).
+         * The host and not the address, which may carry a token.
+         */
+        DB::transaction(function () use ($endpoint, $failures, $pausing): void {
+            $endpoint->forceFill([
+                'consecutive_failures' => $failures,
+                'last_delivery_at' => now(),
+                'state' => $failures >= self::AUTO_DISABLE_AFTER ? 'auto_disabled' : $endpoint->state,
+            ])->save();
+
+            if ($pausing) {
+                Audit::record(
+                    action: 'webhook.endpoint.auto_disabled',
+                    actorType: ActorType::System,
+                    organisationId: $endpoint->organisation_id,
+                    subjectType: 'webhook_endpoint',
+                    subjectId: $endpoint->id,
+                    payload: ['consecutive_failures' => $failures, 'host' => (string) parse_url($endpoint->url, PHP_URL_HOST)],
+                );
+            }
+        });
+
+        if ($pausing) {
+            app(Notifications::class)->dispatch(
+                event: NotificationEvent::WebhookEndpointDisabled,
+                organisationId: $endpoint->organisation_id,
+                data: [
+                    'host' => (string) parse_url($endpoint->url, PHP_URL_HOST),
+                    'consecutive_failures' => $failures,
+                ],
+            );
+        }
     }
 }

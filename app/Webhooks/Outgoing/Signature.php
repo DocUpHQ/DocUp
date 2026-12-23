@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Webhooks\Outgoing;
 
 use App\Credentials\SecretString;
+use App\Webhooks\SignatureScheme;
 
 /**
  * §8.19.4's `X-DocUp-Signature`, and the only place it is computed.
@@ -16,8 +17,9 @@ use App\Credentials\SecretString;
  * > the raw body, with a rotating secret)."
  *
  * 🛑 **HMAC over the raw body and nothing else.** Not over `timestamp.body`,
- * which is what GitHub and Stripe sign — and the difference is deliberate.
- * Those schemes sign a value that also travels in a header, so a receiver has
+ * which is what Stripe and Standard Webhooks sign (GitHub signs the raw body
+ * alone, as {@see SignatureScheme} says) — and the difference is
+ * deliberate. Those schemes sign a value that also travels in a header, so a receiver has
  * to reconstruct the signing string correctly to verify at all; get the
  * concatenation wrong and verification fails for a reason that looks like a
  * wrong secret. §8.19.4 says "over the raw body", so a receiver's whole
@@ -25,8 +27,10 @@ use App\Credentials\SecretString;
  * signing string to get wrong.
  *
  * 🛑 **Replay protection is therefore INSIDE the body, not in a header.**
- * {@see NotificationPayload} puts `sent_at` and the delivery id in the signed
- * JSON, where tampering with either invalidates the signature. Headers
+ * {@see NotificationPayload} puts the delivery id and `occurred_at` in the
+ * signed JSON, where tampering with either invalidates the signature. Not
+ * `sent_at`: a receiver must not reject on age (RM-793, B16-17). The Slack
+ * and Teams shapes carry neither, so for them the body holds no replay key. Headers
  * carrying the same two values are a convenience for a receiver routing
  * before it parses — they are outside the MAC and a receiver MUST NOT trust
  * them, which {@see self::DELIVERY_HEADER}'s own note says and the operator
