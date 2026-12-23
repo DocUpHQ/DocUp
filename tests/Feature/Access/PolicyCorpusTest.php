@@ -190,12 +190,12 @@ final class PolicyCorpusTest extends TestCase
     }
 
     /**
-     * 🛑 The proof of each Phase 26a case reads its expectation from the
+     * 🛑 The proof of each simulator and linter case reads its expectation from the
      * corpus (RM-763, B49-5). Only that the method existed was checked, so
      * a case's `expect` could be changed to the opposite verdict, or the
      * method emptied, with every test green.
      */
-    public function test_each_phase_26a_proof_asserts_the_corpus_expectation(): void
+    public function test_each_simulator_and_linter_proof_asserts_the_corpus_expectation(): void
     {
         $silent = [];
 

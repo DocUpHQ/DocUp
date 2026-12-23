@@ -52,6 +52,9 @@ final class PolicySimulatorRouteTest extends TestCase
     {
         parent::setUp();
 
+        // The page renders the app shell; the corpus job, which runs this file, builds no assets.
+        $this->withoutVite();
+
         $this->context = app(OrganisationContext::class);
 
         $this->organisation = Organisation::query()->create([
