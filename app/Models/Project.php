@@ -273,18 +273,4 @@ final class Project extends Model
             app(RoleAssignments::class)->inheritanceChanged($this, $actorId);
         });
     }
-
-    /**
-     * Whether this project is readable without any credential.
-     *
-     * 🛑 A convenience for presentation only. It is NOT an access decision:
-     * §4.3/7 and §12.3 require every reader access decision to go through the
-     * single `EffectiveAccess` function, which also weighs reader policy,
-     * version visibility, mount exposure and component access. A project being
-     * `public` is necessary for public reading and nowhere near sufficient.
-     */
-    public function isPubliclyVisible(): bool
-    {
-        return $this->visibility === AccessLevel::Public;
-    }
 }

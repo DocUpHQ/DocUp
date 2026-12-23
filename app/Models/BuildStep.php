@@ -76,24 +76,4 @@ final class BuildStep extends Model
     {
         return $this->belongsTo(Build::class);
     }
-
-    /** The step is held by a runner whose lease has not yet expired. */
-    public function isLeased(): bool
-    {
-        return $this->lease_expires_at !== null && $this->lease_expires_at->isFuture();
-    }
-
-    /**
-     * The lease has lapsed while the step was still running — the runner died.
-     *
-     * 🛑 Distinguished from "not yet claimed" by the state, not by the lease.
-     * A `pending` step with no lease is waiting; a `running` step with an
-     * expired lease is abandoned work, and only the second needs reclaiming.
-     */
-    public function isAbandoned(): bool
-    {
-        return $this->state === 'running'
-            && $this->lease_expires_at !== null
-            && $this->lease_expires_at->isPast();
-    }
 }

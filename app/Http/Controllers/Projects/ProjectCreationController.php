@@ -94,7 +94,7 @@ final class ProjectCreationController
         $validated = $request->validate([
             'slug' => ['required', 'string', 'max:64'],
             'name' => ['required', 'string', 'min:1', 'max:255'],
-            'description' => ['nullable', 'string', 'max:2000'],
+            'description' => ['nullable', 'string', 'max:500'],
             'visibility' => ['required', Rule::enum(AccessLevel::class)],
             'versioning_scheme' => ['required', Rule::enum(VersioningScheme::class)],
         ]);

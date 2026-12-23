@@ -14,6 +14,7 @@ use App\Auth\Tenancy;
 use App\Auth\TenancyPosture;
 use App\Concerns\BelongsToOrganisation;
 use App\Concerns\HasUuidKey;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
@@ -39,6 +40,9 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $revoked_at
  */
 #[Tenancy(TenancyPosture::OrganisationScoped)]
+// The digest and its lookup prefix are classified secret (§9.1.4): hidden, so
+// a serialised Invitation never carries them (RM-781, B34-4).
+#[Hidden(['token_hash', 'token_hash_prefix'])]
 final class Invitation extends Model
 {
     use BelongsToOrganisation;

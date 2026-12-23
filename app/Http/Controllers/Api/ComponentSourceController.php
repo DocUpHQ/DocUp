@@ -73,7 +73,7 @@ final class ComponentSourceController
 
         $validated = $request->validate([
             'repository' => ['required', 'string'],
-            'source_path' => ['sometimes', 'string', 'max:1024'],
+            'source_path' => ['sometimes', 'string', 'max:255'],
             /*
              * §8.7.2's module label. `ROOT` when unstated, which is what a
              * single-source component is — the label only matters once a

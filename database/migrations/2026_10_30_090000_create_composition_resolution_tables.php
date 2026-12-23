@@ -252,10 +252,11 @@ return new class extends Migration
          * no issue; mounted alone, it has one. A build-scoped row would be
          * wrong for one of those two projects.
          *
-         * Cascades with the manifest, which §10.4 makes immutable and never
-         * deletes — so in practice these rows live as long as the revision
-         * they describe, which is what makes "what was broken on 4 March"
-         * answerable.
+         * Cascades with the manifest, which §10.4 makes immutable. Old
+         * manifests are retired by App\Retention\ManifestRevisions, and these
+         * rows go with them, so "what was broken on 4 March" is answerable
+         * for as long as that revision is kept, not for ever (RM-781,
+         * B35-11).
          */
         Schema::create('manifest_link_issues', function (Blueprint $table): void {
             $table->uuidKey();

@@ -182,9 +182,10 @@ final readonly class SelectorResolver
      * Every successful build of a component, newest first.
      *
      * Ordered by `finished_at` and then by id. The id tiebreak is not
-     * cosmetic: `finished_at` has millisecond precision and two builds of
-     * one component completing in the same millisecond is ordinary on a
-     * monorepo push, where a UUIDv7's own time ordering settles it.
+     * cosmetic: `finished_at` is written through a model, which stores whole
+     * seconds (RM-781, B34-7), so two builds of one component finishing in
+     * the same second is ordinary on a monorepo push, and a UUIDv7's own time
+     * ordering settles it.
      *
      * @param  string  $componentId  raw 16 bytes
      * @return list<Candidate>

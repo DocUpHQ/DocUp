@@ -85,7 +85,7 @@ final class VersionController
              * serve on no host.
              */
             'kind' => ['sometimes', 'string', 'in:channel,release'],
-            'language' => ['sometimes', 'string', 'max:16'],
+            'language' => ['sometimes', 'string', 'max:5'],
             'active' => ['sometimes', 'boolean'],
             'listed' => ['sometimes', 'boolean'],
         ]);

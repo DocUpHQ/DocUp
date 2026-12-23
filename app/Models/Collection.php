@@ -13,7 +13,6 @@ use App\Concerns\BelongsToOrganisation;
 use App\Concerns\HasUuidKey;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -58,12 +57,6 @@ final class Collection extends Model
             'created_at' => 'datetime:Y-m-d H:i:s.v',
             'updated_at' => 'datetime:Y-m-d H:i:s.v',
         ];
-    }
-
-    /** @return BelongsTo<Project, $this> */
-    public function parentProject(): BelongsTo
-    {
-        return $this->belongsTo(Project::class, 'parent_project_id');
     }
 
     /** @return HasMany<CollectionProject, $this> */

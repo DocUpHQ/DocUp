@@ -101,6 +101,28 @@ final class UntrustedSourceTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 A preview deleted while its build runs is still a preview: through
+     * the relation, a soft-deleted version answered "trusted" and the build
+     * was given the credential (RM-781, B34-2). And a request whose version
+     * is gone altogether is untrusted too.
+     */
+    public function test_a_preview_deleted_mid_build_is_still_untrusted(): void
+    {
+        $version = $this->version('pr-42', 'preview');
+        $request = $this->requestFor($version);
+
+        $version->delete();
+        self::assertTrue($version->trashed(), 'the premise: a soft delete');
+
+        $fresh = BuildRequest::query()->whereKey($request->id)->sole();
+        self::assertNull($fresh->version, 'the premise: the relation no longer finds it');
+        self::assertTrue($fresh->untrustedSource());
+
+        $orphan = (new BuildRequest)->forceFill(['from_fork' => false, 'project_version_id' => Uuid::v7()]);
+        self::assertTrue($orphan->untrustedSource(), 'a version that does not exist is not trusted');
+    }
+
     /** A fork is untrusted on the stored flag, as it always was. */
     public function test_a_fork_build_is_untrusted_on_the_stored_flag(): void
     {

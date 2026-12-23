@@ -826,7 +826,14 @@ final class ManyRepositoriesOneProjectTest extends TestCase
         /** @var ProjectVersionManifest|null $manifest */
         $manifest = ProjectVersionManifest::query()->whereKey($manifestId)->first();
 
-        return $manifest?->buildIdForMount($mountPath);
+        // The manifest's own record, which is what serving reads (RM-781, B34-10).
+        foreach ((array) ($manifest?->mounts_json['mounts'] ?? []) as $mount) {
+            if (is_array($mount) && ($mount['mount_path'] ?? null) === $mountPath) {
+                return is_string($mount['build_id'] ?? null) ? $mount['build_id'] : null;
+            }
+        }
+
+        return null;
     }
 
     /** @return string raw 16 bytes */

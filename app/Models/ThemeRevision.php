@@ -81,10 +81,4 @@ final class ThemeRevision extends Model
             'updated_at' => 'immutable_datetime:Y-m-d H:i:s.v',
         ];
     }
-
-    /** Whether this revision is the published one. */
-    public function isPublished(): bool
-    {
-        return $this->state === 'published';
-    }
 }

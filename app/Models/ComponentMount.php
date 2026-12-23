@@ -26,8 +26,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * with the version key approaches InnoDB's index limit; `primary_marker` is the
  * §18.21 idiom that makes "at most one primary mount per version" a database
  * constraint rather than application code with a race window. Both are listed in
- * `$guarded` to make an accidental write fail loudly rather than be silently
- * dropped by MySQL.
+ * `$guarded`, which means fill() leaves them out WITHOUT an error: Laravel
+ * drops a guarded attribute silently. forceFill() would send them, and MySQL
+ * refuses that. The comment here once said the guard made a write fail loudly;
+ * it does not (RM-781, B34-6).
  *
  * @property-read string $id
  * @property string $organisation_id

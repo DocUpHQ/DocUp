@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\DataProtection;
 
 use App\Auth\OrganisationContext;
+use App\Support\EmailAddress;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
@@ -71,7 +72,19 @@ final class SubjectLookup
             ? DB::table('users')->where('email', $needle)->first(['id', 'email'])
             : DB::table('users')->where('id', $bytes)->first(['id', 'email']);
 
-        if ($row === null && $bytes === null && DB::table('invitations')->where('email', $needle)->exists()) {
+        /*
+         * 🛑 The collation matched an address that differs by an accent, so
+         * erasing josé@ erased jose@ (RM-781, B35-9). What SQL found is
+         * someone else unless PHP agrees.
+         */
+        if ($row !== null && $bytes === null && ! EmailAddress::same($needle, (string) ($row->email ?? ''))) {
+            $row = null;
+        }
+
+        $invited = $bytes === null && DB::table('invitations')->where('email', $needle)->pluck('email')
+            ->contains(static fn (mixed $email): bool => is_string($email) && EmailAddress::same($needle, $email));
+
+        if ($row === null && $invited) {
             return ['id' => Uuid::v7(), 'email' => $needle, 'invited_only' => true];
         }
 

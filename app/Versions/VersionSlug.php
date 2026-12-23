@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Versions;
 
+use Illuminate\Support\Str;
+
 /**
  * §8.6.6's ref-name-to-slug function, stated once.
  *
@@ -124,7 +126,12 @@ final class VersionSlug
     /** Whether a slug is reserved: by name, or because it is shaped like a language code. */
     public static function isReserved(string $slug): bool
     {
-        return in_array($slug, self::RESERVED, true) || self::isLanguageCodeShaped($slug);
+        /*
+         * A UUID-shaped slug too: a version is found by slug or, when the
+         * reference is UUID-shaped, by id, so such a slug could answer for
+         * another version (RM-781, B34-9).
+         */
+        return in_array($slug, self::RESERVED, true) || self::isLanguageCodeShaped($slug) || Str::isUuid($slug);
     }
 
     /**

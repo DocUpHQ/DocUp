@@ -251,9 +251,13 @@ final class PublishPointerTest extends TestCase
 
         // §8.8.6: the previous manifest stays resolvable for a bounded window,
         // so a page loaded a second before the flip can still fetch its assets.
+        // The two columns the serving path reads (RoutingSnapshotLoader), not
+        // a model method it never calls (RM-781, B34-10).
         $version = $this->version->fresh();
         $this->assertNotNull($version);
-        $this->assertTrue($version->isWithinSoftLanding());
+        $this->assertNotNull($version->previous_manifest_id);
+        $this->assertNotNull($version->soft_landing_until);
+        $this->assertTrue($version->soft_landing_until->isFuture());
     }
 
     /**
