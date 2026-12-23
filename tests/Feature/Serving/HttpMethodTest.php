@@ -9,6 +9,7 @@ namespace Tests\Feature\Serving;
 
 use App\Console\Doctor\Checks\DebugModeCheck;
 use App\Console\Doctor\Doctor;
+use App\Console\Doctor\DoctorReport;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
 
@@ -131,7 +132,8 @@ final class HttpMethodTest extends TestCase
             'expose_php is on, so every response carries X-Powered-By with the patch level',
         );
 
-        $this->assertArrayNotHasKey('X-Powered-By', $this->get('/')->headers->all());
+        // has(), which ignores case: all() lower-cases its keys, so a mixed-case key was never there (RM-768, B65-2).
+        $this->assertFalse($this->get('/')->headers->has('X-Powered-By'));
     }
 
     /**
@@ -211,8 +213,12 @@ final class HttpMethodTest extends TestCase
         );
     }
 
-    /** 🛑 And the check that keeps it off, which is a failure and not a note. */
-    public function test_doctor_fails_on_debug_mode_in_production(): void
+    /**
+     * 🛑 And the check that keeps it off, which is a failure and not a note:
+     * debug on fails in production, and anywhere an origin other machines can
+     * reach is configured (S2-03), whatever APP_ENV says.
+     */
+    public function test_doctor_fails_on_debug_mode_wherever_it_can_be_reached(): void
     {
         $this->assertContains(
             DebugModeCheck::class,
@@ -220,15 +226,40 @@ final class HttpMethodTest extends TestCase
             'the debug-mode check has been removed from doctor',
         );
 
-        $run = new \ReflectionMethod(DebugModeCheck::class, 'run');
-        $body = implode('', array_slice(
-            (array) file((string) $run->getFileName()),
-            $run->getStartLine() - 1,
-            $run->getEndLine() - $run->getStartLine() + 1,
-        ));
+        /*
+         * Run, not read (RM-768, B65-3): the strings a source grep looked
+         * for survive an inverted condition. Debug on fails anywhere an
+         * origin is reachable, and in production even with loopback
+         * origins; only a loopback installation outside production passes.
+         */
+        $status = function (string $environment, string $origin): string {
+            $previous = $this->app['env'];
+            $this->app['env'] = $environment;
+            config()->set('app.debug', true);
 
-        $this->assertStringContainsString("environment('production')", $body);
-        $this->assertStringContainsString('$report->fail(', $body);
-        $this->assertStringContainsString('session', $body, 'the finding must say what it costs');
+            foreach (['app', 'docs', 'preview', 'assets'] as $kind) {
+                config()->set('docup.origins.'.$kind, $kind === 'app' ? $origin : null);
+            }
+
+            try {
+                $report = new DoctorReport;
+                (new DebugModeCheck)->run($report);
+
+                return $report->results()[0]['status'];
+            } finally {
+                $this->app['env'] = $previous;
+            }
+        };
+
+        $this->assertSame('fail', $status('production', 'https://docs-admin.example.com'));
+        $this->assertSame('fail', $status('local', 'https://docs-admin.example.com'), 'APP_ENV=local does not excuse a reachable origin');
+        $this->assertSame('fail', $status('production', 'http://docup.localhost'), 'production fails even on a loopback name');
+        $this->assertSame('pass', $status('local', 'http://docup.localhost'), 'the control: a loopback installation passes');
+
+        $report = new DoctorReport;
+        $this->app['env'] = 'production';
+        (new DebugModeCheck)->run($report);
+        $this->app['env'] = 'testing';
+        $this->assertStringContainsString('session', $report->results()[0]['detail'], 'the finding must say what it costs');
     }
 }

@@ -372,8 +372,9 @@ final class VersionSyncTest extends TestCase
      * 🛑 "A test proves `active`, `listed`, `published` and `visibility` are
      * independent in all combinations."
      *
-     * All sixteen boolean combinations against all four visibility levels —
-     * sixty-four rows, each written and read back. Not a sample: §8.6.2 says
+     * All eight combinations of the three booleans against all four
+     * visibility levels — thirty-two rows, each written and read back (the
+     * note said sixty-four; RM-768, B66-5). Not a sample: §8.6.2 says
      * the axes "MUST NOT be collapsed or derived from one another", and a
      * derivation that only fired for one combination is exactly what a
      * sample misses.

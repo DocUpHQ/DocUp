@@ -100,6 +100,28 @@ final class ExposureTest extends TestCase
                 'an unexpected document root: '.$root,
             );
         }
+
+        /*
+         * And the other edge (RM-768, B64-3): nginx's own root and its one
+         * alias, which only this file holds. The kernel has no file server,
+         * so nothing else here would notice `root /app` or a widened alias.
+         */
+        $nginx = (string) file_get_contents(base_path('deploy/nginx.conf'));
+        $directives = [];
+
+        foreach (explode("\n", $nginx) as $line) {
+            $code = trim($line);
+
+            if (! str_starts_with($code, '#') && preg_match('/^(root|alias)\s/', $code) === 1) {
+                $directives[] = $code;
+            }
+        }
+
+        $this->assertSame(
+            ['root /app/public;', 'alias /var/lib/docup/artifacts/;'],
+            $directives,
+            'nginx serves from somewhere other than public/ and the artifact tree',
+        );
     }
 
     /**
@@ -136,16 +158,10 @@ final class ExposureTest extends TestCase
         }
     }
 
-    /**
-     * A directory inside an artifact answers from the manifest, not from the
-     * filesystem — so there is no path by which a listing could be produced
-     * even if the file server were asked for one.
+    /*
+     * The manifest test that stood here asked the dashboard host for a path,
+     * so it never reached a manifest and could not fail for the reason it
+     * named (RM-768, B64-3). A missing path on a published build is
+     * BuildNotFoundPageTest's and DocumentServingTest's, through the kernel.
      */
-    public function test_a_path_with_no_manifest_entry_is_a_404(): void
-    {
-        $this->assertContains(
-            $this->get('/this-project/does/not/exist/')->getStatusCode(),
-            [403, 404],
-        );
-    }
 }

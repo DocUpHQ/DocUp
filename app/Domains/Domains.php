@@ -25,6 +25,7 @@ use App\Retention\RetentionClass;
 use App\Serving\HostMatcher;
 use App\Support\Invalidation;
 use App\Support\Uuid;
+use App\Tls\IssuancePermission;
 use App\Tls\PermittedHosts;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -924,6 +925,13 @@ final readonly class Domains
          * is "serves valid HTTPS within 60 seconds".
          */
         PermittedHosts::invalidate();
+
+        /*
+         * And this host's own verdict, cached for a minute: a handshake just
+         * before the change would otherwise keep the old answer until it
+         * lapsed (RM-768, B66-4).
+         */
+        IssuancePermission::forgetVerdict($domain->host);
     }
 
     /**

@@ -364,18 +364,54 @@ final class IssuancePermissionTest extends TestCase
         $this->domains->prove($domain, $this->verifierFor($domain));
 
         /*
-         * The per-host verdict was cached as a denial a moment ago. Caddy
-         * would ask again on the next handshake, which is a different
-         * hostname's cache key from DocUp's point of view only if the
-         * verdict cache is dropped — so the endpoint forgets it, exactly as
-         * an operator fixing a configuration would need.
+         * The denial cached a moment ago is dropped by proving the domain
+         * itself. This test used to call forget() by hand, which nothing in
+         * production did, so the host stayed refused for up to a minute
+         * (RM-768, B66-4).
          */
-        $permission->forget($host);
-
         $this->assertSame(
             PermissionVerdict::Permitted,
             $permission->decide($host),
             '§8.10.16: no restart, no reload, no render',
+        );
+    }
+
+    /**
+     * 🛑 §8.10.11's global budget, which nothing tested (RM-768, B66-3): more
+     * than GLOBAL_PER_MINUTE questions spread over hosts that each stay under
+     * their own limit, and the next question, for a host never asked about,
+     * is refused.
+     */
+    public function test_the_global_limit_holds_across_many_permitted_hosts(): void
+    {
+        $perHost = IssuancePermission::PER_HOST_PER_MINUTE - 1;
+        $hosts = [];
+
+        for ($i = 0; $i < intdiv(IssuancePermission::GLOBAL_PER_MINUTE, $perHost) + 1; $i++) {
+            $hosts[] = 'many-'.$i.'.'.$this->uniqueApex();
+        }
+
+        $fresh = 'fresh.'.$this->uniqueApex();
+
+        foreach ([...$hosts, $fresh] as $host) {
+            $this->verifiedDomain($host);
+        }
+
+        $permission = $this->permission($this->resolversSeeing(array_fill_keys([...$hosts, $fresh], [self::INGRESS])));
+        $asked = 0;
+
+        foreach ($hosts as $host) {
+            for ($j = 0; $j < $perHost && $asked < IssuancePermission::GLOBAL_PER_MINUTE; $j++, $asked++) {
+                $permission->forget($host);
+                $this->assertSame(PermissionVerdict::Permitted, $permission->decide($host), 'under both limits, question '.$asked);
+            }
+        }
+
+        $this->assertSame(IssuancePermission::GLOBAL_PER_MINUTE, $asked, 'the premise: the global budget is spent');
+        $this->assertSame(
+            PermissionVerdict::RateLimited,
+            $permission->decide($fresh),
+            '🛑 §8.10.11: a host asked about for the first time is refused once the global budget is spent',
         );
     }
 

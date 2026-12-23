@@ -66,17 +66,12 @@ final class NotFoundTest extends TestCase
         $this->assertNotNull($box->secondsRemaining($source));
 
         /*
-         * 🛑 And the directives are unchanged while the box is engaged. The
-         * assertion is identity rather than "still public", because the
-         * requirement is that the limiter has no effect at all on
-         * cacheability — a shorter TTL under load would be the same mistake
-         * in a smaller size.
+         * The other half, that another source's 404 keeps the same directives
+         * while this one is penalised, is asserted through the kernel in
+         * BuildNotFoundPageTest::test_a_burst_from_one_address_leaves_another_addresss_404_edge_cacheable.
+         * It was asserted here by comparing forAbsence() with itself, which
+         * nothing the limiter did could change (RM-768, B65-1).
          */
-        $this->assertSame(
-            $before,
-            CachePolicy::forAbsence(projectIsPublic: true, versionIsPublic: true)->headers(),
-            '🛑 "edge-cacheable throughout"',
-        );
     }
 
     /** An ordinary reader with a stale bookmark is never penalised. */
