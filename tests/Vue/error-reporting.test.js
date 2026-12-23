@@ -26,6 +26,7 @@ function fakeSentry() {
   return {
     init: vi.fn(),
     vueIntegration: integration('Vue'),
+    eventFiltersIntegration: integration('EventFilters'),
     globalHandlersIntegration: integration('GlobalHandlers'),
     linkedErrorsIntegration: integration('LinkedErrors'),
     dedupeIntegration: integration('Dedupe'),
@@ -98,12 +99,54 @@ describe('error reporting: starting', () => {
     expect(options.replaysSessionSampleRate).toBeUndefined()
     expect(options.integrations.map((integration) => integration.name)).toEqual([
       'Vue',
+      'EventFilters',
       'GlobalHandlers',
       'LinkedErrors',
       'Dedupe',
     ])
     expect(options.integrations[0].options).toEqual({ app, attachProps: false })
     expect(options.beforeBreadcrumb({ category: 'ui.click' })).toBeNull()
+  })
+
+  // RM-702: a frame whose filename is the page's address leaves with neither
+  // the code in its path nor its query.
+  it('keeps only a built asset in a stack frame, never the page address', () => {
+    const event = scrubEvent(
+      {
+        exception: {
+          values: [
+            {
+              value: 'ResizeObserver loop completed with undelivered notifications.',
+              stacktrace: {
+                frames: [
+                  {
+                    filename:
+                      'https://docs-admin.example.com/invitations/inv_secretcode123?next=/x',
+                    abs_path:
+                      'https://docs-admin.example.com/invitations/inv_secretcode123?next=/x',
+                    vars: { token: 'inv_secretcode123' },
+                    context_line: 'inv_secretcode123',
+                  },
+                  {
+                    filename: 'https://docs-admin.example.com/build/assets/app-1a2b3c.js?v=1',
+                    lineno: 3,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      'Auth/AcceptInvitation',
+    )
+
+    const [page, asset] = event.exception.values[0].stacktrace.frames
+    expect(JSON.stringify(event)).not.toContain('secretcode')
+    expect(JSON.stringify(event)).not.toContain('next=')
+    expect(page.filename).toBe('page:Auth/AcceptInvitation')
+    expect(page.vars).toBeUndefined()
+    expect(asset.filename).toBe('/build/assets/app-1a2b3c.js')
+    expect(asset.lineno).toBe(3)
   })
 
   it('names the page by the component on screen, following navigation', async () => {

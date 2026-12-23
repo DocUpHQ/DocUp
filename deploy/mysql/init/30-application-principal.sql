@@ -75,3 +75,47 @@ SET @docup_revoke := IF(
 PREPARE docup_revoke FROM @docup_revoke;
 EXECUTE docup_revoke;
 DEALLOCATE PREPARE docup_revoke;
+
+-- 🛑 RM-728: and on the escaped pattern. The MySQL image grants its user ALL
+-- on the schema's name with `_` and `%` escaped, so for `docup_prod` the grant
+-- row is `docup\_prod`, and `ON *` names the literal `docup_prod`: another row.
+-- MySQL found nothing to revoke there, IF EXISTS made that a warning, and the
+-- account kept every definition privilege. A name with neither character is
+-- the same either way, and this is skipped.
+SET @docup_schema_pattern := REPLACE(REPLACE(DATABASE(), '_', '\\_'), '%', '\\%');
+SET @docup_revoke_pattern := IF(
+    @docup_migrated > 0 AND @docup_schema_pattern <> DATABASE(),
+    CONCAT(
+        'REVOKE IF EXISTS CREATE, DROP, ALTER, INDEX, TRIGGER, REFERENCES, CREATE VIEW, ',
+        'CREATE ROUTINE, ALTER ROUTINE, EVENT, LOCK TABLES, CREATE TEMPORARY TABLES, GRANT OPTION ',
+        'ON `', REPLACE(@docup_schema_pattern, '`', '``'), '`.* FROM ',
+        QUOTE(@docup_app_user), '@', QUOTE(@docup_app_host), ' IGNORE UNKNOWN USER'
+    ),
+    'DO 0'
+);
+
+PREPARE docup_revoke_pattern FROM @docup_revoke_pattern;
+EXECUTE docup_revoke_pattern;
+DEALLOCATE PREPARE docup_revoke_pattern;
+
+-- 🛑 And proved, not assumed. Any schema grant that still reaches this schema
+-- with a definition privilege, under any spelling, fails the file. A plain
+-- statement cannot SIGNAL, so the failure is a query that cannot run, named
+-- so the error says what is wrong.
+SET @docup_still_defines := (
+    SELECT COUNT(*) FROM information_schema.SCHEMA_PRIVILEGES
+     WHERE GRANTEE = CONCAT(QUOTE(@docup_app_user), '@', QUOTE(@docup_app_host))
+       AND DATABASE() LIKE TABLE_SCHEMA
+       AND (PRIVILEGE_TYPE IN ('CREATE', 'DROP', 'ALTER', 'INDEX', 'TRIGGER', 'REFERENCES', 'CREATE VIEW',
+                               'CREATE ROUTINE', 'ALTER ROUTINE', 'EVENT', 'LOCK TABLES', 'CREATE TEMPORARY TABLES')
+            OR IS_GRANTABLE = 'YES')
+);
+SET @docup_verify := IF(
+    @docup_migrated > 0 AND @docup_still_defines > 0,
+    'SELECT 1 FROM `docup hardening failed: the application account still holds a definition privilege`',
+    'DO 0'
+);
+
+PREPARE docup_verify FROM @docup_verify;
+EXECUTE docup_verify;
+DEALLOCATE PREPARE docup_verify;
