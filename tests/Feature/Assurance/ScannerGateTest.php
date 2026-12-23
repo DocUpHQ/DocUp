@@ -236,6 +236,12 @@ final class ScannerGateTest extends TestCase
         $this->assertSame(1, $exit, $output);
         $this->assertStringContainsString('exit status 1, so this run checked nothing', $output);
 
+        // 🛑 A valid, empty report with status 0 is a blind run, not a clean one (RM-777, B46-5).
+        $this->writeTaintReport([]);
+        [$exit, $output] = $this->runScript($script, ['STATUS' => '0']);
+        $this->assertSame(1, $exit, 'an analysis that reported nothing at all passed the gate: '.$output);
+        $this->assertStringContainsString('saw no taint source', $output);
+
         file_put_contents($this->dir.'/psalm-taint.sarif', '{');
         [$exit] = $this->runScript($script, ['STATUS' => '0']);
         $this->assertNotSame(0, $exit, 'a report that is not JSON passed the gate');

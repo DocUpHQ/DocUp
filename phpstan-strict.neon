@@ -117,6 +117,17 @@ parameters:
         - app/Concerns
         - app/Models
         - app/Http/Middleware
+        # 🛑 §9.4 names serving and authentication, and these are their
+        # entry points: the serving controllers (DocumentController among
+        # them), the reader sign-in endpoints (OIDC, SAML, LDAP, the hand-off),
+        # the edge's certificate and key delivery, the session store, and the
+        # password-reset and e-mail-change actions. Level 8 let a route
+        # parameter or request input be cast without complaint (RM-777, B46-7).
+        - app/Http/Controllers/Serving
+        - app/Http/Controllers/Readers
+        - app/Http/Controllers/Edge
+        - app/Session
+        - app/Actions
 
         # 🛑 `app/Metrics` is deliberately NOT here, and the reason
         # is worth recording because the opposite looks more diligent.

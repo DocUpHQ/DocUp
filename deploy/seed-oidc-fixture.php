@@ -85,10 +85,10 @@ if (! is_dir($fixtures)) {
 $hosts = [];
 
 foreach (['acme', 'globex'] as $realm) {
-    $issuer = env(
-        'DOCUP_OIDC_ISSUER_'.strtoupper($realm),
-        'https://keycloak:8443/realms/'.$realm,
-    );
+    // getenv(), because this script runs in a fresh process where the
+    // container's environment is the only source; `env()` is the config layer's.
+    $issuer = getenv('DOCUP_OIDC_ISSUER_'.strtoupper($realm));
+    $issuer = is_string($issuer) && $issuer !== '' ? $issuer : 'https://keycloak:8443/realms/'.$realm;
 
     $slug = $realm.'-'.$suffix;
     $host = $slug.'.'.$apex;

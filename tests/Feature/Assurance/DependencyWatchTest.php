@@ -122,7 +122,10 @@ final class DependencyWatchTest extends TestCase
         $notify = $workflow['jobs']['notify'];
 
         $this->assertSame(['composer', 'npm'], $notify['needs']);
-        $this->assertStringContainsString('failure()', $notify['if']);
+        // Failed or cancelled: a job that ran out of time is cancelled (RM-777, B46-4).
+        $this->assertStringContainsString('!cancelled()', $notify['if']);
+        $this->assertStringContainsString("contains(needs.*.result, 'failure')", $notify['if']);
+        $this->assertStringContainsString("contains(needs.*.result, 'cancelled')", $notify['if']);
         $this->assertSame(['issues' => 'write'], $notify['permissions']);
 
         $script = implode("\n", array_map(static fn (array $step): string => $step['run'] ?? '', $notify['steps']));

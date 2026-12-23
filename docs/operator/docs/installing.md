@@ -334,12 +334,27 @@ Without them, the runner's own self-test fails and no build starts.
 
 A tag can be moved to a different image. To hold builds to the exact images
 of a release, add the release's `build-images.env` file to `.env`, then
-recreate the containers:
+recreate the containers. Check its signature first: the file chooses the
+images that run untrusted builds, and everything in it becomes DocUp's
+environment. The check needs [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+3 or newer:
 
 ```bash
-curl -fsSL https://github.com/DocUpHQ/DocUp/releases/download/v1.0.0/build-images.env >> .env
+base=https://github.com/DocUpHQ/DocUp/releases/download/v1.0.0
+curl -fsSLO "$base/build-images.env"
+curl -fsSLO "$base/build-images.env.cosign.bundle"
+cosign verify-blob \
+  --bundle build-images.env.cosign.bundle \
+  --certificate-identity 'https://github.com/DocUpHQ/DocUp/.github/workflows/release.yml@refs/tags/v1.0.0' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-trigger push \
+  build-images.env
+cat build-images.env >> .env
 docker compose up -d
 ```
+
+`cosign verify-blob` prints `Verified OK`. If it prints anything else, do not
+add the file. The release's `VERIFYING.md` explains the check.
 
 `build-images.env` gives each image's digest. `docup:doctor` warns under
 **Build image pinning** until you add it. The digest also decides whether a

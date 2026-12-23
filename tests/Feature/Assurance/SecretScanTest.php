@@ -32,6 +32,9 @@ use Symfony\Component\Yaml\Yaml;
  */
 final class SecretScanTest extends TestCase
 {
+    /** When the issue is opened: a failed or a cancelled scan, never on a pull request. */
+    private const string NOTIFY_WHEN = '${{ !cancelled() && github.event_name != \'pull_request\' && (contains(needs.*.result, \'failure\') || contains(needs.*.result, \'cancelled\')) }}';
+
     private const string ROOT = __DIR__.'/../../..';
 
     private const string WORKFLOW = self::ROOT.'/.github/workflows/secret-scan.yml';
@@ -196,7 +199,8 @@ final class SecretScanTest extends TestCase
         $notify = self::job('notify');
 
         $this->assertSame(['history'], $notify['needs'] ?? null);
-        $this->assertSame("failure() && github.event_name != 'pull_request'", $notify['if'] ?? null);
+        // A job that ran out of time is cancelled, not failed (RM-777, B46-4).
+        $this->assertSame(self::NOTIFY_WHEN, $notify['if'] ?? null);
         $this->assertSame(['issues' => 'write'], $notify['permissions'] ?? null);
 
         $script = self::script($notify);

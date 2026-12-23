@@ -38,7 +38,8 @@ restore the backup you took first, so this page is about making that rare.
 
     If building is on, run `docker compose -f compose.images.yaml create` first,
     for the images builds run in. If `.env` names those images by digest, replace
-    its `DOCUP_IMAGE_*` lines with the new release's `build-images.env` first, as
+    its `DOCUP_IMAGE_*` lines with the new release's `build-images.env` first,
+    after checking its signature, as
     [Install DocUp](installing.md#pin-the-images-builds-run-in) describes. Add
     `--build` to both commands only if you build the images yourself.
 

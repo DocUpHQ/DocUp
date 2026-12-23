@@ -331,6 +331,7 @@ jobs:
       - name: The tag is signed by an allowed key
         env:
           TAG: ${{ steps.version.outputs.tag }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           git fetch --unshallow --no-tags --force origin "+refs/tags/${TAG}:refs/tags/${TAG}" "+refs/heads/main:refs/remotes/origin/main"
@@ -340,6 +341,17 @@ jobs:
           if ! git merge-base --is-ancestor "refs/tags/${TAG}^{commit}" refs/remotes/origin/main; then
             echo "::error::the tag is not on main: a release is a tag on main, merged there from a release branch (SPEC 15.6)"
             exit 1
+          fi
+          # 🛑 On a push, the tag, the checkout and the commit this run was
+          # started for must be one commit. A tag moved after the push, then
+          # this job re-run, archived the new commit beside a gate and images
+          # built from the old one (RM-777, B46-3).
+          if [ "$EVENT" = push ]; then
+            tagged="$(git rev-parse "refs/tags/${TAG}^{commit}")"
+            if [ "$tagged" != "$(git rev-parse HEAD)" ] || [ "$tagged" != "$GITHUB_SHA" ]; then
+              echo "::error::the tag ${TAG} now names ${tagged}, not ${GITHUB_SHA}, the commit this run was started for: it moved. Push the tag again to start a new run."
+              exit 1
+            fi
           fi
 
       # 🛑 First, before any dependency's code runs in this job. The archive is
@@ -716,7 +728,8 @@ jobs:
           cat > build/release/VERIFYING.md <<'DOC'
           # Verifying this release
 
-          The source archive and each SBOM ship with Sigstore bundles. There is
+          The source archive, each SBOM and `build-images.env` ship with
+          Sigstore bundles. There is
           no key to fetch: a bundle carries its own certificate, and the
           certificate names the one workflow allowed to have made it. Name that
           signer exactly. A pattern that accepts any workflow in the repository
@@ -735,6 +748,17 @@ jobs:
                 --certificate-oidc-issuer "$ISSUER" \
                 --certificate-github-workflow-trigger push \
                 docup-@VERSION@.tar.gz
+
+          🛑 **`build-images.env` too, before it goes into `.env`.** It chooses
+          the images that run untrusted builds and hold the clone credential,
+          and everything in it becomes the application's environment:
+
+              cosign verify-blob \
+                --bundle build-images.env.cosign.bundle \
+                --certificate-identity "$IDENTITY" \
+                --certificate-oidc-issuer "$ISSUER" \
+                --certificate-github-workflow-trigger push \
+                build-images.env
 
           ## The attestation: what does the release say the SBOM describes?
 

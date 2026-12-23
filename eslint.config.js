@@ -23,6 +23,21 @@ export default [
   },
   {
     /*
+     * 🛑 `v-html` renders a string as markup on the dashboard's origin, so
+     * every use needs a suppression a reviewer can see. The rule is only in
+     * the plugin's `recommended` sets, so the one suppression that existed
+     * suppressed nothing and a new use would have linted clean (RM-777,
+     * B46-8).
+     */
+    files: ['resources/js/**/*.vue'],
+    rules: { 'vue/no-v-html': 'error' },
+  },
+  {
+    // A suppression for a rule that is off, or for nothing, fails the lint.
+    linterOptions: { reportUnusedDisableDirectives: 'error' },
+  },
+  {
+    /*
      * Inertia resolves a page by its path, so `Projects/Show.vue` is named
      * `Show` by the route that renders it. The rule exists to keep a
      * component used as a tag from colliding with an HTML element, and a page

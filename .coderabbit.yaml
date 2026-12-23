@@ -111,7 +111,7 @@ reviews:
         comment that only restates the code is a finding.
     # Every namespace phpstan-strict.neon holds at level 9, in its order;
     # ReviewConfigurationTest keeps the two lists the same (RM-776, B45-11).
-    - path: "app/{Serving,Auth,Artifacts,Config,Egress,Source,Credentials,Logging,Builds,Webhooks,Notifications,Automation,Composition,Collections,Domains,Tls,Redirects,Seo,Access,Readers,OAuth,Support,Concerns,Models,Http/Middleware,Branding,Addons,Search,Analytics,Previews,Retention,DataProtection,Audit,Unsafe,Features,Telemetry,Operations}/**/*.php"
+    - path: "app/{Serving,Auth,Artifacts,Config,Egress,Source,Credentials,Logging,Builds,Webhooks,Notifications,Automation,Composition,Collections,Domains,Tls,Redirects,Seo,Access,Readers,OAuth,Support,Concerns,Models,Http/Middleware,Http/Controllers/Serving,Http/Controllers/Readers,Http/Controllers/Edge,Session,Actions,Branding,Addons,Search,Analytics,Previews,Retention,DataProtection,Audit,Unsafe,Features,Telemetry,Operations}/**/*.php"
       instructions: >-
         PHPStan level 9 applies here (`phpstan-strict.neon`). These namespaces
         hold the serving, authentication, artifact and configuration paths, so
