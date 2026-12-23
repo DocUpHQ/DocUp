@@ -51,6 +51,7 @@ final class ComposedContentKeyTest extends TestCase
             organisationId: $organisation,
             componentId: $component,
             commitSha: $commit,
+            ref: 'main',
             configDigest: $plan->configDigest,
             envDigest: $plan->envDigest,
             pipelineVersion: $plan->pipelineVersion,
@@ -116,6 +117,11 @@ final class ComposedContentKeyTest extends TestCase
         $moved[3] = str_repeat('b', 40);
 
         $this->assertNotSame($base, ComposedContentKey::compute($organisation, $this->plan([$moved]), false));
+
+        // 🛑 RM-566: the same commit reached from another ref is another build.
+        $retagged = $source;
+        $retagged[2] = 'v1.0';
+        $this->assertNotSame($base, ComposedContentKey::compute($organisation, $this->plan([$retagged]), false));
 
         $this->assertNotSame(
             $base,

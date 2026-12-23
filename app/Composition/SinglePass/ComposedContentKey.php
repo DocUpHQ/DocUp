@@ -88,7 +88,7 @@ final readonly class ComposedContentKey
     private static function refsOf(BuildPlan $plan): array
     {
         $refs = array_map(
-            static fn (array $source): string => $source['source_id'].':'.$source['ref'],
+            static fn (array $source): string => bin2hex($source['source_id']).':'.$source['ref'],
             $plan->sources,
         );
 
