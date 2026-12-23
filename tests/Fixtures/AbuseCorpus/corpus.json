@@ -4615,6 +4615,14 @@
       "note": "RM-443, CWE-829. The mount took the newest successful build of the component, which was the pull request's, so unreviewed pages and scripts went out on the live site of every project that mounts it. Expected: 0 of the two builds chosen."
     },
     {
+      "id": "authz-039",
+      "category": "authz",
+      "defends": "8.12.9",
+      "input": "a rule keeps strangers out of /café; the page is asked for as /caf%C3%A9/, and as e followed by a combining accent, with the rule saved in each of those spellings",
+      "expect": "0",
+      "note": "RM-435, CWE-178. Such pages were unreachable, so the mismatch hid nothing; serving them would have opened every one whose rule was spelled another way. Expected: 0 of the pages answer 200."
+    },
+    {
       "id": "reader-024",
       "category": "reader",
       "defends": "10.8",

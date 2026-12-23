@@ -519,11 +519,11 @@ final readonly class AddonsController
                 mount: $mount,
                 version: $version,
                 language: $version->language,
-                paths: [$remainder],
+                paths: [ReaderGate::linkTo($remainder)],
                 surface: AccessSurface::Addons,
                 componentCeiling: fn (string $path): ComponentCeiling => $this->manifests->ceilingForPath($manifestId, $path),
                 reader: $reader,
-            )[$remainder] ?? false;
+            )[ReaderGate::linkTo($remainder)] ?? false;
         }
 
         return $pageExists;
@@ -676,14 +676,14 @@ final readonly class AddonsController
             mount: $mount,
             version: $sibling,
             language: $sibling->language,
-            paths: [$within],
+            paths: [ReaderGate::linkTo($within)],
             surface: AccessSurface::Addons,
             componentCeiling: fn (string $path): ComponentCeiling => $this->manifests->ceilingForPath(
                 $sibling->publishedManifestId,
                 $path,
             ),
             reader: $reader,
-        )[$within] ?? false;
+        )[ReaderGate::linkTo($within)] ?? false;
     }
 
     /** The snapshot's view of a row, when the mount exposes it. */

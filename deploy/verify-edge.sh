@@ -207,6 +207,15 @@ else
     pass 'a published document serves 200 through the edge'
 fi
 
+# SPEC 8.9.1: a file whose name has to be escaped in an address. The application
+# escapes the storage key in X-Accel-Redirect and both drivers decode it, so a
+# driver that stopped doing so answers 404 here and nowhere above.
+if curl -sS -H "Host: ${HOST}" "${BASE}${PUBLIC_PATH}assets/%C3%89cran%201%20(draft).txt" | grep -qF EDGE-ESCAPED-NAME; then
+    pass 'a file name with a space and an accent is served'
+else
+    fail 'a file name with a space and an accent must be served'
+fi
+
 # 🛑 The whole point: every preserved header present, exactly once.
 #
 # Content-Encoding and Cache-Tag are conditional — one needs a sidecar, the

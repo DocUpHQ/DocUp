@@ -39,6 +39,7 @@ use App\Serving\ArtifactHandoff;
 use App\Serving\CacheDirectives;
 use App\Serving\CachePolicy;
 use App\Serving\CanonicalLocations;
+use App\Serving\CanonicalPath;
 use App\Serving\DocumentationPolicy;
 use App\Serving\FileKind;
 use App\Serving\FileOutcome;
@@ -393,7 +394,7 @@ final class DocumentController
 
         if (is_string($shadow)) {
             return $this->redirect(
-                substr($path, 0, strlen($path) - strlen($route->remainder)).$shadow,
+                substr($path, 0, strlen($path) - strlen(CanonicalPath::encode($route->remainder))).CanonicalPath::encode($shadow),
                 'composition.shadowed_path',
             );
         }
@@ -930,14 +931,14 @@ final class DocumentController
                 mount: $mount,
                 version: $sibling,
                 language: $sibling->language,
-                paths: [$within],
+                paths: [ReaderGate::linkTo($within)],
                 surface: AccessSurface::Proxy,
                 componentCeiling: fn (string $path): ComponentCeiling => $this->manifests->ceilingForPath(
                     $sibling->publishedManifestId,
                     $path,
                 ),
                 reader: $audience,
-            )[$within] ?? false);
+            )[ReaderGate::linkTo($within)] ?? false);
     }
 
     /**

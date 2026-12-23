@@ -7,7 +7,10 @@ declare(strict_types=1);
 
 namespace App\Search;
 
+use App\Serving\CanonicalPath;
 use App\Serving\ManifestReader;
+use App\Serving\VersionUrl;
+use App\Versions\VersioningScheme;
 
 /**
  * 🛑 §8.16.5's URL, computed at query time.
@@ -194,8 +197,8 @@ final readonly class SearchUrls
      * or null when the manifest does not place the build.
      *
      * 🛑 This is the string serving hands the gate as the request's remainder
-     * when the reader follows the result, byte for byte — percent-encoded per
-     * segment, no leading slash, in the directory form — which is what lets
+     * when the reader follows the result: the page as a file name, not
+     * percent-encoded, no leading slash, in the directory form — which is what lets
      * {@see SearchScopes::readable()} decide the page the way serving will
      * (§8.12.9, C-02).
      */
@@ -224,7 +227,7 @@ final readonly class SearchUrls
          * the reader a round trip and making every search result's URL differ
          * from the one in their address bar afterwards.
          */
-        return self::encoded(($mountPath === '' ? '' : $mountPath.'/').self::directory($path));
+        return ($mountPath === '' ? '' : $mountPath.'/').self::directory($path);
     }
 
     /** A page's file as the address a reader lands on: `guide/index.html` is `guide/`. */
@@ -236,13 +239,17 @@ final readonly class SearchUrls
     /**
      * The result URL for a remainder under one mount context.
      *
-     * §7.3's grammar: `/{prefix}/{language}/{version}/{path}`. Three layers of
-     * "mount" meet in this URL and they are not the same thing:
+     * 🛑 {@see VersionUrl::path()} writes the part before the page, because
+     * §7.3's grammar has more than one form: a project may leave out the
+     * language, or the version too, its mount may say otherwise, and it may
+     * have a prefix of its own. A link that always named both was a 404 on every
+     * such project (RM-470). Three layers of "mount" meet in this URL and they
+     * are not the same thing:
      *
      * 1. **The host's mount prefix** ({@see ScopeFact::$mountPrefix}) — where
      *    the *project* sits on this domain. Empty for a project at the root;
      *    `api` for one mounted under `/api/`.
-     * 2. **The language and version** — §7.3's grammar proper.
+     * 2. **The project's prefix, language and version** — §7.3's grammar proper.
      * 3. **The component mount path**, from the manifest, which
      *    {@see self::remainderFor()} has already put at the head of the
      *    remainder.
@@ -254,16 +261,17 @@ final readonly class SearchUrls
      * field of the result is correct, which is why only an assertion on the
      * URL catches it.
      *
-     * @param  string  $remainder  from {@see self::remainderFor()}, already
-     *                             encoded
+     * @param  string  $remainder  from {@see self::remainderFor()}, a file name
      */
     private function hrefAt(ScopeFact $fact, string $remainder, ?string $anchor): string
     {
-        $prefix = trim($fact->mountPrefix, '/');
-        $root = ($prefix === '' ? '' : $prefix.'/')
-            .trim($fact->language, '/').'/'.trim($fact->versionSlug, '/');
-
-        $href = '/'.self::encoded($root).'/'.$remainder;
+        $href = VersionUrl::path(
+            pathPrefix: $fact->mountPrefix,
+            urlPrefix: $fact->mount?->project->urlPrefix ?? '',
+            scheme: $fact->mount?->versioningScheme() ?? VersioningScheme::LangAndVersion->value,
+            language: $fact->language,
+            slug: $fact->versionSlug,
+        ).CanonicalPath::encode($remainder);
 
         if ($anchor !== null && $anchor !== '') {
             // `/` kept, which RFC 3986 allows in a fragment, so §8.23.8's
@@ -272,23 +280,6 @@ final readonly class SearchUrls
         }
 
         return $href;
-    }
-
-    /**
-     * 🛑 Percent-encode each segment, and only the segments.
-     *
-     * A heading id can legitimately hold a character that must be encoded in a
-     * URL — a CJK heading's own id, an em dash, a space in a hand-written `id`
-     * — and emitting it raw produces a link browsers normalise inconsistently.
-     * `rawurlencode` per segment, separators untouched, is the form that
-     * survives both; the anchor gets the same treatment whole.
-     */
-    private static function encoded(string $path): string
-    {
-        return implode('/', array_map(
-            static fn (string $segment): string => rawurlencode($segment),
-            explode('/', $path),
-        ));
     }
 
     /**

@@ -139,6 +139,13 @@ These are not limits, and no setting allows them:
   `contract.compressed_html_refused`. The web server compresses pages itself,
   for readers whose browsers ask for it.
 
+File names may contain spaces, accents and any other letters: `Screen Shot.png`
+and `café.html` are served at `Screen%20Shot.png` and `caf%C3%A9.html`, which is
+what a browser asks for by itself.
+
+🛑 **A name that contains `%`, `?`, `#`, `;` or `\` cannot be opened.** DocUp
+publishes the build, but refuses every address for that file. Rename it.
+
 ## API documents
 
 Each file directly under `openapi/` named `<name>.json`, `<name>.yaml` or

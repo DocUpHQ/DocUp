@@ -14,6 +14,8 @@ use App\Search\ScopeRequest;
 use App\Search\SearchContract;
 use App\Search\SearchReach;
 use App\Search\SearchScopes;
+use App\Serving\Resolver;
+use App\Serving\RouteKind;
 use App\Serving\RoutingSnapshotLoader;
 use App\Support\Uuid;
 use Illuminate\Http\Request;
@@ -21,6 +23,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\CommitsSearchDocuments;
 use Tests\Support\SearchFixture;
@@ -115,6 +118,62 @@ final class SearchFederationTest extends TestCase
             (string) $results[0]['href'],
             'and the URL carries the sibling\'s own mount prefix',
         );
+    }
+
+    /** @return iterable<string, array{0: string, 1: string|null, 2: string|null, 3: string}> project scheme, mount override, project prefix, version root */
+    public static function addressForms(): iterable
+    {
+        yield 'the version alone' => ['multi_version', null, null, '/v1/'];
+        yield 'neither' => ['single_version', null, null, '/'];
+        yield 'the mount says otherwise' => ['lang_and_version', 'multi_version', null, '/v1/'];
+        yield 'a prefix of the project\'s own' => ['lang_and_version', null, 'manual', '/manual/en/v1/'];
+    }
+
+    /**
+     * 🛑 §8.6.9 (RM-470): a result's link is the page's address, whatever form
+     * the project's addresses take. It always named a language and a version,
+     * so on every other project each result was a 404. Followed here through
+     * the resolver, for the project itself and for one its collection reaches.
+     */
+    #[DataProvider('addressForms')]
+    public function test_a_result_links_to_the_page_in_every_form_of_address(string $scheme, ?string $override, ?string $prefix, string $root): void
+    {
+        foreach ([$this->guide, $this->api] as $fixture) {
+            $version = $fixture->version('v1');
+            $fixture->publish($version, ['html/index.html' => '<h1>Home</h1>', 'html/mise en page/index.html' => '<h1>Layout</h1><p>formword</p>']);
+            $fixture->channels(default: $version, stable: $version, latest: $version);
+            app(Indexer::class)->indexProject($fixture->project);
+        }
+
+        $ids = [$this->guide->project->id, $this->api->project->id];
+        DB::table('projects')->whereIn('id', $ids)->update(['versioning_scheme' => $scheme, 'url_prefix' => $prefix]);
+        DB::table('domain_mounts')->whereIn('project_id', $ids)->update(['versioning_scheme_override' => $override]);
+        Cache::flush();
+
+        $slug = $this->guide->collect('everything', $this->guide, $this->api);
+        $hrefs = array_column($this->resultsOf($this->search('collection:'.$slug.' formword')), 'href');
+
+        $this->assertSame([$root.'mise%20en%20page/', '/'.$this->api->project->slug.$root.'mise%20en%20page/'], self::sorted($hrefs));
+
+        foreach ($hrefs as $href) {
+            $this->assertIsString($href);
+            $route = app(Resolver::class)->resolveRoute(app(RoutingSnapshotLoader::class)->load($this->guide->host), $href);
+            $this->assertSame(RouteKind::Resolved, $route->kind, $href);
+            $this->assertSame('mise en page/', $route->remainder);
+        }
+    }
+
+    /**
+     * The guide's own result first, then the sibling's.
+     *
+     * @param  list<mixed>  $hrefs
+     * @return list<mixed>
+     */
+    private static function sorted(array $hrefs): array
+    {
+        usort($hrefs, static fn (mixed $a, mixed $b): int => strlen((string) json_encode($a)) <=> strlen((string) json_encode($b)));
+
+        return $hrefs;
     }
 
     /**

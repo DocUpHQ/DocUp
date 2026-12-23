@@ -24,8 +24,8 @@ namespace App\Search;
 final readonly class SearchCandidate
 {
     /**
-     * @param  string  $remainder  version-relative, percent-encoded per
-     *                             segment, no leading slash, in §8.9.7's
+     * @param  string  $remainder  version-relative, a file name and not
+     *                             percent-encoded, no leading slash, in §8.9.7's
      *                             directory form — the remainder serving will
      *                             resolve when the reader follows the result
      */
