@@ -14,8 +14,11 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
 use App\Notifications\AttachUnsubscribeHeader;
+use App\Notifications\DigestCadence;
+use App\Notifications\NotificationChannel;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
+use App\Notifications\Subscriptions;
 use App\Notifications\SuppressionReason;
 use App\Notifications\Suppressions;
 use App\Notifications\UnsubscribeLinks;
@@ -90,9 +93,40 @@ final class UnsubscribeTest extends TestCase
         ]);
     }
 
+    /**
+     * 🛑 RM-630 (§8.18.4, RFC 8058): opening the link only shows a page. A
+     * mail gateway fetches every URL in a message before delivery, and a GET
+     * that acted unsubscribed the person for good. The page's button posts
+     * to the same signed address, and that POST is what records the stop.
+     */
+    public function test_opening_the_link_shows_a_page_and_records_nothing(): void
+    {
+        $link = UnsubscribeLinks::for($this->owner, NotificationEvent::BuildRecovered);
+
+        $this->withoutVite()->get($link)
+            ->assertOk()
+            ->assertInertia(static fn ($page) => $page->component('Auth/Unsubscribe')->where('done', false)->where('action', $link));
+
+        $this->assertDatabaseMissing('notification_suppressions', ['address' => $this->owner->email]);
+
+        $this->withoutVite()->post($link)
+            ->assertOk()
+            ->assertInertia(static fn ($page) => $page->component('Auth/Unsubscribe')->where('done', true));
+
+        $this->assertDatabaseHas('notification_suppressions', ['address' => $this->owner->email]);
+    }
+
+    /** A mailbox provider's one-click POST (RFC 8058) is answered as an API, whatever it accepts. */
+    public function test_a_one_click_post_records_the_stop(): void
+    {
+        $this->post(UnsubscribeLinks::for($this->owner), ['List-Unsubscribe' => 'One-Click'])
+            ->assertOk()
+            ->assertJsonPath('unsubscribed', true);
+    }
+
     public function test_a_signed_link_records_the_stop_and_the_next_dispatch_is_suppressed(): void
     {
-        $this->getJson(UnsubscribeLinks::for($this->owner))
+        $this->postJson(UnsubscribeLinks::for($this->owner))
             ->assertOk()
             ->assertJsonPath('unsubscribed', true)
             ->assertJsonPath('scope', 'all_notifications');
@@ -143,7 +177,7 @@ final class UnsubscribeTest extends TestCase
 
     public function test_an_unsigned_link_is_refused(): void
     {
-        $this->getJson(route('notifications.unsubscribe', ['user' => (string) $this->owner->uuid]))
+        $this->postJson(route('notifications.unsubscribe', ['user' => (string) $this->owner->uuid]))
             ->assertForbidden();
 
         $this->assertDatabaseMissing('notification_suppressions', [
@@ -172,14 +206,14 @@ final class UnsubscribeTest extends TestCase
 
         $this->assertNotSame($signed, $tampered);
 
-        $this->getJson($tampered)->assertForbidden();
+        $this->postJson($tampered)->assertForbidden();
 
         $this->assertDatabaseMissing('notification_suppressions', ['address' => $victim->email]);
     }
 
     public function test_a_link_can_stop_one_event_rather_than_everything(): void
     {
-        $this->getJson(UnsubscribeLinks::for($this->owner, NotificationEvent::BuildRecovered))
+        $this->postJson(UnsubscribeLinks::for($this->owner, NotificationEvent::BuildRecovered))
             ->assertOk()
             ->assertJsonPath('scope', 'one_event')
             ->assertJsonPath('event', 'build.recovered');
@@ -213,10 +247,57 @@ final class UnsubscribeTest extends TestCase
 
         $gone->delete();
 
-        $this->getJson($link)->assertNotFound();
+        $this->postJson($link)->assertNotFound();
     }
 
     /** §8.18.4's resubscribe half, and what it deliberately cannot undo. */
+    /**
+     * 🛑 RM-631 (§8.18.4): subscribing to an event's mail again withdraws
+     * the unsubscribe that would drop it. Nothing called resume(), so the
+     * API showed a subscription whose every message was suppressed. An
+     * all-events unsubscribe is narrowed to the other events, and a hard
+     * bounce still blocks.
+     */
+    public function test_subscribing_again_withdraws_the_unsubscribe(): void
+    {
+        $this->postJson(UnsubscribeLinks::for($this->owner))->assertOk();
+
+        app(Subscriptions::class)->set(
+            userId: $this->owner->id,
+            organisationId: $this->organisation->id,
+            event: NotificationEvent::BuildFailed,
+            channel: NotificationChannel::Mail,
+            digest: DigestCadence::Immediate,
+        );
+
+        $failed = app(Notifications::class)->dispatch(
+            event: NotificationEvent::BuildFailed,
+            organisationId: $this->organisation->id,
+            projectId: $this->project->id,
+        );
+        $this->assertSame(0, $failed->suppressed, '🛑 the event subscribed to again is still dropped');
+
+        // The all-events stop is narrowed to the others, not lifted.
+        $this->assertDatabaseHas('notification_suppressions', [
+            'address' => $this->owner->email,
+            'event' => NotificationEvent::BuildRecovered->value,
+            'reason' => SuppressionReason::Unsubscribed->value,
+        ]);
+        $this->assertDatabaseMissing('notification_suppressions', ['address' => $this->owner->email, 'event' => null]);
+        $this->assertDatabaseMissing('notification_suppressions', [
+            'address' => $this->owner->email,
+            'event' => NotificationEvent::BuildFailed->value,
+        ]);
+
+        app(Suppressions::class)->record($this->owner->email, SuppressionReason::HardBounce);
+        $bounced = app(Notifications::class)->dispatch(
+            event: NotificationEvent::BuildFailed,
+            organisationId: $this->organisation->id,
+            projectId: $this->project->id,
+        );
+        $this->assertGreaterThan(0, $bounced->suppressed, 'a bounce is not the person\'s to withdraw');
+    }
+
     public function test_a_hard_bounce_cannot_be_withdrawn_by_resuming(): void
     {
         $suppressions = app(Suppressions::class);

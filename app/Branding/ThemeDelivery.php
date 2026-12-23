@@ -11,6 +11,7 @@ use App\Branding\Chrome\ChromeContent;
 use App\Models\ThemeAsset;
 use App\Models\ThemeRevision;
 use App\Support\Uuid;
+use Illuminate\Support\Facades\Log;
 
 /**
  * 🛑 The whole of §8.14's goal, in one call.
@@ -232,7 +233,22 @@ final readonly class ThemeDelivery
                 continue;
             }
 
-            $content = ChromeContent::fromStorage($revision->chrome, $level);
+            /*
+             * 🛑 A stored revision that no longer parses is passed over, with
+             * a warning, never a 500 on every chrome payload (RM-656, §8.14.3).
+             * A limit or an allowlist that narrows after a revision was stored
+             * must not take the reader chrome down with it.
+             */
+            try {
+                $content = ChromeContent::fromStorage($revision->chrome, $level);
+            } catch (TokenRefused $refused) {
+                Log::warning('A stored theme revision no longer satisfies §8.14.3 and is passed over.', [
+                    'revision' => $revisionId,
+                    'refusal' => $refused->identifier(),
+                ]);
+
+                continue;
+            }
 
             if (! $content->isEmpty()) {
                 return $content;

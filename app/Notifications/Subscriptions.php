@@ -12,6 +12,7 @@ use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Models\NotificationSubscription;
 use App\Models\Project;
+use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
@@ -34,8 +35,14 @@ use Illuminate\Support\Facades\DB;
  */
 final class Subscriptions
 {
-    /** @param  OrganisationContext  $context  reads across organisations */
-    public function __construct(private readonly OrganisationContext $context) {}
+    /**
+     * @param  OrganisationContext  $context  reads across organisations
+     * @param  Suppressions  $suppressions  the stops a new mail subscription withdraws (RM-631)
+     */
+    public function __construct(
+        private readonly OrganisationContext $context,
+        private readonly Suppressions $suppressions,
+    ) {}
 
     /**
      * Every subscription one person holds in one organisation.
@@ -141,6 +148,15 @@ final class Subscriptions
                     'project_scoped' => $projectId !== null,
                 ],
             );
+
+            // 🛑 RM-631: subscribing to mail again withdraws the unsubscribe that would drop it.
+            if ($channel === NotificationChannel::Mail) {
+                $address = User::query()->whereKey($userId)->value('email');
+
+                if (is_string($address) && $address !== '') {
+                    $this->suppressions->withdrawForSubscription($address, $event, $actorId);
+                }
+            }
 
             return $subscription;
         });

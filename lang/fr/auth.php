@@ -110,6 +110,15 @@ return [
         'not_you' => 'Si vous n\'êtes pas à l\'origine de ce changement, contactez votre administrateur immédiatement : quiconque détient cette adresse peut réinitialiser votre mot de passe.',
     ],
 
+    'unsubscribe' => [
+        'title' => 'Se désabonner',
+        'intro_all' => 'Ne plus envoyer aucun e-mail de notification de cette installation à cette adresse.',
+        'intro_one' => 'Ne plus envoyer d\'e-mail concernant :event de cette installation à cette adresse.',
+        'submit' => 'Se désabonner',
+        'done_all' => 'Vous ne recevrez plus d\'e-mail de notification de cette installation.',
+        'done_one' => 'Vous ne recevrez plus d\'e-mail concernant :event de cette installation.',
+    ],
+
     'reset' => [
         'title' => 'Choisir un nouveau mot de passe',
         'password' => 'Nouveau mot de passe',

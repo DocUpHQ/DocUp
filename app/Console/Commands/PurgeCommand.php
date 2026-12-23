@@ -15,6 +15,7 @@ use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Auth\RoleAssignments;
 use App\Models\Build;
+use App\Models\Component;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -200,13 +201,25 @@ final class PurgeCommand extends Command
             $leaving = $doomed->modelKeys();
             $versions = $this->versionsLeavingWith($class, $leaving);
 
-            if ($versions !== null) {
+            /*
+             * 🛑 A component's builds too, and an organisation's whatever they
+             * belong to (RM-643, §8.8.9). They go by cascade, and the collector
+             * works only from build rows, so their files stayed in storage for
+             * ever once the rows were gone.
+             */
+            $column = match ($class) {
+                Component::class => 'component_id',
+                Organisation::class => 'organisation_id',
+                default => $versions === null ? null : 'project_version_id',
+            };
+
+            if ($column !== null) {
                 // 🛑 Not the ones another project still serves (§8.7.9).
-                $live = LiveBuilds::ids(exceptVersions: $versions);
+                $live = LiveBuilds::ids(exceptVersions: $versions ?? []);
 
                 $reaper->discardAll(
                     Build::query()
-                        ->whereIn('project_version_id', $versions)
+                        ->whereIn($column, $column === 'project_version_id' ? ($versions ?? []) : $leaving)
                         ->cursor()
                         ->reject(static fn (Build $build): bool => isset($live[$build->id])),
                 );

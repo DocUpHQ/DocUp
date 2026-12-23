@@ -215,6 +215,45 @@ final class DigestAndBounceTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 RM-638 (§8.18.4): each held item is checked against its own event.
+     * Only the first was: an unsubscribe from the oldest item's event dropped
+     * the whole digest, failed builds included, and an unsubscribe from any
+     * other event was ignored.
+     */
+    public function test_an_unsubscribe_from_one_event_drops_only_its_items(): void
+    {
+        Notification::fake();
+
+        $this->defer(2);
+        app(Notifications::class)->dispatch(
+            event: NotificationEvent::BuildRecovered,
+            organisationId: $this->organisation->id,
+            projectId: $this->project->id,
+            data: ['project' => $this->project->slug],
+        );
+        $this->age(25);
+
+        // The oldest items' event.
+        app(Suppressions::class)->record(
+            address: $this->owner->email,
+            reason: SuppressionReason::Unsubscribed,
+            event: NotificationEvent::BuildFailed,
+        );
+
+        $this->assertSame(0, $this->digest('daily'));
+
+        Notification::assertSentTo($this->owner, DigestNotification::class, function (DigestNotification $digest): bool {
+            /** @var list<NotificationDigestItem> $items */
+            $items = (new \ReflectionProperty($digest, 'items'))->getValue($digest);
+            $events = array_map(static fn (NotificationDigestItem $item): string => $item->event->value, $items);
+
+            $this->assertSame([NotificationEvent::BuildRecovered->value], $events, '🛑 the unsubscribed event was mailed, or the rest was dropped');
+
+            return true;
+        });
+    }
+
     /** The weekly cadence is the same query with a longer interval. */
     public function test_the_weekly_cadence_waits_a_week(): void
     {

@@ -79,6 +79,27 @@ final class SearchRankingTest extends TestCase
         $this->assertSame(5, $ranking->rankFor('api/v2/reference/index.html'));
     }
 
+    /**
+     * 🛑 RM-653 (§8.16.3): a many-star pattern against a long path is
+     * answered at once and correctly. The regex it was built into
+     * backtracked until PCRE gave up, which read as "not ignored".
+     */
+    public function test_a_many_star_pattern_is_matched_at_once_and_correctly(): void
+    {
+        $pattern = str_repeat('*a', 60).'*c*l';
+        $ranking = SearchRanking::fromConfig(['ignore' => [$pattern]]);
+
+        $started = hrtime(true);
+        $this->assertFalse($ranking->ignores(str_repeat('a', 200).'.html'));
+        $this->assertTrue($ranking->ignores(str_repeat('a', 200).'cal.html'), '🛑 a page the pattern names was not hidden');
+        $this->assertLessThan(50_000_000, hrtime(true) - $started, 'matching took over 50 ms');
+
+        $mixed = SearchRanking::fromConfig(['ignore' => ['guide/*/old-?.html']]);
+        $this->assertTrue($mixed->ignores('guide/a/b/old-1.html'));
+        $this->assertFalse($mixed->ignores('guide/a/b/old-12.html'));
+        $this->assertFalse($mixed->ignores('other/a/old-1.html'));
+    }
+
     public function test_a_question_mark_matches_one_character(): void
     {
         $ranking = SearchRanking::fromConfig(['ranking' => ['v?.html' => 3]]);

@@ -226,24 +226,43 @@ final readonly class SearchRanking
      * installations. This translation understands exactly `*` and `?`, treats
      * every other character as a literal, and is therefore the same everywhere.
      *
-     * 🛑 There is no backtracking to blow up: the output alternates literal
-     * runs with `.*` and `.`, which is linear. `App\Redirects` has the general
-     * version of this concern and a §8.11.4 guard for the case where a pattern
-     * really is a regex; here no pattern ever becomes one.
+     * 🛑 Matched by a loop that remembers only the last `*` (RM-653). The regex
+     * this used to build was not linear: `.*` repeated, against a long path of
+     * the same letter, backtracked for milliseconds a pattern, and ended in
+     * "backtrack limit exhausted", which read as no match and left a page
+     * that should be hidden in the index. Each `*` here is tried once per
+     * byte of the path at most, so a 255-byte pattern on any path is
+     * answered at once and always correctly. `?` is one byte, as `.` was.
      */
     private static function matches(string $pattern, string $path): bool
     {
-        $regex = '';
+        $p = 0;
+        $s = 0;
+        $star = -1;
+        $resume = 0;
+        $patternLength = strlen($pattern);
+        $pathLength = strlen($path);
 
-        foreach (str_split($pattern) as $character) {
-            $regex .= match ($character) {
-                '*' => '.*',
-                '?' => '.',
-                default => preg_quote($character, '#'),
-            };
+        while ($s < $pathLength) {
+            if ($p < $patternLength && ($pattern[$p] === '?' || $pattern[$p] === $path[$s])) {
+                $p++;
+                $s++;
+            } elseif ($p < $patternLength && $pattern[$p] === '*') {
+                $star = $p++;
+                $resume = $s;
+            } elseif ($star !== -1) {
+                $p = $star + 1;
+                $s = ++$resume;
+            } else {
+                return false;
+            }
         }
 
-        return preg_match('#^'.$regex.'$#', $path) === 1;
+        while ($p < $patternLength && $pattern[$p] === '*') {
+            $p++;
+        }
+
+        return $p === $patternLength;
     }
 
     /**

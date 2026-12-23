@@ -15,6 +15,7 @@ use App\Builds\SafePattern;
 use App\Models\AutomationRule;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Support\Refusal;
 use App\Versions\DefaultVersionPointer;
 use App\Versions\SyncOutcome;
 use App\Versions\VersionOperations;
@@ -124,7 +125,20 @@ final readonly class AutomationEngine
                 continue;
             }
 
-            $this->fire($rule, $project, $version, $actorId);
+            /*
+             * 🛑 A refused action stops this version's chain and nothing else
+             * (RM-627, §8.6.8). It escaped, so one project's rule answered the
+             * whole webhook 500: every later project on the repository got no
+             * build, and the provider's redelivery was refused as a replay.
+             */
+            try {
+                $this->fire($rule, $project, $version, $actorId);
+            } catch (Refusal $refused) {
+                $this->refused($rule, $project, $version, $refused, $actorId);
+
+                break;
+            }
+
             $fired[] = new FiredRule($rule, $version);
 
             /*
@@ -262,6 +276,37 @@ final readonly class AutomationEngine
                 'position' => $rule->position,
                 'action' => $rule->action->value,
                 'trigger' => $rule->trigger->value,
+            ],
+        );
+    }
+
+    /**
+     * Record a refused action, and fail closed where the refused action was
+     * to take access away (RM-627).
+     *
+     * A version a `make_private` rule could not make private is deactivated:
+     * it was meant to be guarded, and serving it as it stands is the one
+     * outcome the rule was written to prevent.
+     */
+    private function refused(AutomationRule $rule, Project $project, ProjectVersion $version, Refusal $refused, ?string $actorId): void
+    {
+        if ($rule->action === AutomationAction::MakePrivate) {
+            $this->versions->setActive([$version], false, $actorId);
+        }
+
+        Audit::record(
+            action: 'automation.rule.refused',
+            actorType: $actorId === null ? ActorType::System : ActorType::User,
+            organisationId: $project->organisation_id,
+            actorId: $actorId,
+            subjectType: 'project_version',
+            subjectId: $version->id,
+            ruleId: $rule->id,
+            payload: [
+                'rule' => $rule->label,
+                'action' => $rule->action->value,
+                'refusal' => $refused->identifier(),
+                'deactivated' => $rule->action === AutomationAction::MakePrivate,
             ],
         );
     }

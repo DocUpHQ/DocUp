@@ -9,6 +9,7 @@ namespace Tests\Feature\Addons;
 
 use App\Addons\BannerKind;
 use App\Artifacts\Publisher;
+use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -16,6 +17,7 @@ use App\Models\ProjectVersion;
 use App\Serving\HostKind;
 use App\Serving\HostMatcher;
 use App\Support\Uuid;
+use App\Versions\VersionOperations;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -141,6 +143,19 @@ final class NotificationBannerTest extends TestCase
         $this->assertSame('/en/v1.10/', $banner['href'], 'the link goes to the default version');
         $this->assertSame('v1.9', $banner['values']['version']);
         $this->assertSame('v1.10', $banner['values']['default']);
+    }
+
+    /**
+     * 🛑 RM-655 (§8.12.9): an anonymous reader of a public version is not
+     * told of a members-only default. The banner named and linked it while
+     * the flyout correctly left it out.
+     */
+    public function test_a_default_the_reader_may_not_see_is_not_named(): void
+    {
+        app(VersionOperations::class)->setVisibility($this->versions['v1.10'], AccessLevel::Members);
+        Cache::flush();
+
+        $this->assertNull($this->bannerOn('/en/v1.9/', BannerKind::OldVersion), '🛑 the banner named a version the reader may not know exists');
     }
 
     /** 🛑 And it does NOT fire on the default version itself. */
