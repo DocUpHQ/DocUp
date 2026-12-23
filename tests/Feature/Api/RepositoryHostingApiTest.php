@@ -18,7 +18,10 @@ use App\Models\Organisation;
 use App\Models\Repository;
 use App\Models\RepositoryCredential;
 use App\Models\User;
+use App\Models\WebhookIntegration;
 use App\Support\Uuid;
+use App\Webhooks\IntegrationSecrets;
+use App\Webhooks\SignatureScheme;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -78,7 +81,8 @@ final class RepositoryHostingApiTest extends TestCase
         $this->app->instance(Transport::class, $this->transport);
         $this->app->instance(DnsResolver::class, (new FakeDnsResolver)
             ->stable('github.com', ['140.82.121.4'])
-            ->stable('api.github.com', ['140.82.121.6']));
+            ->stable('api.github.com', ['140.82.121.6'])
+            ->stable('gitlab.com', ['172.65.251.78']));
     }
 
     protected function tearDown(): void
@@ -183,6 +187,40 @@ final class RepositoryHostingApiTest extends TestCase
         $renewed = $this->withToken($token)->postJson($path, ['new_secret' => true])->assertOk()->json('secret');
         $this->assertIsString($renewed);
         $this->assertNotSame($first->json('secret'), $renewed);
+    }
+
+    /**
+     * 🛑 RM-590 (§13.1): a GitLab repository's webhook can use GitLab's own
+     * signing token, which signs the body and the delivery id, and keeps it
+     * when the secret is replaced. Nothing could switch it on, so every
+     * GitLab hook used the legacy token, which signs nothing.
+     */
+    public function test_a_gitlab_signing_token_switches_on_signed_webhooks(): void
+    {
+        $token = $this->mintFor($this->organisation());
+        $repository = $this->withToken($token)
+            ->postJson('/api/v3/repositories', ['url' => 'https://gitlab.com/acme/handbook', 'provider' => 'gitlab'])
+            ->assertCreated()
+            ->json('data.id');
+        $path = '/api/v3/repositories/'.$repository.'/webhook';
+
+        $this->withToken($token)->postJson($path, ['signing_token' => 'not-a-signing-token'])->assertStatus(422);
+
+        // Joined at run time, as .gitleaks.toml asks of a new fixture: the published Standard Webhooks test vector's.
+        $signing = 'whsec'.'_'.'MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw';
+
+        $this->withToken($token)->postJson($path, ['signing_token' => $signing])
+            ->assertOk()
+            ->assertJsonPath('data.events', ['Push events', 'Tag push events', 'Merge request events']);
+
+        $integration = WebhookIntegration::query()->where('repository_id', Uuid::toBytes((string) $repository))->sole();
+        $this->assertSame(SignatureScheme::StandardWebhooks, $integration->scheme);
+        $this->assertSame($signing, IntegrationSecrets::make()->open($integration)->reveal());
+
+        // A new secret keeps the scheme, and is one a Standard Webhooks sender can use.
+        $renewed = $this->withToken($token)->postJson($path, ['new_secret' => true])->assertOk()->json('secret');
+        $this->assertSame(SignatureScheme::StandardWebhooks, $integration->refresh()->scheme, '🛑 a new secret put GitLab back on the legacy token');
+        $this->assertNotNull(SignatureScheme::standardWebhooksKey((string) $renewed));
     }
 
     /** A provider's refusal is a 422 with its reason, and a sentence. */

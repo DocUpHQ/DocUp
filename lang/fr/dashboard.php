@@ -1251,7 +1251,7 @@ return [
         'manual_url' => 'Adresse',
         'manual_type' => 'Type de contenu',
         'manual_events' => 'Événements',
-        'manual_events_generic' => 'Les push, et les demandes de fusion',
+        'manual_events_generic' => 'Les push, les push de tags, et les demandes de fusion',
         'manual_secret' => 'Secret',
         'manual_secret_once' => 'Copiez-le maintenant. Il ne sera plus affiché.',
         'manual_secret_kept' => 'Celui qui vous a déjà été donné. Si vous ne l’avez plus, créez-en un nouveau.',

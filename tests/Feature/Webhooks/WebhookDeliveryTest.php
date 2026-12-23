@@ -27,6 +27,7 @@ use App\Models\WebhookIntegration;
 use App\Source\Provider;
 use App\Support\Uuid;
 use App\Webhooks\IntegrationSecrets;
+use App\Webhooks\SignatureScheme;
 use App\Webhooks\WebhookProvisioner;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -358,7 +359,10 @@ final class WebhookDeliveryTest extends TestCase
     public function test_a_replayed_gitlab_delivery_outside_the_window_is_refused(): void
     {
         $this->repository->forceFill(['provider' => 'gitlab'])->save();
-        $this->integration->forceFill(['provider' => 'gitlab', 'scheme' => 'standard_webhooks'])->save();
+
+        // 🛑 RM-590: a real Standard Webhooks secret, `whsec_` and base64, as GitLab issues one.
+        [$this->integration, $secret] = IntegrationSecrets::make()->provision($this->repository->refresh(), SignatureScheme::StandardWebhooks);
+        $key = (string) SignatureScheme::standardWebhooksKey($secret->reveal());
 
         $body = (string) json_encode([
             'object_kind' => 'push',
@@ -384,7 +388,7 @@ final class WebhookDeliveryTest extends TestCase
                 'webhook-id' => $id,
                 'webhook-timestamp' => (string) $signedAt,
                 'webhook-signature' => 'v1,'.base64_encode(
-                    hash_hmac('sha256', $id.'.'.$signedAt.'.'.$body, $this->secret, true)
+                    hash_hmac('sha256', $id.'.'.$signedAt.'.'.$body, $key, true)
                 ),
                 'X-Gitlab-Event' => 'Push Hook',
                 'Content-Type' => 'application/json',
@@ -652,7 +656,10 @@ final class WebhookDeliveryTest extends TestCase
     private function gitlabStandardWebhooksDelivery(string $id): array
     {
         $this->repository->forceFill(['provider' => 'gitlab'])->save();
-        $this->integration->forceFill(['provider' => 'gitlab', 'scheme' => 'standard_webhooks'])->save();
+
+        // 🛑 RM-590: a real Standard Webhooks secret, `whsec_` and base64, as GitLab issues one.
+        [$this->integration, $secret] = IntegrationSecrets::make()->provision($this->repository->refresh(), SignatureScheme::StandardWebhooks);
+        $key = (string) SignatureScheme::standardWebhooksKey($secret->reveal());
 
         $body = (string) json_encode([
             'object_kind' => 'push',
@@ -671,7 +678,7 @@ final class WebhookDeliveryTest extends TestCase
             'webhook-id' => $id,
             'webhook-timestamp' => (string) $signedAt,
             'webhook-signature' => 'v1,'.base64_encode(
-                hash_hmac('sha256', $id.'.'.$signedAt.'.'.$body, $this->secret, true)
+                hash_hmac('sha256', $id.'.'.$signedAt.'.'.$body, $key, true)
             ),
             'X-Gitlab-Event' => 'Push Hook',
             'Content-Type' => 'application/json',

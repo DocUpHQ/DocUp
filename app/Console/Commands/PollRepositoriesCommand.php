@@ -124,7 +124,14 @@ final class PollRepositoriesCommand extends Command
                 ->where('state', 'active')
                 ->where(static fn (Builder $query): Builder => $query
                     ->whereIn('webhook_state', ['unprovisioned', 'manual_required', 'failed'])
-                    ->orWhereNull('refs_compared_at'))
+                    ->orWhereNull('refs_compared_at')
+                    /*
+                     * 🛑 And once a day whatever the webhook's state (RM-588):
+                     * a hook made by hand without an event DocUp needs, such
+                     * as GitLab's tag pushes, was confirmed by its first push
+                     * and never polled again, so its tags never became versions.
+                     */
+                    ->orWhere('refs_compared_at', '<', now()->subDay()))
                 ->orderByRaw('webhook_checked_at IS NULL DESC')
                 ->orderBy('webhook_checked_at')
                 ->limit(is_int($batch) ? $batch : 50)

@@ -51,6 +51,25 @@ final class PayloadNormalisationTest extends TestCase
         $this->assertFalse($event->refDeleted);
     }
 
+    /**
+     * 🛑 RM-589 (§8.5.4): a forced GitHub push is everything changed. Its
+     * commits are only the new ones, so one that removed a page under docs/
+     * and added a commit under src/ matched no docs/ filter, built nothing,
+     * and left the removed page published.
+     */
+    public function test_a_forced_github_push_is_treated_as_truncated(): void
+    {
+        $push = [
+            'ref' => 'refs/heads/main',
+            'after' => 'bb'.str_repeat('0', 38),
+            'repository' => ['id' => 4242],
+            'commits' => [['id' => 'bb1', 'message' => 'src only', 'modified' => ['src/app.py']]],
+        ];
+
+        $this->assertFalse($this->parse(Provider::GitHub, 'push', $push)[0]->payloadTruncated);
+        $this->assertTrue($this->parse(Provider::GitHub, 'push', $push + ['forced' => true])[0]->payloadTruncated, '🛑 a force push was path-filtered on its new commits only');
+    }
+
     /** 🛑 A deleted branch is read as deleted, by either signal. */
     public function test_github_signals_a_deleted_branch(): void
     {

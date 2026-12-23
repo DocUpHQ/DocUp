@@ -57,16 +57,18 @@ final readonly class IntegrationSecrets
      * mistake — and the repository keeps the same integration id, which is
      * in the webhook URL the provider already has.
      *
-     * @param  SignatureScheme|null  $scheme  null takes the provider's default
+     * @param  SignatureScheme|null  $scheme  null keeps the integration's own, or takes the provider's default
+     * @param  string|null  $given  a secret the provider issued, such as GitLab's `whsec_` signing token; null makes one
      * @return array{0: WebhookIntegration, 1: SecretString} the secret, once
      */
     public function provision(
         Repository $repository,
         ?SignatureScheme $scheme = null,
         ?string $actorId = null,
+        ?string $given = null,
     ): array {
         // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
-        return DB::transaction(function () use ($repository, $scheme, $actorId): array {
+        return DB::transaction(function () use ($repository, $scheme, $actorId, $given): array {
             // Cast on the model, so this is already the enum.
             $provider = $repository->provider;
 
@@ -80,7 +82,20 @@ final readonly class IntegrationSecrets
                 ? $existing->id
                 : Uuid::v7();
 
-            $secret = bin2hex(random_bytes(32));
+            /*
+             * 🛑 The scheme is kept when only the secret changes (RM-590): a
+             * GitLab integration on signed webhooks went back to the legacy
+             * token, which signs nothing, at the next "Make a new secret".
+             * Not across a change of provider (RM-581).
+             */
+            $scheme ??= $existing instanceof WebhookIntegration && $existing->provider === $provider
+                ? $existing->scheme
+                : ProviderProfile::for($provider)->defaultScheme;
+
+            // A Standard Webhooks secret is `whsec_` and base64, and is keyed by its bytes.
+            $secret = $given ?? ($scheme === SignatureScheme::StandardWebhooks
+                ? 'whsec_'.base64_encode(random_bytes(32))
+                : bin2hex(random_bytes(32)));
 
             $sealed = $this->cipher->seal(
                 ['secret' => $secret],
@@ -92,7 +107,7 @@ final readonly class IntegrationSecrets
                 'organisation_id' => $repository->organisation_id,
                 'repository_id' => $repository->id,
                 'provider' => $provider->value,
-                'scheme' => ($scheme ?? ProviderProfile::for($provider)->defaultScheme)->value,
+                'scheme' => $scheme->value,
                 'envelope_version' => $sealed->version,
                 'kek_fingerprint' => $sealed->kekFingerprint,
                 'wrapped_key' => $sealed->wrappedKey,
