@@ -58,7 +58,7 @@ final readonly class ContentKey
      * Bumping this is how that is made safe, and it costs one full rebuild
      * of everything, once.
      */
-    private const SCHEMA = 'docup.content-key/3';
+    private const SCHEMA = 'docup.content-key/4';
 
     /**
      * Compute the key for one component build.
@@ -66,6 +66,7 @@ final readonly class ContentKey
      * @param  string  $organisationId  raw 16 bytes
      * @param  string  $componentId  raw 16 bytes
      * @param  string  $commitSha  the pinned commit, per §8.5.1
+     * @param  string  $ref  🛑 the branch or tag the commit was pinned from (RM-566)
      * @param  string  $configDigest  the `.docup.yaml` digest
      * @param  string  $envDigest  §8.5.2's, which §8.5.14 makes carry the image digest
      * @param  int  $pipelineVersion  the "builder version" of §8.7.9
@@ -76,6 +77,7 @@ final readonly class ContentKey
         string $organisationId,
         string $componentId,
         string $commitSha,
+        string $ref,
         string $configDigest,
         string $envDigest,
         int $pipelineVersion,
@@ -96,6 +98,16 @@ final readonly class ContentKey
             'organisation' => bin2hex($organisationId),
             'component' => bin2hex($componentId),
             'commit' => $commitSha,
+
+            /*
+             * 🛑 The ref as well as the commit (RM-566). The build is told
+             * its ref (READTHEDOCS_GIT_IDENTIFIER, the version name, the
+             * "Edit this page" link), and a commit does not decide its ref:
+             * `main` and the tag `v1.0` at one commit are two builds. Without
+             * this, v1.0 published main's build, named itself `main`, and no
+             * rebuild could correct it.
+             */
+            'ref' => $ref,
             'config_digest' => $configDigest,
 
             // §8.5.2's env digest already carries the builder image digest

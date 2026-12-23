@@ -12,6 +12,7 @@ use App\Builds\Runner\IsolationSelfTest;
 use App\Builds\Runner\RunnerDriver;
 use App\Builds\Runner\RunOutcome;
 use App\Builds\Runner\Spool;
+use App\Builds\Runner\Workspace;
 use App\Builds\RunSpecification;
 use App\Builds\Sandbox\SandboxPolicy;
 use App\Builds\Stage;
@@ -137,8 +138,16 @@ final class RunnerCommand extends Command
             if (time() >= $nextSweep) {
                 // RM-453: what a killed worker never came back for, a built site included.
                 $spool->sweep(Stage::longestBuildSeconds());
+
+                // RM-564: a workspace whose worker died before it asked for the release.
+                foreach (Workspace::abandoned(2 * Stage::longestBuildSeconds()) as $volume) {
+                    $driver->destroyWorkspace($volume);
+                }
+
                 $nextSweep = time() + 3600;
             }
+
+            self::releaseFinished($driver, $spool);
 
             $claim = $spool->claimNext();
 
@@ -181,6 +190,25 @@ final class RunnerCommand extends Command
             if ($this->option('once') || ($maxJobs > 0 && $handled >= $maxJobs)) {
                 return self::SUCCESS;
             }
+        }
+    }
+
+    /**
+     * Remove the workspace of every build the pipeline has finished (RM-564).
+     *
+     * Between jobs, so a workspace is never removed under a stage of its own
+     * that this runner is running.
+     */
+    public static function releaseFinished(RunnerDriver $driver, Spool $spool): void
+    {
+        foreach ($spool->releasesRequested() as $buildHex) {
+            try {
+                $driver->destroyWorkspace(Workspace::volumeFor($buildHex));
+            } catch (\Throwable $failure) {
+                report($failure);
+            }
+
+            $spool->forgetRelease($buildHex);
         }
     }
 

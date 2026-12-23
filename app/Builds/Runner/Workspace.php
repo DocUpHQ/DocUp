@@ -56,6 +56,44 @@ final class Workspace
         return self::root().'/'.$volume;
     }
 
+    /**
+     * The workspace name of a build.
+     *
+     * @param  string  $buildId  32 lowercase hex characters
+     */
+    public static function volumeFor(string $buildId): string
+    {
+        return BuildConfig::string('volume_prefix', 'docup-build-').$buildId;
+    }
+
+    /**
+     * Workspaces nobody has touched for longer than any build can run.
+     *
+     * 🛑 RM-564's safety net: a worker killed mid-build never leaves its
+     * release (Spool::requestRelease()), so the runner sweeps what is older
+     * than the longest build. Only names this class makes are considered; the
+     * scripts directory beside them is not a workspace.
+     *
+     * @param  int  $seconds  how old is abandoned
+     * @return list<string> workspace names
+     */
+    public static function abandoned(int $seconds): array
+    {
+        $prefix = BuildConfig::string('volume_prefix', 'docup-build-');
+        $names = [];
+
+        foreach (glob(self::root().'/'.$prefix.'*', GLOB_ONLYDIR) ?: [] as $path) {
+            $name = basename($path);
+            $changed = @filemtime($path);
+
+            if (preg_match('/^[a-z0-9][a-z0-9_.-]{0,62}$/', $name) === 1 && $changed !== false && $changed < time() - $seconds) {
+                $names[] = $name;
+            }
+        }
+
+        return $names;
+    }
+
     /** The configured workspace root, without a trailing slash. */
     public static function root(): string
     {

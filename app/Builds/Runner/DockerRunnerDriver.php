@@ -86,7 +86,7 @@ final class DockerRunnerDriver implements RunnerDriver
 
     public function createWorkspace(string $buildId): string
     {
-        $volume = BuildConfig::string('volume_prefix', 'docup-build-').$buildId;
+        $volume = Workspace::volumeFor($buildId);
         $path = Workspace::pathFor($volume);
 
         /*

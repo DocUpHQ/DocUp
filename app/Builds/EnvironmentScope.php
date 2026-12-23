@@ -32,8 +32,9 @@ enum EnvironmentScope: string
     /**
      * About the component and the ref.
      *
-     * Already in the content key through `commit_sha` and the config digest,
-     * so injecting these adds nothing to the key and costs no reuse.
+     * In the content key through `commit_sha`, the ref and the config digest
+     * (the ref since RM-566: a commit does not decide its ref), so injecting
+     * these adds nothing to the key and costs no reuse.
      */
     case Component = 'component';
 

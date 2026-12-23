@@ -527,6 +527,10 @@ final class BuildPipeline
             $this->durations->record($build->refresh());
 
             $this->spool->discardBuild($buildHex);
+
+            // 🛑 RM-564: every finished build, not only one that reached the
+            // build stage, so no checkout outlives its build.
+            $this->spool->requestRelease($buildHex);
             $this->lease = null;
         }
     }
@@ -1135,9 +1139,15 @@ final class BuildPipeline
                 'pipeline_version' => $plan->pipelineVersion,
                 // 🛑 What keeps it out of every version but a preview (§8.20.1).
                 'kind' => $request->untrustedSource() ? 'preview' : 'full',
-                'state' => 'running',
+                /*
+                 * 🛑 Queued, and running only once admitted (RM-565, §8.5.5).
+                 * Created running, the dispatcher (which orders `queued`)
+                 * found nothing to order, so the slot limits and the fair
+                 * profile changed nothing. `queued` is in-flight to §10.3's
+                 * index as `running` is.
+                 */
+                'state' => 'queued',
                 'queued_at' => now(),
-                'started_at' => now(),
             ])->save();
 
             return $build;
@@ -1360,7 +1370,7 @@ final class BuildPipeline
      */
     private function sparsePatternsFrom(RunOutcome $probe): array
     {
-        $bytes = $this->configBytesFrom($probe);
+        $bytes = $probe->configBytes();
 
         if ($bytes === null) {
             return [];
@@ -1371,20 +1381,6 @@ final class BuildPipeline
         } catch (ConfigRefused) {
             return [];
         }
-    }
-
-    /** The configuration file's bytes as the fetcher carried them, or null. */
-    private function configBytesFrom(RunOutcome $outcome): ?string
-    {
-        $encoded = $outcome->facts['config_b64'] ?? null;
-
-        if (! is_string($encoded) || $encoded === '') {
-            return null;
-        }
-
-        $decoded = base64_decode($encoded, true);
-
-        return $decoded === false ? null : $decoded;
     }
 
     /**
@@ -1655,7 +1651,7 @@ final class BuildPipeline
             throw ConfigRefused::of(ConfigRejection::TooLarge, 'over '.ConfigRejection::MAX_BYTES.' bytes');
         }
 
-        $bytes = $this->configBytesFrom($fetch);
+        $bytes = $fetch->configBytes();
         $filename = is_string($fetch->facts['config_file'] ?? null) ? $fetch->facts['config_file'] : '';
 
         $config = $bytes === null || $filename === ''
@@ -1835,6 +1831,7 @@ final class BuildPipeline
             sourceDigest: FragmentDigest::sourceDigestFor(
                 $plan->sources[0]['commit_sha'],
                 $plan->sources[0]['source_path'],
+                $plan->sources[0]['ref'],
             ),
             envDigest: FragmentDigest::envDigestFor(
                 $toolchain->preset->image,
@@ -2381,28 +2378,22 @@ final class BuildPipeline
     /**
      * §8.5.5's admission, and §8.22.11's audit of an unsandboxed run.
      *
-     * 🛑 The build is already in `running` by the time this stage executes —
-     * §10.3's `inflight` index put it there, which is what stops a second
-     * build for the same version existing at all. So admission here asks
-     * the narrower question the index cannot: is there room at the
-     * installation and organisation ceilings, and is this build next in the
-     * fair order? A refusal leaves the build queued rather than failing it.
+     * 🛑 The build arrives `queued` (RM-565) and waits here until the
+     * dispatcher has room for it at the installation and organisation
+     * ceilings and it is next in the profile's order; then, and only then, it
+     * is `running`. While it waits it keeps its step's lease and listens for a
+     * cancel. A slot frees at least once in the longest build, so a build that
+     * waits longer than that is told so rather than waiting for ever.
      *
-     * @throws BuildFailure when the installation has no room right now
+     * @throws BuildFailure when it waited longer than any build runs, or was cancelled while it waited
      */
     private function admit(Build $build): void
     {
-        $decision = $this->dispatcher->admit($build);
-
-        if (! $decision->admitted && $decision->reason !== 'admission.not_queued') {
-            /*
-             * `conflict` rather than `rejected`: the build is legitimate and
-             * will run, which is what §8.5.15's `conflict` class means and
-             * what makes it safe to retrigger. A `rejected` build is one
-             * that could never have run.
-             */
-            throw BuildFailure::of(FailureClass::Conflict, 'queued_behind_capacity', Stage::Admit);
-        }
+        // The pause is here, where the strict preset allows a wait (tests/Arch/PresetsTest.php).
+        $this->dispatcher->await($build, function (): void {
+            $this->lease?->keep();
+            usleep(1_000_000);
+        }, $this->narrate(...));
 
         /*
          * 🛑 §8.5.11's "writes an audit event", recorded per BUILD rather
