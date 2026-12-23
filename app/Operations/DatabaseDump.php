@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Operations;
 
+use App\Support\StreamedRows;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -46,9 +47,8 @@ use Illuminate\Support\Facades\DB;
  *   is reported as a missing control with the grant that fixes it, rather than
  *   as a failed restore the operator retries from the start.
  *
- * Rows stream through `DB::cursor()`, which issues an unbuffered query: a
- * 500 MB table is written with flat memory, which is the same reason §8.8.2
- * reads archives in chunks.
+ * Rows come through {@see StreamedRows}, so a 500 MB table is written with flat
+ * memory, which is the same reason §8.8.2 reads archives in chunks.
  */
 final class DatabaseDump
 {
@@ -56,6 +56,9 @@ final class DatabaseDump
     public const string FORMAT = 'docup.dump/1';
 
     private const int ROWS_PER_INSERT = 200;
+
+    /** Whichever comes first, so that long rows fit in memory and in one packet of the server's. */
+    private const int BYTES_PER_INSERT = 1_048_576;
 
     /** The marker `DatabaseRestore` and the `mysql` client both switch on. */
     public const string TRIGGER_SECTION = '-- SECTION: triggers';
@@ -272,8 +275,9 @@ final class DatabaseDump
         $bytes = 0;
         $rows = 0;
         $buffer = [];
+        $buffered = 0;
 
-        foreach (DB::cursor($select) as $row) {
+        foreach (StreamedRows::of($select) as $row) {
             /** @var array<string, mixed> $values */
             $values = (array) $row;
             $literals = [];
@@ -282,12 +286,15 @@ final class DatabaseDump
                 $literals[] = $this->literal($values[$name] ?? null, $type);
             }
 
-            $buffer[] = '('.implode(',', $literals).')';
+            $tuple = '('.implode(',', $literals).')';
+            $buffer[] = $tuple;
+            $buffered += strlen($tuple);
             $rows++;
 
-            if (count($buffer) >= self::ROWS_PER_INSERT) {
+            if (count($buffer) >= self::ROWS_PER_INSERT || $buffered >= self::BYTES_PER_INSERT) {
                 $bytes += $this->write($handle, $this->insert($table, $list, $buffer));
                 $buffer = [];
+                $buffered = 0;
             }
         }
 

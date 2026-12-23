@@ -41,6 +41,13 @@ final class SessionStamps
     public const CONFIRMED_AT = 'docup.password_confirmed_at';
 
     /**
+     * The framework's name for the same moment. Fortify's two-step endpoints ask
+     * for this one, so without it a person who had just signed in was refused
+     * when they went to set up two-step sign-in (RM-474).
+     */
+    public const FRAMEWORK_CONFIRMED_AT = 'auth.password_confirmed_at';
+
+    /**
      * When this session last proved a second factor: a TOTP or recovery code
      * at Fortify's challenge, or the code that confirmed enrolment.
      *
@@ -119,6 +126,7 @@ final class SessionStamps
             self::AUTHENTICATED_AT => $now,
             self::LAST_ACTIVITY_AT => $now,
             self::CONFIRMED_AT => $now,
+            self::FRAMEWORK_CONFIRMED_AT => $now,
         ];
     }
 }

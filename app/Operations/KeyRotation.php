@@ -115,12 +115,13 @@ final readonly class KeyRotation
         ]));
 
         /*
-         * 🛑 A cursor rather than get(): a large installation holds tens of
+         * 🛑 A thousand at a time rather than get(), and not a cursor, which
+         * the driver reads whole into memory (RM-471): a large installation holds tens of
          * thousands of component variables, and a rotation that needs the whole
          * table in memory is a rotation an operator cannot run during business
          * hours — which defeats the point of it being online.
          */
-        foreach (DB::table($family->table())->select($columns)->orderBy('id')->cursor() as $record) {
+        foreach (DB::table($family->table())->select($columns)->lazyById(1_000) as $record) {
             /*
              * An array rather than the query builder's stdClass, so every
              * lookup below is a column NAME from the enum rather than a dynamic

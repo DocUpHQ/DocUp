@@ -293,12 +293,12 @@ Route::middleware(['auth'])
 | requirement is a property of the account rather than of an organisation, and a
 | person who has not chosen a tenant yet still has to be able to enrol.
 |
-| 🛑 No `stepup`. §8.13.5's five-minute window guards mutations; the actual
-| mutation is Fortify's `two-factor.enable`, which `config/fortify.php` already
-| puts behind `confirmPassword => true`. A second gate here would mean
-| confirming a password to reach a page that then asks for it again.
+| 🛑 `password.confirm`, because every endpoint this page calls has it. They
+| answer 423 to a script, which can offer no way on. Here the same check sends
+| the person to confirm and brings them back, and the page comes here again when
+| the five minutes run out while it is open (RM-474).
 */
-Route::middleware(['auth'])
+Route::middleware(['auth', 'password.confirm'])
     ->get('account/two-factor', MfaEnrolmentController::class)
     ->name('mfa.enrol');
 

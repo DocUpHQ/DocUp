@@ -7,8 +7,8 @@ declare(strict_types=1);
 
 namespace App\Audit;
 
+use App\Support\StreamedRows;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 
 /**
  * §8.22.1's audit export, as NDJSON: a metadata line, the events in chain
@@ -97,9 +97,9 @@ final class AuditExporter
 
         $count = 0;
 
-        // Cursored: a 400-day log is large by design, and an export that needs
+        // Streamed: a 400-day log is large by design, and an export that needs
         // it all in memory stops working exactly when someone needs it.
-        foreach (DB::cursor($sql, $bindings) as $row) {
+        foreach (StreamedRows::of($sql, $bindings) as $row) {
             /** @var object{id: string, occurred_at: string, organisation_id: string|null, chain_key: string, sequence: int|string, actor_id: string|null, actor_type: string, action: string, subject_type: string|null, subject_id: string|null, reason_code: string|null, rule_id: string|null, payload: string, prev_hash: string|null, hash: string} $row */
             $this->writeLine($handle, [
                 'type' => 'event',
@@ -145,7 +145,7 @@ final class AuditExporter
 
         $count = 0;
 
-        foreach (DB::cursor($sql) as $row) {
+        foreach (StreamedRows::of($sql) as $row) {
             /** @var object{id: string, chain_key: string, anchored_on: string, head_hash: string, head_sequence: int|string, event_count: int|string, signature: string} $row */
             $this->writeLine($handle, [
                 'type' => 'anchor',

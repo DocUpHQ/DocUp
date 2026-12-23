@@ -162,4 +162,35 @@ final class Suppressions
 
         return $removed;
     }
+
+    /**
+     * Send again to an address a mail server refused, because an operator says so.
+     *
+     * Bounces only. A spam complaint is the recipient's own statement, and an
+     * unsubscribe is withdrawn through {@see self::resume()}.
+     *
+     * @return int how many were forgotten
+     */
+    public function forgetBounces(string $address): int
+    {
+        $removed = $this->context->acrossAllOrganisations(static function () use ($address): int {
+            $deleted = NotificationSuppression::query()
+                ->where('address', $address)
+                ->whereIn('reason', [SuppressionReason::HardBounce->value, SuppressionReason::SoftBounce->value])
+                ->delete();
+
+            return is_int($deleted) ? $deleted : 0;
+        });
+
+        if ($removed > 0) {
+            Audit::record(
+                action: 'notification.bounce_cleared',
+                actorType: ActorType::System,
+                subjectType: 'notification_suppression',
+                payload: ['address_digest' => hash('sha256', $address), 'removed' => $removed],
+            );
+        }
+
+        return $removed;
+    }
 }

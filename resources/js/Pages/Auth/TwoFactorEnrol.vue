@@ -52,8 +52,8 @@ async function begin() {
     await send('/user/two-factor-authentication', 'POST')
 
     const [qrResponse, secretResponse] = await Promise.all([
-      fetch('/user/two-factor-qr-code', { headers: { Accept: 'application/json' } }),
-      fetch('/user/two-factor-secret-key', { headers: { Accept: 'application/json' } }),
+      send('/user/two-factor-qr-code'),
+      send('/user/two-factor-secret-key'),
     ])
 
     qr.value = (await qrResponse.json()).svg
@@ -70,13 +70,13 @@ async function confirm() {
   error.value = ''
 
   try {
+    // 🛑 The codes first. If they could not be read after the second step was
+    // on, the person would have none, and a page that says it is all done.
+    const codes = await (await send('/user/two-factor-recovery-codes')).json()
+
     await send('/user/confirmed-two-factor-authentication', 'POST', { code: code.value })
 
-    const codes = await fetch('/user/two-factor-recovery-codes', {
-      headers: { Accept: 'application/json' },
-    })
-
-    recovery.value = await codes.json()
+    recovery.value = codes
   } catch (e) {
     error.value = e.message
   } finally {
@@ -84,7 +84,7 @@ async function confirm() {
   }
 }
 
-async function send(url, method, body) {
+async function send(url, method = 'GET', body = undefined) {
   const response = await fetch(url, {
     method,
     headers: {
@@ -102,6 +102,10 @@ async function send(url, method, body) {
 
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}))
+
+    // The five minutes since the last confirmation ran out while this page was
+    // open. Coming back to it asks for the password, and then returns here.
+    if (response.status === 423) router.visit('/account/two-factor')
 
     // 🛑 Fortify's own message, not one of ours. It distinguishes a wrong code
     // from an expired window from a rate limit, and paraphrasing it would lose

@@ -99,6 +99,7 @@ list of commands, so it cannot miss one.
 | `docup:limits` | Show the limits on AI agents' requests, or set one organisation's own | yes |
 | `docup:maintenance` | Take the dashboard down while documentation keeps serving | yes |
 | `docup:mcp` | Show or set MCP for the whole installation, and block AI applications | yes |
+| `docup:notifications:bounces` | List the addresses that bounced, or send to one of them again | yes |
 | `docup:notifications:digest` | Send the notification digests that are due | yes |
 | `docup:organisations:create` | Create an organisation and its first administrator | yes |
 | `docup:organisations:inheritance-approval` | Require a second approver for role-inheritance changes | no — writes |
