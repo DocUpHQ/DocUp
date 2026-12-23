@@ -260,6 +260,7 @@ setting that does not exist.
 | `DOCUP_POLL_INTERVAL_MINUTES` | `15` (commented out) | `config/webhooks.php` |
 | `DOCUP_PREVIEW_APEX` | `docup-previews.localhost` | `config/docup.php` |
 | `DOCUP_PREVIEW_ARTIFACT_DAYS` | `7` (commented out) | `config/retention.php` |
+| `DOCUP_PREVIEW_IDLE_DAYS` | `30` (commented out) | `config/retention.php` |
 | `DOCUP_PROXY_PORT` | `3128` (commented out) | `config/builds.php` |
 | `DOCUP_PUBLIC_SUFFIXES` | *empty* | `config/tls.php` |
 | `DOCUP_QUARANTINE_GRACE_DAYS` | `14` | `config/retention.php` |

@@ -710,6 +710,35 @@ final class PublishPointerTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 Preview versions take no slot. Counted, a hundred long-closed pull
+     * requests filled the project, because the purge keeps a closed
+     * preview's row, and the next release tag got no version (RM-792, B18-17).
+     */
+    public function test_preview_versions_do_not_use_up_the_version_quota(): void
+    {
+        $this->context->for($this->organisation->id);
+
+        /** @var Quotas $quotas */
+        $quotas = app(Quotas::class);
+        $held = ProjectVersion::query()->where('project_id', $this->project->id)->count();
+        config(['artifacts.quotas.versions_per_project' => $held + 1]);
+
+        foreach ([41, 42, 43] as $number) {
+            $preview = new ProjectVersion;
+            $preview->forceFill([
+                'organisation_id' => $this->organisation->id,
+                'project_id' => $this->project->id,
+                'slug' => 'pr-'.$number,
+                'kind' => 'preview',
+                'language' => 'en',
+                'visibility' => 'public',
+            ])->save();
+        }
+
+        $this->assertTrue($quotas->versionSlotAvailable($this->project->id), 'previews used up the project\'s version slots');
+    }
+
     // ------------------------------------------------------------ the API edge
 
     public function test_an_unauthenticated_request_is_401(): void

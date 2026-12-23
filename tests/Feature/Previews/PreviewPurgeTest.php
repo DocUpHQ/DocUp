@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Previews;
 
+use App\Artifacts\ArtifactStore;
+use App\Artifacts\FilesystemArtifactStore;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Models\Build;
@@ -21,6 +23,7 @@ use App\Support\Uuid;
 use App\Versions\VersionOperations;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\PendingCommand;
 use Tests\TestCase;
@@ -229,6 +232,80 @@ final class PreviewPurgeTest extends TestCase
     }
 
     /** The command reports what it did, including when it did nothing. */
+    /**
+     * 🛑 One preview that cannot be purged does not stop the rest. The sweep
+     * ended at the first failure, and every night began with the same row
+     * (RM-792, B18-14). The failure is reported and the command fails.
+     */
+    public function test_a_preview_that_cannot_be_purged_does_not_stop_the_next(): void
+    {
+        $stuck = $this->closedPreview(Carbon::now()->subDays(9));
+        $other = Project::query()->create(['slug' => 'more-'.bin2hex(random_bytes(3)), 'name' => 'More', 'visibility' => 'public']);
+        $next = $this->closedPreview(Carbon::now()->subDays(8), project: $other);
+
+        $stuckBuild = (string) Build::query()->where('project_version_id', $stuck->project_version_id)->value('id');
+
+        $this->app->instance(ArtifactStore::class, new class('artifacts', $stuckBuild) extends FilesystemArtifactStore
+        {
+            public function __construct(string $disk, private readonly string $refuse)
+            {
+                parent::__construct($disk);
+            }
+
+            public function driver(): string
+            {
+                return 'local';
+            }
+
+            public function deletePrefix(string $prefix): void
+            {
+                if ($prefix === $this->prefixFor($this->refuse)) {
+                    throw new \RuntimeException('permission denied');
+                }
+
+                parent::deletePrefix($prefix);
+            }
+
+            protected function enforceImmutability(string $key): void {}
+        });
+
+        $result = app(PreviewPurge::class)->sweepReporting();
+
+        self::assertSame([$next->id], array_map(static fn (VersionPreview $preview): string => $preview->id, $result['purged']));
+        self::assertCount(1, $result['failed']);
+        self::assertSame($stuck->id, $result['failed'][0]['preview']->id);
+        self::assertSame('permission denied', $result['failed'][0]['error']);
+        self::assertNull($stuck->fresh()?->artifacts_purged_at, 'a failed purge was marked done');
+
+        /** @var PendingCommand $command */
+        $command = $this->artisan('docup:previews:purge');
+        $command->expectsOutputToContain('could not be purged: permission denied')->assertFailed();
+    }
+
+    /**
+     * 🛑 An open preview with no delivery for the idle window is closed, and
+     * its purge window starts. One whose `closed` delivery was missed stayed
+     * public for ever (RM-792, B18-15). One with a recent delivery is left.
+     */
+    public function test_an_idle_open_preview_is_closed(): void
+    {
+        $idle = $this->closedPreview(Carbon::now()->subDays(40));
+        $busy = $this->closedPreview(Carbon::now()->subDays(40), project: Project::query()->create(['slug' => 'busy-'.bin2hex(random_bytes(3)), 'name' => 'Busy', 'visibility' => 'public']));
+
+        foreach ([[$idle, 31], [$busy, 2]] as [$preview, $daysAgo]) {
+            DB::table('version_previews')->where('id', $preview->id)->update([
+                'state' => 'open', 'closed_at' => null, 'artifacts_purge_after' => null, 'updated_at' => Carbon::now()->subDays($daysAgo),
+            ]);
+        }
+
+        $closed = app(PreviewPurge::class)->closeIdle();
+
+        self::assertSame([$idle->id], array_map(static fn (VersionPreview $preview): string => $preview->id, $closed));
+        self::assertSame('closed', $idle->refresh()->state);
+        self::assertNotNull($idle->refresh()->artifacts_purge_after);
+        self::assertSame('open', $busy->refresh()->state);
+    }
+
     public function test_the_command_reports_an_empty_sweep(): void
     {
         /** @var PendingCommand $command */

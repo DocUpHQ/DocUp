@@ -404,6 +404,10 @@ final readonly class PreviewVersions
             'state' => 'open',
             'closed_at' => null,
             'artifacts_purge_after' => null,
+            // 🛑 Cleared with the rest: the sweep skips a row that has one, so a
+            // preview reopened after its first purge kept its files for ever
+            // once it closed again (RM-792, B18-5).
+            'artifacts_purged_at' => null,
         ])->save();
 
         Audit::record(

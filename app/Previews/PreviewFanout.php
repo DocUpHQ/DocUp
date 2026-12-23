@@ -115,6 +115,7 @@ final readonly class PreviewFanout
         $acted = [];
         $declined = [];
         $capped = [];
+        $failed = [];
 
         foreach ($this->fanout->consumingProjects($repository) as $project) {
             $base = $this->baseFor($project, $componentIds);
@@ -139,7 +140,22 @@ final readonly class PreviewFanout
                 continue;
             }
 
-            $outcome = $this->previews->openOrUpdate($project, $request, $base);
+            /*
+             * 🛑 One project's refusal is that project's alone. It escaped the
+             * loop, so a `pr-41` deleted in the first project, or a host
+             * another organisation had taken, failed the delivery and left
+             * every later project's preview on the previous commit (RM-792,
+             * B18-13). Recorded, announced as failed where a preview exists,
+             * and the next project is served.
+             */
+            try {
+                $outcome = $this->previews->openOrUpdate($project, $request, $base);
+            } catch (PreviewRefused $refused) {
+                $failed[] = ['project' => $project, 'reason' => $refused->reason];
+                $this->announceRefusal($project, $repository, $request);
+
+                continue;
+            }
 
             $acted[] = $outcome;
 
@@ -183,7 +199,19 @@ final readonly class PreviewFanout
             );
         }
 
-        return new PreviewFanoutOutcome($acted, $declined, $capped);
+        return new PreviewFanoutOutcome($acted, $declined, $capped, failed: $failed);
+    }
+
+    /** A refused project's existing preview, if it has one, is told it failed (§8.20.5). */
+    private function announceRefusal(Project $project, Repository $repository, PreviewRequest $request): void
+    {
+        $preview = VersionPreview::ofPullRequest($repository->id, $repository->provider->value, $request->repositoryFullName, $request->number)
+            ->where('project_id', $project->id)
+            ->first();
+
+        if ($preview instanceof VersionPreview) {
+            $this->announcer->announce($preview, $repository, AnnouncementState::Failed);
+        }
     }
 
     /**

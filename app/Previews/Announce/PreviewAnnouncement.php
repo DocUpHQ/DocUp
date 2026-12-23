@@ -59,13 +59,11 @@ final readonly class PreviewAnnouncement
      * change?". §8.20.5 is clarified in place to say so; a per-page diff
      * needs a manifest-diff capability that does not exist.
      *
-     * 🛑 A marker line, because the comment must be *found* again. The
-     * provider's own comment id is stored in
-     * `version_previews.comment_external_ref`, and this marker is the
-     * fallback for the case that identifier is lost — an operator deleting
-     * the comment, a restore from a backup taken before it was posted.
-     * Without one, a push a day would leave a pull request with thirty
-     * comments.
+     * A marker line, so a person or a later tool can tell DocUp's comment
+     * from others. 🛑 Nothing searches for it: the comment is found by the
+     * provider's own id, stored in `version_previews.comment_external_ref`.
+     * When that comment has been deleted, the next update is refused with
+     * 404 and a new comment is posted in its place (RM-792, B18-19).
      */
     public function body(): string
     {
