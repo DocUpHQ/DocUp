@@ -293,22 +293,18 @@ pass work through a shared directory.
 
 ### Turn building on
 
-First choose what separates a build from this machine, and write it to
-`.env`. DocUp refuses to start with building on until you have:
+First choose what separates a build from this machine. DocUp refuses to
+start with building on until `DOCUP_BUILD_ISOLATION` in `.env` says:
 
+- `runc` runs every build with no capabilities, a read-only root and fixed
+  limits, but on this machine's kernel. It needs nothing installed.
 - `gvisor` is the stronger choice. It needs Linux 5.6 or later, with `runsc`
   installed and registered as a Docker runtime. Some generators' native
-  extensions do not run under it.
-- `runc` runs every build with no capabilities, a read-only root and fixed
-  limits, but on this machine's kernel.
+  extensions do not run under it. To use it, write `gvisor` in place of
+  `runc` in the first command below.
 
 ```bash
-echo 'DOCUP_BUILD_ISOLATION=gvisor' >> .env
-```
-
-Then:
-
-```bash
+echo 'DOCUP_BUILD_ISOLATION=runc' >> .env
 echo 'COMPOSE_FILE=compose.yaml:compose.builds.yaml' >> .env
 docker compose -f compose.images.yaml create
 docker compose up -d

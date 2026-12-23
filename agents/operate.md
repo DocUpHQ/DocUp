@@ -159,7 +159,7 @@ With their clear agreement, and their choice of what separates a build from the 
 
 ```sh
 cd /srv/docup
-echo 'DOCUP_BUILD_ISOLATION=gvisor' >> .env   # or runc, as the person chose
+echo 'DOCUP_BUILD_ISOLATION=runc' >> .env   # or gvisor, as the person chose
 echo 'COMPOSE_FILE=compose.yaml:compose.builds.yaml' >> .env
 docker compose -f compose.images.yaml create
 docker compose up -d

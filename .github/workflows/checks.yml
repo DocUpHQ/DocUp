@@ -813,6 +813,7 @@ jobs:
       - name: Turn building on, as the operator guide says
         run: |
           set -euo pipefail
+          echo 'DOCUP_BUILD_ISOLATION=runc' >> .env
           echo 'COMPOSE_FILE=compose.yaml:compose.builds.yaml' >> .env
           docker compose -f compose.images.yaml create
           docker compose up -d
