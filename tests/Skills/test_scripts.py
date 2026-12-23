@@ -164,6 +164,13 @@ class Publish(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(json.dumps(answer).encode())
 
+            # A followed redirect arrives as a GET (urllib turns a 302 after a POST into
+            # one), and is recorded with its token so the test can see it (RM-761, B69-4).
+            def do_GET(self):
+                case.received.append(dict(path=self.path, token=self.headers["Authorization"], body=b""))
+                self.send_response(404)
+                self.end_headers()
+
             def log_message(self, *_):
                 pass
 
@@ -202,7 +209,7 @@ class Publish(unittest.TestCase):
     def test_a_redirect_is_not_followed_with_the_token(self):
         self.answer = (302, {})
         self.assertEqual(1, self.publish()[0])
-        self.assertEqual(1, len(self.received))
+        self.assertEqual(["/api/v3/projects/handbook/versions/latest/uploads"], [r["path"] for r in self.received])
 
     def test_nothing_is_sent_when_something_is_wrong(self):
         for name, arguments in {

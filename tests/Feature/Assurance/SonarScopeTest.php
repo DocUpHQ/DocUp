@@ -53,7 +53,7 @@ final class SonarScopeTest extends TestCase
      */
     public function test_the_analysis_runs_outside_ci(): void
     {
-        foreach (glob(self::ROOT.'/.github/workflows/*.yml') ?: [] as $workflow) {
+        foreach ([...glob(self::ROOT.'/.github/workflows/*.yml') ?: [], ...glob(self::ROOT.'/.github/workflows/*.yaml') ?: []] as $workflow) {
             $text = (string) file_get_contents($workflow);
 
             $this->assertStringNotContainsStringIgnoringCase('sonarqube-scan-action', $text, basename($workflow));

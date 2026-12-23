@@ -46,15 +46,25 @@ final class UnsafeModesArchitectureTest extends TestCase
      */
     private const array ROOTS = [
         'app',
+        'bootstrap',
         'config',
         'routes',
         'database',
         'resources',
         'deploy',
         'docs',
+        'agents',
+        'skills',
         'tests',
         '.github',
     ];
+
+    /**
+     * The file kinds a flag could be read or set in. A Dockerfile, a
+     * Caddyfile or an extensionless script is matched by having no
+     * extension (RM-761, B48-5).
+     */
+    private const array EXTENSIONS = ['php', 'yml', 'yaml', 'md', 'sh', 'ts', 'js', 'mjs', 'py', 'vue', 'conf', 'json', 'neon', 'ini', 'toml', ''];
 
     #[Test]
     public function every_reserved_variable_is_in_the_registry(): void
@@ -153,7 +163,11 @@ final class UnsafeModesArchitectureTest extends TestCase
 
             $contents = $this->withoutComments((string) file_get_contents($file));
 
-            if (preg_match('/config\(\s*[\'"]docup\\.unsafe\\./', $contents) === 1) {
+            /*
+             * The whole array as well as one key, and through the facade or
+             * the repository as well as the helper (RM-761, B48-5).
+             */
+            if (preg_match('/(?:config\(\s*|config\(\)\s*->\s*\w+\(\s*|Config::\w+\(\s*)[\'"]docup\\.unsafe\b/', $contents) === 1) {
                 $offenders[] = $relative;
             }
         }
@@ -188,10 +202,18 @@ final class UnsafeModesArchitectureTest extends TestCase
                     continue;
                 }
 
-                if (in_array($file->getExtension(), ['php', 'yml', 'yaml', 'md', 'sh', 'ts', 'vue', 'conf'], true)) {
+                $extension = $file->getExtension();
+
+                // `Dockerfile.node` has the extension `node`: a Dockerfile by its name.
+                if (in_array($extension, self::EXTENSIONS, true) || str_starts_with($file->getFilename(), 'Dockerfile')) {
                     $files[] = $file->getPathname();
                 }
             }
+        }
+
+        // The compose files at the root, which is where an installation sets its environment.
+        foreach (glob(base_path('compose*.y*ml')) ?: [] as $compose) {
+            $files[] = $compose;
         }
 
         $files[] = base_path('.env.example');

@@ -308,7 +308,16 @@ final class ImageSupplyChainTest extends TestCase
         $found = 0;
 
         foreach (glob(self::ROOT.'/deploy/Dockerfile*') ?: [] as $path) {
-            preg_match_all('/^FROM alpine:(\d+\.\d+)@sha256:[0-9a-f]{64}\b/m', (string) file_get_contents($path), $lines);
+            $dockerfile = (string) file_get_contents($path);
+
+            /*
+             * `alpine:3.25` and the language images built on it, which name
+             * the line as `-alpine3.25` (RM-761, B52-7). A bare `-alpine@`
+             * says nothing about which line is underneath, so it fails.
+             */
+            $this->assertDoesNotMatchRegularExpression('/^FROM \S+-alpine@/m', $dockerfile, basename($path).' names an Alpine image without its line');
+
+            preg_match_all('/^FROM (?:alpine:|\S+-alpine)(\d+\.\d+)@sha256:[0-9a-f]{64}\b/m', $dockerfile, $lines);
 
             foreach ($lines[1] as $line) {
                 $found++;
@@ -319,8 +328,8 @@ final class ImageSupplyChainTest extends TestCase
             }
         }
 
-        // The control: the four images RM-210 moved, with mdbook's two stages.
-        $this->assertGreaterThanOrEqual(5, $found, 'the Alpine FROM lines were not found');
+        // The control: the four images RM-210 moved, with mdbook's two stages, and the four language images.
+        $this->assertGreaterThanOrEqual(9, $found, 'the Alpine FROM lines were not found');
     }
 
     /**
@@ -369,8 +378,8 @@ final class ImageSupplyChainTest extends TestCase
         /** @var array{engines?: array{node?: string}} $package */
         $package = json_decode((string) file_get_contents(self::ROOT.'/package.json'), true, 512, JSON_THROW_ON_ERROR);
 
-        if (preg_match('/^FROM node:(\d+)-alpine@sha256:[0-9a-f]{64}$/m', $dockerfile, $from) !== 1) {
-            $this->fail('deploy/Dockerfile.node is not FROM a digest-pinned node:<major>-alpine');
+        if (preg_match('/^FROM node:(\d+)-alpine\d+\.\d+@sha256:[0-9a-f]{64}$/m', $dockerfile, $from) !== 1) {
+            $this->fail('deploy/Dockerfile.node is not FROM a digest-pinned node:<major>-alpine<line>');
         }
 
         if (preg_match('/^>=(\d+)$/', $package['engines']['node'] ?? '', $engines) !== 1) {

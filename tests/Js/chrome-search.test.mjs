@@ -380,18 +380,32 @@ test('§8.16.10: a superseded query does not report search as unavailable', asyn
      * every word.
      */
     const resolvers = []
+    const signals = []
 
+    /*
+     * The stub rejects the way fetch does when its signal fires, with a
+     * DOMException named AbortError. One that never settled could not tell
+     * whether the error path ignores an abort (RM-761, B69-5).
+     */
     const { context, input, status } = await open({
         data: searchable(),
-        respond: (url) => url.includes('/_/search')
-            ? new Promise((resolve) => resolvers.push(resolve))
+        respond: (url, init) => url.includes('/_/search')
+            ? new Promise((resolve, reject) => {
+                resolvers.push(resolve)
+                signals.push(init?.signal)
+                init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')))
+            })
             : null,
     })
 
     await typeSearch(context, input, 'ins')
     await typeSearch(context, input, 'install')
 
-    /* The last one answers; the aborted first never does. */
+    assert.equal(signals.length, 2, 'two queries were sent')
+    assert.equal(signals[0]?.aborted, true, 'the first query was aborted by the second')
+    assert.notEqual(status.textContent, 'Search is unavailable.', 'the abort reached the error path')
+
+    /* The last one answers; the aborted first has already been rejected. */
     resolvers.at(-1)({
         ok: true,
         status: 200,

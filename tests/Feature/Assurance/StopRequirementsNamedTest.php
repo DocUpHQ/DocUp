@@ -68,6 +68,46 @@ final class StopRequirementsNamedTest extends TestCase
         $this->assertSame([], $unnamed, 'these 🛑 requirements are named by no test: §'.implode(', §', $unnamed));
     }
 
+    /**
+     * The generator reads the mark on continuation lines too: an indented
+     * amendment bullet or a quoted condition belongs to the numbered item
+     * above it, until the next item or heading (RM-761, B48-2).
+     */
+    public function test_the_generator_reads_the_mark_on_a_continuation_line(): void
+    {
+        $fixture = implode("\n", [
+            '# Spec',
+            '## 8. Requirements',
+            '### 8.1 One',
+            '1. 🛑 On its own line.',
+            '2. Plain, with an amendment:',
+            '   - 🛑 **AMENDED:** on an indented bullet.',
+            '3. Plain, with a quoted condition:',
+            '   > 🛑 on a quoted line.',
+            '4. Plain and unmarked.',
+            '### 8.2 Two',
+            '1. Plain.',
+            'A paragraph under the list with no mark.',
+            '#### A sub-heading ends the item',
+            '🛑 so this mark belongs to no item.',
+            '## 9. Next',
+            '1. 🛑 Outside §8.',
+        ])."\n";
+
+        $path = tempnam(sys_get_temp_dir(), 'spec');
+        $this->assertIsString($path);
+        file_put_contents($path, $fixture);
+
+        try {
+            $generated = shell_exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg(base_path('tests/Requirements/generate.php')).' '.escapeshellarg($path));
+        } finally {
+            unlink($path);
+        }
+
+        $this->assertIsString($generated);
+        $this->assertSame(['8.1.1', '8.1.2', '8.1.3'], array_values(array_filter(explode("\n", trim($generated)))));
+    }
+
     public function test_every_unbuilt_phase_owns_a_requirement(): void
     {
         $owning = array_unique(array_merge(...array_values($this->owners())));
