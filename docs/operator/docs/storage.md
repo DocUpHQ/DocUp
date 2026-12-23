@@ -83,8 +83,8 @@ that became live again. One or two is the design working.
 warning sign.** Something keeps publishing again exactly what DocUp keeps
 proposing to remove, usually a scheduled rebuild of a version that has not
 changed, and no space is ever reclaimed. A line that ends
-`(incomplete: ceiling reached)` stopped at its limit for one night. The next
-night continues, but several nights in a row means old builds pile up faster
+`(incomplete: ceiling reached)` stopped at its limit of 500 builds for one
+night. The next night continues with the ones after them, but several nights in a row means old builds pile up faster
 than one night clears them.
 
 ### Why DocUp looks twice
@@ -117,6 +117,14 @@ A sweep moves a build's files into `quarantine/<sweep_id>/builds/<build_id>/`,
 beside `builds/` and outside what the web server serves. So a swept build stops
 being served when it is swept, not when it is deleted, and a mistaken sweep can
 be undone **as one unit**: one sweep, one move back.
+
+After moving a build's files back, tell DocUp that it has them again. Until then,
+no version can use the build:
+
+```sql
+UPDATE builds SET artifacts_removed_at = NULL WHERE id = UNHEX('<build>');
+DELETE FROM gc_candidates WHERE build_id = UNHEX('<build>');
+```
 
 To see what is in quarantine, and until when:
 

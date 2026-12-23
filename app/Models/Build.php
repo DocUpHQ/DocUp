@@ -59,6 +59,7 @@ use Illuminate\Support\Carbon;
  * @property array<array-key, mixed>|null $cross_references §8.7.16 outgoing /_/x/ references
  * @property Carbon|null $started_at
  * @property Carbon|null $finished_at
+ * @property Carbon|null $artifacts_removed_at §8.8.9: when its files went; null while they are stored
  * @property Carbon|null $queued_at
  * @property int $log_lines
  * @property int $log_bytes
@@ -114,6 +115,7 @@ final class Build extends Model
             'queued_at' => 'datetime:Y-m-d H:i:s.v',
             'started_at' => 'datetime:Y-m-d H:i:s.v',
             'finished_at' => 'datetime:Y-m-d H:i:s.v',
+            'artifacts_removed_at' => 'datetime:Y-m-d H:i:s.v',
             'created_at' => 'datetime:Y-m-d H:i:s.v',
             'updated_at' => 'datetime:Y-m-d H:i:s.v',
         ];

@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Artifacts;
 
+use App\Artifacts\ArtifactReaper;
 use App\Artifacts\GarbageCollector;
 use App\Models\GcCandidate;
 use App\Models\ProjectVersion;
@@ -464,6 +465,61 @@ final class GarbageCollectorTest extends TestCase
 
         $this->assertSame('cancelled_build', $destroyed->reason_code);
         $this->assertSame(Uuid::toText($this->raw($build)), Uuid::toText((string) $destroyed->subject_id));
+    }
+
+    /**
+     * 🛑 RM-441: the ceiling is a night's work, not the oldest builds for ever.
+     * Two live builds are older than the dead one and there is room for one.
+     * Every night the same live ones used the allowance up and the disk filled.
+     */
+    public function test_a_night_reaches_past_the_builds_it_must_keep_and_never_repeats_itself(): void
+    {
+        $this->publishManifestNaming($this->aBuild('published', $this->now->copy()->subDays(90)));
+        $this->pinMountTo($this->aBuild('published', $this->now->copy()->subDays(89)));
+        $first = $this->aBuild('cancelled', $this->now->copy()->subDays(60));
+        $second = $this->aBuild('cancelled', $this->now->copy()->subDays(59));
+        $collector = app()->makeWith(GarbageCollector::class, ['ceiling' => 1]);
+        $at = $this->now->copy();
+
+        for ($night = 0; $night < 40; $night++) {
+            $collector->mark(now: $at);
+            $collector->sweep(now: $at);
+            $collector->expire(now: $at);
+            $at->addDay();
+        }
+
+        foreach ([$first, $second] as $build) {
+            $this->assertNotNull($build->refresh()->artifacts_removed_at);
+            $this->assertSame([], $this->store->list($this->store->prefixFor($this->raw($build))));
+        }
+
+        $this->assertSame(2, DB::table('audit_events')->where('organisation_id', $this->organisation->id)->where('action', 'artifact.swept')->count(), 'a build was collected twice');
+        $this->assertSame(0, GcCandidate::query()->count());
+    }
+
+    /** Failed builds that stored nothing do not use up the allowance either. */
+    public function test_failed_builds_that_stored_nothing_are_looked_at_once(): void
+    {
+        $empty = $this->aBuild('failed', $this->now->copy()->subDays(9));
+        $this->store->deletePrefix($this->store->prefixFor($this->raw($empty)));
+        $left = $this->aBuild('failed', $this->now->copy()->subDays(8));
+        $collector = app()->makeWith(GarbageCollector::class, ['ceiling' => 1]);
+
+        $this->assertSame(0, $collector->discardFailed()['discarded']);
+        $this->assertSame(1, $collector->discardFailed()['discarded']);
+        $this->assertSame([], $this->store->list($this->store->prefixFor($this->raw($left))));
+    }
+
+    /** 🛑 RM-445: a build marked failed while a version serves it keeps its files. */
+    public function test_a_failed_build_that_is_being_served_is_not_discarded(): void
+    {
+        $served = $this->aBuild('failed', $this->now->copy()->subDays(3));
+        $this->publishManifestNaming($served);
+
+        $this->assertSame(0, $this->collector()->discardFailed()['discarded']);
+        $this->assertSame(0, app(ArtifactReaper::class)->discardIfFailed($served));
+        $this->assertNotSame([], $this->store->list($this->store->prefixFor($this->raw($served))));
+        $this->assertSame(0, DB::table('audit_events')->where('organisation_id', $this->organisation->id)->count());
     }
 
     // ------------------------------------------------------------------ helpers

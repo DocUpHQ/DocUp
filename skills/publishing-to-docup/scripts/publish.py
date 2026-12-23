@@ -180,6 +180,9 @@ def main() -> int:
         print(f"Published {answer['build'].get('file_count', len(files))} files to {options.project}, version {options.version}.")
     elif answer.get("awaiting_approval"):
         print("DocUp has the site, and publishes it when somebody approves it in the dashboard.")
+    elif answer.get("refusal") == "pinned":
+        print("DocUp has the site and has not published it: the version is pinned, because somebody rolled it back or withdrew it. "
+              "A person has to decide to unpin it: DELETE /api/v3/projects/<project>/versions/<version>/pin.")
     else:
         print("DocUp has the site and has not published it. The version's page in the dashboard says why.")
     for reference in answer.get("api_references") or []:

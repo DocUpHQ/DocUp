@@ -122,6 +122,8 @@ final class PublishOutcome
                 'revision' => $this->manifest->revision,
             ],
             'awaiting_approval' => $this->awaitingApproval,
+            // Why it was not published: `pinned`, `awaiting_approval` or `lost_race`.
+            'refusal' => $this->refusal(),
             'previous_manifest' => $this->previousManifestId === null
                 ? null
                 : Uuid::toText($this->previousManifestId),

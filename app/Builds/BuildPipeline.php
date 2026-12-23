@@ -1121,7 +1121,8 @@ final class BuildPipeline
                 'plan_digest' => $plan->digestBytes(),
                 'env_digest' => $plan->envDigest,
                 'pipeline_version' => $plan->pipelineVersion,
-                'kind' => 'full',
+                // 🛑 What keeps it out of every version but a preview (§8.20.1).
+                'kind' => $request->untrustedSource() ? 'preview' : 'full',
                 'state' => 'running',
                 'queued_at' => now(),
                 'started_at' => now(),
@@ -2147,6 +2148,8 @@ final class BuildPipeline
             version: $version,
             actorId: is_string($request->requested_by) ? $request->requested_by : null,
             provenance: $plan->toArray(),
+            // `api` is a token, which a pipeline holds; only the dashboard is a person.
+            deliberate: $request->trigger === 'manual' && is_string($request->requested_by),
         );
 
         return $this->publisher->publishFrom($source, $build);
@@ -2742,6 +2745,12 @@ final class BuildPipeline
         StepRecorder $recorder,
         array $steps,
     ): void {
+        if (LateFailure::leavesStanding($build, $request, $failure)) {
+            $this->narrate('the build is stored and stands; a step after it failed: '.$failure->identifier());
+
+            return;
+        }
+
         foreach ($steps as $step) {
             if ($step->fresh()?->state === 'pending') {
                 $recorder->skip($step, 'skipped.earlier_stage_failed');

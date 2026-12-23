@@ -33,9 +33,9 @@ final class ChainLockUnavailable extends \RuntimeException
 
         return new self(
             "Could not acquire the audit chain lock for {$chain} within {$seconds}s.\n\n"
-            ."The lock is held for a single insert, so contention means something else is holding\n"
-            ."it — usually a long-running transaction that recorded an audit event and has not yet\n"
-            .'committed. Look for that rather than raising the timeout.'
+            ."A change holds its chain from the event it records until it commits, normally\n"
+            ."milliseconds. Something has kept a transaction open after recording an event.\n"
+            .'Look for that in SHOW PROCESSLIST rather than raising the timeout.'
         );
     }
 }

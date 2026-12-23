@@ -277,6 +277,23 @@ one before you upgrade: it is
 To see what a rule does now, open the project's **Policy simulator** page and
 try the page's address as an anonymous reader.
 
+## Check your pipelines after an upgrade
+
+Releases after 0.0.1 stop an upload or a build requested with an API token from
+publishing over a **pinned** version, which is what a rollback leaves behind. A
+pipeline that kept publishing after a rollback now gets `202` and
+`"refusal": "pinned"`. To let it publish again, unpin the version with
+`DELETE /api/v3/projects/<project>/versions/<version>/pin`, using a token that
+has the `project.version.rollback` capability.
+
+Two other changes can alter what a version shows the next time it publishes:
+
+- **A pull request's build is served only by its own preview.** A version that
+  mounts a shared component had been able to pick up a build of an unmerged pull
+  request. It now takes the newest build that is not a preview.
+- **A build whose files were wiped or collected is never chosen.** The version
+  takes the newest build that still has its files.
+
 ## From an installation that ran its own checkout
 
 Before DocUp published images, its containers ran the code in the directory you

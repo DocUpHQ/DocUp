@@ -78,6 +78,13 @@ final class AuditVerifyCommand extends Command
      */
     private array $purged = [];
 
+    /**
+     * Events that share their place in the chain with another true event.
+     *
+     * @var list<array{chain: string, sequence: int, event: string}>
+     */
+    private array $shared = [];
+
     /** Verify the audit hash chains and daily anchors (§8.22.1). */
     public function handle(AnchorDigest $digest): int
     {
@@ -223,7 +230,18 @@ final class AuditVerifyCommand extends Command
     private function verifyChain(string $chainKey, string $key): void
     {
         $expectedSequence = 1;
-        $previousHash = null;
+
+        /*
+         * A place in the chain can hold more than one true event, so these are
+         * the hashes at the place being read and at the one before it. Until
+         * RM-440, two changes made at once could each write the same place.
+         *
+         * 🛑 Accepting both hides no tampering. Each must carry a hash made with
+         * the audit key and link to an event at the place before, which is
+         * exactly what every other event must do.
+         */
+        $here = [];
+        $before = [];
 
         /*
          * Cursored rather than loaded: a 400-day log is large by design, and a
@@ -236,7 +254,7 @@ final class AuditVerifyCommand extends Command
                     `reason_code`, `rule_id`, `payload`, `prev_hash`, `hash`
                FROM `audit_events`
               WHERE `chain_key` = ?
-              ORDER BY `sequence` ASC',
+              ORDER BY `sequence` ASC, `occurred_at` ASC',
             [$chainKey],
         );
 
@@ -264,12 +282,18 @@ final class AuditVerifyCommand extends Command
                     'through_sequence' => $sequence - 1,
                 ];
                 $expectedSequence = $sequence;
-                $previousHash = $row->prev_hash;
+                $here = [$row->prev_hash];
             }
 
+            $shares = ! $first && $sequence === $expectedSequence - 1;
             $first = false;
 
-            if ($sequence !== $expectedSequence) {
+            if (! $shares) {
+                $before = $here;
+                $here = [];
+            }
+
+            if (! $shares && $sequence !== $expectedSequence) {
                 $this->recordFailure(
                     $chainKey,
                     $row->id_text,
@@ -336,11 +360,19 @@ final class AuditVerifyCommand extends Command
                 );
             }
 
-            $linkBroken = $previousHash === null
-                ? $row->prev_hash !== null
-                : ($row->prev_hash === null || ! hash_equals($previousHash, $row->prev_hash));
+            $linked = $before === []
+                ? $row->prev_hash === null
+                : $row->prev_hash !== null && in_array($row->prev_hash, $before, true);
 
-            if ($linkBroken) {
+            if ($shares && $linked) {
+                $this->shared[] = [
+                    'chain' => $chainKey === str_repeat("\x00", 16) ? 'installation' : bin2hex($chainKey),
+                    'sequence' => $sequence,
+                    'event' => $row->id_text,
+                ];
+            }
+
+            if (! $linked) {
                 $this->recordFailure(
                     $chainKey,
                     $row->id_text,
@@ -351,7 +383,7 @@ final class AuditVerifyCommand extends Command
                 );
             }
 
-            $previousHash = $row->hash;
+            $here[] = $row->hash;
             $expectedSequence = $sequence + 1;
         }
     }
@@ -393,8 +425,8 @@ final class AuditVerifyCommand extends Command
             // And that the anchor still describes the chain it anchors.
             /** @var object{hash: string}|null $atSequence */
             $atSequence = DB::selectOne(
-                'SELECT `hash` FROM `audit_events` WHERE `chain_key` = ? AND `sequence` = ?',
-                [$chainKey, $anchor->head_sequence],
+                'SELECT `hash` FROM `audit_events` WHERE `chain_key` = ? AND `sequence` = ? ORDER BY `hash` = ? DESC LIMIT 1',
+                [$chainKey, $anchor->head_sequence, $anchor->head_hash],
             );
 
             if ($atSequence === null && $this->retiredByRetention($chainKey, (int) $anchor->head_sequence, $anchor->head_hash)) {
@@ -572,6 +604,7 @@ final class AuditVerifyCommand extends Command
                 'digest_checked' => $this->digestChecked,
                 'digest' => $digest->path(),
                 'purged_by_retention' => $this->purged,
+                'shared_places' => $this->shared,
                 'failures' => $this->failures,
             ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
 
@@ -604,6 +637,14 @@ final class AuditVerifyCommand extends Command
                     '  <fg=yellow>note</>  chain %s starts after sequence %d, removed by retention (§20.3) and recorded in a checkpoint.',
                     $purged['chain'],
                     $purged['through_sequence'],
+                ));
+            }
+
+            if ($this->shared !== []) {
+                $this->line(sprintf(
+                    '  <fg=yellow>note</>  %d event%s an older version wrote at the same moment as another. Each is signed and unaltered.',
+                    count($this->shared),
+                    count($this->shared) === 1 ? '' : 's',
                 ));
             }
 
