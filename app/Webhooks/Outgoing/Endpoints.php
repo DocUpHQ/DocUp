@@ -292,6 +292,12 @@ final readonly class Endpoints
             throw EndpointRefused::of(EndpointRejection::UrlMalformed, 'userinfo');
         }
 
+        // RM-579: a host libcurl would decode before resolving is refused when
+        // saved, as the egress client refuses it when sent.
+        if (! HardenedEgressClient::isPlainHost((string) $parts['host'])) {
+            throw EndpointRefused::of(EndpointRejection::UrlMalformed, 'host');
+        }
+
         if (! in_array(strtolower((string) $parts['scheme']), self::SCHEMES, true)) {
             throw EndpointRefused::of(
                 EndpointRejection::UrlSchemeUnsupported,

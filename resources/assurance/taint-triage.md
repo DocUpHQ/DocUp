@@ -330,6 +330,14 @@ or LF in any name or value (`PinnedCurlTransport.php:263–264`):
 narrows where the request can go. The sources and the sink are as triaged
 above, so the three entries were re-pinned to the new text, not re-triaged.
 
+**Re-baselined, 2026-12-23 (RM-580).** The scheme allowlist was spread into
+that call, which renumbered its two options into `CURLOPT_TLSAUTH_*`, so libcurl
+restricted nothing. It is now a separate, checked `curl_setopt_array`, and the
+call's answer is checked too. The change only narrows what the request may
+speak. The sources and the sink are as triaged above, so the three entries were
+re-pinned to the new text, not re-triaged:
+`HardenedEgressClientTest::test_libcurl_refuses_a_scheme_the_transport_was_not_given`.
+
 **A client's metadata URL (RM-362, §8.24.11)** reaches the same line from an
 anonymous visitor's `client_id`, by design: DocUp fetches the document that says
 who the client is. Psalm reported it as `TaintedFile`, because curl would follow

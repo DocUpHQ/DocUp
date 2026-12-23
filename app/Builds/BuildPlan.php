@@ -52,7 +52,7 @@ final readonly class BuildPlan
      * The unit tests' `OutputContractTest` fails when what DocUp writes into
      * a build changes and this has not moved.
      */
-    public const PIPELINE_VERSION = 5;
+    public const PIPELINE_VERSION = 6;
 
     /**
      * @param  string  $versionId  raw 16 bytes

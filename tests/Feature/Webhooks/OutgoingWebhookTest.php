@@ -493,6 +493,20 @@ final class OutgoingWebhookTest extends TestCase
         } catch (EndpointRefused $refused) {
             $this->assertSame(EndpointRejection::UrlMalformed->value, $refused->identifier());
         }
+
+        // 🛑 RM-579: a host libcurl would percent-decode before resolving is
+        // refused when saved, so it never reaches the egress client's pin.
+        try {
+            app(Endpoints::class)->create(
+                organisationId: $organisation->id,
+                url: 'https://a%2eb.hooks.example.test:6379/',
+                events: [NotificationEvent::BuildFailed->value],
+            );
+
+            $this->fail('a percent-encoded host was accepted');
+        } catch (EndpointRefused $refused) {
+            $this->assertSame(EndpointRejection::UrlMalformed->value, $refused->identifier());
+        }
     }
 
     public function test_auto_disabled_is_a_consequence_an_operator_cannot_declare(): void
