@@ -20,6 +20,7 @@ use App\DataProtection\DataSubject;
 use App\DataProtection\ErasureAction;
 use App\DataProtection\Jobs\EraseSubject;
 use App\DataProtection\PersonalDataRegister;
+use App\DataProtection\SubjectLookup;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
@@ -66,6 +67,22 @@ final class ErasureTest extends TestCase
 
         $this->context = app(OrganisationContext::class);
         $this->context->spanAllOrganisations();
+    }
+
+    /**
+     * 🛑 An address that differs by an accent is another person: the
+     * collation matched josé@ to jose@, so an erasure of one erased the other
+     * (RM-781, B35-9).
+     */
+    public function test_an_address_differing_by_an_accent_finds_nobody(): void
+    {
+        $address = 'jose-'.bin2hex(random_bytes(3)).'@example.com';
+        User::factory()->create(['email' => $address]);
+
+        $lookup = app(SubjectLookup::class);
+
+        $this->assertNotNull($lookup->find(DataSubject::User, strtoupper($address)), 'the same address in capitals is the same person');
+        $this->assertNull($lookup->find(DataSubject::User, str_replace('jose-', 'josé-', $address)));
     }
 
     /**

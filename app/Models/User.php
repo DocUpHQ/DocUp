@@ -65,7 +65,9 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
         .'(team_members, role_assignments); their identity is not.'
 )]
 #[Fillable(['name', 'email', 'password'])]
-#[Hidden(['password', 'remember_token'])]
+// The two-step secret and recovery codes too: serialised, a User carried
+// them into whatever received it (RM-781, B34-4).
+#[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'])]
 final class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */

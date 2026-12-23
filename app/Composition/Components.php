@@ -20,6 +20,7 @@ use App\Support\Invalidation;
 use App\Support\Uuid;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * §8.7.1's component identity, and the move that proves it was worth
@@ -58,6 +59,20 @@ final readonly class Components
         string $defaultBaseUrlMode = 'relative',
         ?string $actorId = null,
     ): Component {
+        /*
+         * 🛑 A key is addressable by itself. The API looks a component up by
+         * id first when the reference is UUID-shaped, so a key copied from
+         * another component's id made every later request by that key, a
+         * DELETE included, act on the other one; and a slash cannot travel in
+         * a path segment (RM-781, B34-9). Here, so every caller is held to it.
+         */
+        if (Str::isUuid($key) || str_contains($key, '/')) {
+            throw CompositionRefused::of(
+                CompositionRejection::ComponentKeyUnaddressable,
+                '"'.$key.'" cannot be a component key: it is shaped like an identifier or holds a slash',
+            );
+        }
+
         // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
         return DB::transaction(function () use ($organisationId, $key, $name, $minAccess, $ownerTeamId, $defaultBaseUrlMode, $actorId): Component {
             $component = new Component;

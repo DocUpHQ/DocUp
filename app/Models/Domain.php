@@ -25,8 +25,8 @@ use Illuminate\Support\Carbon;
  * 🛑 `claimed_host` is a STORED generated column and the application never
  * writes it: it is NULL while `verified_at` is, and carries §8.10.5's unique
  * index otherwise, so a squatter's pending row cannot block the legitimate
- * owner. Listed in `$guarded` so an attempt to set it fails as the
- * programming mistake it is rather than as a query error.
+ * owner. Listed in `$guarded`, which means fill() drops it WITHOUT an error;
+ * forceFill() would send it, and MySQL refuses that (RM-781, B34-6).
  *
  * @property-read string $id
  * @property string $organisation_id
@@ -122,12 +122,6 @@ final class Domain extends Model
             $this->state,
             $this->verified_at?->toDateTimeString(),
         );
-    }
-
-    /** Whether proof has ever been accepted for this hostname. */
-    public function isProven(): bool
-    {
-        return $this->verified_at !== null;
     }
 
     /**

@@ -277,7 +277,6 @@ final class TenancyScopeTest extends TestCase
         $project = Project::query()->create(['slug' => 'fresh', 'name' => 'Fresh']);
 
         $this->assertSame('restricted', $project->visibility->value);
-        $this->assertFalse($project->isPubliclyVisible());
     }
 
     /** §8.2.9 defaults to inheriting; the surprising state is a project nobody can administer. */

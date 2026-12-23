@@ -15,6 +15,7 @@ use App\Auth\Tenancy;
 use App\Auth\TenancyPosture;
 use App\Concerns\BelongsToOrganisation;
 use App\Concerns\HasUuidKey;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -51,6 +52,9 @@ use Illuminate\Support\Carbon;
  * @property string|null $rotated_from_id
  */
 #[Tenancy(TenancyPosture::OrganisationScoped)]
+// The digest and its lookup prefix are classified secret (§9.1.4): hidden, so
+// a serialised ApiToken never carries them (RM-781, B34-4).
+#[Hidden(['token_hash', 'token_hash_prefix'])]
 final class ApiToken extends Model
 {
     use BelongsToOrganisation;
@@ -111,12 +115,6 @@ final class ApiToken extends Model
         return CidrRange::anyCovers($ranges, $address);
     }
 
-    /** Whether this token is bound to a set of addresses at all. */
-    public function isAddressBound(): bool
-    {
-        return $this->cidrRanges() !== [];
-    }
-
     /**
      * The binding, as a list.
      *
@@ -152,16 +150,6 @@ final class ApiToken extends Model
     public function successor(): HasOne
     {
         return $this->hasOne(self::class, 'rotated_from_id');
-    }
-
-    /**
-     * The token this one replaced, if it was minted by a rotation.
-     *
-     * @return BelongsTo<self, $this>
-     */
-    public function rotatedFrom(): BelongsTo
-    {
-        return $this->belongsTo(self::class, 'rotated_from_id');
     }
 
     /** Whether this token carries a capability. */
