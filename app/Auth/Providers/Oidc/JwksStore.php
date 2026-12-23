@@ -342,7 +342,6 @@ final readonly class JwksStore
             $kty === 'RSA' => 'RS256',
             $kty === 'EC' && $curve === 'P-256' => 'ES256',
             $kty === 'EC' && $curve === 'P-384' => 'ES384',
-            $kty === 'EC' && $curve === 'P-521' => 'ES512',
             default => null,
         };
     }

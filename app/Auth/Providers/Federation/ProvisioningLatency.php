@@ -115,7 +115,7 @@ final readonly class ProvisioningLatency
         $tierC = self::secondsAtTierC();
 
         return 'A deprovisioned reader stops being able to read within '
-            .self::minutes(self::seconds()).' at enforcement Tier A or B — the grant they '
+            .self::minutes(self::seconds()).' at enforcement Tier A — the grant they '
             .'already hold, since their sessions are revoked at once and cannot mint another. '
             .'At Tier C the bound is '
             .($tierC === null

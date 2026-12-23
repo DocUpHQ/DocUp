@@ -196,6 +196,22 @@ final class LdapBoundaryTest extends TestCase
         LdapFilter::assertUsable('(uid={username}*)');
     }
 
+    /**
+     * 🛑 `{username}` is the only placeholder. `(uid={user})` was accepted,
+     * and then refused every sign-in as an uncaught error (RM-788, B05-14).
+     */
+    public function test_a_placeholder_other_than_username_is_refused(): void
+    {
+        foreach (['(uid={user})', '(&(uid={username})(ou={team}))'] as $template) {
+            try {
+                LdapFilter::assertUsable($template);
+                $this->fail('"'.$template.'" was accepted');
+            } catch (BindingRefused $refused) {
+                $this->assertSame(BindingRejection::ConfigInvalid, $refused->rejection);
+            }
+        }
+    }
+
     /** And a usable filter passes, or the three refusals above prove nothing. */
     public function test_a_usable_filter_is_accepted(): void
     {
@@ -280,6 +296,45 @@ final class LdapBoundaryTest extends TestCase
             $this->fail('🛑 RFC 4511 §4.2: an empty password is an ANONYMOUS bind, never a success');
         } catch (LdapRefused $refused) {
             $this->assertSame(LdapRejection::CredentialsRejected, $refused->rejection);
+        }
+    }
+
+    /**
+     * 🛑 A zero byte in the password is refused before the network. It made
+     * `ldap_bind()` throw a 500 that nothing counted (RM-788, B05-14).
+     */
+    public function test_a_password_with_a_zero_byte_is_refused_before_the_network(): void
+    {
+        if (! LdapConnection::available()) {
+            $this->markTestSkipped('ext-ldap is absent; §11.2 makes it a suggest');
+        }
+
+        try {
+            LdapConnection::verifyPassword('ldaps://nothing.invalid', 'uid=alice,dc=x', "pass\0word");
+            $this->fail('a password with a zero byte reached the directory');
+        } catch (LdapRefused $refused) {
+            $this->assertSame(LdapRejection::CredentialsRejected, $refused->rejection);
+        }
+    }
+
+    /**
+     * 🛑 A server that does not answer is unreachable, for either scheme, and
+     * never a wrong password or a TLS fault (RM-788, B05-17). A closed port
+     * on this host.
+     */
+    public function test_a_server_that_does_not_answer_is_unreachable(): void
+    {
+        if (! LdapConnection::available()) {
+            $this->markTestSkipped('ext-ldap is absent; §11.2 makes it a suggest');
+        }
+
+        foreach (['ldap://127.0.0.1:1', 'ldaps://127.0.0.1:1'] as $uri) {
+            try {
+                LdapConnection::verifyPassword($uri, 'uid=alice,dc=x', 'a password');
+                $this->fail($uri.': a closed port was taken for a wrong password');
+            } catch (LdapRefused $refused) {
+                $this->assertSame(LdapRejection::Unreachable, $refused->rejection, $uri);
+            }
         }
     }
 

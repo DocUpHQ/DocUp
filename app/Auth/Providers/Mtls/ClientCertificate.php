@@ -250,12 +250,11 @@ final readonly class ClientCertificate
 
         if ($format === CertificateFormat::EscapedPem) {
             /*
-             * 🛑 `urldecode` rather than `rawurldecode`, because nginx escapes
-             * with `%20` and never with `+` — and `rawurldecode` would leave a
-             * literal `+` from the base64 alphabet alone, which is what we
-             * want, while `urldecode` would turn it into a space. nginx does
-             * not produce `+`-encoded spaces, so the two differ only on input
-             * nginx cannot have sent.
+             * 🛑 `rawurldecode`, never `urldecode`. nginx escapes with `%xx`
+             * and never with `+`, so a literal `+` here is the base64
+             * alphabet's and must stay one: `urldecode` would turn it into a
+             * space (RM-788, B05-20 corrected this comment, which said the
+             * opposite of the code).
              *
              * Measured rather than reasoned: base64 contains `+`, so the wrong
              * choice here corrupts roughly every other certificate and leaves

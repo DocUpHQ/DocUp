@@ -142,8 +142,9 @@ final readonly class SafeXml
         if ($loaded === false || $document->documentElement === null) {
             throw SamlRefused::of(
                 SamlRejection::ResponseMalformed,
+                // libxml's code, not its message, which quotes the document (RM-788, B06-9).
                 'the response is not well-formed XML'
-                .($errors === [] ? '' : ': '.trim($errors[0]->message)),
+                .($errors === [] ? '' : ' (libxml error '.$errors[0]->code.')'),
             );
         }
 

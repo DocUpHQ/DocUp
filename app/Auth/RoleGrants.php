@@ -142,8 +142,28 @@ final readonly class RoleGrants
             throw RoleGrantRefused::notHeld($role);
         }
 
-        if ($role === Role::InstallationOwner && (new InstallationOwners($this->assignments))->count() <= 1) {
-            throw RoleGrantRefused::lastOwner();
+        if ($role === Role::InstallationOwner) {
+            /*
+             * 🛑 Never an installation without an owner, under a lock on the
+             * owners' rows, as RM-341 does for an organisation's
+             * administrators: two owners revoking each other at once each
+             * counted two, and both succeeded (RM-788, B06-16).
+             */
+            DB::transaction(function () use ($existing, $actor): void {
+                RoleAssignment::query()
+                    ->where('scope_type', Scope::Installation->value)
+                    ->where('role', Role::InstallationOwner->value)
+                    ->lockForUpdate()
+                    ->get(['id']);
+
+                if ((new InstallationOwners($this->assignments))->count() <= 1) {
+                    throw RoleGrantRefused::lastOwner();
+                }
+
+                $this->assignments->revoke($existing, $actor->id);
+            });
+
+            return;
         }
 
         if ($role !== Role::OrgAdmin || $organisationId === null) {
@@ -173,12 +193,18 @@ final readonly class RoleGrants
      * 🛑 The first `org_admin` of an organisation nobody belongs to yet, by
      * the person who created it (RM-22).
      *
-     * {@see self::assign()} cannot do this: an organisation-scope grant needs
-     * an organisation role, and the creator holds installation roles, which
-     * §12.1 does not let reach inside a tenant. The authority here is the
-     * creation itself — `installation.organisation.create` — and it lasts
-     * exactly as long as the organisation has no member, so it can seat one
-     * administrator and never a second.
+     * The authority here is the creation itself —
+     * `installation.organisation.create` — and it lasts exactly as long as
+     * the organisation has no member. It is for a creator who holds no other
+     * authority in the organisation.
+     *
+     * 🛑 An installation owner needs none of this. Their role carries every
+     * capability an organisation administrator holds, in every organisation
+     * ({@see Role::InstallationOwner}), so {@see self::assign()} and
+     * {@see self::revoke()} let them grant or remove any role in any tenant.
+     * An earlier version of this comment said they could seat one
+     * administrator and never a second, which was not true (RM-788, B06-15);
+     * SeparationOfDutyTest states what they may do.
      *
      * @throws RoleGrantRefused
      */

@@ -276,7 +276,7 @@ final class SignatureVerifierTest extends TestCase
                 $refused->rejection,
                 '🛑 §17: a wrapped signature gets its own audit event',
             );
-            $this->assertSame('the signature references `#assertion-1`, not this <Assertion>', $refused->getMessage());
+            $this->assertSame('the signature references another element, not this <Assertion>', $refused->getMessage());
         }
     }
 
@@ -288,7 +288,7 @@ final class SignatureVerifierTest extends TestCase
             $this->idp->alg_none(),
             fn ($response) => $response,
             '🛑 an HMAC signature means the verification key can mint',
-            message: 'the signature declares `http://www.w3.org/2000/09/xmldsig#hmac-sha1`',
+            message: 'the signature declares an algorithm DocUp does not accept',
         );
     }
 
@@ -306,7 +306,7 @@ final class SignatureVerifierTest extends TestCase
             (new HostileSamlResponses(XMLSecurityKey::RSA_SHA1))->valid(),
             fn ($response) => $response,
             '🛑 an RSA-SHA1 signature is a SHA-1 signature',
-            message: 'the signature declares `'.XMLSecurityKey::RSA_SHA1.'`',
+            message: 'the signature declares an algorithm DocUp does not accept',
         );
     }
 
@@ -329,7 +329,7 @@ final class SignatureVerifierTest extends TestCase
             $xml,
             fn ($response) => $response,
             '🛑 a signature over a SHA-1 digest is a SHA-1 signature',
-            message: 'the signature digests with `http://www.w3.org/2000/09/xmldsig#sha1`',
+            message: 'the signature digests with an algorithm DocUp does not accept',
         );
     }
 
@@ -411,7 +411,7 @@ final class SignatureVerifierTest extends TestCase
             $xml,
             fn ($response) => $response,
             'an absent algorithm is not an allowed one',
-            message: 'the signature declares ``',
+            message: 'the signature declares an algorithm DocUp does not accept',
         );
     }
 
@@ -427,7 +427,7 @@ final class SignatureVerifierTest extends TestCase
             $xml,
             fn ($response) => $response,
             'an absent digest algorithm is not an allowed one',
-            message: 'the signature digests with ``',
+            message: 'the signature digests with an algorithm DocUp does not accept',
         );
     }
 
@@ -504,7 +504,7 @@ final class SignatureVerifierTest extends TestCase
             $this->fail('🛑 a forgery carrying the genuine id and signature was accepted');
         } catch (SamlRefused $refused) {
             $this->assertSame(SamlRejection::SignatureWrapped, $refused->rejection);
-            $this->assertSame('the reference `#assertion-1` names 2 elements', $refused->getMessage());
+            $this->assertSame('the signature\'s reference names 2 elements', $refused->getMessage());
         }
     }
 
@@ -531,7 +531,7 @@ final class SignatureVerifierTest extends TestCase
             $xml,
             fn ($response) => $response,
             '🛑 an id is the element it names only while it names one',
-            message: 'the reference `#response-1` names 2 elements',
+            message: 'the signature\'s reference names 2 elements',
         );
     }
 

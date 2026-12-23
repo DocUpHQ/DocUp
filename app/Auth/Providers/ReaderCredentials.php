@@ -223,9 +223,18 @@ final readonly class ReaderCredentials
             );
         }
 
+        /*
+         * Live means usable: unrevoked, unexpired and with uses left. Counting
+         * only the revocation, expired links, which the sweep keeps for thirty
+         * days, filled the limit of 200 and refused a new link with a message
+         * about live credentials (RM-788, B06-12).
+         */
+        $now = now()->format('Y-m-d H:i:s.v');
         $live = DB::table('reader_credentials')
             ->where('project_id', $project->id)
             ->whereNull('revoked_at')
+            ->where(static fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', $now))
+            ->where(static fn ($q) => $q->whereNull('max_uses')->orWhereColumn('uses', '<', 'max_uses'))
             ->count();
 
         if ($live >= self::MAX_PER_PROJECT) {
@@ -238,56 +247,63 @@ final readonly class ReaderCredentials
         $secret = SecretToken::generate($kind === 'shared_link' ? 'docup_link' : 'docup_rtok');
         $id = Uuid::toBytes(Uuid::v7());
 
-        DB::table('reader_credentials')->insert([
-            'id' => $id,
-            'organisation_id' => $project->organisation_id,
-            'project_id' => $project->id,
-            'binding_id' => $bindingId,
-            'kind' => $kind,
-            'label' => mb_substr($label, 0, 120),
-            'secret_hash' => SecretToken::hash($secret),
-            'secret_hash_prefix' => SecretToken::prefix($secret),
-            /*
-             * 🛑 Argon2id for the link's password too, at the same floor.
-             * `Hash::make` reads `config/hashing.php`, which §8.12.16 requires
-             * to be overridden above Laravel's default — so there is one
-             * parameter set and `docup:doctor` checks it once.
-             */
-            'password_hash' => $password === null ? null : Hash::make($password),
-            /* Already lists by the signature's own type, so no `array_values`. */
-            'version_selector' => (string) json_encode($versionSlugs),
-            'path_patterns' => (string) json_encode($pathPrefixes),
-            'expires_at' => $expiresAt === null ? null : date('Y-m-d H:i:s.v', $expiresAt),
-            'max_uses' => $maxUses,
-            'uses' => 0,
-            // §8.24.8: `docs` always; `mcp` only by the issuer's explicit choice.
-            'audiences' => $forAgents ? 'docs,mcp' : 'docs',
-            'created_by' => $actorId,
-            'created_at' => now()->format('Y-m-d H:i:s.v'),
-            'updated_at' => now()->format('Y-m-d H:i:s.v'),
-        ]);
-
-        Audit::record(
-            action: 'reader.credential.issued',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: (string) $project->organisation_id,
-            actorId: $actorId,
-            subjectType: 'reader_credential',
-            subjectId: $id,
-            /*
-             * 🛑 §8.22.5: identifiers and fixed vocabulary only. The secret is
-             * not here, the password is not here, and the label is not here —
-             * a label is operator-authored text and §8.22.5 keeps free text out
-             * of the chain.
-             */
-            payload: [
+        /*
+         * 🛑 The credential and its audit row commit together, or neither does
+         * (§8.22.4). A busy audit chain left a live credential whose secret
+         * nobody was shown (RM-788, B06-11).
+         */
+        DB::transaction(function () use ($id, $project, $bindingId, $kind, $label, $secret, $password, $versionSlugs, $pathPrefixes, $expiresAt, $maxUses, $forAgents, $actorId): void {
+            DB::table('reader_credentials')->insert([
+                'id' => $id,
+                'organisation_id' => $project->organisation_id,
+                'project_id' => $project->id,
+                'binding_id' => $bindingId,
                 'kind' => $kind,
-                'project' => Uuid::toText($project->id),
-                'expires' => $expiresAt === null ? 'never' : 'set',
-                'passworded' => $password === null ? 'no' : 'yes',
+                'label' => mb_substr($label, 0, 120),
+                'secret_hash' => SecretToken::hash($secret),
+                'secret_hash_prefix' => SecretToken::prefix($secret),
+                /*
+                 * 🛑 Argon2id for the link's password too, at the same floor.
+                 * `Hash::make` reads `config/hashing.php`, which §8.12.16 requires
+                 * to be overridden above Laravel's default — so there is one
+                 * parameter set and `docup:doctor` checks it once.
+                 */
+                'password_hash' => $password === null ? null : Hash::make($password),
+                /* Already lists by the signature's own type, so no `array_values`. */
+                'version_selector' => (string) json_encode($versionSlugs),
+                'path_patterns' => (string) json_encode($pathPrefixes),
+                'expires_at' => $expiresAt === null ? null : date('Y-m-d H:i:s.v', $expiresAt),
+                'max_uses' => $maxUses,
+                'uses' => 0,
+                // §8.24.8: `docs` always; `mcp` only by the issuer's explicit choice.
                 'audiences' => $forAgents ? 'docs,mcp' : 'docs',
-            ],
-        );
+                'created_by' => $actorId,
+                'created_at' => now()->format('Y-m-d H:i:s.v'),
+                'updated_at' => now()->format('Y-m-d H:i:s.v'),
+            ]);
+
+            Audit::record(
+                action: 'reader.credential.issued',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: (string) $project->organisation_id,
+                actorId: $actorId,
+                subjectType: 'reader_credential',
+                subjectId: $id,
+                /*
+                 * 🛑 §8.22.5: identifiers and fixed vocabulary only. The secret is
+                 * not here, the password is not here, and the label is not here —
+                 * a label is operator-authored text and §8.22.5 keeps free text out
+                 * of the chain.
+                 */
+                payload: [
+                    'kind' => $kind,
+                    'project' => Uuid::toText($project->id),
+                    'expires' => $expiresAt === null ? 'never' : 'set',
+                    'passworded' => $password === null ? 'no' : 'yes',
+                    'audiences' => $forAgents ? 'docs,mcp' : 'docs',
+                ],
+            );
+        });
 
         return ['id' => $id, 'secret' => $secret];
     }
@@ -625,30 +641,33 @@ final readonly class ReaderCredentials
             return false;
         }
 
-        $affected = DB::table('reader_credentials')
-            ->where('id', $credentialId)
-            ->whereNull('revoked_at')
-            ->update([
-                'revoked_at' => now()->format('Y-m-d H:i:s.v'),
-                'revoked_reason' => $reason,
-                'updated_at' => now()->format('Y-m-d H:i:s.v'),
-            ]);
+        // 🛑 The revocation and its audit row commit together (§8.22.4; RM-788, B06-11).
+        return DB::transaction(static function () use ($credentialId, $reason, $actorId, $row): bool {
+            $affected = DB::table('reader_credentials')
+                ->where('id', $credentialId)
+                ->whereNull('revoked_at')
+                ->update([
+                    'revoked_at' => now()->format('Y-m-d H:i:s.v'),
+                    'revoked_reason' => $reason,
+                    'updated_at' => now()->format('Y-m-d H:i:s.v'),
+                ]);
 
-        if ($affected === 0) {
-            return false;
-        }
+            if ($affected === 0) {
+                return false;
+            }
 
-        Audit::record(
-            action: 'reader.credential.revoked',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: is_string($row->organisation_id) ? $row->organisation_id : null,
-            actorId: $actorId,
-            subjectType: 'reader_credential',
-            subjectId: $credentialId,
-            payload: ['kind' => (string) $row->kind, 'reason' => $reason],
-        );
+            Audit::record(
+                action: 'reader.credential.revoked',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: is_string($row->organisation_id) ? $row->organisation_id : null,
+                actorId: $actorId,
+                subjectType: 'reader_credential',
+                subjectId: $credentialId,
+                payload: ['kind' => (string) $row->kind, 'reason' => $reason],
+            );
 
-        return true;
+            return true;
+        });
     }
 
     /**

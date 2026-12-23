@@ -35,4 +35,16 @@ enum SecurityEvent: string
      * retries wrongly or somebody who captured one, and the address says which.
      */
     case OidcAssertionReplayed = 'oidc.assertion_replayed';
+
+    /*
+     * SAML's attacks, whose source an operator is told to find (saml.md).
+     * They recorded none (RM-788, B06-14).
+     */
+    case SamlSignatureWrapped = 'saml.signature_wrapped';
+
+    case SamlEntityDeclarationRefused = 'saml.entity_declaration_refused';
+
+    case SamlCommentInValueRefused = 'saml.comment_in_value_refused';
+
+    case SamlAssertionReplayed = 'saml.assertion_replayed';
 }

@@ -617,7 +617,7 @@ final class ResponseValidatorTest extends TestCase
                 $response->removeChild(self::child($response, 'Status', HostileSamlResponses::PROTOCOL));
             }),
             'a response without a status has not succeeded',
-            message: 'the identity provider refused with status `absent`',
+            message: 'the identity provider refused with status another status',
         );
     }
 

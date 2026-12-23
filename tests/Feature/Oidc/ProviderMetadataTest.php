@@ -11,6 +11,7 @@ use App\Auth\Providers\Oidc\IdTokenVerifier;
 use App\Auth\Providers\Oidc\OidcRefused;
 use App\Auth\Providers\Oidc\OidcRejection;
 use App\Auth\Providers\Oidc\ProviderMetadata;
+use Firebase\JWT\JWT;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -118,14 +119,23 @@ final class ProviderMetadataTest extends TestCase
     {
         $metadata = ProviderMetadata::fromDocument(
             $this->document([
-                'id_token_signing_alg_values_supported' => ['none', 'HS256', 'RS256', 'ES512'],
+                'id_token_signing_alg_values_supported' => ['none', 'HS256', 'RS256', 'ES384', 'ES512'],
             ]),
             self::ISSUER,
         );
 
-        $this->assertSame(['RS256', 'ES512'], $metadata->algorithms);
+        // ES512 is gone too: the JWT library cannot verify it (RM-788, B05-18).
+        $this->assertSame(['RS256', 'ES384'], $metadata->algorithms);
         $this->assertNotContains('none', $metadata->algorithms);
         $this->assertNotContains('HS256', $metadata->algorithms);
+    }
+
+    /** 🛑 Every algorithm DocUp accepts is one its JWT library can verify (RM-788, B05-18). */
+    public function test_every_accepted_algorithm_is_one_the_library_verifies(): void
+    {
+        foreach (IdTokenVerifier::ALGORITHMS as $algorithm) {
+            $this->assertArrayHasKey($algorithm, JWT::$supported_algs, $algorithm.' is accepted and cannot be verified');
+        }
     }
 
     /** A provider with nothing in common with DocUp's list is refused, not defaulted. */

@@ -48,8 +48,12 @@ final readonly class IdTokenVerifier
      * it is narrow on purpose:
      *
      * - **RS256** because it is what every provider defaults to.
-     * - **RS384/RS512, ES256/ES384/ES512** because providers offer them and
+     * - **RS384/RS512, ES256/ES384** because providers offer them and
      *   refusing a stronger algorithm would be perverse.
+     * - **No `ES512`.** firebase/php-jwt cannot verify it: it has no P-521.
+     *   Listed, a provider signing with it failed every sign-in as an unpinned
+     *   key, which reads as a forgery (RM-788, B05-18). Absent, the probe
+     *   refuses such a provider for the right reason.
      * - **No `HS*`.** A symmetric id_token signature means the client secret is
      *   the verification key, so every party holding it can mint — and a
      *   confidential client's secret is held by DocUp *and* by the provider.
@@ -65,7 +69,7 @@ final readonly class IdTokenVerifier
      *
      * @var list<string>
      */
-    public const array ALGORITHMS = ['RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512'];
+    public const array ALGORITHMS = ['RS256', 'RS384', 'RS512', 'ES256', 'ES384'];
 
     /**
      * 🛑 Clock skew, in seconds, and it is small.

@@ -221,7 +221,7 @@ that eventually is:
 | **No implicit flow** | A token in an address, where browser history and proxy logs keep it |
 
 🛑 **DocUp allows asymmetric algorithms only**: `RS256`, `RS384`, `RS512`,
-`ES256`, `ES384` and `ES512`. A symmetric signature makes the checking key a
+`ES256` and `ES384`. A symmetric signature makes the checking key a
 shared secret, and a key published in a key set is not a secret. If your
 provider offers only `HS256`, DocUp cannot use it, and the probe says so before
 any reader tries to sign in. DocUp also ignores a symmetric key published in

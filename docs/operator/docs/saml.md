@@ -251,7 +251,13 @@ docker compose exec -T app php artisan docup:audit:export | grep '"action":"saml
 
 🛑 Three of those actions are never caused by a correctly configured provider:
 `signature_wrapped`, `entity_declaration_refused` and `comment_in_value_refused`.
-Each means someone sent DocUp an attack, so find out where it came from.
+Each means someone sent DocUp an attack, so find out where it came from. DocUp
+records the address it came from for those three and for `assertion_replayed`,
+in the security event log, linked to the audit event; see
+[Monitoring](monitoring.md). It keeps sixty of one kind from one address an hour.
+
+A refusal's detail, such as which part of the response failed, is in the
+application log at info, with the audit event's id.
 
 If the binding has become `degraded`, which for SAML means its certificate
 expired or can no longer be read, readers get a `503` that names it. DocUp does
