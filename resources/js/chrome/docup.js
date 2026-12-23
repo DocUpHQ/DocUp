@@ -1042,7 +1042,13 @@ class SearchModal {
         }
 
         this.input.focus()
-        this.announce()
+
+        if (this.input.value.trim() === '') {
+            // RM-699: an empty search box asks for a term rather than announcing none found.
+            this.status.textContent = t(this.payload, 'search_prompt')
+        } else {
+            this.announce()
+        }
 
         if (typed !== '') {
             this.input.value = typed
@@ -1218,7 +1224,8 @@ class SearchModal {
 
         if (term === '') {
             this.render([])
-            this.announce()
+            // RM-699: nothing typed is a prompt, not "0 results".
+            this.status.textContent = t(this.payload, 'search_prompt')
 
             return
         }
@@ -1259,7 +1266,25 @@ class SearchModal {
                 return
             }
 
-            const body = response.ok ? await response.json() : null
+            /*
+             * 🛑 RM-699: any other refusal is a failure, never "0 results".
+             * A 429 from the penalty box, an ended session's 401 and a 500 all
+             * rendered an empty list, and a reader concluded the documentation
+             * had nothing on it. A 429 is said as busy, for the reason above.
+             */
+            if (!response.ok) {
+                if (this.pending === term) {
+                    this.render([])
+                    this.status.textContent = t(
+                        this.payload,
+                        response.status === 429 ? 'search_busy' : 'search_unavailable',
+                    )
+                }
+
+                return
+            }
+
+            const body = await response.json()
 
             /*
              * 🛑 Two checks, and they are not the same one twice. `pending`

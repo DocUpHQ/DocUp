@@ -227,7 +227,7 @@ return [
             ],
             'audit_log_is_append_only' => [
                 'about' => 'Whether entries in the audit log can only be added, never changed or deleted.',
-                'fix' => 'Run the database migrations again; if it still fails, contact support.',
+                'fix' => 'Follow step 6 of the installation guide, "Make the audit log append-only". The migrations do not do this: the guards need the database\'s own administrator account.',
             ],
             'audit_key' => [
                 'about' => 'Whether the key that signs the audit log is set.',
@@ -259,7 +259,7 @@ return [
             ],
             'build_network_isolation_self_test' => [
                 'about' => 'A live test that a build really cannot reach the internet or the rest of your network.',
-                'fix' => 'Run deploy/build-network-self-test.sh and fix what it reports.',
+                'fix' => 'Restart the build runner, which tests the network again when it starts, and follow "Building from repositories" in the installation guide.',
             ],
             'clock' => [
                 'about' => 'Whether the server’s clock is correct. Sign-in codes and security tokens depend on it.',
@@ -327,7 +327,7 @@ return [
             ],
             'hsts' => [
                 'about' => 'Whether browsers are told to use only secure (HTTPS) connections.',
-                'fix' => 'Turn on HSTS, as the installation guide describes.',
+                'fix' => 'Set an HSTS policy for each domain with docup:domains:hsts, as the TLS guide describes.',
             ],
             'installation_owner' => [
                 'about' => 'Whether someone is the installation’s owner and can manage it.',
@@ -371,7 +371,7 @@ return [
             ],
             'search_index_size' => [
                 'about' => 'How much space the search index uses.',
-                'fix' => 'Remove old versions you no longer publish, or give the search service more space.',
+                'fix' => 'The built-in search keeps the default, stable and latest versions. For more, switch to Meilisearch with DOCUP_SEARCH_DRIVER=meilisearch.',
             ],
             'search_generation_gate' => [
                 'about' => 'Whether search results only ever come from the documentation that is currently published.',
@@ -1643,7 +1643,7 @@ return [
         ],
         'rotate' => 'Replace',
         'rotate_named' => 'Replace :name with a new secret',
-        'rotate_question' => 'Replace “:name” with a new secret? The old one keeps working for a short time, so you can move whatever uses it.',
+        'rotate_question' => 'Replace “:name” with a new secret? The old one keeps working for 24 hours, so you can move whatever uses it. Revoke it sooner if it has leaked.',
         'revoke' => 'Revoke',
         'revoke_named' => 'Revoke :name',
         'revoke_question' => 'Revoke “:name”? Anything that uses it stops working at once. This cannot be undone.',

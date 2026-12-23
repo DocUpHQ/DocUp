@@ -372,6 +372,35 @@ test('RM-413: a busy search says so, not "0 results" and not unavailable', async
     context.close()
 })
 
+for (const [status, said] of [
+    [429, 'Search is busy. Try again in a moment.'],
+    [401, 'Search is unavailable.'],
+    [500, 'Search is unavailable.'],
+]) {
+    test(`🛑 RM-699: a ${status} is never "0 results"`, async () => {
+        const { context, input, status: line } = await open({
+            data: searchable(),
+            respond: (url) => url.includes('/_/search')
+                ? Promise.resolve({ ok: false, status, json: () => Promise.resolve({}) })
+                : null,
+        })
+
+        await typeSearch(context, input, 'install')
+
+        assert.equal(line.textContent, said)
+
+        context.close()
+    })
+}
+
+test('🛑 RM-699: an empty search box asks for a term, not "0 results"', async () => {
+    const { context, status } = await open({ data: searchable() })
+
+    assert.equal(status.textContent, 'Type to search.')
+
+    context.close()
+})
+
 test('§8.16.10: a superseded query does not report search as unavailable', async () => {
     /*
      * 🛑 An abort is this code deciding the answer no longer matters, not a
