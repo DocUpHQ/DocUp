@@ -72,15 +72,13 @@ final class ProjectIndexTest extends TestCase
      */
     public function test_a_row_opens_exactly_when_the_project_page_would(): void
     {
-        $this->actingAs($this->personWith(Role::ProjectReader, $this->guide));
+        // An organisation member sees every project listed (RM-615).
+        $this->actingAs($this->personWith(Role::OrgMember, null));
 
         $rows = array_column($this->rows(), null, 'slug');
 
         $this->assertTrue($rows['guide']['can_open']);
         $this->assertSame('latest', $rows['guide']['default_version']);
-
-        $this->assertFalse($rows['sealed']['can_open']);
-        $this->assertNull($rows['sealed']['default_version'], 'a version name of a project this person may not view');
 
         foreach ($rows as $slug => $row) {
             $this->assertSame(
@@ -89,6 +87,40 @@ final class ProjectIndexTest extends TestCase
                 $slug,
             );
         }
+    }
+
+    /**
+     * 🛑 RM-615 (§8.2.9): somebody whose only role is on one project sees that
+     * project listed and no other, in the list, its JSON twin and the
+     * overview's counts. They saw every project's name and visibility, and
+     * the JSON list's full representation of projects whose page was a 404.
+     */
+    public function test_a_role_on_one_project_lists_that_project_alone(): void
+    {
+        $this->actingAs($this->personWith(Role::ProjectReader, $this->guide));
+
+        $this->assertSame(['guide'], array_column($this->rows(), 'slug'), '🛑 a project reader sees other projects listed');
+
+        $json = $this->getJson('/api/v3/organisations/'.$this->organisation->slug.'/projects')->assertOk()->json('data');
+        $this->assertIsArray($json);
+        $this->assertSame(['guide'], array_column($json, 'slug'), '🛑 the JSON list names projects the person may not view');
+
+        $this->get('/o/'.$this->organisation->slug)->assertOk()->assertInertia(
+            fn (AssertableInertia $inertia): AssertableInertia => $inertia->where('stats.projects', 1),
+        );
+    }
+
+    /** RM-615: a project that opted out of organisation roles is not listed to a member it shuts out. */
+    public function test_a_project_that_opted_out_of_organisation_roles_is_not_listed_to_a_member(): void
+    {
+        DB::table('projects')->where('slug', 'sealed')->update(['inherit_organisation_roles' => false]);
+        $this->actingAs($this->personWith(Role::OrgMember, null));
+
+        $rows = array_column($this->rows(), null, 'slug');
+
+        $this->assertArrayHasKey('guide', $rows);
+        $this->assertArrayNotHasKey('sealed', $rows, '🛑 a project that shut organisation roles out is listed to them');
+        $this->assertSame(404, $this->get('/o/'.$this->organisation->slug.'/projects/sealed')->status(), 'the opt-out did not shut the member out, so this proves nothing');
     }
 
     /** The page is sent a name for every visibility level it may have to show. */

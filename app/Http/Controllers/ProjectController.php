@@ -19,6 +19,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
+use App\Projects\ProjectListing;
 use App\Projects\ProjectNavigation;
 use App\Serving\CachePolicy;
 use App\Support\Uuid;
@@ -59,7 +60,8 @@ final class ProjectController
         // Scoped by §8.2.1, so this cannot return another tenant's projects
         // even if someone forgets a where clause — which is the point of the
         // scope being global rather than a trait method people remember.
-        $projects = Project::query()->orderBy('slug')->get();
+        // 🛑 And only the projects this person may see listed (RM-615).
+        $projects = ProjectListing::for($request->user(), $organisation);
 
         // §12.1: the gate is the only call site. Decided once per project,
         // here, so the list and each row's link cannot disagree.
@@ -84,10 +86,10 @@ final class ProjectController
                 'slug' => $project->slug,
                 'name' => $project->name,
                 'visibility' => $project->visibility->value,
-                // RM-323: whether the row is a way in. The list names every
-                // project in the organisation, as it always has, and the
-                // project page answers 404 to somebody who may not view it,
-                // so a row that linked there was a door that did not open.
+                // RM-323: whether the row is a way in. An organisation member
+                // sees every project listed, and the project page answers 404
+                // to somebody who may not view it, so a row that linked there
+                // was a door that did not open.
                 'can_open' => in_array($project->id, $viewable, true),
                 'default_version' => in_array($project->id, $viewable, true)
                     ? ($defaults[$project->default_version_id ?? ''] ?? null)

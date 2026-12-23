@@ -11,7 +11,9 @@ use App\Addons\ChromeHealth;
 use App\Api\Presenter;
 use App\Auth\Capability;
 use App\Http\Middleware\ResolveOrganisation;
+use App\Models\Organisation;
 use App\Models\Project;
+use App\Projects\ProjectListing;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -30,7 +32,11 @@ final class ProjectController
     /** The organisation's projects, by slug (§8.2.2). */
     public function index(Request $request): JsonResponse
     {
-        $projects = Project::query()->orderBy('slug')->get();
+        /** @var Organisation $organisation */
+        $organisation = $request->attributes->get('organisation');
+
+        // 🛑 RM-615: only what this person may see listed (§8.2.9).
+        $projects = ProjectListing::for($request->user(), $organisation);
 
         return new JsonResponse([
             'data' => $projects->map(fn (Project $project): array => $this->present($project))->all(),
