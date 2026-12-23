@@ -889,13 +889,8 @@ final class ArchitectureTest extends TestCase
 
             $source = $this->code($file);
 
-            if (str_contains($source, 'publiclyCacheable')) {
-                $offenders[] = $relative.' constructs publicly cacheable directives';
-            }
-
-            // The literal a hand-written public directive would have to contain.
-            if (preg_match('/[\'"]public,\s*max-age/', $source) === 1) {
-                $offenders[] = $relative.' writes a public cache directive literal';
+            foreach (self::publicDirectiveWrites($source) as $how) {
+                $offenders[] = $relative.' '.$how;
             }
         }
 
@@ -904,6 +899,83 @@ final class ArchitectureTest extends TestCase
             $offenders,
             'only CachePolicy may decide public cacheability (SPEC 9.3.2): '.implode('; ', $offenders),
         );
+    }
+
+    /**
+     * The ways a source can make a response shareable by a cache (RM-734).
+     *
+     * Only `'public, max-age` was matched before, so `max-age=60, public`,
+     * `public, s-maxage=600`, Symfony's setPublic() and setSharedMaxAge(),
+     * Laravel's cache.headers middleware and a CDN-Cache-Control written by
+     * hand all passed. A CDN-Cache-Control set anywhere but CacheDirectives
+     * may only say `private, no-store`, which is what a refusal sends.
+     *
+     * @return list<string>
+     */
+    private static function publicDirectiveWrites(string $source): array
+    {
+        $found = [];
+
+        if (str_contains($source, 'publiclyCacheable')) {
+            $found[] = 'constructs publicly cacheable directives';
+        }
+
+        foreach ([
+            'calls setPublic()' => '/->\s*setPublic\s*\(/',
+            'calls setSharedMaxAge()' => '/->\s*setSharedMaxAge\s*\(/',
+            'calls setCache()' => '/->\s*setCache\s*\(/',
+            'uses the cache.headers middleware' => '/[\'"]cache\.headers|SetCacheHeaders/',
+            'writes s-maxage' => '/s-maxage/i',
+            'sets CDN-Cache-Control by hand' => '/(?:[\'"]CDN-Cache-Control[\'"]\s*=>|->\s*(?:set|header)\s*\(\s*[\'"]CDN-Cache-Control[\'"]\s*,)(?!\s*[\'"]private, no-store[\'"])/i',
+        ] as $how => $pattern) {
+            if (preg_match($pattern, $source) === 1) {
+                $found[] = $how;
+            }
+        }
+
+        // `public` as one directive among others, in any position.
+        preg_match_all('/\'([^\'\\\\\n]*)\'|"([^"\\\\\n]*)"/', $source, $literals, PREG_SET_ORDER);
+
+        foreach ($literals as $literal) {
+            $text = implode('', array_slice($literal, 1));
+            $directives = array_map('strtolower', preg_split('/\s*,\s*/', trim($text)) ?: []);
+
+            if (in_array('public', $directives, true)
+                && preg_grep('/^(?:max-age|stale-while-revalidate|stale-if-error)=|^immutable$/', $directives) !== []) {
+                $found[] = 'writes a public cache directive literal';
+
+                break;
+            }
+        }
+
+        return $found;
+    }
+
+    /** The matcher above sees each spelling, and not a private one (RM-734). */
+    public function test_the_public_directive_matcher_sees_every_spelling(): void
+    {
+        foreach ([
+            '$r->headers->set(\'Cache-Control\', \'public, max-age=60\');',
+            '$r->headers->set(\'Cache-Control\', \'max-age=60, public\');',
+            '$h = "public, s-maxage=600";',
+            '$r->setPublic()->setSharedMaxAge(60);',
+            '$r->setCache([\'public\' => true]);',
+            'Route::middleware(\'cache.headers:public;max_age=60\');',
+            '$r->headers->set(\'CDN-Cache-Control\', \'max-age=600\');',
+            '[\'CDN-Cache-Control\' => $value]',
+            'new CacheDirectives(publiclyCacheable: true);',
+        ] as $write) {
+            $this->assertNotSame([], self::publicDirectiveWrites($write), 'the cache rule cannot see: '.$write);
+        }
+
+        foreach ([
+            '[\'Cache-Control\' => \'private, no-store\', \'CDN-Cache-Control\' => \'private, no-store\']',
+            '$r->headers->set(\'CDN-Cache-Control\', \'private, no-store\');',
+            'const PRESERVED = [\'CDN-Cache-Control\', \'Cache-Tag\'];',
+            '$visibility = \'public\';',
+        ] as $private) {
+            $this->assertSame([], self::publicDirectiveWrites($private), 'the cache rule flags: '.$private);
+        }
     }
 
     /**
@@ -1177,10 +1249,8 @@ final class ArchitectureTest extends TestCase
             $source = $this->code($file);
 
             foreach ($epochColumns as $column) {
-                // An increment, in any spelling. A read is fine - SPEC 8.9.10
-                // requires the resolver to READ routing_epoch from the snapshot.
-                if (preg_match('/'.preg_quote($column, '/').'\s*(\+\+|\+\s*1|=\s*\S+\s*\+)/', $source) === 1) {
-                    $offenders[] = $relative.' increments '.$column;
+                foreach (self::epochBumps($source, $column) as $how) {
+                    $offenders[] = $relative.' moves '.$column.' '.$how;
                 }
             }
         }
@@ -1190,6 +1260,64 @@ final class ArchitectureTest extends TestCase
             $offenders,
             'only App\Support\Invalidation may bump an epoch (SPEC 10.8): '.implode('; ', $offenders),
         );
+    }
+
+    /**
+     * The ways a source moves an epoch column, by name (RM-733).
+     *
+     * An increment in any spelling, the query builder's and Eloquent's
+     * increment() and decrement(), an update() with the column as a key on
+     * any receiver, and assignment to the property. A read is fine: SPEC
+     * 8.9.10 requires the resolver to READ routing_epoch from the snapshot.
+     * Only the arithmetic spellings were matched before, so the idiomatic
+     * Laravel ones passed.
+     *
+     * @return list<string>
+     */
+    private static function epochBumps(string $source, string $column): array
+    {
+        $name = preg_quote($column, '/');
+        $patterns = [
+            'by arithmetic' => '/'.$name.'\s*(\+\+|--|[+-]\s*1\b|=\s*\S+\s*[+-])/',
+            'by increment()' => '/->\s*(?:increment|decrement)(?:Each)?\s*\(\s*(?:\[\s*)?[\'"]'.$name.'[\'"]/',
+            'by update()' => '/->\s*update\s*\(\s*\[[^;]*?[\'"]'.$name.'[\'"]\s*=>(?!\s*\\\\?(?:App\\\\Support\\\\)?Invalidation::)/s',
+            'by assignment' => '/->\s*'.$name.'\s*(?:[+-]|\?\?)?=(?![=>])/',
+        ];
+
+        return array_keys(array_filter($patterns, static fn (string $pattern): bool => preg_match($pattern, $source) === 1));
+    }
+
+    /**
+     * The matcher above sees each spelling, and not a read (RM-733). A rule
+     * whose matcher misses is a rule that passes on everything.
+     */
+    public function test_the_epoch_matcher_sees_every_spelling_of_a_write(): void
+    {
+        $writes = [
+            '$project->increment(\'authz_epoch\');',
+            'DB::table(\'projects\')->where(\'id\', $id)->increment(\'routing_epoch\');',
+            '$project->decrement(\'identity_epoch\', 2);',
+            '$project->incrementEach([\'serving_epoch\' => 1]);',
+            '$project->update([\'routing_epoch\' => 0]);',
+            '$project->routing_epoch = 0; $project->save();',
+            '$version->serving_epoch += 1;',
+            '$row->search_generation++;',
+        ];
+
+        foreach ($writes as $write) {
+            $column = (string) preg_replace('/.*?(routing_epoch|authz_epoch|identity_epoch|serving_epoch|search_generation).*/s', '$1', $write);
+            $this->assertNotSame([], self::epochBumps($write, $column), 'the epoch rule cannot see: '.$write);
+        }
+
+        foreach ([
+            '$epoch = $project->routing_epoch;',
+            'if ($grant->ep < $project->authz_epoch) {}',
+            '$q->where(\'routing_epoch\', \'>=\', $n);',
+            '$project->update([\'routing_epoch\' => Invalidation::next()]);',
+        ] as $read) {
+            $column = (string) preg_replace('/.*?(routing_epoch|authz_epoch).*/s', '$1', $read);
+            $this->assertSame([], self::epochBumps($read, $column), 'the epoch rule flags a read: '.$read);
+        }
     }
 
     /**
