@@ -40,6 +40,14 @@ enum VariableRejection: string
     /** Over `builds.variables.max_value_bytes`. */
     case ValueTooLarge = 'variable.value_too_large';
 
+    /**
+     * A NUL, CR or LF in the value (RM-568, §8.5.25). The run specification
+     * carries each variable as one line, so a PEM key or a JSON service
+     * account was accepted and then failed every build of the component as
+     * an unexplained infrastructure error.
+     */
+    case ValueHasLineBreak = 'variable.value_has_line_break';
+
     /** The component's variables would exceed `builds.variables.max_component_bytes`. */
     case ComponentBudgetExceeded = 'variable.component_budget_exceeded';
 

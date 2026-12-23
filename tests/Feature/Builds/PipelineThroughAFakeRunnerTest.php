@@ -368,6 +368,28 @@ final class PipelineThroughAFakeRunnerTest extends TestCase
     }
 
     /**
+     * 🛑 RM-570 (§8.5.15): an archive the ingest refuses ends the build with
+     * the ingest's own code and sentence. It was `infra.unexpected_error`, so
+     * the author was told nothing they could act on, and no mail was sent.
+     */
+    public function test_an_archive_the_ingest_refuses_ends_with_its_own_code(): void
+    {
+        $this->runner->pages([
+            'html/index.html' => '<!doctype html><html><head></head><body>x</body></html>',
+            'pdf/one.pdf' => '%PDF-1.4 one',
+            'pdf/two.pdf' => '%PDF-1.4 two',
+        ]);
+
+        $request = app(BuildTrigger::class)->record(version: $this->version, trigger: 'manual', componentId: $this->component->id);
+        app(BuildPipeline::class)->run($request, waitSeconds: 20);
+        $build = Build::query()->where('project_version_id', $this->version->id)->latest('id')->firstOrFail();
+
+        $this->assertSame('failed', $build->state);
+        $this->assertSame('contract.multiple_pdf_files', $build->failure_identifier, $this->explain($build));
+        $this->assertStringContainsString('contract.multiple_pdf_files', $this->log($build));
+    }
+
+    /**
      * 🛑 RM-388, §8.7.11: a generator that writes its address into every page is
      * told the address, on the first build, with nothing declared anywhere. A
      * site built for `/` and served at `/en/latest/` has no styles.

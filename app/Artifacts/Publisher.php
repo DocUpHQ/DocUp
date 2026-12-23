@@ -633,6 +633,7 @@ final class Publisher
                 cause: 'version pointer change',
                 organisationId: $locked->organisation_id,
                 actorId: $actorId,
+                regenerate: false,
             );
 
             Audit::record(
@@ -1388,6 +1389,8 @@ final class Publisher
             cause: 'version pointer change',
             organisationId: $locked->organisation_id,
             actorId: $actorId,
+            // The publish regenerates §8.11.6's files itself (RM-562).
+            regenerate: false,
         );
 
         /*

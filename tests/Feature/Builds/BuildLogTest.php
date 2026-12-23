@@ -177,13 +177,11 @@ final class BuildLogTest extends TestCase
     /**
      * 🛑 A secret truncated by the 8 KiB rule is still redacted whole.
      *
-     * The order in `append()` is strip, truncate, **redact** — and it has
-     * to be. Redacting first would leave the tail of a long line
-     * unexamined; truncating a line whose secret straddles the 8 KiB
-     * boundary and then redacting leaves nothing of it, because the
-     * registry matches the prefix that survived only if it is a
-     * registered form, which it is not. What this asserts is the outcome
-     * either way: no fragment of the secret, of any length, in the file.
+     * 🛑 The order in `append()` is strip, **redact**, truncate (RM-567).
+     * Truncated first, the secret straddling the 8 KiB boundary was cut to
+     * a prefix that matched nothing the registry knew, and that prefix was
+     * kept: this test looked for 30 characters and passed with 20 in the
+     * file. Now it looks for eight.
      */
     public function test_a_secret_straddling_the_truncation_point_leaves_no_fragment(): void
     {
@@ -203,7 +201,7 @@ final class BuildLogTest extends TestCase
         $raw = (string) file_get_contents($log->path());
 
         $this->assertStringNotContainsString($secret, $raw);
-        $this->assertStringNotContainsString(substr($secret, 0, 30), $raw);
+        $this->assertStringNotContainsString(substr($secret, 0, 8), $raw, '🛑 the start of the secret survived the cut');
     }
 
     /**

@@ -923,6 +923,29 @@ final class GeneratedArtifactsTest extends TestCase
     }
 
     /**
+     * 🛑 RM-562 (§8.11.6): hiding a version rebuilds the files with no
+     * publish. Hiding moved only the routing epoch, so sitemap.xml and
+     * llms.txt went on listing the hidden version's pages to anyone until
+     * somebody published.
+     */
+    public function test_hiding_a_version_rebuilds_the_files_without_a_publish(): void
+    {
+        $custom = 'hide-'.bin2hex(random_bytes(3)).'.example.test';
+        $this->mount($custom, indexable: true);
+        $kept = $this->version('v1', listed: true, visibility: 'public');
+        $hidden = $this->version('v3-beta', listed: true, visibility: 'public');
+
+        app(GeneratedArtifacts::class)->regenerate($this->project);
+        $this->assertStringContainsString('/en/v3-beta/', $this->body($this->getExactly('http://'.$custom.'/sitemap.xml')));
+
+        app(VersionOperations::class)->setListed($hidden, false);
+
+        $sitemap = $this->body($this->getExactly('http://'.$custom.'/sitemap.xml'));
+        $this->assertStringNotContainsString('/en/v3-beta/', $sitemap, '🛑 a hidden version is still advertised');
+        $this->assertStringContainsString('/en/'.$kept->slug.'/', $sitemap);
+    }
+
+    /**
      * 🛑 RM-243's other half: a copy built under an older epoch is never
      * served, whether or not anything rebuilt it.
      *
