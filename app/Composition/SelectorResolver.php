@@ -78,7 +78,13 @@ final readonly class SelectorResolver
         }
 
         $candidates = $this->servedHere(
-            $this->candidatesFor($mount->component_id, $version, $justBuilt, $kind === SelectorKind::PinnedCommit),
+            $this->candidatesFor(
+                $mount->component_id,
+                $version,
+                $justBuilt,
+                $kind === SelectorKind::PinnedCommit,
+                $kind === SelectorKind::PinnedRef || $kind === SelectorKind::TrackBranch ? (string) $value : null,
+            ),
             ServedAddress::of($version, $mount),
         );
 
@@ -188,13 +194,26 @@ final readonly class SelectorResolver
      * ordering settles it.
      *
      * @param  string  $componentId  raw 16 bytes
+     * @param  string|null  $ref  for a selector that names a ref, that ref, matched in the query
      * @return list<Candidate>
      */
-    private function candidatesFor(string $componentId, ProjectVersion $version, ?Build $justBuilt, bool $byCommit): array
+    private function candidatesFor(string $componentId, ProjectVersion $version, ?Build $justBuilt, bool $byCommit, ?string $ref = null): array
     {
         /** @var list<Build> $builds */
         $builds = array_values(
             self::selectable($componentId, $version, $byCommit)
+                /*
+                 * 🛑 A ref is matched before the limit, not after. The limit
+                 * took a busy component's newest thousand builds across every
+                 * branch, so a mount pinned to `v1.4` stopped resolving once a
+                 * thousand newer builds existed, and a required mount refused
+                 * every publish (RM-794, B12-22).
+                 */
+                ->when($ref !== null, static fn (Builder $builds): Builder => $builds->whereExists(
+                    static fn ($sources) => $sources->from('build_sources')
+                        ->whereColumn('build_sources.build_id', 'builds.id')
+                        ->where('build_sources.ref', $ref),
+                ))
                 ->orderByDesc('finished_at')
                 ->orderByDesc('id')
                 ->limit(self::CANDIDATE_LIMIT)

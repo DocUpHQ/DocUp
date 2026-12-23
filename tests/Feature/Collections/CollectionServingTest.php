@@ -34,7 +34,12 @@ use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
 use App\Support\Invalidation;
 use App\Support\Uuid;
+use App\Versions\SlugReservations;
 use App\Versions\TranslationGroup;
+use App\Versions\VersionOperations;
+use App\Versions\VersionRefused;
+use App\Versions\VersionRejection;
+use App\Versions\VersionSlug;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -399,6 +404,32 @@ final class CollectionServingTest extends TestCase
 
             throw $refused;
         }
+    }
+
+    /**
+     * 🛑 And the other way round: a version made after a member was attached
+     * cannot take its alias, nor the `projects` segment. A pushed branch or a
+     * rename took it, and the member then answered every one of the
+     * version's pages, with no error (RM-794, B03-11). A hand-typed slug is
+     * refused by name; a discovered branch is given its usual suffix.
+     */
+    public function test_a_version_made_later_cannot_take_a_members_alias(): void
+    {
+        $member = $this->project('handbook-'.bin2hex(random_bytes(3)), AccessLevel::Public);
+        $this->collections->attach($this->collection, $member, 'handbook');
+
+        foreach (['handbook', 'projects'] as $slug) {
+            try {
+                app(VersionOperations::class)->create($this->parent, $slug);
+                $this->fail('a version took the collection segment '.$slug);
+            } catch (VersionRefused $refused) {
+                $this->assertSame(VersionRejection::SlugTaken, $refused->rejection, $slug);
+            }
+        }
+
+        $taken = app(SlugReservations::class)->taken($this->parent->id, 'en');
+        $this->assertContains('handbook', $taken);
+        $this->assertNotSame('handbook', VersionSlug::fromRef('handbook', $taken), 'a discovered branch took the alias');
     }
 
     /**

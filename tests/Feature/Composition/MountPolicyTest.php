@@ -399,6 +399,32 @@ final class MountPolicyTest extends TestCase
      * and an operator's command on the host is not a project admin reaching
      * for somebody else's component.
      */
+    /**
+     * 🛑 A mount locks its version before it reads the version's other
+     * mounts. Only the component was locked, so two mounts attached at once
+     * each saw no other, and one hid part of the other with no override asked
+     * for (RM-794, B12-23).
+     */
+    public function test_a_mount_locks_its_version_before_it_reads_the_other_mounts(): void
+    {
+        $version = $this->version(AccessLevel::Public, AccessLevel::Public);
+        $component = $this->makeComponent(AccessLevel::Public);
+
+        $queries = [];
+        DB::listen(static function ($query) use (&$queries): void {
+            $queries[] = strtolower($query->sql);
+        });
+
+        $this->mounts->attach($version, $component);
+
+        $lock = collect($queries)->search(static fn (string $sql): bool => str_contains($sql, 'from `project_versions`') && str_contains($sql, 'for update'));
+        $read = collect($queries)->search(static fn (string $sql): bool => str_contains($sql, 'from `component_mounts`'));
+
+        $this->assertIsInt($lock, 'the version row was not locked');
+        $this->assertIsInt($read, 'the other mounts were not read');
+        $this->assertLessThan($read, $lock, 'the other mounts were read before the version was locked');
+    }
+
     public function test_the_system_may_mount_an_organisation_owned_component(): void
     {
         $component = $this->makeComponent(AccessLevel::Public);

@@ -41,11 +41,44 @@ final readonly class SlugReservations
             ->when($except !== null, static fn ($query) => $query->whereKeyNot($except))
             ->exists();
 
-        return $held || DB::table('version_slug_reservations')
+        return $held || in_array($slug, self::collectionSegments($projectId), true) || DB::table('version_slug_reservations')
             ->where('project_id', $projectId)
             ->where('language', $language)
             ->where('slug', $slug)
             ->exists();
+    }
+
+    /**
+     * The first path segments this project's collections already serve.
+     *
+     * 🛑 A member's alias, and `projects` where that convention is used, sit
+     * where a version slug goes. A collection checked the versions when a
+     * member was attached, but a version made later, by a pushed branch or a
+     * rename, could take the alias, and the member then answered every one of
+     * its pages, with no error (RM-794, B03-11). Every language, as the
+     * collection's own check reads them.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     * @return list<string>
+     */
+    private static function collectionSegments(string $projectId): array
+    {
+        $segments = [];
+
+        foreach (DB::table('collection_projects')
+            ->join('collections', 'collections.id', '=', 'collection_projects.collection_id')
+            ->where('collections.parent_project_id', $projectId)
+            ->get(['collection_projects.alias', 'collections.prefix_convention']) as $row) {
+            if (is_string($row->alias)) {
+                $segments[] = $row->alias;
+            }
+
+            if ($row->prefix_convention === 'projects') {
+                $segments[] = 'projects';
+            }
+        }
+
+        return array_values(array_unique($segments));
     }
 
     /**
@@ -68,7 +101,7 @@ final readonly class SlugReservations
             ->pluck('slug')
             ->all();
 
-        return array_values(array_unique(array_filter([...$versions, ...$reserved], is_string(...))));
+        return array_values(array_unique(array_filter([...$versions, ...$reserved, ...self::collectionSegments($projectId)], is_string(...))));
     }
 
     /**

@@ -238,6 +238,11 @@ final class ErasureTest extends TestCase
 
         $label = DB::table('actor_labels')->where('actor_id', $subject['id'])->first(['label', 'tombstoned_at']);
 
+        // A rename after erasure does not bring a label back over the tombstone.
+        $erased = User::query()->findOrFail($subject['id']);
+        $erased->forceFill(['name' => 'Somebody new'])->save();
+        $this->assertSame('Erased user', DB::table('actor_labels')->where('actor_id', $subject['id'])->value('label'));
+
         $this->assertNotNull($label);
 
         /** @var object{label: string, tombstoned_at: string|null} $label */
@@ -783,13 +788,8 @@ final class ErasureTest extends TestCase
             'display_timezone' => 'Europe/London',
         ])->save();
 
-        DB::table('actor_labels')->insert([
-            'id' => Uuid::v7(),
-            'actor_id' => $id,
-            'label' => $name,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        // Written by the account itself, as every account's is (RM-794, B07-17).
+        $this->assertSame($name, DB::table('actor_labels')->where('actor_id', $id)->value('label'));
 
         DB::table('invitations')->insert([
             'id' => Uuid::v7(),

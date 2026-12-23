@@ -26,6 +26,7 @@ use App\Seo\GeneratedArtifacts;
 use App\Seo\GeneratedStore;
 use App\Serving\ManifestReader;
 use App\Support\Uuid;
+use App\Versions\VersionOperations;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
@@ -283,6 +284,43 @@ final class PublisherBoundaryTest extends TestCase
         $this->publisher()->publishUpload($this->fresh(), $this->tree('built'), buildId: $build->id);
 
         $this->assertSame($started->toDateTimeString(), $build->fresh()?->started_at?->toDateTimeString());
+    }
+
+    /**
+     * 🛑 A wipe during a version's first build asks the build to stop rather
+     * than deleting its files, and the build does not go live. The files were
+     * deleted while it stored the rest, and its compare-and-swap expected the
+     * null pointer the wipe had written, so it published pages that answered
+     * errors (RM-794, B11-22).
+     */
+    public function test_a_wipe_during_a_first_build_stops_it_from_going_live(): void
+    {
+        $this->publisher()->publishUpload($this->fresh(), $this->tree('earlier'));
+        $component = (string) Build::query()->where('project_version_id', $this->version->id)->value('component_id');
+        app(VersionOperations::class)->wipe($this->fresh());
+
+        $build = new Build;
+        $build->forceFill([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'project_version_id' => $this->version->id,
+            'component_id' => $component,
+            'content_key' => hash('sha256', 'running-during-the-wipe'),
+            'kind' => 'full',
+            'state' => 'running',
+            'started_at' => now(),
+        ])->save();
+
+        app(VersionOperations::class)->wipe($this->fresh());
+
+        $this->assertNotNull($build->refresh()->cancel_requested_at, 'the running build was not asked to stop');
+        $this->assertNull($build->refresh()->artifacts_removed_at, 'the running build\'s files were taken from under it');
+
+        $outcome = $this->publisher()->publishUpload($this->fresh(), $this->tree('during'), buildId: $build->id);
+
+        $this->assertFalse($outcome->published, 'a build stopped by the wipe went live');
+        $this->assertNull($this->fresh()->published_manifest_id);
+        $this->assertSame('cancelled', $build->refresh()->state);
     }
 
     /**

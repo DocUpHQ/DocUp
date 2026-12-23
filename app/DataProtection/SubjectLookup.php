@@ -20,12 +20,14 @@ use Illuminate\Support\Facades\DB;
  * another would be the worst failure in this namespace, and it is the kind that
  * arrives from two plausible lookups written a week apart.
  *
- * 🛑 **Soft-deleted accounts are found.** An account deleted through the
- * dashboard is inside §8.22.6's recovery window and still holds every personal
- * column it ever did — so "export what you hold about me" must find it, and
- * "erase me" must reach it. A lookup that respected the soft delete would
- * answer "we hold nothing" about a row that holds everything, which is the
- * precise shape of the failure §8.22.6 describes.
+ * 🛑 **A row with `deleted_at` set is found.** `users` has the column, but
+ * the model does not soft-delete and nothing in the application sets it, so
+ * today no account is in such a state (RM-794, B07-17: this described a
+ * dashboard deletion and recovery window that do not exist). The lookup
+ * still ignores the column, because a row that holds personal data must be
+ * found by "export what you hold about me" and reached by "erase me" however
+ * it came to be marked — answering "we hold nothing" about it is the failure
+ * §8.22.6 describes.
  */
 final class SubjectLookup
 {

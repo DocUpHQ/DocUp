@@ -57,6 +57,11 @@ final class NavigationTest extends TestCase
         yield 'backslash' => ['guide\\page.html'];
         yield 'fragment only' => ['#section'];
         yield 'query only' => ['?q=1'];
+        // RM-794 (B68-5): what a browser strips or decodes is refused before it can.
+        yield 'scheme behind a control byte' => ["\x01javascript:alert(1)"];
+        yield 'tab inside a scheme' => ["java\tscript:alert(1)"];
+        yield 'encoded parent traversal' => ['%2e%2e/%2e%2e/x'];
+        yield 'encoded current segment' => ['guide/%2E/page.html'];
     }
 
     /** The shapes every source produces, all normalising to the same thing. */
@@ -185,6 +190,23 @@ final class NavigationTest extends TestCase
         $named = LayoutTree::splice([['include' => 'private', 'label' => 'Staff only'], ['include' => 'handbook'], ['include' => 'cover']], $fragments, $required, $roots);
         $this->assertSame('Staff only', $named[0]->label);
         $this->assertSame('private/', $named[0]->href);
+    }
+
+    /**
+     * 🛑 A component key of digits makes a section, not a type error. PHP
+     * made the array key `2024` an int, and every publish of a version that
+     * mounted it beside another failed as `unexpected_error` (RM-794, B12-21).
+     */
+    public function test_a_component_key_of_digits_makes_its_section(): void
+    {
+        $fragments = [
+            '2024' => NavFragment::normalise([['label' => 'Intro', 'href' => 'intro.html']]),
+            'handbook' => NavFragment::normalise([['label' => 'Start', 'href' => 'start.html']]),
+        ];
+
+        $nodes = LayoutTree::splice(null, $fragments, ['2024' => true, 'handbook' => true], ['2024' => '2024', 'handbook' => 'handbook']);
+
+        $this->assertSame(['2024', 'handbook'], array_map(static fn (NavNode $node): string => $node->label, $nodes));
     }
 
     /**

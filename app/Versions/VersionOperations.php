@@ -630,9 +630,22 @@ final readonly class VersionOperations
      */
     public function wipe(ProjectVersion $version, ?string $actorId = null): int
     {
-        $builds = Build::query()
+        $all = Build::query()
             ->where('project_version_id', $version->id)
             ->get();
+
+        /*
+         * 🛑 A build still queued or running is not discarded, it is asked to
+         * stop. Its files were deleted while it went on storing the rest, and
+         * its compare-and-swap expected the null pointer the wipe had just
+         * written, so a first build went live with pages that answered errors
+         * (RM-794, B11-22). Publisher::flip() refuses it once asked.
+         */
+        [$inFlight, $builds] = $all->partition(static fn (Build $build): bool => in_array($build->state, ['queued', 'running'], true));
+
+        if ($inFlight->isNotEmpty()) {
+            Build::query()->whereKey($inFlight->modelKeys())->whereNull('cancel_requested_at')->update(['cancel_requested_at' => now()]);
+        }
 
         DB::transaction(function () use ($version): void {
             $version->forceFill([

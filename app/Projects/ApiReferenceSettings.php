@@ -232,7 +232,14 @@ final class ApiReferenceSettings
             );
         });
 
-        Cache::forget(self::cacheKey($project->id));
+        /*
+         * 🛑 A new epoch, not a forget. A page view that read the old rows just
+         * before the change committed stored them after the forget, with no
+         * expiry, so a removed origin stayed in that page's connect-src until
+         * somebody saved again (RM-794, B07-16). A late store now lands under
+         * the old epoch, which no reader asks for.
+         */
+        Cache::increment(self::epochKey($project->id));
     }
 
     /**
@@ -241,7 +248,8 @@ final class ApiReferenceSettings
     private function rowsFor(string $projectId): array
     {
         /** @var array<string, array{renderer: string|null, try_it_out_origins: list<string>}> */
-        return Cache::rememberForever(self::cacheKey($projectId), static function () use ($projectId): array {
+        // An hour at most, so even a lost epoch cannot keep an old answer for ever.
+        return Cache::remember(self::cacheKey($projectId), 3600, static function () use ($projectId): array {
             $rows = [];
 
             foreach (ApiReferenceSetting::withoutGlobalScopes()->where('project_id', $projectId)->get() as $row) {
@@ -257,7 +265,14 @@ final class ApiReferenceSettings
 
     private static function cacheKey(string $projectId): string
     {
-        return 'openapi:settings:'.bin2hex($projectId);
+        $epoch = Cache::get(self::epochKey($projectId));
+
+        return 'openapi:settings:'.bin2hex($projectId).':'.(is_numeric($epoch) ? (int) $epoch : 0);
+    }
+
+    private static function epochKey(string $projectId): string
+    {
+        return 'openapi:settings-epoch:'.bin2hex($projectId);
     }
 
     /** @throws \InvalidArgumentException */

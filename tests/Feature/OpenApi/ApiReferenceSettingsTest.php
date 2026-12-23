@@ -139,6 +139,30 @@ final class ApiReferenceSettingsTest extends TestCase
         $this->assertSame(3, $audits, 'every write is audited (§8.22.4)');
     }
 
+    /**
+     * 🛑 A page view that stored the old settings after a change cannot keep
+     * them. It read them before the change committed and wrote them after the
+     * forget, with no expiry, so a removed origin stayed allowed (RM-794,
+     * B07-16). The change moves to a new epoch, and the late write lands
+     * under the old one.
+     */
+    public function test_a_late_write_of_the_old_settings_is_not_read(): void
+    {
+        $this->actingAs($this->administrator)->put($this->url(), ['renderer' => 'swagger_ui'])->assertRedirect();
+        $this->assertSame('swagger_ui', $this->resolved());
+
+        $key = new \ReflectionMethod(ApiReferenceSettings::class, 'cacheKey');
+        $before = (string) $key->invoke(null, $this->project->id);
+        $stale = Cache::get($before);
+
+        $this->actingAs($this->administrator)->put($this->url(), ['renderer' => 'redoc'])->assertRedirect();
+
+        // The slower page view stores what it read before the change.
+        Cache::forever($before, $stale);
+
+        $this->assertSame('redoc', $this->resolved(), 'the old settings were read back');
+    }
+
     public function test_an_unknown_renderer_or_reference_is_refused(): void
     {
         $this->actingAs($this->administrator)->put($this->url(), ['renderer' => 'scalar'])->assertSessionHasErrors('renderer');
