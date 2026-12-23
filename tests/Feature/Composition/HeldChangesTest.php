@@ -115,7 +115,7 @@ final class HeldChangesTest extends TestCase
         $this->assertTrue(DB::table('audit_events')->where('action', 'composition.drift_approved')->where('subject_id', $version->id)->exists());
     }
 
-    /** Rejecting leaves the version serving what it served, and the held build unpublished. */
+    /** Rejecting leaves the version serving what it served, and the held build as it finished. */
     public function test_rejecting_a_held_change_keeps_what_is_served(): void
     {
         [$version, , $held] = $this->releaseWithAHeldChange();
@@ -124,7 +124,8 @@ final class HeldChangesTest extends TestCase
         app(HeldChanges::class)->reject($version, null, 'not ready');
 
         $this->assertSame($serving, $version->refresh()->getRawOriginal('published_manifest_id'));
-        $this->assertSame('success_unpublished', $held->refresh()->state);
+        // RM-545: still `published`, because the staging version it was built for serves it.
+        $this->assertSame('published', $held->refresh()->state);
         $this->assertSame('rejected', DriftEvent::query()->where('project_version_id', $version->id)->sole()->state);
         $this->assertNull(app(HeldChanges::class)->waiting($version), 'nothing is waiting any more');
     }

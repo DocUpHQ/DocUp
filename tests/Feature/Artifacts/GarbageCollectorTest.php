@@ -9,6 +9,7 @@ namespace Tests\Feature\Artifacts;
 
 use App\Artifacts\ArtifactReaper;
 use App\Artifacts\GarbageCollector;
+use App\Artifacts\LiveBuilds;
 use App\Models\GcCandidate;
 use App\Models\ProjectVersion;
 use App\Support\Uuid;
@@ -141,6 +142,35 @@ final class GarbageCollectorTest extends TestCase
         $this->assertSame(0, $swept['swept']);
         $this->assertNotSame([], $this->store->list($servingPrefix), 'the published bytes were swept');
         $this->assertSame(0, GcCandidate::query()->count(), 'the released candidate kept its row');
+    }
+
+    /**
+     * 🛑 RM-538 (§8.8.9): a build published while it waits in quarantine is
+     * put back, not destroyed. Expiry deleted it whatever pointed at it, so a
+     * version created for an old tag served a site of 404s for good.
+     */
+    public function test_a_build_published_while_quarantined_is_restored_not_destroyed(): void
+    {
+        $build = $this->aBuild('success_unpublished', $this->now->copy()->subDays(30));
+        $this->retainedCopiesNewerThan($this->now->copy()->subDays(30));
+        $servingPrefix = $this->store->prefixFor($this->raw($build));
+
+        $this->assertSame(1, $this->collector()->mark(now: $this->now)['marked']);
+        $this->assertSame(1, $this->collector()->sweep(now: $this->now->copy()->addDays(2))['swept']);
+        $this->assertSame([], $this->store->list($servingPrefix));
+        $candidate = GcCandidate::query()->firstOrFail();
+
+        $this->publishManifestNaming($build);
+        $this->assertTrue(LiveBuilds::isLive($this->raw($build)));
+
+        $expired = $this->collector()->expire(now: $candidate->grace_until?->copy()->addMinute());
+
+        $this->assertSame(0, $expired['deleted'], '🛑 a live build was destroyed');
+        $this->assertSame(1, $expired['released']);
+        $this->assertNotSame([], $this->store->list($servingPrefix), 'the files did not come back');
+        $this->assertNull(DB::table('builds')->where('id', $this->raw($build))->value('artifacts_removed_at'));
+        $this->assertSame(0, GcCandidate::query()->count());
+        $this->assertTrue(DB::table('audit_events')->where('action', 'artifact.restored')->exists());
     }
 
     // ------------------------------------------------ liveness, both directions
