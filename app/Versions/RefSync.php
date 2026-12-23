@@ -331,7 +331,7 @@ final readonly class RefSync
             'slug' => $slug,
             'ref_name' => $ref->name,
             'ref_kind' => $ref->kind->value,
-            'ref_commit_sha' => $ref->commitSha,
+            'ref_commit_sha' => self::commitOf($ref),
             'ref_seen_at' => now(),
             'kind' => $ref->kind->versionKind(),
 
@@ -406,7 +406,7 @@ final readonly class RefSync
             'active' => true,
             'listed' => true,
             'unlisted_by_sync' => false,
-            'ref_commit_sha' => $ref->commitSha,
+            'ref_commit_sha' => self::commitOf($ref) ?? $version->ref_commit_sha,
             'ref_seen_at' => now(),
             'ref_disappeared_at' => null,
             'visibility' => ($version->visibility === AccessLevel::Public ? $born : $version->visibility)->value,
@@ -429,13 +429,26 @@ final readonly class RefSync
         return $version;
     }
 
+    /**
+     * The commit a ref names, when it is one (RM-591, §8.19.3).
+     *
+     * 🛑 Checked here, where every source's refs are written. A generic push
+     * may leave its commit out, which blanked the version's recorded commit,
+     * and one with 64 characters or more answered 500 after its delivery was
+     * recorded, so it could never be sent again. Null keeps what was there.
+     */
+    private static function commitOf(DiscoveredRef $ref): ?string
+    {
+        return preg_match('/^[0-9a-f]{40}$/', strtolower($ref->commitSha)) === 1 ? strtolower($ref->commitSha) : null;
+    }
+
     /** A ref we already had: record that it is still there, and where it points. */
     private function refresh(ProjectVersion $version, DiscoveredRef $ref): ProjectVersion
     {
         $back = $version->ref_disappeared_at !== null || $version->unlisted_by_sync;
 
         $version->forceFill([
-            'ref_commit_sha' => $ref->commitSha,
+            'ref_commit_sha' => self::commitOf($ref) ?? $version->ref_commit_sha,
             'ref_seen_at' => now(),
 
             /*

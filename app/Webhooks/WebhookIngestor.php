@@ -211,7 +211,7 @@ final readonly class WebhookIngestor
              */
             $integration->forceFill(['last_delivery_at' => now()])->save();
 
-            return VerifiedDelivery::acceptedPullRequest($integration, $pullRequest, $deliveryId, $event);
+            return VerifiedDelivery::acceptedPullRequest($integration, $pullRequest, $deliveryId, $event, $replayKey);
         }
 
         if (! $this->identifiesTheSameRepository($integration, $events[0]->repositoryIdentifier)) {
@@ -223,7 +223,7 @@ final readonly class WebhookIngestor
         $integration->forceFill(['last_delivery_at' => now()])->save();
         $this->confirmWebhook($integration);
 
-        return VerifiedDelivery::accepted($integration, $events, $deliveryId, $event);
+        return VerifiedDelivery::accepted($integration, $events, $deliveryId, $event, $replayKey);
     }
 
     /**

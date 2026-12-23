@@ -219,6 +219,13 @@ final class OutgoingWebhookTest extends TestCase
         $gaps = [];
 
         for ($i = 1; $i <= OutgoingWebhooks::MAX_ATTEMPTS; $i++) {
+            // Each retry when it is due, as the sweeper would (RM-584).
+            $due = $delivery->refresh()->next_attempt_at;
+
+            if ($due !== null && $due->isFuture()) {
+                $this->travelTo($due);
+            }
+
             $before = now();
 
             $webhooks->attempt($delivery->refresh());
@@ -662,6 +669,73 @@ final class OutgoingWebhookTest extends TestCase
 
         $this->assertSame('delivered', $delivery->refresh()->state);
         $this->assertSame(2, $delivery->attempts);
+
+        $this->context->forget();
+    }
+
+    /**
+     * 🛑 RM-584 (§8.19.4): a delivery is attempted only when it is due. The
+     * sweeper queues a job for a due delivery every minute, so a worker busy
+     * with a build collected several, and each claimed the row the moment the
+     * last had set it pending again: six attempts in seconds.
+     */
+    public function test_a_delivery_that_is_not_due_is_not_attempted(): void
+    {
+        Queue::fake();
+
+        [$organisation, $project] = $this->tenant();
+        $transport = $this->receiverAnswering(500);
+        app(Endpoints::class)->create(organisationId: $organisation->id, url: self::URL, events: [NotificationEvent::BuildFailed->value]);
+
+        $webhooks = app(OutgoingWebhooks::class);
+        $delivery = $webhooks->queue(NotificationEvent::BuildFailed, $organisation->id, $project->id)[0];
+        $this->context->spanAllOrganisations();
+
+        $webhooks->attempt($delivery);
+        $this->assertSame(1, $delivery->refresh()->attempts);
+        $this->assertSame('pending', $delivery->state);
+
+        // A second job for the same delivery, as the sweeper's would be: the row is not due.
+        $webhooks->attempt($delivery);
+        $webhooks->attempt($delivery);
+
+        $this->assertSame(1, $delivery->refresh()->attempts, '🛑 a delivery was attempted before it was due');
+        $this->assertCount(1, $transport->requests);
+
+        $this->context->forget();
+    }
+
+    /**
+     * 🛑 RM-585 (§8.19.4): a secret no key can open is a failed attempt, and
+     * a delivery stranded after its last attempt is dead-lettered. It threw
+     * past the claim and was tried for ever.
+     */
+    public function test_an_unreadable_secret_is_a_failed_attempt_and_attempts_run_out(): void
+    {
+        Queue::fake();
+
+        [$organisation, $project] = $this->tenant();
+        $this->receiverAnswering(200);
+        [$endpoint] = app(Endpoints::class)->create(organisationId: $organisation->id, url: self::URL, events: [NotificationEvent::BuildFailed->value]);
+
+        $webhooks = app(OutgoingWebhooks::class);
+        $delivery = $webhooks->queue(NotificationEvent::BuildFailed, $organisation->id, $project->id)[0];
+        $this->context->spanAllOrganisations();
+
+        $endpoint->forceFill(['ciphertext' => random_bytes(48)])->save();
+        $webhooks->attempt($delivery);
+
+        $delivery->refresh();
+        $this->assertSame('pending', $delivery->state);
+        $this->assertSame('webhook.secret_unreadable', $delivery->failure);
+        $this->assertSame(1, $delivery->attempts);
+
+        // Stranded after its last attempt: dead, not taken back for another.
+        $delivery->forceFill(['state' => 'delivering', 'attempts' => OutgoingWebhooks::MAX_ATTEMPTS, 'last_attempt_at' => now()])->save();
+        $this->travel(OutgoingWebhooks::STUCK_AFTER_MINUTES + 1)->minutes();
+        $webhooks->drainDue();
+
+        $this->assertSame('dead', $delivery->refresh()->state, '🛑 a delivery past its attempts was tried again');
 
         $this->context->forget();
     }

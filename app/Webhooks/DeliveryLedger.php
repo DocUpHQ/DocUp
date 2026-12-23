@@ -82,6 +82,23 @@ final readonly class DeliveryLedger
     }
 
     /**
+     * Forget a delivery whose processing failed, so the provider's
+     * redelivery of it is accepted (RM-586, §8.19.3).
+     *
+     * 🛑 The id was recorded before the fan-out ran, and a fan-out that threw
+     * (a deadlock, the audit chain's lock, a restart mid-deploy) left it
+     * recorded: GitHub's Redeliver, which keeps the id, was then refused as a
+     * replay and audited as an attack, and the push was never built.
+     */
+    public function forget(WebhookIntegration $integration, string $deliveryId): void
+    {
+        IncomingWebhookDelivery::query()
+            ->where('integration_id', $integration->id)
+            ->where('delivery_id', self::key($deliveryId))
+            ->delete();
+    }
+
+    /**
      * The id as the ledger stores it.
      *
      * The column holds 191 characters, and an id is whatever the sender put

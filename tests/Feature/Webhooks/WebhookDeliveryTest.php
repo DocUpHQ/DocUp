@@ -294,6 +294,43 @@ final class WebhookDeliveryTest extends TestCase
      * means "after the first delivery was recorded" rather than "more than
      * five minutes old". The timestamped half is the GitLab test below.
      */
+    /**
+     * 🛑 RM-586 (§8.19.3): a push whose processing failed is accepted when
+     * the provider sends it again. Its id was recorded before the fan-out
+     * ran, so GitHub's Redeliver, which keeps the id, was refused as a replay
+     * and audited as an attack, and the push was never built.
+     */
+    public function test_a_delivery_whose_processing_failed_is_accepted_when_sent_again(): void
+    {
+        $body = $this->pushBody('refs/heads/main', 'f00dface'.str_repeat('1', 32));
+        $headers = $this->githubHeaders($body, 'delivery-that-failed');
+        $payload = $this->decode($body);
+
+        // The fan-out fails once, as a deadlock or a restart mid-deploy would make it.
+        $failed = false;
+        DB::listen(function ($query) use (&$failed): void {
+            if (! $failed && str_contains($query->sql, 'component_sources')) {
+                $failed = true;
+
+                throw new \RuntimeException('the fan-out failed');
+            }
+        });
+
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->postJson($this->url(), $payload, $headers);
+            $this->fail('the fan-out did not fail');
+        } catch (\RuntimeException $expected) {
+            $this->assertSame('the fan-out failed', $expected->getMessage());
+        }
+
+        $this->assertSame(0, IncomingWebhookDelivery::query()->where('delivery_id', 'delivery-that-failed')->count(), '🛑 a delivery nobody acted on stayed recorded');
+
+        $this->postJson($this->url(), $payload, $headers)->assertStatus(202);
+        $this->assertSame(0, $this->auditCount('webhook.delivery_replayed'));
+    }
+
     public function test_a_replayed_delivery_is_refused_and_audited(): void
     {
         $body = $this->pushBody('refs/heads/main', 'f00dface'.str_repeat('0', 32));

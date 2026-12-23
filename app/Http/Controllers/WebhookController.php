@@ -13,7 +13,9 @@ use App\Models\Repository;
 use App\Models\WebhookIntegration;
 use App\Previews\PreviewFanout;
 use App\Webhooks\DeliveryHeaders;
+use App\Webhooks\DeliveryLedger;
 use App\Webhooks\PullRequestEvent;
+use App\Webhooks\VerifiedDelivery;
 use App\Webhooks\WebhookIngestor;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -45,6 +47,7 @@ final class WebhookController extends Controller
         WebhookIngestor $ingestor,
         RepositoryFanout $fanout,
         PreviewFanout $previews,
+        DeliveryLedger $ledger,
     ): JsonResponse {
         /*
          * 🛑 `getContent()`, never `$request->all()` or `->json()`.
@@ -73,6 +76,27 @@ final class WebhookController extends Controller
             );
         }
 
+        /*
+         * 🛑 What was recorded is forgotten when acting on it fails (RM-586),
+         * so the provider's redelivery, which keeps the id, is accepted
+         * rather than refused as a replay. A redelivery of a push that did
+         * enqueue its builds finds them: BuildTrigger returns the request it
+         * already has.
+         */
+        try {
+            return $this->act($delivery, $fanout, $previews);
+        } catch (\Throwable $failed) {
+            if ($delivery->integration instanceof WebhookIntegration && $delivery->replayKey !== null) {
+                $ledger->forget($delivery->integration, $delivery->replayKey);
+            }
+
+            throw $failed;
+        }
+    }
+
+    /** Act on a verified delivery: its pushes, or its pull request. */
+    private function act(VerifiedDelivery $delivery, RepositoryFanout $fanout, PreviewFanout $previews): JsonResponse
+    {
         $integrationModel = $delivery->integration;
         $repository = $integrationModel?->repository;
 
