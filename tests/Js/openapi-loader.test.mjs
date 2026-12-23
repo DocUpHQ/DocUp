@@ -61,9 +61,11 @@ test("ReDoc takes the project's branding tokens as its own CSS variables", async
   const payload = {
     branding: {
       theme: {
+        // The shape DeliveredTheme::tokenPayload() delivers: one key per dotted name (RM-707).
         tokens: {
-          color: { brand: { primary: { light: '#a21f6b' } }, text: { link: { light: '#0b5cd5' } } },
-          font: { body: { light: 'Inter, system-ui, sans-serif' } },
+          'color.brand.primary': { light: '#a21f6b', dark: null },
+          'color.text.link': { light: '#0b5cd5', dark: null },
+          'font.body': { light: 'Inter, system-ui, sans-serif', dark: null },
         },
       },
     },
@@ -86,7 +88,7 @@ test('a token value that is not plainly a colour or a font list is not taken', a
     branding: {
       theme: {
         tokens: {
-          color: { brand: { primary: { light: 'red; background: url(https://evil.example/x)' } } },
+          'color.brand.primary': { light: 'red; background: url(https://evil.example/x)', dark: null },
         },
       },
     },

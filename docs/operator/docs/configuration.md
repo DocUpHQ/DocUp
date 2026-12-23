@@ -51,8 +51,13 @@ fills them in. [Keys, escrow and rotation](keys.md) explains the three keys.
 ## Email
 
 DocUp ships with `MAIL_MAILER=log`, which writes each message to the
-application log and sends nothing. To send email, set the standard Laravel
-mail settings:
+application log and sends nothing. It is written whatever `LOG_LEVEL` is, so
+`docker compose logs app` shows it.
+
+🛑 **The log then holds working links.** A password-reset or address
+confirmation message in the log can be used by anyone who can read the log.
+Send real email on any installation that people other than you use. To send
+email, set the standard Laravel mail settings:
 
 ```dotenv
 MAIL_MAILER=smtp

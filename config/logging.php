@@ -161,6 +161,26 @@ return [
             'processors' => [PsrLogMessageProcessor::class],
         ],
 
+        /*
+         * 🛑 The `log` mailer's own channel, at `debug` whatever LOG_LEVEL is
+         * (RM-689, §8.18.3). The mailer writes each message at `debug`, and
+         * with the shipped LOG_LEVEL=info every other channel dropped it, so
+         * on an installation with no SMTP a password-reset or confirmation
+         * mail vanished, where the guide said it would be in the log. The log
+         * then holds live links: configuration.md says so.
+         */
+        'mail' => [
+            'tap' => [RedactSecrets::class, StructuredLogs::class],
+            'driver' => 'monolog',
+            'level' => 'debug',
+            'handler' => StreamHandler::class,
+            'handler_with' => [
+                'stream' => 'php://stderr',
+            ],
+            'formatter' => env('LOG_STDERR_FORMATTER'),
+            'processors' => [PsrLogMessageProcessor::class],
+        ],
+
         'syslog' => [
             'tap' => [RedactSecrets::class, StructuredLogs::class],
             'driver' => 'syslog',

@@ -125,6 +125,40 @@ final class HealthPageTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 RM-693 (§8.22.1): a fix names only files and commands that exist.
+     * One sent owners to `deploy/build-network-self-test.sh`, which does
+     * not exist, and one told them to run migrations that create no guard.
+     */
+    public function test_every_fix_names_only_files_and_commands_that_exist(): void
+    {
+        $commands = array_keys(Artisan::all());
+        $checked = 0;
+
+        foreach (['en', 'fr'] as $locale) {
+            $explanations = __('dashboard.health.explain', [], $locale);
+            $this->assertIsArray($explanations);
+
+            foreach ($explanations as $key => $parts) {
+                $fix = is_array($parts) && is_string($parts['fix'] ?? null) ? $parts['fix'] : '';
+
+                preg_match_all('#\bdeploy/[\w./-]+\w#', $fix, $paths);
+                foreach ($paths[0] as $path) {
+                    $checked++;
+                    $this->assertFileExists(base_path($path), "{$locale}: {$key} sends the owner to {$path}");
+                }
+
+                preg_match_all('/\bdocup:[a-z:-]+[a-z]/', $fix, $named);
+                foreach ($named[0] as $command) {
+                    $checked++;
+                    $this->assertContains($command, $commands, "{$locale}: {$key} names {$command}, which does not exist");
+                }
+            }
+        }
+
+        $this->assertGreaterThan(0, $checked, 'no fix names a file or a command, so this measured nothing');
+    }
+
     public function test_a_check_named_per_thing_shares_one_explanation(): void
     {
         $this->assertSame('partitions', HealthExplanations::keyFor('Audit events partitions'));

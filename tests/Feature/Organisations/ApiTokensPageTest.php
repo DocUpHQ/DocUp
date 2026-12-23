@@ -13,6 +13,7 @@ use App\Auth\Exceptions\TokenRejection;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Auth\SessionStamps;
+use App\Http\Controllers\Organisations\ApiTokenRotationController;
 use App\Models\ApiToken;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -279,6 +280,13 @@ final class ApiTokensPageTest extends TestCase
         $successor = $token->successor()->sole();
         $this->assertTrue($token->refresh()->isUsable(), 'the old secret stops before its overlap ends');
 
+        // 🛑 RM-691 (§8.13.6): the overlap is the day the page says, not the old token's whole life.
+        $this->assertLessThanOrEqual(
+            now()->addHours(ApiTokenRotationController::OVERLAP_HOURS)->addMinute()->getTimestamp(),
+            $token->expires_at->getTimestamp(),
+            '🛑 the replaced secret keeps working long after the page said it would stop',
+        );
+
         $this->actingAs($admin)->from($this->url())
             ->post($this->url('/'.$token->uuid.'/rotate'))
             ->assertSessionHasErrors(['token' => RefusalWording::token('token.already_rotated')]);
@@ -295,6 +303,10 @@ final class ApiTokensPageTest extends TestCase
             ->assertSessionHas('status', 'revoked');
 
         $this->assertFalse($successor->refresh()->isUsable());
+
+        // 🛑 RM-692: and the replaced token, whose secret still works, can be revoked from the page at once.
+        $this->actingAs($admin)->from($this->url())->delete($this->url('/'.$token->uuid))->assertSessionHas('status', 'revoked');
+        $this->assertFalse($token->refresh()->isUsable());
     }
 
     /**

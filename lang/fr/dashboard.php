@@ -218,7 +218,7 @@ return [
             ],
             'audit_log_is_append_only' => [
                 'about' => 'Si les entrées du journal d’audit peuvent seulement être ajoutées, jamais modifiées ni supprimées.',
-                'fix' => 'Relancez les migrations de la base de données ; si l’échec persiste, contactez le support.',
+                'fix' => 'Suivez l’étape 6 du guide d’installation, « Rendre le journal d’audit non modifiable ». Les migrations ne le font pas : les protections demandent le compte administrateur de la base de données.',
             ],
             'audit_key' => [
                 'about' => 'Si la clé qui signe le journal d’audit est définie.',
@@ -250,7 +250,7 @@ return [
             ],
             'build_network_isolation_self_test' => [
                 'about' => 'Un test réel qui vérifie qu’un build ne peut pas joindre Internet ni le reste de votre réseau.',
-                'fix' => 'Exécutez deploy/build-network-self-test.sh et corrigez ce qu’il signale.',
+                'fix' => 'Redémarrez l’exécuteur de compilations, qui teste de nouveau le réseau au démarrage, et suivez « Compiler depuis les dépôts » dans le guide d’installation.',
             ],
             'clock' => [
                 'about' => 'Si l’horloge du serveur est juste. Les codes de connexion et les jetons de sécurité en dépendent.',
@@ -318,7 +318,7 @@ return [
             ],
             'hsts' => [
                 'about' => 'Si les navigateurs sont tenus de n’utiliser que des connexions sécurisées (HTTPS).',
-                'fix' => 'Activez HSTS, comme l’indique le guide d’installation.',
+                'fix' => 'Définissez une politique HSTS pour chaque domaine avec docup:domains:hsts, comme l’indique le guide TLS.',
             ],
             'installation_owner' => [
                 'about' => 'Si quelqu’un est propriétaire de l’installation et peut la gérer.',
@@ -362,7 +362,7 @@ return [
             ],
             'search_index_size' => [
                 'about' => 'L’espace occupé par l’index de recherche.',
-                'fix' => 'Supprimez les anciennes versions que vous ne publiez plus, ou donnez plus d’espace au service de recherche.',
+                'fix' => 'La recherche intégrée garde les versions par défaut, stable et latest. Pour davantage, passez à Meilisearch avec DOCUP_SEARCH_DRIVER=meilisearch.',
             ],
             'search_generation_gate' => [
                 'about' => 'Si les résultats de recherche proviennent uniquement de la documentation actuellement publiée.',
@@ -1626,7 +1626,7 @@ return [
         ],
         'rotate' => 'Remplacer',
         'rotate_named' => 'Remplacer :name par un nouveau secret',
-        'rotate_question' => 'Remplacer « :name » par un nouveau secret ? L’ancien reste valable un court moment, le temps de mettre à jour ce qui l’utilise.',
+        'rotate_question' => 'Remplacer « :name » par un nouveau secret ? L’ancien reste valable 24 heures, le temps de mettre à jour ce qui l’utilise. Révoquez-le plus tôt s’il a fuité.',
         'revoke' => 'Révoquer',
         'revoke_named' => 'Révoquer :name',
         'revoke_question' => 'Révoquer « :name » ? Tout ce qui l’utilise cesse aussitôt de fonctionner. C’est irréversible.',

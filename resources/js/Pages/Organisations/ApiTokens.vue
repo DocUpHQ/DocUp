@@ -164,11 +164,13 @@ const expiryDay = (iso) =>
             <td>{{ expiryDay(token.expires_at) }}</td>
             <td>{{ day(token.last_used_at) }}</td>
             <td class="text-right">
+              <!-- RM-692: a replaced token's secret still works until it expires, so it can be revoked too. -->
               <span
-                v-if="token.state === 'active'"
+                v-if="token.state === 'active' || token.state === 'rotated'"
                 class="inline-flex flex-wrap items-center justify-end gap-2"
               >
                 <ConfirmButton
+                  v-if="token.state === 'active'"
                   :label="t.rotate"
                   :question="fill(t.rotate_question, { name: token.name })"
                   :cancel="t.cancel"

@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 declare(strict_types=1);
+use App\Features\Features;
 
 /*
 |------------------------------------------------------------------------------
@@ -43,6 +44,7 @@ return [
      * rules come back when it is turned on, and `docup:doctor` reports how
      * many are dormant.
      */
-    'regex_enabled' => env('DOCUP_REDIRECT_REGEX', true),
+    // Read strictly (RM-686): `0`, `off` or `no` left the kill switch open.
+    'regex_enabled' => Features::affirmative(env('DOCUP_REDIRECT_REGEX'), true),
 
 ];

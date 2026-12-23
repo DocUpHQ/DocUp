@@ -182,13 +182,14 @@ return [
     | self-hosted installation whose operator owns the disk. SPEC 8.8.10 requires
     | the quota to EXIST and be enforced, not to be restrictive out of the box.
     */
+    /*
+     * 🛑 A blank or unreadable value is unlimited, as the comment above and
+     * .env.example say (RM-687). env() gives '' for a blank line, `'' !== null`
+     * held, and `(int) ''` is 0: blanking a quota refused every upload.
+     */
     'quotas' => [
-        'organisation_artifact_bytes' => env('DOCUP_QUOTA_ORG_ARTIFACT_BYTES') !== null
-            ? (int) env('DOCUP_QUOTA_ORG_ARTIFACT_BYTES')
-            : null,
-        'versions_per_project' => env('DOCUP_QUOTA_VERSIONS_PER_PROJECT') !== null
-            ? (int) env('DOCUP_QUOTA_VERSIONS_PER_PROJECT')
-            : null,
+        'organisation_artifact_bytes' => is_numeric(env('DOCUP_QUOTA_ORG_ARTIFACT_BYTES')) ? (int) env('DOCUP_QUOTA_ORG_ARTIFACT_BYTES') : null,
+        'versions_per_project' => is_numeric(env('DOCUP_QUOTA_VERSIONS_PER_PROJECT')) ? (int) env('DOCUP_QUOTA_VERSIONS_PER_PROJECT') : null,
         /*
          * §8.8.10's "(default 200)". Read by {@see \App\Redirects\Redirects::ruleLimit()}
          * (RM-45: it was read by nothing, and the constant 500 decided). The
@@ -202,12 +203,8 @@ return [
          * live projects at Projects::create(). Unlimited by default, for the
          * reason above.
          */
-        'domains_per_project' => env('DOCUP_QUOTA_DOMAINS_PER_PROJECT') !== null
-            ? (int) env('DOCUP_QUOTA_DOMAINS_PER_PROJECT')
-            : null,
-        'projects_per_organisation' => env('DOCUP_QUOTA_PROJECTS_PER_ORGANISATION') !== null
-            ? (int) env('DOCUP_QUOTA_PROJECTS_PER_ORGANISATION')
-            : null,
+        'domains_per_project' => is_numeric(env('DOCUP_QUOTA_DOMAINS_PER_PROJECT')) ? (int) env('DOCUP_QUOTA_DOMAINS_PER_PROJECT') : null,
+        'projects_per_organisation' => is_numeric(env('DOCUP_QUOTA_PROJECTS_PER_ORGANISATION')) ? (int) env('DOCUP_QUOTA_PROJECTS_PER_ORGANISATION') : null,
     ],
 
 ];
