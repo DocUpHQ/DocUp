@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Four indexes repeated another on the same table (RM-782, B35-13).
+ * Six indexes repeated another on the same table (RM-782, B35-13).
  *
  * Each was written on every insert and stored, and gave no query anything the
  * other did not. Two are on §10.9's hot tables: `audit_events`, which every
@@ -27,6 +27,8 @@ return new class extends Migration
         ['search_documents', 'search_documents_generation_index', '`build_id`, `build_generation`'],
         ['reader_policy_rules', 'reader_policy_rules_evaluation_index', '`policy_id`, `position`'],
         ['provider_group_mappings', 'provider_group_mappings_binding_index', '`binding_id`'],
+        ['auth_provider_bindings', 'auth_provider_bindings_scope_index', '`scope_type`, `scope_key`'],
+        ['role_assignments', 'role_assignments_subject_type_subject_id_index', '`subject_type`, `subject_id`'],
     ];
 
     public function up(): void
