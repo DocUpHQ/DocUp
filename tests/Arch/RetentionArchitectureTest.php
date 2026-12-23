@@ -9,6 +9,8 @@ namespace Tests\Arch;
 
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
 use Tests\TestCase;
 
 /**
@@ -150,45 +152,23 @@ final class RetentionArchitectureTest extends TestCase
      */
     public function test_the_mandatory_purge_is_scheduled_unconditionally(): void
     {
-        $schedule = (string) file_get_contents(base_path('routes/console.php'));
+        /*
+         * 🛑 Through the schedule the application really builds (RM-736). The
+         * file's text was read before, so a commented-out entry still passed.
+         */
+        /** @var Schedule $schedule */
+        $schedule = $this->app->make(Schedule::class);
+        $purges = array_values(array_filter(
+            $schedule->events(),
+            static fn (Event $event): bool => (bool) preg_match('/docup:purge(\s|$|\')/', (string) $event->command),
+        ));
 
-        $this->assertStringContainsString(
-            "Schedule::command('docup:purge')",
-            $schedule,
-            'SPEC 8.22.6: the 30-day hard purge is a scheduled job, not a thing an operator remembers to run',
-        );
+        $this->assertCount(1, $purges, 'SPEC 8.22.6: the 30-day hard purge is a scheduled job, not a thing an operator remembers to run');
 
-        /** @var list<string> $lines */
-        $lines = preg_split('/\r?\n/', $schedule) ?: [];
-
-        foreach ($lines as $index => $line) {
-            if (! str_contains($line, "Schedule::command('docup:purge')")) {
-                continue;
-            }
-
-            // The whole chained statement, to its terminating semicolon.
-            $statement = '';
-
-            for ($cursor = $index; $cursor < count($lines); $cursor++) {
-                $statement .= $lines[$cursor]."\n";
-
-                if (str_contains($lines[$cursor], ';')) {
-                    break;
-                }
-            }
-
-            foreach (['->when(', '->skip(', 'env(', 'config('] as $conditional) {
-                $this->assertStringNotContainsString(
-                    $conditional,
-                    $statement,
-                    'SPEC 8.22.6: the hard purge is not operator-optional, so its schedule entry carries no condition',
-                );
-            }
-
-            return;
-        }
-
-        $this->fail('the purge schedule entry was not found, so nothing was checked');
+        $purge = $purges[0];
+        $this->assertSame('0 3 * * *', $purge->expression);
+        $this->assertTrue($purge->filtersPass($this->app), 'SPEC 8.22.6: the hard purge is not operator-optional, so its schedule entry carries no condition');
+        $this->assertSame([], $purge->environments, 'the hard purge runs in every environment');
     }
 
     /**

@@ -103,12 +103,17 @@ final class ReaderSessionRevocationTest extends TestCase
     /** 🛑 By project: every session on it ends, and no session on another project. */
     public function test_the_command_signs_every_reader_of_a_project_out(): void
     {
+        [$project, $other] = [$this->epoch($this->project), $this->epoch($this->other)];
+
         $this->revoke(['--project' => $this->project->slug])
             ->expectsOutput('sessions_revoked=3')
             ->assertSuccessful();
 
         $this->assertSame(0, $this->live($this->project));
         $this->assertSame(1, $this->live($this->other), 'another project\'s readers are untouched');
+        // 🛑 RM-747 (§8.12.15): the epoch is what ends grants already in cookies.
+        $this->assertGreaterThan($project, $this->epoch($this->project), '🛑 the grants minted before the revocation still verify');
+        $this->assertSame($other, $this->epoch($this->other), 'another project\'s grants are untouched');
         $this->assertTrue(DB::table('audit_events')->where('action', 'reader.session.revoked_all')->where('subject_id', $this->project->id)->exists());
     }
 
@@ -141,12 +146,17 @@ final class ReaderSessionRevocationTest extends TestCase
      */
     public function test_the_command_signs_one_reader_out_by_the_subject_the_binding_knows(): void
     {
+        [$project, $other] = [$this->epoch($this->project), $this->epoch($this->other)];
+
         $this->revoke(['--binding' => Uuid::toText($this->bindingId), '--subject' => self::SUBJECT])
             ->expectsOutput('sessions_revoked=3')
             ->assertSuccessful();
 
         $this->assertSame(1, $this->live($this->project), 'the other reader keeps reading');
         $this->assertSame(0, $this->live($this->other));
+        // 🛑 RM-747: both projects the reader held a session on move.
+        $this->assertGreaterThan($project, $this->epoch($this->project));
+        $this->assertGreaterThan($other, $this->epoch($this->other));
     }
 
     /**
@@ -160,12 +170,16 @@ final class ReaderSessionRevocationTest extends TestCase
         $this->openUserSession($this->project, $user);
         $this->openUserSession($this->other, $user);
         $before = $this->live($this->project);
+        [$project, $other] = [$this->epoch($this->project), $this->epoch($this->other)];
 
         app(ResetUserPassword::class)->reset($user, ['password' => 'Fresh-password-42!', 'password_confirmation' => 'Fresh-password-42!']);
 
         $this->assertSame(0, DB::table('docs_sessions')->where('user_id', $user->id)->whereNull('revoked_at')->count());
         $this->assertSame($before - 1, $this->live($this->project), 'the readers stay signed in');
         $this->assertTrue(DB::table('audit_events')->where('action', 'reader.session.revoked_user')->where('subject_id', $user->id)->exists());
+        // 🛑 RM-747: each project the person held a session on moves.
+        $this->assertGreaterThan($project, $this->epoch($this->project));
+        $this->assertGreaterThan($other, $this->epoch($this->other));
 
         $this->openUserSession($this->project, $user);
         $this->revoke(['--user' => $user->email])->expectsOutput('sessions_revoked=1')->assertSuccessful();
@@ -340,6 +354,12 @@ final class ReaderSessionRevocationTest extends TestCase
         $existing = DB::table('domains')->where('host', $host)->value('id');
 
         return is_string($existing) ? $existing : app(Domains::class)->add($this->organisation->id, $host)->id;
+    }
+
+    /** The project's `identity_epoch` (§10.8), a term of every grant's combined epoch. */
+    private function epoch(Project $project): int
+    {
+        return (int) DB::table('projects')->where('id', $project->id)->value('identity_epoch');
     }
 
     private function live(Project $project): int

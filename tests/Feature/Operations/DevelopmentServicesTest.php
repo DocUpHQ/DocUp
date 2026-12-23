@@ -179,4 +179,36 @@ final class DevelopmentServicesTest extends TestCase
         (new DevelopmentServicesCheck(new DevelopmentServices(static fn (): bool => false)))->run($report);
         $this->assertSame('pass', $report->results()[0]['status']);
     }
+
+    /**
+     * 🛑 RM-745 (§8.1.3): the refusal is part of the provider's real boot.
+     * The tests above call the step by reflection, so deleting its call from
+     * boot() left them all green; this one runs boot() itself.
+     */
+    public function test_the_providers_boot_refuses_a_production_request_while_one_was_found(): void
+    {
+        $marker = DevelopmentServices::marker();
+        @mkdir(dirname($marker), 0o775, true);
+        file_put_contents($marker, "mailpit\n");
+
+        $environment = $this->app->environment();
+        $console = new \ReflectionProperty(Application::class, 'isRunningInConsole');
+        $wasConsole = $console->getValue($this->app);
+        config()->set('app.debug', false);
+
+        try {
+            $this->app->detectEnvironment(fn (): string => 'production');
+            $console->setValue($this->app, false);
+
+            try {
+                (new AppServiceProvider($this->app))->boot();
+                $this->fail('🛑 production booted with MailPit reachable');
+            } catch (\RuntimeException $refused) {
+                $this->assertStringContainsString('mailpit', $refused->getMessage());
+            }
+        } finally {
+            $this->app->detectEnvironment(fn (): string => $environment);
+            $console->setValue($this->app, $wasConsole);
+        }
+    }
 }

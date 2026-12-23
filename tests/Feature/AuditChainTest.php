@@ -19,6 +19,7 @@ use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -197,6 +198,123 @@ final class AuditChainTest extends TestCase
     }
 
     /** A missing row is caught twice over: the gap and the broken link. */
+    /**
+     * 🛑 RM-741 (§8.22.1): one case per hashed column. The row carries a hash
+     * that is right for its true fields, and one column is then written
+     * differently; verify names the row. No test altered a real field, so the
+     * hash could stop covering any column and stay green.
+     *
+     * @return array<string, array{string, string|int|null}>
+     */
+    public static function hashedColumns(): array
+    {
+        return [
+            // The control: written as hashed, it verifies, so a failure below is the column's.
+            'nothing changed' => ['action', 'project.updated'],
+            'action' => ['action', 'project.destroyed'],
+            'actor type' => ['actor_type', 'system'],
+            'occurred at' => ['occurred_at', '2020-01-01 00:00:00.000'],
+            'payload' => ['payload', '{"field":"visibility"}'],
+            'subject type' => ['subject_type', 'organisation'],
+            'reason code' => ['reason_code', 'forged'],
+        ];
+    }
+
+    #[DataProvider('hashedColumns')]
+    public function test_a_change_to_any_hashed_column_is_named(string $column, string|int|null $altered): void
+    {
+        $this->record('project.created');
+
+        /** @var object{hash: string, sequence: int|string} $head */
+        $head = DB::selectOne(
+            'SELECT `hash`, `sequence` FROM `audit_events` WHERE `chain_key` = ? ORDER BY `sequence` DESC LIMIT 1',
+            [$this->organisation->id],
+        );
+
+        $id = Uuid::v7();
+        $true = [
+            'occurred_at' => now()->format('Y-m-d H:i:s.v'),
+            'action' => 'project.updated',
+            'actor_type' => 'user',
+            'payload' => '{"field":"name"}',
+            'subject_type' => 'project',
+            'reason_code' => null,
+        ];
+
+        $hash = Audit::chainHash(Audit::canonicalEvent([
+            'action' => $true['action'],
+            'actor_id' => bin2hex($this->actorId),
+            'actor_type' => $true['actor_type'],
+            'chain_key' => bin2hex($this->organisation->id),
+            'id' => bin2hex($id),
+            'occurred_at' => $true['occurred_at'],
+            'organisation_id' => bin2hex($this->organisation->id),
+            'payload_json' => $true['payload'],
+            'reason_code' => $true['reason_code'],
+            'rule_id' => null,
+            'sequence' => (int) $head->sequence + 1,
+            'subject_id' => null,
+            'subject_type' => $true['subject_type'],
+        ]), $head->hash, Audit::key());
+
+        $written = array_merge($true, [$column => $altered]);
+        DB::insert(
+            'INSERT INTO `audit_events`
+                (`id`, `occurred_at`, `organisation_id`, `sequence`, `actor_id`, `actor_type`,
+                 `action`, `payload`, `subject_type`, `reason_code`, `prev_hash`, `hash`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+                $id, $written['occurred_at'], $this->organisation->id, (int) $head->sequence + 1, $this->actorId,
+                $written['actor_type'], $written['action'], $written['payload'], $written['subject_type'],
+                $written['reason_code'], $head->hash, $hash,
+            ],
+        );
+
+        [$exit, $output] = $this->verify();
+
+        if ($written === $true) {
+            $this->assertSame(0, $exit, 'the row as hashed does not verify, so this test measures nothing:'.PHP_EOL.$output);
+
+            return;
+        }
+
+        $this->assertSame(1, $exit, '🛑 a changed '.$column.' verified clean, so the hash does not cover it');
+        $this->assertStringContainsString('hash mismatch', $output);
+        $this->assertStringContainsString(Uuid::toText($id), $output);
+    }
+
+    /**
+     * 🛑 RM-742 (§8.22.1): an anchor signed with another key is refused,
+     * though its head matches the real one. No test made verify see one.
+     */
+    public function test_an_anchor_signed_with_another_key_is_refused(): void
+    {
+        $this->record('project.created');
+
+        /** @var object{hash: string, sequence: int|string} $head */
+        $head = DB::selectOne(
+            'SELECT `hash`, `sequence` FROM `audit_events` WHERE `chain_key` = ? ORDER BY `sequence` DESC LIMIT 1',
+            [$this->organisation->id],
+        );
+        $on = now()->subDay()->format('Y-m-d');
+
+        DB::insert(
+            'INSERT INTO `audit_anchors`
+                (`id`, `chain_key`, `anchored_on`, `head_hash`, `head_sequence`, `event_count`, `signature`, `created_at`, `updated_at`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+                Uuid::v7(), $this->organisation->id, $on, $head->hash, (int) $head->sequence, 1,
+                Audit::anchorSignature($head->hash, $this->organisation->id, $on, str_repeat('k', 32)),
+                now(), now(),
+            ],
+        );
+
+        [$exit, $output] = $this->verify();
+
+        $this->assertSame(1, $exit, '🛑 an anchor signed with another key verified clean');
+        $this->assertStringContainsString('anchor signature mismatch', $output);
+    }
+
     public function test_a_missing_row_is_detected(): void
     {
         $this->record('a');

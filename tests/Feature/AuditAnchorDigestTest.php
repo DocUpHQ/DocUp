@@ -242,6 +242,30 @@ final class AuditAnchorDigestTest extends TestCase
     }
 
     /**
+     * 🛑 RM-739 (§8.22.1): a second line for a day already anchored, even one
+     * correctly chained to the file, is a broken line. The last line for a
+     * key won, so appending one replaced that day's head and verify passed.
+     */
+    public function test_a_second_anchor_for_the_same_day_is_refused(): void
+    {
+        $this->recordYesterday($this->organisation);
+        $this->anchor();
+
+        $lines = $this->lines();
+        /** @var array<string, mixed> $anchor */
+        $anchor = json_decode((string) end($lines), true, 512, JSON_THROW_ON_ERROR);
+        $anchor['head'] = str_repeat('f', 64);
+        $anchor['prev'] = hash('sha256', (string) end($lines));
+        $lines[] = (string) json_encode($anchor, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $this->rewrite($lines);
+
+        $this->assertNotSame([], app(AnchorDigest::class)->brokenLines(), '🛑 a day anchored twice, differently, was accepted');
+
+        [$exit, $output] = $this->verify();
+        $this->assertSame(1, $exit, 'a re-anchored day verified clean:'.PHP_EOL.$output);
+    }
+
+    /**
      * An anchor the database holds and the digest does not.
      *
      * Ordinarily benign — it is what an installation that enabled the digest
