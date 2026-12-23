@@ -100,6 +100,11 @@ DocUp finds where that repository is placed now and redirects the reader
 there. If a project moves the repository, every link to it follows, and the
 repository that wrote the link does not need building again.
 
+When one address serves several projects, each under its own path, DocUp looks
+for the short name in each of them. If two projects there both have a
+component with that short name, the link cannot say which it means, and it
+answers "not found". Give the two components different short names.
+
 A link that DocUp cannot resolve is recorded as a link issue on the
 published version. It does not fail your build, or the build of the other
 repository: one broken link must not stop a whole manual publishing.
