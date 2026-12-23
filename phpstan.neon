@@ -13,12 +13,24 @@ includes:
 parameters:
     level: 8
 
+    # 🛑 Every PHP file the repository runs, not only the Laravel
+    # directories: bootstrap/app.php sets CSRF, the middleware order and the
+    # error renderers, and nothing analysed it (RM-777, B46-6).
+    # AnalysedPathsTest fails on a tracked PHP file outside these that is not
+    # on its list of reasoned exceptions.
     paths:
         - app
         - config
         - database
         - routes
         - tests
+        - bootstrap/app.php
+        - bootstrap/providers.php
+        - public/index.php
+        - deploy/large-body-worker.php
+        - deploy/seed-edge-fixture.php
+        - deploy/seed-mcp-fixture.php
+        - deploy/seed-oidc-fixture.php
 
     # The CI scripts tests/Feature/Assurance/GateScopeTest.php and
     # LockAgeTest load.

@@ -211,6 +211,10 @@ final class ReleaseWorkflowTest extends TestCase
         $this->assertStringContainsString('git fetch --unshallow ', $script);
         $this->assertStringContainsString('if ! git merge-base --is-ancestor "refs/tags/${TAG}^{commit}" refs/remotes/origin/main; then', $script, '🛑 a tag that is not on main can be released');
 
+        // 🛑 On a push, the tag, the checkout and the run's commit are one commit (RM-777, B46-3).
+        $this->assertStringContainsString('tagged="$(git rev-parse "refs/tags/${TAG}^{commit}")"', $script);
+        $this->assertStringContainsString('if [ "$tagged" != "$(git rev-parse HEAD)" ] || [ "$tagged" != "$GITHUB_SHA" ]; then', $script);
+
         $signers = array_values(array_filter(
             (array) file(dirname(self::RELEASE, 2).'/allowed_signers', FILE_IGNORE_NEW_LINES),
             static fn (mixed $line): bool => is_string($line) && $line !== '' && ! str_starts_with($line, '#'),
@@ -221,6 +225,28 @@ final class ReleaseWorkflowTest extends TestCase
         foreach ($signers as $line) {
             $this->assertMatchesRegularExpression('/^\* namespaces="git" ssh-ed25519 AAAA[0-9A-Za-z+\/=]+$/', (string) $line);
         }
+    }
+
+    /**
+     * 🛑 Every kind of file the release signs is named in VERIFYING.md, with
+     * its own command: `build-images.env` was signed and never mentioned, and
+     * it goes straight into an operator's `.env` (RM-777, B46-9).
+     */
+    public function test_every_signed_file_is_named_in_verifying(): void
+    {
+        $workflow = (string) file_get_contents(self::RELEASE);
+        $this->assertSame(1, preg_match('/for f in (build\/release\/[^;]+); do\s*\n\s*cosign sign-blob/', $workflow, $signed), 'the signing loop');
+        $start = strpos($workflow, "cat > build/release/VERIFYING.md <<'DOC'");
+        $this->assertNotFalse($start);
+        $verifying = substr($workflow, $start, (int) strpos($workflow, "\n          DOC\n", $start) - $start);
+
+        foreach (['*.tar.gz' => 'docup-@VERSION@.tar.gz.cosign.bundle', '*.json' => 'SBOM', '*.env' => '--bundle build-images.env.cosign.bundle'] as $glob => $named) {
+            $this->assertStringContainsString('build/release/'.$glob, $signed[1] ?? '', "the release no longer signs {$glob}");
+            $this->assertStringContainsString($named, $verifying, "VERIFYING.md does not tell an operator how to check {$glob}");
+        }
+
+        // Nothing else is signed that the list above does not know about.
+        $this->assertSame(3, preg_match_all('/build\/release\/\*\.\w+(?:\.\w+)?/', $signed[1] ?? ''));
     }
 
     /**

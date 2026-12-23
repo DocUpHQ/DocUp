@@ -330,7 +330,8 @@ jobs:
       # replaced discarded every result.
       #
       # `psalm-baseline.xml` holds the 29 of the 61 flows Psalm found on
-      # 2026-12-10 that are not yet fixed, and accepting a flow into it is a triage decision, recorded with its
+      # 2026-12-10 that are accepted, each with its reason in the triage
+      # (compensated, or not a finding), and accepting a flow into it is a triage decision, recorded with its
       # reason in `resources/assurance/taint-triage.md`. Psalm matches an
       # entry by file, issue type and the code it flags, not by line, so an
       # edit above a triaged flow does not resurface it. Fixing a flow leaves
@@ -387,22 +388,35 @@ jobs:
           # that keep them from the shell are the point; ShellCheck cannot
           # tell PHP from a forgotten double quote (SC2016, CI-12).
           # shellcheck disable=SC2016
-          unaccepted="$(php -r '
+          # Assigned first, so `set -e` sees PHP fail on a report it cannot read.
+          counts="$(php -r '
             $report = json_decode((string) file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);
             $count = 0;
+            $notes = 0;
             foreach ($report["runs"] ?? [] as $run) {
                 foreach ($run["results"] ?? [] as $result) {
-                    $count += in_array($result["level"] ?? "warning", ["note", "none"], true) ? 0 : 1;
+                    $accepted = in_array($result["level"] ?? "warning", ["note", "none"], true);
+                    $count += $accepted ? 0 : 1;
+                    $notes += $accepted ? 1 : 0;
                 }
             }
-            echo $count;
+            echo $count, " ", $notes;
           ' psalm-taint.sarif)"
+          read -r unaccepted notes <<< "$counts"
           if [ "$unaccepted" != 0 ]; then
             echo "::error::${unaccepted} taint flow(s) not in psalm-baseline.xml; the analysis step lists them. Fix each one, or triage it in resources/assurance/taint-triage.md and add it to the baseline."
             exit 1
           fi
           if [ "$STATUS" != 0 ]; then
             echo "::error::Psalm stopped with exit status ${STATUS}, so this run checked nothing."
+            exit 1
+          fi
+          # 🛑 A run that reports none of the accepted flows found no taint
+          # source at all, which is what a lost Laravel plugin looks like: a
+          # valid, empty report and exit status 0 (RM-777, B46-5). At least
+          # one rather than all 29, because shared-node flows come and go.
+          if [ "$notes" = 0 ]; then
+            echo "::error::Psalm reported none of the accepted flows in psalm-baseline.xml, so it saw no taint source and checked nothing. Is psalm/plugin-laravel still loaded?"
             exit 1
           fi
           echo 'No taint flow beyond the committed baseline.'

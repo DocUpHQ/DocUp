@@ -36,6 +36,7 @@
     resolveFromConfigFile="true"
     findUnusedBaselineEntry="false"
     findUnusedCode="false"
+    loadLibraryPlugins="true"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xmlns="https://getpsalm.org/schema/config"
     xsi:schemaLocation="https://getpsalm.org/schema/config vendor/vimeo/psalm/config.xsd"
@@ -53,6 +54,8 @@
         <directory name="app" />
         <file name="public/index.php" />
         <file name="artisan" />
+        <!-- CSRF, the middleware order and the error renderers (RM-777, B46-6). -->
+        <file name="bootstrap/app.php" />
 
         <ignoreFiles>
             <directory name="vendor" />
@@ -62,10 +65,17 @@
     </projectFiles>
 
     <!--
-        Laravel's own stubs, so the framework's magic does not read as an
-        untracked flow. Without these, every Eloquent accessor and every facade
-        call is an unknown return and the taint graph stops at the framework
-        boundary - which is where most of the interesting flows pass through.
+        🛑 Laravel's taint sources - the request's input, its headers, its
+        route parameters - come from `psalm/plugin-laravel`, which Psalm loads
+        because `loadLibraryPlugins` is on (set explicitly above, though it is
+        Psalm's default). Without the plugin the analysis finds no source, and
+        a run that finds no source reports nothing and passes: the scanner
+        gate therefore fails a run that reports none of the accepted flows
+        (RM-777, B46-5, B46-11).
+
+        This one stub is a single framework interface Psalm cannot read
+        through its generics without it. It is not where the sources come
+        from.
     -->
     <stubs>
         <file name="vendor/laravel/framework/src/Illuminate/Collections/Enumerable.php" />

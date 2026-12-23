@@ -10,8 +10,9 @@ accepts the 29 that remain, and CI fails on any flow that is not in it.
 on 2026-12-10 (81dc312). A re-run in the app container on 2026-12-11
 (`--no-cache --threads=4`, 112 s) reported the same 61 flows, rule for rule and
 line for line. Config in `psalm.xml`; the job is `psalm-taint` in
-`.github/workflows/scanners.yml`, which runs weekly, on a tag, and on a pull
-request that changes the scanner stack.
+`.github/workflows/scanners.yml`, which runs weekly, on a tag, and on the
+release pull request into `main`, whatever it changes. A pull request into
+`development` is not scanned (RM-374).
 
 🛑 **Why this file exists.** A scanner's output is not a finding list until
 somebody has read it. 61 unexamined entries are worse than none, because the

@@ -29,8 +29,8 @@ final class SessionManager extends IlluminateSessionManager
     {
         return $this->buildSession(new AddresslessDatabaseSessionHandler(
             $this->getDatabaseConnection(),
-            $this->config->get('session.table'),
-            $this->config->get('session.lifetime'),
+            $this->text('session.table'),
+            $this->minutes(),
             $this->container,
         ));
     }
@@ -46,10 +46,10 @@ final class SessionManager extends IlluminateSessionManager
         }
 
         return new Store(
-            $this->config->get('session.cookie'),
+            $this->text('session.cookie'),
             $handler,
             null,
-            $this->config->get('session.serialization', 'php'),
+            $this->text('session.serialization', 'php'),
         );
     }
 
@@ -60,11 +60,47 @@ final class SessionManager extends IlluminateSessionManager
     protected function buildEncryptedSession($handler)
     {
         return new EncryptedStore(
-            $this->config->get('session.cookie'),
+            $this->text('session.cookie'),
             $handler,
             $this->container->make(Encrypter::class),
             null,
-            $this->config->get('session.serialization', 'php'),
+            $this->text('session.serialization', 'php'),
         );
+    }
+
+    /**
+     * A session setting that must be text, read as text.
+     *
+     * 🛑 Refused rather than cast: a session cookie name or table that is
+     * not a string is a broken configuration, and casting it would invent a
+     * name nobody chose (§9.4, level 9 here since RM-777).
+     *
+     * @throws \UnexpectedValueException when the setting is not a non-empty string
+     */
+    private function text(string $key, ?string $default = null): string
+    {
+        $value = $this->config->get($key, $default);
+
+        if (! is_string($value) || $value === '') {
+            throw new \UnexpectedValueException("{$key} must be a non-empty string");
+        }
+
+        return $value;
+    }
+
+    /**
+     * The session lifetime, in minutes.
+     *
+     * @throws \UnexpectedValueException when `session.lifetime` is not a number
+     */
+    private function minutes(): int
+    {
+        $value = $this->config->get('session.lifetime');
+
+        if (! is_numeric($value)) {
+            throw new \UnexpectedValueException('session.lifetime must be a number of minutes');
+        }
+
+        return (int) $value;
     }
 }
