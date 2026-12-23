@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Api\Presenter;
+use App\Auth\Capability;
 use App\Auth\Exceptions\InvitationRejected;
 use App\Auth\Invitations;
 use App\Auth\Role;
@@ -29,6 +30,11 @@ use Illuminate\Validation\ValidationException;
  * Invitations into the organisation (§8.2.4, §8.19.1), all three with
  * `organisation.member.invite`. `Invitations` decides who may invite with
  * which role, the rule a direct grant answers to (RM-189).
+ *
+ * - 🛑 §8.13.6: an invitation is a role grant waiting for an address, so the token
+ *   itself must be able to give the role: `organisation.role.assign`, or
+ *   `project.role.assign` on the project. With only `organisation.member.invite`
+ *   it invites plain members (RM-464).
  *
  * - 🛑 The acceptance link holds the code, and is returned once, by the call
  *   that issued it. Only the code's hash is stored (§9.1.4), so a lost link
@@ -69,6 +75,7 @@ final class InvitationController
      * @throws ValidationException when the address or role is unusable
      * @throws HttpResponseException 404 when the project is not this organisation's
      * @throws InvitationRejected when the token's owner may not grant that role
+     * @throws HttpResponseException 403 when the token itself may not
      */
     public function store(Request $request): JsonResponse
     {
@@ -83,6 +90,8 @@ final class InvitationController
         $project = $role->scope() === Scope::Project && isset($validated['project'])
             ? $this->locate(Project::class, (string) $validated['project'])
             : null;
+
+        $this->assertTokenMayGive($request, $role, $project);
 
         [$invitation, $code] = $this->invitations->issue(
             organisation: $organisation,
@@ -115,6 +124,34 @@ final class InvitationController
         $this->invitations->revoke($found, $this->actorUser($request));
 
         return response()->noContent();
+    }
+
+    /**
+     * 🛑 §8.13.6 (RM-464): a token does nothing its own capabilities do not cover.
+     *
+     * `Invitations` judges the person behind the token, who may hold far more. The
+     * answer carries the acceptance link, so without this whoever held an
+     * invite-only token could make themselves an administrator.
+     *
+     * A project role without a project is left to `Invitations`, whose refusal
+     * says what is missing.
+     *
+     * @throws HttpResponseException 403, in the words a route's own check uses
+     */
+    private function assertTokenMayGive(Request $request, Role $role, ?Project $project): void
+    {
+        $needed = $role->scope() === Scope::Project ? Capability::ProjectRoleAssign : Capability::OrganisationRoleAssign;
+
+        if ($role === Role::OrgMember
+            || ($role->scope() === Scope::Project && ! $project instanceof Project)
+            || $this->tokenMay($request, $needed, $project)) {
+            return;
+        }
+
+        throw new HttpResponseException(new JsonResponse([
+            'error' => 'forbidden',
+            'message' => 'This token does not carry the capability required to give that role: '.$needed->value.'.',
+        ], 403));
     }
 
     private function actorUser(Request $request): User

@@ -21,6 +21,10 @@ and a role's capabilities change only with a new release of DocUp.
   capabilities chosen when it is created, and never one its creator does not
   hold. No token can carry a capability that administers the whole
   installation.
+- **A token invites only to a role it could give.** With
+  `organisation.member.invite` alone it invites plain members. To invite to
+  another role it also needs `organisation.role.assign`, or
+  `project.role.assign` for a role on a project.
 
 ## The roles
 

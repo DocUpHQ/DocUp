@@ -257,10 +257,40 @@ final class RoleAssignmentsAndInvitationsApiTest extends TestCase
         $this->withToken($token)->deleteJson('/api/v3/invitations/'.$stored->uuid)->assertNotFound();
     }
 
+    /**
+     * 🛑 §8.13.6 (RM-464), abuse corpus `authz-041`: a token that may only invite
+     * gives nobody a role its own capabilities do not cover, though the person
+     * who made it could.
+     */
+    public function test_a_token_invites_only_to_a_role_it_could_give(): void
+    {
+        $refused = (int) AbuseCorpus::expect('authz-041');
+        $project = $this->project();
+        $other = $this->project();
+        $invite = fn (string $token, Role $role, ?Project $to = null) => $this->withToken($token)->postJson('/api/v3/invitations', [
+            'email' => 'attacker@example.test',
+            'role' => $role->value,
+            ...($to instanceof Project ? ['project' => $to->uuid] : []),
+        ]);
+
+        $narrow = $this->token([Capability::OrganisationMemberInvite]);
+        $invite($narrow, Role::OrgAdmin)->assertStatus($refused)->assertJsonPath('error', 'forbidden')->assertJsonMissingPath('url');
+        $invite($narrow, Role::OrgAuditor)->assertStatus($refused);
+        $invite($narrow, Role::ProjectAdmin, $project)->assertStatus($refused);
+
+        $onProjects = $this->token([Capability::OrganisationMemberInvite, Capability::ProjectRoleAssign]);
+        $invite($onProjects, Role::OrgAdmin)->assertStatus($refused);
+
+        $this->assertSame(0, DB::table('invitations')->where('email', 'attacker@example.test')->count());
+
+        $invite($onProjects, Role::ProjectWriter, $other)->assertCreated();
+        $invite($this->token([Capability::OrganisationMemberInvite, Capability::OrganisationRoleAssign]), Role::OrgAdmin)->assertCreated();
+    }
+
     /** An invitation to a project role names the project; without it, it is refused in words. */
     public function test_a_project_invitation_names_its_project(): void
     {
-        $token = $this->token([Capability::OrganisationMemberInvite]);
+        $token = $this->token([Capability::OrganisationMemberInvite, Capability::ProjectRoleAssign]);
         $project = $this->project();
 
         $this->withToken($token)->postJson('/api/v3/invitations', [

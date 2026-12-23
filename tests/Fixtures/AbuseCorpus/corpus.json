@@ -4701,6 +4701,14 @@
       "input": "a signed `opened` delivery for a pull request from a fork of a public repository, with the project's settings as they are by default",
       "expect": "rejected.fork_builds_disabled",
       "note": "RM-452 (CWE-862). The gate reads `build_requests.from_fork`, and nothing set it, so a stranger's pull request ran its commands on the installation's build host and its pages were published on the preview domain, on every installation with a public repository connected. Expected: the request is refused before anything is fetched, for a webhook and for \"Build now\" alike."
+    },
+    {
+      "id": "authz-041",
+      "category": "authz",
+      "defends": "8.13.6",
+      "input": "an API token holding only `organisation.member.invite`, made by an administrator, inviting its holder's own address as `org_admin` or into a project role",
+      "expect": "403",
+      "note": "RM-464 (CWE-269). The role was judged by what the person behind the token may give, and the answer carries the acceptance link, so whoever held an onboarding script's token could make themselves an organisation administrator. Expected: the token itself must be able to give the role, no invitation is stored, and no link is returned."
     }
   ]
 }
