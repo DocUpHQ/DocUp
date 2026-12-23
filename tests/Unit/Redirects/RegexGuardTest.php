@@ -85,7 +85,9 @@ final class RegexGuardTest extends TestCase
             }
         }
 
-        $this->assertCount(2, $patterns, 'the corpus lost a regex case; §9.4 is append-only');
+        // RM-738: the cases this driver proves, named in code, so a new regex
+        // case fails here until it is added, rather than passing unseen.
+        $this->assertSame(['redirect-004', 'redirect-005'], array_keys($patterns), 'the regex cases changed; §9.4 is append-only');
 
         foreach ($patterns as $id => $pattern) {
             $this->assertNotNull(

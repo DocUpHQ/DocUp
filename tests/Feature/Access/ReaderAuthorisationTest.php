@@ -854,6 +854,8 @@ final class ReaderAuthorisationTest extends TestCase
      */
     public function test_a_widening_override_is_refused_and_a_narrowing_one_is_accepted(): void
     {
+        $this->assertSame('policy.exposure_widens', AbuseCorpus::expect('authz-005'), 'RM-738: the corpus case this test proves');
+
         /** @var ReaderPolicies $policies */
         $policies = app(ReaderPolicies::class);
 

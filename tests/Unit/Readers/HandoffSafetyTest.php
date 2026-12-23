@@ -13,6 +13,7 @@ use App\Readers\ReaderCookies;
 use App\Readers\ReaderHandoff;
 use App\Readers\ReaderHandoffState;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\AbuseCorpus;
 use Tests\Support\CookieTable;
 
 /**
@@ -72,6 +73,8 @@ final class HandoffSafetyTest extends TestCase
     /** A verifier satisfies only its own challenge. */
     public function test_a_verifier_satisfies_only_its_own_challenge(): void
     {
+        $this->assertSame('verifier_mismatch', AbuseCorpus::expect('reader-002'), 'RM-738: the corpus case this test proves');
+
         $a = PkceChallenge::create();
         $b = PkceChallenge::create();
 
@@ -110,6 +113,8 @@ final class HandoffSafetyTest extends TestCase
      */
     public function test_a_return_path_can_never_carry_an_origin(): void
     {
+        $this->assertSame('/', AbuseCorpus::expect('reader-003'), 'RM-738: the corpus case this test proves');
+
         $hostile = [
             'https://evil.example/',
             'http://evil.example/',

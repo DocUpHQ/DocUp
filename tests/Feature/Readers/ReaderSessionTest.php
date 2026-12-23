@@ -407,6 +407,8 @@ final class ReaderSessionTest extends TestCase
      */
     public function test_a_tossed_session_handle_is_refused_on_a_sibling_origin(): void
     {
+        $this->assertSame('404', AbuseCorpus::expect('reader-005'), 'RM-738: the corpus case this test proves');
+
         $this->actingAs($this->member);
 
         $onAlpha = $this->signIn($this->alphaOne);
@@ -1052,6 +1054,8 @@ final class ReaderSessionTest extends TestCase
      */
     public function test_a_handoff_code_cannot_be_redeemed_twice(): void
     {
+        $this->assertSame('already_used', AbuseCorpus::expect('reader-001'), 'RM-738: the corpus case this test proves');
+
         $this->actingAs($this->member);
 
         $handoff = $this->getExactly(
