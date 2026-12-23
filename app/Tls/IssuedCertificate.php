@@ -206,16 +206,16 @@ final readonly class IssuedCertificate
      */
     private static function normalisePem(string $pem): string
     {
-        $blocks = [];
+        /*
+         * 🛑 Certificates only (RM-610, §8.10.15). A combined file, key and
+         * certificate in one as HAProxy writes it, is a normal thing to
+         * import, and every block was kept: the key was sealed properly and a
+         * second copy sat in clear in `chain_pem`, in every backup, readable
+         * without APP_KEY. fromPem() has already read a certificate from this
+         * text, so there is always one block to keep.
+         */
+        preg_match_all('/-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----/s', $pem, $matches);
 
-        if (preg_match_all('/-----BEGIN [^-]+-----.*?-----END [^-]+-----/s', $pem, $matches) === false) {
-            return trim($pem)."\n";
-        }
-
-        foreach ($matches[0] as $block) {
-            $blocks[] = trim($block);
-        }
-
-        return $blocks === [] ? trim($pem)."\n" : implode("\n", $blocks)."\n";
+        return implode("\n", array_map(trim(...), $matches[0]))."\n";
     }
 }

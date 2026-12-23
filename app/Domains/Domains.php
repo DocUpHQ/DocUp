@@ -14,6 +14,7 @@ use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Builds\RebuildAfterMove;
 use App\Collections\MountExposure;
+use App\Models\Certificate;
 use App\Models\Domain;
 use App\Models\DomainClaim;
 use App\Models\DomainMount;
@@ -25,6 +26,7 @@ use App\Retention\RetentionClass;
 use App\Serving\HostMatcher;
 use App\Support\Invalidation;
 use App\Support\Uuid;
+use App\Tls\CertificateStore;
 use App\Tls\IssuancePermission;
 use App\Tls\PermittedHosts;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -224,6 +226,7 @@ final readonly class Domains
                 $this->ledger->record($organisationId, null, $host, 'released', ['unproven' => true], $actorId);
                 $this->bumpRouting($domain);
                 $this->detachEveryMount($domain, $actorId);
+                $this->revokeCertificates($domain);
                 $domain->delete();
 
                 return null;
@@ -266,6 +269,7 @@ final readonly class Domains
 
             $this->bumpRouting($domain);
             $this->detachEveryMount($domain, $actorId);
+            $this->revokeCertificates($domain);
 
             $domain->delete();
 
@@ -760,6 +764,36 @@ final readonly class Domains
         });
 
         return $domain;
+    }
+
+    /**
+     * Withdraw every certificate a released domain had in service (RM-611,
+     * §8.10.6, §8.10.9).
+     *
+     * 🛑 Here, on every release, and not only when a project or organisation
+     * was deleted. An imported certificate stayed active after its domain was
+     * released, the edge kept completing handshakes with the old owner's key,
+     * and a stored row wins over issuance, so the next owner's readers were
+     * given a certificate they do not trust and whose key somebody else holds.
+     *
+     * @return int how many were revoked
+     */
+    public function revokeCertificates(Domain $domain): int
+    {
+        $store = app(CertificateStore::class);
+        $revoked = 0;
+
+        $certificates = $this->acrossTenants(static fn () => Certificate::query()
+            ->where('state', 'active')
+            ->where(static fn ($query) => $query->where('domain_id', $domain->id)->orWhere('host', $domain->host))
+            ->get());
+
+        foreach ($certificates as $certificate) {
+            $store->revoke($certificate, 'the domain it served was released (SPEC 8.10.9)');
+            $revoked++;
+        }
+
+        return $revoked;
     }
 
     /**

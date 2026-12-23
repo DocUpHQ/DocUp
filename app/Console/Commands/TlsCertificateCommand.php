@@ -151,20 +151,28 @@ final class TlsCertificateCommand extends Command
         IssuanceBreaker $breaker,
         EnvelopeCipher $cipher,
     ): int {
-
-        if (! $breaker->closed($domain)) {
-            $this->components->error(
-                'The circuit breaker is open for '.$host.' until '.
-                $domain->issuance_blocked_until?->toDateTimeString().'.',
-            );
-
-            return self::FAILURE;
-        }
-
         try {
             $source = $this->source($cipher);
         } catch (CertificateRefused $refused) {
             $this->components->error($refused->getMessage());
+
+            return self::FAILURE;
+        }
+
+        /*
+         * 🛑 The breaker and the budget are an authority's, and apply to
+         * asking one (RM-613, §8.10.13). An upload asks nobody: it was
+         * refused while ACME was failing, which is exactly when an operator
+         * brings a certificate of their own, and a wrong upload opened the
+         * breaker and blocked ACME for the host.
+         */
+        $acme = $source->kind()->isAcme();
+
+        if ($acme && ! $breaker->closed($domain)) {
+            $this->components->error(
+                'The circuit breaker is open for '.$host.' until '.
+                $domain->issuance_blocked_until?->toDateTimeString().'.',
+            );
 
             return self::FAILURE;
         }
@@ -181,7 +189,7 @@ final class TlsCertificateCommand extends Command
          * `--force` skips the local check and nothing else: the CA's own
          * limit is unaffected, and the operator is told so.
          */
-        if (! $this->option('force')) {
+        if ($acme && ! $this->option('force')) {
             try {
                 $remaining = $budgets->consume($registered);
             } catch (CertificateRefused $refused) {
@@ -196,16 +204,22 @@ final class TlsCertificateCommand extends Command
                     IssuanceBudgets::CAPACITY.' issuances left before the CA refuses (§8.10.13).',
                 );
             }
-        } else {
+        } elseif ($acme) {
             $this->components->warn('--force skips DocUp\'s budget, not the CA\'s. A refusal still costs authorization-failure budget.');
         }
 
         try {
             $certificate = $source->issue($host);
         } catch (CertificateRefused $refused) {
-            $until = $breaker->fail($domain);
-
             $this->record($host, $registered, $source->kind(), 'failed', $refused->identifier(), $refused->getMessage());
+
+            if (! $acme) {
+                $this->components->error($refused->getMessage());
+
+                return self::FAILURE;
+            }
+
+            $until = $breaker->fail($domain);
 
             /*
              * §8.18.1's certificate.issuance_failing, to the organisation's
@@ -237,7 +251,9 @@ final class TlsCertificateCommand extends Command
             $source instanceof AcmeCertificateSource ? $this->accountId() : null,
         );
 
-        $breaker->succeed($domain);
+        if ($acme) {
+            $breaker->succeed($domain);
+        }
 
         $this->record($host, $registered, $source->kind(), 'issued', null, 'expires '.$certificate->notAfter->toDateTimeString());
 

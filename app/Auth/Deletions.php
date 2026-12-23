@@ -17,7 +17,6 @@ use App\Models\Project;
 use App\Models\User;
 use App\Projects\SlugReservations;
 use App\Support\Invalidation;
-use App\Tls\CertificateStore;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -193,10 +192,10 @@ final class Deletions
                 continue;
             }
 
-            foreach (Certificate::query()->where('domain_id', $domainId)->where('state', 'active')->get() as $certificate) {
-                app(CertificateStore::class)->revoke($certificate, 'the project or organisation it served was deleted (SPEC 8.2.8)');
-                $revoked++;
-            }
+            // Revoked by the release itself (RM-611); counted here for the audit row.
+            $revoked += Certificate::query()->where('state', 'active')
+                ->where(static fn ($query) => $query->where('domain_id', $domainId)->orWhere('host', $domain->host))
+                ->count();
 
             app(Domains::class)->release($domain);
             $released++;

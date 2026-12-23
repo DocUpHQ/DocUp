@@ -127,6 +127,37 @@ final class TlsIssuanceDoctorTest extends TestCase
     }
 
     /**
+     * 🛑 RM-614 (§8.10.14): a pending account is a failure that says how to
+     * finish it. Doctor passed with "an ACME account is registered" while
+     * the only row was pending and nothing could be issued.
+     */
+    public function test_a_pending_account_is_a_failure(): void
+    {
+        config()->set('tls.acme.directory', 'https://acme.example.test/directory');
+
+        DB::table('acme_accounts')->insert([
+            'id' => Uuid::v7(),
+            'label' => 'doctor-pending',
+            'kind' => 'internal',
+            'directory_url' => 'https://acme.example.test/directory',
+            'contact' => 'ops@example.test',
+            'envelope_version' => 1,
+            'kek_fingerprint' => str_repeat('0', 32),
+            'wrapped_key' => random_bytes(32),
+            'ciphertext' => random_bytes(32),
+            'state' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $check = $this->check('ACME account');
+
+        $this->assertNotNull($check);
+        $this->assertSame('fail', $check['status'], '🛑 a pending account was reported as registered');
+        $this->assertStringContainsString('docup:tls:account', $check['detail']);
+    }
+
+    /**
      * 🛑 The default — no directory — passes rather than warning.
      *
      * §8.10.11's design has the proxy obtain a custom domain's certificate on

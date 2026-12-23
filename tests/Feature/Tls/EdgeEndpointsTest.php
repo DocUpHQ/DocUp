@@ -10,6 +10,7 @@ namespace Tests\Feature\Tls;
 use App\Auth\OrganisationContext;
 use App\Credentials\EnvelopeCipher;
 use App\Domains\AgreeingResolvers;
+use App\Domains\Domains;
 use App\Models\Certificate;
 use App\Models\Domain;
 use App\Models\Organisation;
@@ -148,6 +149,7 @@ final class EdgeEndpointsTest extends TestCase
     public function test_the_certificate_endpoint_serves_a_stored_pem(): void
     {
         $host = 'byo.'.$this->uniqueApex();
+        $this->provenDomain($host);
         $this->storeCertificate($host, days: 30);
 
         $response = $this->fromLoopback('/_/edge/certificate?server_name='.$host);
@@ -194,11 +196,40 @@ final class EdgeEndpointsTest extends TestCase
     public function test_an_expired_certificate_is_withheld(): void
     {
         $host = 'lapsed.'.$this->uniqueApex();
+        $this->provenDomain($host);
         $stored = $this->storeCertificate($host, days: 30);
 
         $stored->forceFill(['not_after' => Carbon::now()->subDay()])->save();
 
         $this->fromLoopback('/_/edge/certificate?server_name='.$host)->assertStatus(204);
+    }
+
+    /**
+     * 🛑 RM-611 (§8.10.9): releasing a domain withdraws its imported
+     * certificate, and the endpoint answers only for hosts DocUp serves. The
+     * old owner's key went on completing handshakes, and was served to the
+     * next owner's readers.
+     */
+    public function test_a_released_domains_certificate_is_not_served(): void
+    {
+        $host = 'released.'.$this->uniqueApex();
+        $domain = $this->provenDomain($host);
+        $stored = $this->storeCertificate($host, days: 30);
+        $this->fromLoopback('/_/edge/certificate?server_name='.$host)->assertStatus(200);
+
+        // The request above was asked as the edge asks, with no organisation.
+        $this->context->for($this->organisation->id);
+        app(Domains::class)->release($domain);
+        PermittedHosts::invalidate();
+
+        $this->assertSame('revoked', $stored->refresh()->state, '🛑 a released domain kept its certificate in service');
+        $this->fromLoopback('/_/edge/certificate?server_name='.$host)->assertStatus(204);
+
+        // A host no domain holds gets nothing, stored certificate or not.
+        $stray = 'stray.'.$this->uniqueApex();
+        $this->context->for($this->organisation->id);
+        $this->storeCertificate($stray, days: 30);
+        $this->fromLoopback('/_/edge/certificate?server_name='.$stray)->assertStatus(204);
     }
 
     /** An SNI value that is not a hostname cannot reach a query. */
