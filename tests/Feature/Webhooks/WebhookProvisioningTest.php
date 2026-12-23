@@ -218,6 +218,22 @@ final class WebhookProvisioningTest extends TestCase
         $this->assertSame([], $this->transport->requests);
     }
 
+    /**
+     * 🛑 RM-588 (§8.3.6): the steps for a webhook made by hand name its
+     * events, the tag event included, on every provider DocUp can name them
+     * for. GitLab, Gitea and Forgejo got none, so a GitLab hook was made
+     * without tag pushes and no tag ever became a version.
+     */
+    public function test_hand_made_webhook_steps_name_the_tag_event(): void
+    {
+        foreach ([[Provider::GitLab, 'Tag push events'], [Provider::Gitea, 'Create'], [Provider::Forgejo, 'Create']] as [$provider, $tagEvent]) {
+            $setup = $this->provisioner()->provision($this->repository($provider, $provider->value.'.acme.test', 'acme/'.$provider->value));
+
+            $this->assertSame('manual_required', $setup->state);
+            $this->assertContains($tagEvent, $setup->events, '🛑 '.$provider->value.'\'s steps leave out the event a tag arrives by');
+        }
+    }
+
     /** What is worth trying again says `failed`, with the reason. */
     #[DataProvider('troubleThatPasses')]
     public function test_trouble_at_the_provider_is_a_failure_and_not_homework(int $status, HostingRejection $expected): void
