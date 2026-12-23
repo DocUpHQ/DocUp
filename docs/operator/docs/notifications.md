@@ -95,6 +95,12 @@ you want there, and the defaults in the events table stop applying to you.
 Otherwise, "your settings apply, except where you did not mention something"
 would look like a broken switch.
 
+A subscription reaches you only while you can still see what it is about: the
+project, for a project's event, and the organisation otherwise. Break-glass
+openings and policy reachability changes also need the audit-reading
+permission. If your roles are removed, your subscriptions fall silent; nobody
+has to remember to delete them. A digest asks again when it sends what it held.
+
 There is no subscription that turns an event off. A subscription asks to be
 told, and having none means silence. A list of "off" entries could not say "only
 this one" without listing every event that exists, so an event added in a later

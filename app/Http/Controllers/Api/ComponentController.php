@@ -18,6 +18,7 @@ use App\Http\Middleware\AuthenticateApiToken;
 use App\Models\ApiToken;
 use App\Models\Component;
 use App\Models\ComponentMount;
+use App\Models\ComponentSource;
 use App\Models\Team;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -182,6 +183,26 @@ final class ComponentController
 
             if ($mounts > 0) {
                 return new JsonResponse(['error' => 'composition.component_still_mounted', 'mounts' => $mounts], 422);
+            }
+
+            /*
+             * 🛑 Its sources go with it (RM-680, §8.7). A deleted component's
+             * live source rows kept the repository "in use", so it could not
+             * be disconnected for the 30 days until the purge. Each one is
+             * detached as the source endpoint detaches one, and audited so.
+             */
+            foreach (ComponentSource::query()->where('component_id', $resolved->id)->get() as $attached) {
+                $attached->delete();
+
+                Audit::record(
+                    action: 'component.source_detached',
+                    actorType: ActorType::User,
+                    organisationId: $attached->organisation_id,
+                    actorId: $this->actor($request),
+                    subjectType: 'component_source',
+                    subjectId: $attached->id,
+                    payload: ['component' => $resolved->key, 'module' => $attached->module, 'with_component' => true],
+                );
             }
 
             $resolved->delete();

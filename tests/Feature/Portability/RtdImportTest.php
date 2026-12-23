@@ -169,6 +169,24 @@ final class RtdImportTest extends TestCase
     }
 
     /**
+     * 🛑 RM-674 (§8.21.1): a redirect switched off on Read the Docs arrives
+     * switched off, and the report says so. Every rule arrived switched on,
+     * sending readers away from a page the team had brought back.
+     */
+    public function test_a_redirect_switched_off_there_arrives_switched_off(): void
+    {
+        $report = $this->import();
+
+        $faq = RedirectRule::query()
+            ->where('project_id', $this->project('acme-sdk')->id)
+            ->where('from_pattern', '/faq.html')
+            ->sole();
+
+        $this->assertFalse($faq->enabled, '🛑 a redirect switched off on Read the Docs was imported switched on');
+        $this->assertNotSame([], $this->findingsFor($report, 'redirect #7305'));
+    }
+
+    /**
      * 🛑 Read the Docs matches a wildcard-free redirect with and without the
      * trailing slash; §8.11.2's `exact` is matched byte for byte. So one
      * Read the Docs rule has to become two here, or half its traffic 404s.

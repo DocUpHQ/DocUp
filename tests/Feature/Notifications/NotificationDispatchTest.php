@@ -27,6 +27,7 @@ use App\Support\Uuid;
 use App\Webhooks\Outgoing\Endpoints;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
@@ -209,6 +210,30 @@ final class NotificationDispatchTest extends TestCase
 
         $this->assertSame(2, $recovered->sent);
         Notification::assertSentTo($this->projectOwner, CatalogueNotification::class);
+    }
+
+    /**
+     * 🛑 RM-671 (§8.18.1): a subscription does not outlive the access it was
+     * made with. A member whose roles were all revoked went on receiving the
+     * organisation's private project and version names.
+     */
+    public function test_a_subscriber_who_lost_access_is_told_nothing(): void
+    {
+        app(Subscriptions::class)->set(
+            userId: $this->projectOwner->id,
+            organisationId: $this->organisation->id,
+            event: null,
+            channel: NotificationChannel::Mail,
+            digest: DigestCadence::Immediate,
+        );
+
+        DB::table('role_assignments')->where('subject_id', $this->projectOwner->id)->delete();
+        Cache::flush();
+
+        $this->dispatch(NotificationEvent::BuildFailed, $this->project->id);
+
+        Notification::assertNotSentTo($this->projectOwner, CatalogueNotification::class);
+        Notification::assertSentTo($this->organisationOwner, CatalogueNotification::class);
     }
 
     public function test_a_suppressed_address_is_counted_and_not_sent(): void

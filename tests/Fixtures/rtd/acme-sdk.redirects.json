@@ -70,7 +70,7 @@
       "http_status": 301,
       "position": 4,
       "force": true,
-      "enabled": true,
+      "enabled": false,
       "description": "forced, because an old faq.html is still published"
     },
     {

@@ -290,8 +290,7 @@ removes every file the previous one listed in `MANIFEST.sha256`, so a version
 made private or a project deleted since is gone from the folder too. Files
 the previous export did not write are left alone.
 
-Three things are not in the export, and the manifest it writes names each
-one:
+Four things are not in the export:
 
 - **Redirect rules that need a server.** The rules that a static host can
   follow are written to a `_redirects` file in the format Netlify, Cloudflare
@@ -306,6 +305,8 @@ one:
   and that the export enforces nothing.
 - **Search.** The search index lives on the server. The export can be browsed
   but not searched.
+- **Pull-request previews.** A preview is a contributor's build, not the
+  project's documentation, so neither a static export nor a bundle holds one.
 
 🛑 DocUp leaves files out, and never changes one. A public page that links to a
 protected page, or a search index your generator built, still names it. Read

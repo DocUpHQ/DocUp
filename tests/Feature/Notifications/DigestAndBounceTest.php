@@ -254,6 +254,56 @@ final class DigestAndBounceTest extends TestCase
         });
     }
 
+    /**
+     * 🛑 RM-677 (§8.18.4): a mail server that fails one person's digest
+     * loses nothing and stops nobody. The failure escaped, so that digest's
+     * claimed items were lost and everyone after them went unserved.
+     */
+    public function test_a_failed_digest_is_kept_and_the_run_goes_on(): void
+    {
+        $second = User::query()->create(['name' => 'Second', 'email' => 'dig2-'.bin2hex(random_bytes(4)).'@example.test', 'password' => 'x']);
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'subject_type' => 'user',
+            'subject_id' => $second->id,
+            'role' => Role::ProjectAdmin->value,
+            'scope_type' => 'project',
+            'scope_id' => $this->project->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        app(Subscriptions::class)->set(
+            userId: $second->id,
+            organisationId: $this->organisation->id,
+            event: null,
+            channel: NotificationChannel::Mail,
+            digest: DigestCadence::Daily,
+        );
+
+        $this->defer(1);
+        $this->age(25);
+
+        $sentTo = [];
+        $failedOnce = false;
+        Event::listen(MessageSending::class, static function (MessageSending $sending) use (&$sentTo, &$failedOnce): void {
+            if (! $failedOnce) {
+                $failedOnce = true;
+
+                throw new TransportException('Connection could not be established with host "mail"');
+            }
+
+            foreach ($sending->message->getTo() as $address) {
+                $sentTo[] = $address->getAddress();
+            }
+        });
+
+        $this->assertSame(0, $this->digest('daily'));
+
+        $this->assertCount(1, $sentTo, '🛑 the run stopped at the first failure');
+        $this->assertSame(1, NotificationDigestItem::query()->whereNull('sent_at')->count(), '🛑 the failed digest\'s item was lost');
+    }
+
     /** The weekly cadence is the same query with a longer interval. */
     public function test_the_weekly_cadence_waits_a_week(): void
     {
