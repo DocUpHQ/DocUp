@@ -58,6 +58,9 @@ final class InlineMarkup
      */
     private const ELEMENTS = ['strong', 'em', 'code', 'a', 'br'];
 
+    /** The markup an announcement may carry, as a multiple of its text limit (RM-656). */
+    private const MARKUP_CEILING_FACTOR = 8;
+
     /** How deep nesting may go. Five inline elements do not need more. */
     private const MAX_DEPTH = 4;
 
@@ -74,11 +77,19 @@ final class InlineMarkup
             throw TokenRefused::of(TokenRejection::MarkupRefused, $path, 'not valid UTF-8');
         }
 
-        if (mb_strlen($html) > $maxCharacters) {
+        /*
+         * 🛑 The limit is on visible text, checked after the parse; this is
+         * only a ceiling on the markup around it (RM-656, §8.14.3). Counted
+         * on the markup, an accepted announcement grew past its own limit
+         * when stored, because sanitising adds `rel` to each link and escapes
+         * quotes, and the next read refused it: every chrome payload of the
+         * project answered 500.
+         */
+        if (mb_strlen($html) > $maxCharacters * self::MARKUP_CEILING_FACTOR) {
             throw TokenRefused::of(
                 TokenRejection::MarkupRefused,
                 $path,
-                sprintf('%d characters; the limit is %d', mb_strlen($html), $maxCharacters),
+                sprintf('%d characters of markup; the ceiling is %d', mb_strlen($html), $maxCharacters * self::MARKUP_CEILING_FACTOR),
             );
         }
 
@@ -108,6 +119,16 @@ final class InlineMarkup
 
         if (trim(strip_tags($output)) === '') {
             throw TokenRefused::of(TokenRejection::MarkupRefused, $path, 'no text survived sanitisation');
+        }
+
+        $visible = mb_strlen(html_entity_decode(strip_tags($output), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+
+        if ($visible > $maxCharacters) {
+            throw TokenRefused::of(
+                TokenRejection::MarkupRefused,
+                $path,
+                sprintf('%d characters of text; the limit is %d', $visible, $maxCharacters),
+            );
         }
 
         return new Announcement($output, array_values(array_unique($removed)));

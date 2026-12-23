@@ -125,6 +125,33 @@ final class GeneratedArtifactsTest extends TestCase
     }
 
     /**
+     * 🛑 RM-650 (§8.11.6, §10.5): a domain scoped to some versions lists
+     * only those. A mount scoped to v2 answered 404 for v1 and v3 and listed
+     * their pages in its sitemap.xml and llms.txt.
+     */
+    public function test_a_scoped_domain_lists_only_its_versions(): void
+    {
+        foreach (['v1', 'v2', 'v3'] as $slug) {
+            $this->navigationFor($this->version($slug, listed: true), [['title' => 'Start '.$slug, 'href' => 'start/']]);
+        }
+
+        $mount = $this->mount('customer.example.test', indexable: true);
+        $mount->forceFill(['version_scope' => json_encode(['v2'])])->save();
+
+        app(GeneratedArtifacts::class)->regenerate($this->project);
+
+        $this->assertStringContainsString('/en/v2/', $this->read($this->refreshed($mount), 'sitemap.xml'), 'the sitemap lists the version the domain shows');
+        $this->assertStringContainsString('/en/v2/start/', $this->read($this->refreshed($mount), 'llms.txt'), 'llms.txt lists the shown version\'s pages');
+
+        foreach (['sitemap.xml', 'llms.txt'] as $file) {
+            $body = $this->read($this->refreshed($mount), $file);
+
+            $this->assertStringNotContainsString('/en/v1/', $body, '🛑 '.$file.' lists a version the domain does not serve');
+            $this->assertStringNotContainsString('/en/v3/', $body, '🛑 '.$file.' lists a version the domain does not serve');
+        }
+    }
+
+    /**
      * 🛑 The other half of the exit criterion: "serving aliases carry
      * `Disallow: /`".
      *

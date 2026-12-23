@@ -68,6 +68,15 @@ final readonly class Notifications
         }
 
         /*
+         * 🛑 Only a default this reader may be told about (RM-655, §8.12.9).
+         * The banner named and linked a members-only default to an anonymous
+         * reader of a public version, while the flyout correctly left it out.
+         */
+        if (! $context->defaultReadable) {
+            return null;
+        }
+
+        /*
          * 🛑 §8.6.4's comparator, and one direction only. See
          * BannerKind::OldVersion for why a date would be wrong and why a reader
          * on a NEWER version must not be told they are behind.

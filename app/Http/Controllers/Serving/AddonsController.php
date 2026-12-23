@@ -297,6 +297,7 @@ final readonly class AddonsController
             notice: $this->noticeFor($mount, $version, $remainder, $pageExists, $reader->context),
             origin: $request->getSchemeAndHttpHost(),
             reader: $reader->context,
+            defaultReadable: $this->defaultReadable($mount, $rows, $reader->context),
         );
 
         /*
@@ -697,6 +698,36 @@ final readonly class AddonsController
     }
 
     /** The snapshot's view of a row, when the mount exposes it. */
+    /**
+     * Whether this reader may be told the mount's default version exists
+     * (RM-655, §8.12.9): one of the versions the flyout lists, or, for an
+     * unlisted default, the same gate question asked about it alone.
+     *
+     * @param  array<string, ProjectVersion>  $rows  the versions already decided
+     */
+    private function defaultReadable(SnapshotMount $mount, array $rows, ReaderContext $reader): bool
+    {
+        $default = $mount->defaultVersion();
+
+        if (! $default instanceof SnapshotVersion || ! $mount->exposes($default->slug)) {
+            return false;
+        }
+
+        if (isset($rows[bin2hex($default->id)])) {
+            return true;
+        }
+
+        return $this->gate->authorise(
+            mount: $mount,
+            version: $default,
+            language: $default->language,
+            path: '',
+            surface: AccessSurface::Addons,
+            componentCeiling: $this->manifests->ceilingForPath($default->publishedManifestId, ''),
+            reader: $reader,
+        )->allowed;
+    }
+
     private function snapshotVersionFor(SnapshotMount $mount, ProjectVersion $row): ?SnapshotVersion
     {
         foreach ($mount->project->versions as $version) {

@@ -110,6 +110,25 @@ final class ChromeAndEmailTest extends TestCase
         $this->assertSame('Use &lt;script&gt; carefully', $announcement->markup);
     }
 
+    /**
+     * 🛑 RM-656 (§8.14.3): an accepted announcement is still accepted when
+     * read back. The limit counted markup, sanitising added `rel` to links
+     * and escaped quotes, and the stored copy failed its own limit: every
+     * chrome payload answered 500.
+     */
+    public function test_an_accepted_announcement_reads_back_and_the_limit_is_on_text(): void
+    {
+        $markup = str_repeat("it's ", 74).'<a href="/x">y</a>';
+
+        $content = ChromeContent::parse(['announcement' => ['markup' => $markup]], CascadeLevel::Project);
+        $again = ChromeContent::fromStorage($content->toStorage(), CascadeLevel::Project);
+
+        $this->assertSame($content->toStorage(), $again->toStorage(), '🛑 the stored announcement no longer parses');
+
+        $this->expectException(TokenRefused::class);
+        InlineMarkup::sanitise(str_repeat('a', 401), 'chrome.announcement.markup', 400);
+    }
+
     /** A complete, legitimate chrome payload parses and round-trips. */
     public function test_a_legitimate_chrome_payload_round_trips_through_storage(): void
     {
