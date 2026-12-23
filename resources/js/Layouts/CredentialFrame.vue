@@ -45,10 +45,12 @@ const variables = computed(() =>
   <!--
     The installation's page colour in light, and the kit's own in dark: an
     installation that named only a light surface would otherwise put the
-    kit's light text on it.
+    kit's light text on it. The text above and below the card takes the
+    installation's own text colours with its surface, for the same reason: on
+    a navy page the kit's near-black heading was 1.07:1 (RM-784, B39-16).
   -->
   <div
-    class="text-foreground dark:bg-background flex min-h-svh items-center justify-center bg-[var(--docup-color-surface-page,var(--background))] px-4 py-10"
+    class="dark:text-foreground dark:bg-background flex text-[var(--docup-color-text-primary,var(--foreground))] min-h-svh items-center justify-center bg-[var(--docup-color-surface-page,var(--background))] px-4 py-10"
     :style="variables"
     :data-installation-branding="branding ? '' : undefined"
   >
@@ -63,7 +65,12 @@ const variables = computed(() =>
         />
         <BrandMark v-else-if="unbranded" variant="symbol" size="lg" class="mb-4" data-docup-mark />
         <h1 class="text-2xl leading-tight font-bold break-words">{{ title }}</h1>
-        <p v-if="intro" class="text-muted-foreground mt-1.5 text-[0.9375rem]">{{ intro }}</p>
+        <p
+          v-if="intro"
+          class="dark:text-muted-foreground mt-1.5 text-[0.9375rem] text-[var(--docup-color-text-secondary,var(--muted-foreground))]"
+        >
+          {{ intro }}
+        </p>
         <slot name="below" />
       </div>
 
@@ -71,7 +78,10 @@ const variables = computed(() =>
         <slot />
       </Card>
 
-      <div v-if="$slots.footer" class="text-muted-foreground mt-6 text-center text-sm">
+      <div
+        v-if="$slots.footer"
+        class="dark:text-muted-foreground mt-6 text-center text-sm text-[var(--docup-color-text-secondary,var(--muted-foreground))]"
+      >
         <slot name="footer" />
       </div>
     </main>

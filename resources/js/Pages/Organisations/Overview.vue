@@ -25,6 +25,8 @@ import { fill } from '@/messages.js'
 const props = defineProps({
   organisation: { type: Object, required: true },
   stats: { type: Object, required: true },
+  // In the person's language and number, chosen on the server (RM-784, B38-10).
+  public_projects_note: { type: String, default: '' },
   window_days: { type: Number, required: true },
   recent_builds: { type: Array, required: true },
   t: { type: Object, required: true },
@@ -37,7 +39,7 @@ const cards = computed(() => [
     key: 'projects',
     label: props.t.projects,
     value: props.stats.projects,
-    note: fill(props.t.public_projects, { count: props.stats.public_projects }),
+    note: props.public_projects_note,
     icon: BookOpen,
   },
   {

@@ -106,6 +106,22 @@ describe('CredentialFrame', () => {
     expect(frame.getAttribute('style')).not.toContain('[object')
   })
 
+  /*
+   * RM-784 (B39-16): the text on the installation's page surface takes the
+   * installation's text colours, so a navy light-mode page does not carry
+   * the kit's near-black heading. In dark mode the surface and the text are
+   * both the kit's.
+   */
+  it("writes the text on the installation's surface in the installation's text colours", async () => {
+    view = await mount(Login, { branding: branding(), t })
+
+    const frame = view.el.querySelector('[data-installation-branding]').className
+    expect(frame).toContain('bg-[var(--docup-color-surface-page,var(--background))]')
+    expect(frame).toContain('text-[var(--docup-color-text-primary,var(--foreground))]')
+    expect(frame).toContain('dark:text-foreground')
+    expect(frame).not.toMatch(/(^|\s)text-foreground(\s|$)/)
+  })
+
   // The button's colour is the installation's where it has one, the kit's where not.
   it("gives the sign-in button the installation's brand colour, with the kit's behind it", async () => {
     view = await mount(Login, { branding: branding(), t })

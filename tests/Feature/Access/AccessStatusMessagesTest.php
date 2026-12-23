@@ -29,9 +29,14 @@ final class AccessStatusMessagesTest extends TestCase
      * by name (RM-763, B49-4: two of them were missing from a hand list).
      */
     private const array OTHER_SENDERS = [
-        'app/Http/Controllers/BreakGlassController.php',
         'app/Http/Controllers/Readers/OidcCallbackController.php',
     ];
+
+    /*
+     * BreakGlassController is not one. Only the project page posts to it,
+     * so its status returns there and is worded in `dashboard.project`
+     * (RM-784, B38-9). Its words in the access group were never shown.
+     */
 
     #[Test]
     public function every_status_the_access_controllers_send_has_a_message_in_every_locale(): void

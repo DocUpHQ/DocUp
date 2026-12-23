@@ -2,8 +2,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /*
- * 🛑 §8.14.4's "one bundle": the chrome stylesheet, compiled once at release
- * time and shared by every project on the installation.
+ * The stylesheet of §8.14.14's reference page, and only that page
+ * (RM-784, B39-18).
+ *
+ * 🛑 It does not style a published page. The chrome a reader sees renders
+ * inside §8.15.5's closed shadow root, and `resources/js/chrome/docup.js`
+ * carries that stylesheet itself, as the `CSS` template literal: a change
+ * meant for readers goes there. This file is read as it is by
+ * `docup:branding-reference`; nothing builds or serves it.
  *
  * Every colour, length and family here is a `var(--docup-*)` with the
  * installation default as its fallback. That is what makes §8.14's goal
@@ -11,11 +17,9 @@
  * no rebuild" — because changing a project's appearance means serving a
  * different forty-line `:root` block, not rebuilding this file.
  *
- * 🛑 Plain CSS rather than Tailwind utilities, deliberately. Chrome renders
- * inside §8.15.5's **closed shadow root**, where a utility class from a bundle
- * loaded in the document does not reach — so chrome's own styling has to be
- * self-contained. `resources/css/tokens.css` is the Tailwind half of §8.14.4,
- * for the dashboard; this is the half that styles what a reader sees.
+ * Plain CSS rather than Tailwind utilities, for the same reason the chrome's
+ * own stylesheet is: a utility class from the document does not reach a
+ * shadow root, and the reference page shows the chrome as it renders there.
  *
  * 🛑 It is also the stylesheet `npm run axe` renders the §8.14.14 reference
  * page with, so the accessibility check is run against the real chrome styling

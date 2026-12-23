@@ -26,8 +26,7 @@ final class AccountInUse extends \RuntimeException implements Refusal
     /** The sentence a person is shown, in their language (§9.5.2). */
     public function userMessage(): string
     {
-        $message = __('dashboard.repositories.connection_in_use', ['count' => (string) $this->repositories]);
-
-        return is_string($message) ? $message : $this->getMessage();
+        // RM-784 (B38-10): "used by 1 repositories" was the singular case.
+        return trans_choice('dashboard.repositories.connection_in_use', $this->repositories, ['count' => (string) $this->repositories]);
     }
 }

@@ -331,6 +331,38 @@ final class MembersPageTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 A role's description names deletion and the access simulator when the
+     * role can do them. The guide says a role gives nothing more than it
+     * lists, and a Project administrator's left out that it can delete the
+     * project (RM-784, B38-5).
+     */
+    public function test_a_role_description_names_deletion_and_the_simulator(): void
+    {
+        $words = [
+            'en' => ['delete' => 'delete', 'simulate' => 'who may read what'],
+            'fr' => ['delete' => 'supprime', 'simulate' => 'qui peut lire quoi'],
+        ];
+
+        foreach (Role::grantableInAnOrganisation() as $value) {
+            $role = Role::from($value);
+            $holds = $role->capabilities();
+
+            foreach ($words as $locale => $word) {
+                $description = (string) __("dashboard.members.role_help.describe.{$role->value}", [], $locale);
+
+                if (in_array(Capability::ProjectDelete, $holds, true)) {
+                    $this->assertStringContainsString($word['delete'], $description, "{$locale}: {$role->value} can delete a project");
+                }
+
+                // An organisation administrator manages everything, the simulator included, in so many words.
+                if (in_array(Capability::ProjectPolicySimulate, $holds, true) && $role !== Role::OrgAdmin) {
+                    $this->assertStringContainsString($word['simulate'], $description, "{$locale}: {$role->value} can test who may read what");
+                }
+            }
+        }
+    }
+
     /** Every worded refusal is a real one, in both languages. */
     public function test_every_worded_refusal_is_a_real_one_in_both_languages(): void
     {
