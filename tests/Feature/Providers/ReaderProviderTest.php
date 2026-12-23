@@ -1333,7 +1333,6 @@ final class ReaderProviderTest extends TestCase
         return TestResponse::fromBaseResponse($this->app->handle($request));
     }
 
-    /** @return TestResponse<Response> */
     /**
      * @param  array<string, string>  $cookies
      * @param  array<string, string>  $parameters
@@ -1346,6 +1345,7 @@ final class ReaderProviderTest extends TestCase
         ));
     }
 
+    /** @return TestResponse<Response> */
     private function fetch(string $url): TestResponse
     {
         return TestResponse::fromBaseResponse($this->app->handle(

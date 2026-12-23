@@ -622,6 +622,21 @@ final readonly class ResponseValidator
             throw SamlRefused::of(SamlRejection::SubjectMissing, 'the assertion carries an empty NameID');
         }
 
+        /*
+         * 🛑 §8.12.1 (RM-514): only a persistent NameID identifies a reader.
+         * Read here, after the signatures verified, so the format is the
+         * provider's own word. An absent Format means "unspecified" (SAML
+         * Core §8.3.1), which promises nothing, so it is refused too.
+         */
+        $format = $nameId->getAttribute('Format');
+
+        if ($format !== AuthnRequest::NAMEID_PERSISTENT) {
+            throw SamlRefused::of(
+                SamlRejection::NameIdFormatRefused,
+                'the NameID format is '.($format === '' ? 'not stated' : $format).'; DocUp needs '.AuthnRequest::NAMEID_PERSISTENT,
+            );
+        }
+
         return $value;
     }
 

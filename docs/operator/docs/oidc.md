@@ -301,7 +301,7 @@ your setup from an attack:
 | `oidc.answered_elsewhere.refused` | A sign-in was answered at another binding's address. Either the wrong redirect URI is registered, or someone tried to pass one provider's code to another. |
 | `oidc.issuer_mismatch.refused` | The issuer in DocUp and at the provider differ. |
 | `oidc.audience_mismatch.refused` | A wrong client ID, or a token for a different client. |
-| `oidc.at_hash_invalid.refused` | Your provider does not send `at_hash`. |
+| `oidc.at_hash_invalid.refused` | The ID token's `at_hash` does not match the access token that came with it. A provider that sends no `at_hash` is accepted. |
 | `oidc.key_not_pinned.refused` | A key rotation DocUp has not caught up with yet, or a forged token. |
 | `oidc.algorithm_not_allowed.refused` | Your provider signs with an algorithm DocUp refuses. |
 | `oidc.nonce_replayed.refused`, `oidc.state_expired.refused` | A reader took too long or tried again, or someone is replaying a sign-in. |

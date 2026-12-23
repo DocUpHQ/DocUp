@@ -248,15 +248,18 @@ final readonly class IdTokenVerifier
     }
 
     /**
-     * 🛑 §8.12.18's `at_hash`, which is **mandatory here** though OIDC Core
-     * makes it optional for the code flow.
+     * 🛑 §8.12.18's `at_hash`: checked whenever the token carries one, and
+     * its absence accepted, as OIDC Core allows in the code flow (AMENDED
+     * 2026-12-23, RM-507).
      *
-     * Core §3.3.2.11 requires it only for the hybrid flow. §8.12.18 lists it
-     * unconditionally, and the stricter reading is the right one: `at_hash`
-     * binds the id_token to the access token that arrived beside it, so a
-     * token *pair* cannot be assembled from two exchanges. Without it the
-     * access token DocUp holds is unbound from the identity DocUp believes it
-     * belongs to — and DocUp uses that access token to call `userinfo`.
+     * Core §3.3.2.11 requires it only for the hybrid flow. Refusing its
+     * absence refused every sign-in from Microsoft Entra ID, which puts
+     * `at_hash` only in an ID token from the authorize endpoint, and DocUp
+     * uses only the code flow. The reason given for the stricter reading was
+     * that DocUp calls `userinfo` with the access token; it does not, and the
+     * ID token and the access token arrive together in one TLS response from
+     * the token endpoint, so a missing `at_hash` loses nothing here. A present
+     * one that does not match is still refused.
      *
      * The algorithm is fixed by the signing algorithm's digest length (Core
      * §3.1.3.6): the left-most half of the hash of the ASCII access token.
@@ -269,11 +272,12 @@ final readonly class IdTokenVerifier
     {
         $claimed = $claims['at_hash'] ?? null;
 
+        if ($claimed === null) {
+            return;
+        }
+
         if (! is_string($claimed) || $claimed === '') {
-            throw OidcRefused::of(
-                OidcRejection::AtHashInvalid,
-                'the token carries no `at_hash`, which §8.12.18 requires',
-            );
+            throw OidcRefused::of(OidcRejection::AtHashInvalid, 'the token carries an `at_hash` that is not a string');
         }
 
         if ($accessToken === null || $accessToken === '') {

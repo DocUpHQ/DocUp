@@ -154,7 +154,7 @@ final readonly class ClientCertificate
             issuerDn: self::dnOf($issuer),
             commonName: self::single($subject, 'CN', 'CN'),
             emailAddress: self::single($subject, 'emailAddress', 'emailAddress')
-                ?? self::sanEmail($parsed),
+                ?? self::sanEmail($pem),
             validFrom: self::timestamp($parsed, 'validFrom_time_t'),
             validTo: self::timestamp($parsed, 'validTo_time_t'),
             fingerprint: strtolower($fingerprint),
@@ -199,7 +199,14 @@ final readonly class ClientCertificate
             return false;
         }
 
-        return hash_equals($wanted, self::normaliseDn(self::dnOf($this->issuer)));
+        /*
+         * 🛑 The certificate's own attributes, compared as pairs (RM-509).
+         * Joined into text and split again, an issuer such as
+         * `O=Acme\, Inc.` came apart at its comma and no configuration could
+         * ever match it, and one value containing `,O=…` read as several
+         * attributes.
+         */
+        return hash_equals($wanted, self::canonicalPairs($this->issuer));
     }
 
     /**
@@ -364,39 +371,149 @@ final readonly class ClientCertificate
     }
 
     /**
-     * The first `email:` in the subject alternative name.
+     * The one e-mail address among the subject alternative names, read from
+     * the certificate's own encoding (RM-508).
      *
      * Modern certificate authorities put the email in the SAN rather than in
-     * the subject DN — RFC 5280 §4.2.1.6 — so a certificate issued in the last
+     * the subject DN (RFC 5280 §4.2.1.6), so a certificate issued in the last
      * decade will have `emailAddress` nowhere else.
      *
-     * @param  array<array-key, mixed>  $parsed
+     * 🛑 Decoded from the DER, never from OpenSSL's printed form. That form
+     * joins every name with commas and escapes none, so a certificate
+     * authority that let a holder choose a URI such as
+     * `https://mallory.example/,email:ceo@acme.example` signed in whoever
+     * held it as the CEO. Only `rfc822Name` entries count, and more than one
+     * is ambiguous and refused, as a repeated subject attribute is.
+     *
+     * @throws MtlsRefused when the certificate names more than one address
      */
-    private static function sanEmail(array $parsed): ?string
+    private static function sanEmail(string $pem): ?string
     {
-        $extensions = $parsed['extensions'] ?? null;
+        $emails = self::sanEmails($pem);
 
-        if (! is_array($extensions)) {
-            return null;
+        if (count($emails) > 1) {
+            throw MtlsRefused::of(MtlsRejection::SubjectAmbiguous, 'more than one e-mail address in the subject alternative names');
         }
 
-        $san = $extensions['subjectAltName'] ?? null;
+        return $emails[0] ?? null;
+    }
 
-        if (! is_string($san)) {
-            return null;
+    /**
+     * Every `rfc822Name` of the subjectAltName extension (OID 2.5.29.17).
+     *
+     * Walks Certificate → tbsCertificate → [3] extensions, rather than
+     * searching the bytes for the OID, which could match inside a name.
+     *
+     * @return list<string>
+     */
+    private static function sanEmails(string $pem): array
+    {
+        $body = preg_replace('/-----[^-]+-----|\s+/', '', $pem);
+        $der = base64_decode(is_string($body) ? $body : '', true);
+
+        if (! is_string($der) || $der === '') {
+            return [];
         }
 
-        foreach (explode(',', $san) as $entry) {
-            $entry = trim($entry);
+        $certificate = self::tlv($der, 0);
+        $tbs = $certificate === null ? null : self::tlv($der, $certificate[1]);
 
-            if (stripos($entry, 'email:') === 0) {
-                $value = trim(substr($entry, 6));
+        if ($tbs === null) {
+            return [];
+        }
 
-                return $value === '' ? null : $value;
+        foreach (self::children($der, $tbs) as $field) {
+            if ($field[0] !== 0xA3) {
+                continue;
+            }
+
+            $sequence = self::tlv($der, $field[1]);
+
+            foreach ($sequence === null ? [] : self::children($der, $sequence) as $extension) {
+                $parts = self::children($der, $extension);
+
+                if ($parts === [] || substr($der, $parts[0][1], $parts[0][2]) !== "\x55\x1D\x11") {
+                    continue;
+                }
+
+                $value = $parts[array_key_last($parts)];
+                $names = self::tlv($der, $value[1]);
+                $emails = [];
+
+                foreach ($names === null ? [] : self::children($der, $names) as $name) {
+                    if ($name[0] === 0x81) {
+                        $emails[] = substr($der, $name[1], $name[2]);
+                    }
+                }
+
+                return $emails;
             }
         }
 
-        return null;
+        return [];
+    }
+
+    /**
+     * One DER element at an offset: its tag, where its content starts, the
+     * content's length, and where the next element starts. Null when it runs
+     * past the end, which a forged length would.
+     *
+     * @return array{0: int, 1: int, 2: int, 3: int}|null
+     */
+    private static function tlv(string $der, int $at): ?array
+    {
+        $size = strlen($der);
+
+        if ($at + 2 > $size) {
+            return null;
+        }
+
+        $tag = ord($der[$at]);
+        $length = ord($der[$at + 1]);
+        $start = $at + 2;
+
+        if ($length & 0x80) {
+            $bytes = $length & 0x7F;
+
+            if ($bytes === 0 || $bytes > 4 || $start + $bytes > $size) {
+                return null;
+            }
+
+            $length = 0;
+
+            for ($i = 0; $i < $bytes; $i++) {
+                $length = ($length << 8) | ord($der[$start + $i]);
+            }
+
+            $start += $bytes;
+        }
+
+        return $start + $length > $size ? null : [$tag, $start, $length, $start + $length];
+    }
+
+    /**
+     * The elements inside a constructed one.
+     *
+     * @param  array{0: int, 1: int, 2: int, 3: int}  $parent
+     * @return list<array{0: int, 1: int, 2: int, 3: int}>
+     */
+    private static function children(string $der, array $parent): array
+    {
+        $children = [];
+        $at = $parent[1];
+
+        while ($at < $parent[3]) {
+            $child = self::tlv($der, $at);
+
+            if ($child === null || $child[3] > $parent[3]) {
+                return $children;
+            }
+
+            $children[] = $child;
+            $at = $child[3];
+        }
+
+        return $children;
     }
 
     /**
@@ -418,49 +535,140 @@ final readonly class ClientCertificate
     }
 
     /**
-     * A distinguished name as a sorted, case-folded set, for comparison.
+     * A configured distinguished name as a sorted, case-folded set of
+     * attribute pairs, for comparison with {@see self::canonicalPairs()}.
      *
-     * 🛑 Split on **unescaped** commas only. RFC 4514 escapes a comma inside a
-     * value as `\,`, and splitting on every comma would cut `O=Corp\, Inc` in
-     * half — turning one attribute into two that happen to compare equal
-     * against a configuration cut the same wrong way, and unequal against one
-     * that was not.
+     * 🛑 Parsed, escapes undone, by {@see self::parseDn()} (RM-509). RFC 4514
+     * escapes a comma inside a value as `\,`, and splitting on commas cut
+     * `O=Corp\, Inc` in half. The certificate's side is never text at all.
      */
     private static function normaliseDn(string $dn): string
     {
-        $parts = [];
+        $pairs = self::parseDn(trim($dn));
 
-        foreach (preg_split('/(?<!\\\\),/', trim($dn)) ?: [] as $pair) {
-            $pair = trim($pair);
-
-            if ($pair === '') {
-                continue;
-            }
-
-            $equals = strpos($pair, '=');
-
-            if ($equals === false || $equals === 0) {
-                /*
-                 * 🛑 The whole DN is refused, not the one malformed attribute.
-                 * Dropping it would compare a shorter set against a longer one
-                 * and could only ever fail — but it would fail for a reason the
-                 * operator cannot see, where an empty return makes the probe
-                 * say the DN did not parse.
-                 */
-                return '';
-            }
-
-            $parts[] = strtoupper(trim(substr($pair, 0, $equals)))
-                .'='.mb_strtolower(trim(substr($pair, $equals + 1)));
-        }
-
-        if ($parts === []) {
+        if ($pairs === null || $pairs === []) {
+            /*
+             * 🛑 The whole DN is refused, not one malformed attribute.
+             * Dropping it would compare a shorter set against a longer one and
+             * could only ever fail, for a reason the operator cannot see,
+             * where an empty return makes the probe say the DN did not parse.
+             */
             return '';
         }
 
-        sort($parts);
+        $canonical = [];
 
-        return implode(',', $parts);
+        foreach ($pairs as [$attribute, $value]) {
+            $canonical[] = strtoupper($attribute)."\x1F".mb_strtolower($value);
+        }
+
+        sort($canonical);
+
+        return implode("\x1E", $canonical);
+    }
+
+    /**
+     * The certificate's own attributes in {@see self::normaliseDn()}'s form,
+     * with no text in between to split (RM-509).
+     *
+     * @param  array<string, string|list<string>>  $attributes
+     */
+    private static function canonicalPairs(array $attributes): string
+    {
+        $canonical = [];
+
+        foreach ($attributes as $attribute => $value) {
+            foreach (is_array($value) ? $value : [$value] as $one) {
+                $canonical[] = strtoupper((string) $attribute)."\x1F".mb_strtolower(trim($one));
+            }
+        }
+
+        sort($canonical);
+
+        return implode("\x1E", $canonical);
+    }
+
+    /**
+     * An RFC 4514 distinguished name as (attribute, value) pairs, or null
+     * when it does not parse (RM-509).
+     *
+     * 🛑 Escapes are undone, not split on: `\,`, `\+`, `\"` and the rest, a
+     * hex pair such as `\2C`, and a value in double quotes, as
+     * `openssl x509 -nameopt RFC2253` and older tools print them. `,`, `;`
+     * and `+` between unescaped attributes separate them.
+     *
+     * @return list<array{0: string, 1: string}>|null
+     */
+    private static function parseDn(string $dn): ?array
+    {
+        $pairs = [];
+        $length = strlen($dn);
+        $i = 0;
+
+        while ($i < $length) {
+            $equals = strpos($dn, '=', $i);
+
+            if ($equals === false) {
+                return null;
+            }
+
+            $attribute = trim(substr($dn, $i, $equals - $i));
+
+            if ($attribute === '' || preg_match('/^[A-Za-z][A-Za-z0-9-]*$|^[0-9]+(\.[0-9]+)*$/', $attribute) !== 1) {
+                return null;
+            }
+
+            $i = $equals + 1;
+
+            while ($i < $length && $dn[$i] === ' ') {
+                $i++;
+            }
+
+            $value = '';
+            $quoted = $i < $length && $dn[$i] === '"';
+            $i += $quoted ? 1 : 0;
+
+            while ($i < $length) {
+                $char = $dn[$i];
+
+                if ($char === '\\' && $i + 1 < $length) {
+                    $next = substr($dn, $i + 1, 2);
+
+                    if (ctype_xdigit($next)) {
+                        $value .= chr(((int) hexdec($next)) & 0xFF);
+                        $i += 3;
+                    } else {
+                        $value .= $dn[$i + 1];
+                        $i += 2;
+                    }
+
+                    continue;
+                }
+
+                if ($quoted && $char === '"') {
+                    $quoted = false;
+                    $i++;
+
+                    continue;
+                }
+
+                if (! $quoted && ($char === ',' || $char === ';' || $char === '+')) {
+                    break;
+                }
+
+                $value .= $char;
+                $i++;
+            }
+
+            if ($quoted) {
+                return null;
+            }
+
+            $pairs[] = [$attribute, trim($value)];
+            $i++;
+        }
+
+        return $pairs;
     }
 
     /** @param  array<array-key, mixed>  $parsed */

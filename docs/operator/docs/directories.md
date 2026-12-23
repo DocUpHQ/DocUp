@@ -221,17 +221,18 @@ and DocUp ignores the identity header unless the secret matches the binding's.
 
 ```caddyfile
 reverse_proxy app:8080 {
-    header_up -X-Forwarded-User
-    header_up -X-Docup-Assertion
     header_up X-Forwarded-User   {http.auth.user.id}
     header_up X-Docup-Assertion  "{env.DOCUP_ASSERTION_SECRET}"
 }
 ```
 
-🛑 The two `header_up -` lines matter. `header_up X-Foo` **adds** a second
-header when the reader already sent one, and DocUp refuses a request with two
-copies of either header rather than choose between them. Remove each header
-first, then set it.
+In Caddy, `header_up X-Foo value` **replaces** whatever the reader sent under
+that name, so a reader cannot add a copy of their own. Do not add
+`header_up -X-Foo` lines as well: Caddy applies deletions after it sets headers,
+so the header would be removed, and every reader refused. Other proxies differ.
+Whatever you use, make sure it replaces both headers rather than adding to
+them: DocUp refuses a request with two copies of either header rather than
+choose between them.
 
 `header_trust` never reports a rejected credential, for the same reason as an
 unreadable certificate.

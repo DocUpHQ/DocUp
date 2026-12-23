@@ -163,6 +163,21 @@ final class ResponseValidatorTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 RM-514 (§8.12.1): only a persistent NameID identifies a reader. An
+     * e-mail address, a transient value or no format at all is refused.
+     */
+    public function test_only_a_persistent_name_id_is_accepted(): void
+    {
+        foreach (['saml-041' => $this->idp->name_id_email(), 'saml-042' => $this->idp->name_id_transient(), 'saml-043' => $this->idp->name_id_unstated()] as $case => $response) {
+            $this->assertRefusal(
+                SamlRejection::from(AbuseCorpus::expect($case)),
+                $response,
+                '🛑 §8.12.1: '.$case,
+            );
+        }
+    }
+
     /** 🛑 An expired `NotOnOrAfter`. */
     public function test_an_expired_assertion_is_refused(): void
     {

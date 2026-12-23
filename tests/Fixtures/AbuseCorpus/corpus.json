@@ -1320,9 +1320,9 @@
       "id": "oidc-005",
       "category": "oidc",
       "defends": "8.12.18",
-      "input": "an id_token with no at_hash, from a code-flow exchange",
+      "input": "an id_token whose at_hash binds a different access token, from a code-flow exchange",
       "expect": "oidc.at_hash_invalid",
-      "note": "🛑 8.12.18 lists at_hash unconditionally where OIDC Core 3.3.2.11 requires it only for the hybrid flow, and the stricter reading is the right one: at_hash binds the id_token to the access token that arrived beside it, so a token PAIR cannot be assembled from two exchanges. Without it the access token DocUp holds is unbound from the identity DocUp believes it belongs to - and DocUp would call userinfo with it."
+      "note": "🛑 AMENDED (RM-507, 2026-12-23): at_hash is checked whenever present and a mismatch refused, so a token PAIR cannot be assembled from two exchanges; its absence is accepted in the code flow, as OIDC Core 3.3.2.11 allows. Requiring it refused every Microsoft Entra ID sign-in, and the reason given, that DocUp calls userinfo with the access token, was not true: both tokens arrive in one TLS response from the token endpoint."
     },
     {
       "id": "oidc-006",
@@ -4275,6 +4275,30 @@
       "builder": "xxe_disguised_encoding",
       "expect": "saml.response_malformed",
       "note": "RM-307. saml-011's DOCTYPE in UTF-7, UTF-16 and EBCDIC. The scan of the bytes does not see it and libxml reads it, so the document reached a parser and was refused only afterwards. Expected: refused on its encoding, before a parser exists."
+    },
+    {
+      "id": "saml-041",
+      "category": "saml",
+      "defends": "8.12.1",
+      "builder": "name_id_email",
+      "expect": "saml.name_id_format_refused",
+      "note": "RM-514. An emailAddress NameID keyed the reader on an address the provider may let people edit, or give to somebody else, who then signed in as the old reader. DocUp asks for persistent, and nothing checked what came back."
+    },
+    {
+      "id": "saml-042",
+      "category": "saml",
+      "defends": "8.12.1",
+      "builder": "name_id_transient",
+      "expect": "saml.name_id_format_refused",
+      "note": "RM-514. A transient NameID made a new reader identity at every sign-in, so ending one reader's access by identity did not stop the next sign-in."
+    },
+    {
+      "id": "saml-043",
+      "category": "saml",
+      "defends": "8.12.1",
+      "builder": "name_id_unstated",
+      "expect": "saml.name_id_format_refused",
+      "note": "RM-514. No Format attribute means unspecified (SAML Core 8.3.1), which promises nothing about the value, so it is refused rather than trusted."
     },
     {
       "id": "branding-042",
