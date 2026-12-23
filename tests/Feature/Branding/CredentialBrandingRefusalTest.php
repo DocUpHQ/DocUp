@@ -66,7 +66,7 @@ final class CredentialBrandingRefusalTest extends TestCase
 
     private OrganisationContext $context;
 
-    /** @var list<array{organisation: Organisation, project: Project, host: string, domainId: string, logo: string}> */
+    /** @var list<array{organisation: Organisation, project: Project, host: string, domainId: string, logo: string, wordmark: string, light: string, dark: string, theme: string}> */
     private array $tenants = [];
 
     protected function setUp(): void
@@ -80,8 +80,13 @@ final class CredentialBrandingRefusalTest extends TestCase
         $this->context->spanAllOrganisations();
 
         $this->tenants = [
-            $this->makeTenant('Aurora Systems', 'Aurora Docs', '#b3261e', '#ff8f85'),
-            $this->makeTenant('Borealis Group', 'Borealis Docs', '#0f6b35', '#5bd98d'),
+            /*
+             * Colours no installation default uses, so finding one on a page
+             * means the tenant's theme reached it: the earlier ones were the
+             * installation's own danger and success colours (RM-769, B54-2).
+             */
+            $this->makeTenant('Aurora Systems', 'Aurora Docs', '#5b2a86', '#c8a2e8'),
+            $this->makeTenant('Borealis Group', 'Borealis Docs', '#1d4e89', '#9cc3f0'),
         ];
     }
 
@@ -265,7 +270,7 @@ final class CredentialBrandingRefusalTest extends TestCase
 
     // ------------------------------------------------------------- the fixtures
 
-    /** @param array{organisation: Organisation, project: Project, host: string, domainId: string, logo: string} $tenant */
+    /** @param array{organisation: Organisation, project: Project, host: string, domainId: string, logo: string, wordmark: string, light: string, dark: string, theme: string} $tenant */
     private function assertNoTenantStringReached(string $body, array $tenant, string $where): void
     {
         foreach ([
@@ -275,6 +280,11 @@ final class CredentialBrandingRefusalTest extends TestCase
             'the organisation slug' => (string) $tenant['organisation']->slug,
             'the documentation host' => $tenant['host'],
             'the tenant logo hash' => $tenant['logo'],
+            // The theme itself, which the class note promises (RM-769, B54-2).
+            'the tenant wordmark' => $tenant['wordmark'],
+            'the tenant light colour' => $tenant['light'],
+            'the tenant dark colour' => $tenant['dark'],
+            'the tenant stylesheet hash' => $tenant['theme'],
         ] as $what => $needle) {
             $this->assertStringNotContainsString(
                 $needle,
@@ -288,7 +298,7 @@ final class CredentialBrandingRefusalTest extends TestCase
      * One tenant: an organisation, a themed project, a verified domain and an
      * uploaded logo.
      *
-     * @return array{organisation: Organisation, project: Project, host: string, domainId: string, logo: string}
+     * @return array{organisation: Organisation, project: Project, host: string, domainId: string, logo: string, wordmark: string, light: string, dark: string, theme: string}
      */
     private function makeTenant(string $organisationName, string $wordmark, string $light, string $dark): array
     {
@@ -369,6 +379,11 @@ final class CredentialBrandingRefusalTest extends TestCase
             ],
         ));
 
+        // The stylesheet this tenant's project is delivered, by its content hash.
+        $themeHash = ThemeDelivery::make((string) $organisation->id, (string) $project->id)
+            ->deliver(new ThemeTarget(organisationId: (string) $organisation->id, projectId: (string) $project->id))
+            ->contentHash;
+
         $this->context->spanAllOrganisations();
 
         return [
@@ -377,6 +392,10 @@ final class CredentialBrandingRefusalTest extends TestCase
             'host' => $host,
             'domainId' => $domainId,
             'logo' => $logo->asset->content_hash,
+            'wordmark' => $wordmark,
+            'light' => $light,
+            'dark' => $dark,
+            'theme' => $themeHash,
         ];
     }
 

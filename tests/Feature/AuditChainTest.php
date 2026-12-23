@@ -7,10 +7,14 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Actions\Fortify\UpdateUserProfileInformation;
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Auth\Invitations;
 use App\Auth\OrganisationContext;
+use App\Auth\Role;
 use App\Models\Organisation;
+use App\Models\User;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
@@ -266,16 +270,53 @@ final class AuditChainTest extends TestCase
      */
     public function test_no_event_payload_contains_the_actor_label(): void
     {
-        $this->record('project.created', ['subject_kind' => 'project']);
+        /*
+         * Real audited actions on a named person, through the services the
+         * product uses: a rename, an e-mail change and an invitation to an
+         * address. The test used to record one event with no name in it,
+         * which could not fail for anything the product does (RM-769, B53-9).
+         */
+        $name = 'Dana Quillfeather';
+        $renamed = 'Dana Quillfeather-Rowe';
+        $address = 'dana.quillfeather@example.test';
+        $newAddress = 'dana.rowe@example.test';
+        $invitee = 'quillfeather.invitee@example.test';
+
+        $dana = User::factory()->create(['name' => $name, 'email' => $address]);
+        DB::table('role_assignments')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->organisation->id,
+            'subject_type' => 'user',
+            'subject_id' => $dana->id,
+            'role' => Role::OrgAdmin->value,
+            'scope_type' => 'organisation',
+            'scope_id' => $this->organisation->id,
+            'source' => 'manual',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $before = (int) DB::table('audit_events')->count();
+
+        $this->actingAs($dana);
+        // The profile update reads the session, as it does inside a request.
+        request()->setLaravelSession(app('session.store'));
+        app(UpdateUserProfileInformation::class)->update($dana, ['name' => $renamed, 'email' => $address]);
+        app(UpdateUserProfileInformation::class)->update($dana->refresh(), ['name' => $renamed, 'email' => $newAddress, 'current_password' => 'password']);
+
+        app(OrganisationContext::class)->for($this->organisation->id);
+        app(Invitations::class)->issue($this->organisation, $invitee, Role::OrgMember, $dana->refresh());
+        app(OrganisationContext::class)->spanAllOrganisations();
 
         /** @var list<object{payload: string, action: string}> $rows */
-        $rows = DB::select('SELECT `payload`, `action` FROM `audit_events`');
+        $rows = DB::select('SELECT `payload`, `action` FROM `audit_events` ORDER BY `sequence`');
 
-        $this->assertNotEmpty($rows);
+        $this->assertGreaterThan($before, count($rows), 'the premise: the actions were audited');
 
         foreach ($rows as $row) {
-            $this->assertStringNotContainsString('@', $row->payload, 'an email address reached the hashed payload');
-            $this->assertStringNotContainsString('Dana', $row->payload);
+            foreach ([$name, $renamed, $address, $newAddress, $invitee, 'Quillfeather', 'quillfeather'] as $personal) {
+                $this->assertStringNotContainsString($personal, $row->payload, '§8.22.5: '.$row->action.' put personal data into the hashed payload');
+            }
         }
     }
 

@@ -8,10 +8,14 @@ declare(strict_types=1);
 namespace Tests\Feature\Logging;
 
 use App\Http\Middleware\AssignRequestId;
-use App\Logging\RequestId;
+use App\Logging\StructuredLogs;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
+use Illuminate\Log\Logger;
 use Illuminate\Support\Facades\Log;
+use Monolog\Handler\StreamHandler;
+use Monolog\Level;
+use Monolog\Logger as MonologLogger;
 use Tests\TestCase;
 
 /**
@@ -142,14 +146,33 @@ final class RequestIdHeaderTest extends TestCase
     /** ...and it is recorded beside ours, because an operator asks about both. */
     public function test_an_inbound_identifier_is_recorded_as_the_upstream_one(): void
     {
-        $id = app(RequestId::class);
-        $id->recordUpstream('cdn-trace-9f3b');
+        /*
+         * Sent through HTTP and read out of a real log channel, so it is the
+         * middleware that records it: the test used to call recordUpstream()
+         * itself and log into a spy, which passed with the middleware's call
+         * deleted (RM-769, B58-7).
+         */
+        $path = sys_get_temp_dir().'/docup-upstream-'.bin2hex(random_bytes(6)).'.log';
+        $logger = new Logger(new MonologLogger('probe', [new StreamHandler($path, Level::Debug)]));
+        (new StructuredLogs)($logger);
 
-        Log::spy();
-        Log::info('a thing happened');
+        $this->app['router']->get('/_test/upstream', static function () use ($logger) {
+            $logger->info('a thing happened');
 
-        $this->assertSame('cdn-trace-9f3b', $id->upstream());
-        $this->assertNotSame('cdn-trace-9f3b', $id->value());
+            return response('logged');
+        });
+
+        try {
+            $response = $this->withHeaders([AssignRequestId::HEADER => 'cdn-trace-9f3b'])->get('/_test/upstream');
+            $response->assertOk();
+
+            $line = (string) file_get_contents($path);
+
+            $this->assertStringContainsString('"upstream_request_id":"cdn-trace-9f3b"', $line, 'the inbound identifier is not in the log line');
+            $this->assertStringContainsString('"request_id":"'.$response->headers->get(AssignRequestId::HEADER).'"', $line, 'and ours is beside it');
+        } finally {
+            @unlink($path);
+        }
     }
 
     /**

@@ -31,6 +31,14 @@ final class CorsTest extends TestCase
 {
     use CommitsSearchDocuments;
 
+    /** The search fixture commits its rows, so they are removed here, pass or fail. */
+    protected function tearDown(): void
+    {
+        $this->cleanUpCommittedSearchData();
+
+        parent::tearDown();
+    }
+
     private const string FOREIGN = 'https://evil.example';
 
     /** 🛑 `header-007`: a preflight from another site is answered without an allowance. */

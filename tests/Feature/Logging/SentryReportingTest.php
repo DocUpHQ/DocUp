@@ -18,9 +18,14 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\PendingCommand;
 use Sentry\Breadcrumb;
+use Sentry\ClientBuilder;
 use Sentry\Event;
 use Sentry\ExceptionDataBag;
 use Sentry\Frame;
+use Sentry\HttpClient\HttpClientInterface;
+use Sentry\HttpClient\Request as SentryRequest;
+use Sentry\HttpClient\Response;
+use Sentry\Options;
 use Sentry\SentrySdk;
 use Sentry\Stacktrace;
 use Sentry\State\HubInterface;
@@ -157,17 +162,43 @@ final class SentryReportingTest extends TestCase
     /** 🛑 §8.22.12: with no DSN, an error sends nothing anywhere. */
     public function test_nothing_is_sent_without_a_dsn(): void
     {
-        $this->server = $this->listener()->start();
-        config(['sentry.dsn' => null]);
-        $this->rebuildHub();
+        /*
+         * A spy in the transport's place, where every send goes whatever the
+         * address: with no DSN the old listener had no address anybody could
+         * send to, so it could not hear a client built anyway (RM-769,
+         * B58-6). The control sets a DSN and the spy is called.
+         */
+        $spy = new class implements HttpClientInterface
+        {
+            public int $calls = 0;
+
+            public function sendRequest(SentryRequest $request, Options $options): Response
+            {
+                $this->calls++;
+
+                return new Response(200, [], '');
+            }
+        };
+
+        $this->app->extend(ClientBuilder::class, static fn (ClientBuilder $builder): ClientBuilder => $builder->setHttpClient($spy));
 
         Route::get('/_sentry-probe-quiet', static function (): never {
             throw new \RuntimeException('nobody should hear this');
         });
 
+        config(['sentry.dsn' => null]);
+        $this->rebuildHub();
         $this->get('/_sentry-probe-quiet')->assertStatus(500);
+        SentrySdk::getCurrentHub()->getClient()?->flush();
 
-        $this->assertSame('', (string) file_get_contents($this->received));
+        $this->assertSame(0, $spy->calls, '🛑 §8.22.12: an error was sent with no DSN configured');
+
+        config(['sentry.dsn' => 'http://publickey@127.0.0.1:9/42']);
+        $this->rebuildHub();
+        $this->get('/_sentry-probe-quiet')->assertStatus(500);
+        SentrySdk::getCurrentHub()->getClient()?->flush();
+
+        $this->assertGreaterThan(0, $spy->calls, 'the control: with a DSN the spy is what sends');
     }
 
     // ------------------------------------------------------- what is cleaned

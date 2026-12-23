@@ -176,6 +176,54 @@ final class RateLimitTest extends TestCase
     }
 
     /**
+     * 🛑 §8.19.2's per-token limit, driven to its refusal (RM-769, B50-4): the
+     * test above shows only that a token outlasts the anonymous limit, so
+     * replacing the token branch with no limit at all passed.
+     */
+    public function test_a_token_is_refused_past_its_own_limit(): void
+    {
+        $this->fromItsOwnAddress();
+        $plaintext = $this->mintFor([Capability::OrganisationView]);
+
+        for ($attempt = 1; $attempt <= RateLimits::PER_TOKEN_PER_MINUTE; $attempt++) {
+            $this->withToken($plaintext)->getJson('/api/v3')->assertOk();
+        }
+
+        $refused = $this->withToken($plaintext)->getJson('/api/v3');
+
+        $refused->assertStatus(429);
+        $this->assertGreaterThan(0, (int) $refused->headers->get('Retry-After'));
+    }
+
+    /**
+     * 🛑 And the per-address backstop: several tokens from one address, each
+     * under its own limit, together reach the address's, and the next
+     * request is refused whatever token it carries (RM-769, B50-4).
+     */
+    public function test_many_tokens_from_one_address_meet_the_address_backstop(): void
+    {
+        $this->fromItsOwnAddress();
+
+        $perToken = RateLimits::PER_TOKEN_PER_MINUTE - 20;
+        $tokens = (int) ceil(RateLimits::PER_ADDRESS_PER_MINUTE / $perToken);
+        $sent = 0;
+
+        for ($t = 0; $t < $tokens && $sent < RateLimits::PER_ADDRESS_PER_MINUTE; $t++) {
+            $plaintext = $this->mintFor([Capability::OrganisationView]);
+
+            for ($i = 0; $i < $perToken && $sent < RateLimits::PER_ADDRESS_PER_MINUTE; $i++, $sent++) {
+                $this->withToken($plaintext)->getJson('/api/v3')->assertOk();
+            }
+        }
+
+        $fresh = $this->mintFor([Capability::OrganisationView]);
+        $refused = $this->withToken($fresh)->getJson('/api/v3');
+
+        $refused->assertStatus(429);
+        $this->assertGreaterThan(0, (int) $refused->headers->get('Retry-After'));
+    }
+
+    /**
      * The limits are published, and so is the credential's own description.
      *
      * The equality with `RateLimits::published()` is deliberately the weak half
