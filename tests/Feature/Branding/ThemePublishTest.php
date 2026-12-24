@@ -251,6 +251,28 @@ final class ThemePublishTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 RM-663 (§8.14.1): a stored value that no longer parses is dropped on
+     * read, and the theme still resolves. A catalogue font removed (an upgrade
+     * brings back the shipped empty list) made every request for the
+     * project's chrome answer 500.
+     */
+    public function test_a_font_removed_from_the_catalogue_falls_back_and_the_theme_still_resolves(): void
+    {
+        config()->set('branding.font_catalogue', ['Acme Sans']);
+        $this->revisions()->publish($this->draftWith([
+            'font.body' => 'Acme Sans, sans-serif',
+            'color.brand.primary' => ['light' => '#6d28d9', 'dark' => '#c4b5fd'],
+        ]));
+        $this->assertSame(CascadeLevel::Project, $this->resolved()->origin('font.body'), 'the catalogue font was not published, so this proves nothing');
+
+        config()->set('branding.font_catalogue', []);
+        $resolved = $this->resolved();
+
+        $this->assertNotSame(CascadeLevel::Project, $resolved->origin('font.body'), '🛑 a value that no longer parses was served');
+        $this->assertSame('#6d28d9', $resolved->serialised('color.brand.primary'), 'the rest of the theme was lost with one bad value');
+    }
+
     /** A group name locks its members and is stored expanded. */
     public function test_a_group_lock_is_stored_as_exact_token_names(): void
     {
