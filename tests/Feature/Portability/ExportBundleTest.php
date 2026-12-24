@@ -794,14 +794,31 @@ final class ExportBundleTest extends TestCase
         $this->publishedVersion('stable', ['html/index.html']);
 
         (new Redirects)->create($this->project, RedirectKind::VersionAgnostic, '/guides/:splat', '/how-to/:splat');
+        (new Redirects)->create($this->project, RedirectKind::Exact, '/en/stable/old.html', '/en/stable/index.html');
         (new Redirects)->create($this->project, RedirectKind::CleanUrl, '/', '/');
 
         app(StaticExporter::class)->export([$this->project], $this->scratch);
 
-        $redirects = (string) file_get_contents($this->scratch.'/handbook/_redirects');
+        /*
+         * 🛑 RM-676: one file at the root, which is the only one Netlify and
+         * Cloudflare Pages read, and each line names a path in this tree.
+         */
+        $this->assertFileDoesNotExist($this->scratch.'/handbook/_redirects');
+        $redirects = (string) file_get_contents($this->scratch.'/_redirects');
 
-        $this->assertStringContainsString('/guides/* /how-to/:splat 301', $redirects);
+        $this->assertStringContainsString('/handbook/en/stable/guides/* /handbook/en/stable/how-to/:splat 301', $redirects);
+        $this->assertStringContainsString('/handbook/en/stable/old.html /handbook/en/stable/index.html 301', $redirects);
         $this->assertStringNotContainsString('clean_url', $redirects);
+
+        foreach (array_filter(explode("\n", $redirects), static fn (string $line): bool => $line !== '' && ! str_starts_with($line, '#')) as $line) {
+            [$from, $to] = explode(' ', $line);
+            $this->assertStringStartsWith('/handbook/en/stable/', $from, '🛑 a rule names no page of the exported tree');
+            $this->assertStringStartsWith('/handbook/en/stable/', $to);
+
+            if (! str_contains($to, ':splat')) {
+                $this->assertFileExists($this->scratch.$to, '🛑 a rule sends readers to a file the tree does not have');
+            }
+        }
 
         $decoded = json_decode((string) file_get_contents($this->scratch.'/handbook/redirects.json'), true);
 

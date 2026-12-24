@@ -301,9 +301,15 @@ the previous export did not write are left alone.
 Four things are not in the export:
 
 - **Redirect rules that need a server.** The rules that a static host can
-  follow are written to a `_redirects` file in the format Netlify, Cloudflare
-  Pages and Vercel read. The rest are listed in `redirects.json` with the
-  reason, rather than approximated by a rule that behaves differently.
+  follow are written to one `_redirects` file at the root of the export, in
+  the format Netlify and Cloudflare Pages read. Publish the export folder
+  itself, so that the file stays at the root. Each rule names paths in the
+  export, such as `/handbook/en/latest/guides/*`, and a rule that applies in
+  every version is written once for each version exported. Vercel does not
+  read `_redirects`, so there you must write the rules again in `vercel.json`.
+  Each project's `redirects.json` lists its rules, and those that need a
+  server, with the reason, rather than approximated by a rule that behaves
+  differently.
 - **Access control.** A static site enforces none, so the export leaves out
   every page that an anonymous reader cannot read today. The manifest names
   each version left out, under `skipped_non_public`, and each single file that
