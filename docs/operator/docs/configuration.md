@@ -33,6 +33,20 @@ The dashboard host and the documentation apex must be on different
 registrable domains. [Operating DocUp](index.md#docup-needs-two-domains)
 explains why.
 
+DocUp knows the common public suffixes of more than one label, such as
+`co.uk` and `com.au`, but not every one. If DocUp refuses to start because two
+domains you registered, such as `acme.com.pl` and `acmedocs.com.pl`, "share"
+`com.pl`, name that suffix in `DOCUP_PUBLIC_SUFFIXES`:
+
+```dotenv
+DOCUP_PUBLIC_SUFFIXES=com.pl
+```
+
+For this check DocUp honours only a country's suffix of this shape: `com`,
+`co`, `org`, `net`, `gov`, `edu` or a similar label, then a two-letter country
+code. Any other entry still counts towards the certificate budget, but cannot
+make two names under one domain count as two domains.
+
 ## Keys and passwords
 
 | Setting | What it is | Shipped value |
