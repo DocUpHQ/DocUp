@@ -151,8 +151,9 @@ final class ComposeFilesTest extends TestCase
         $this->assertArrayHasKey('db', $dependsOn, 'the plan is read from the database');
 
         $environment = is_array($service['environment'] ?? null) ? $service['environment'] : [];
-        $this->assertSame('app', $environment['DOCUP_CONTAINMENT_EDGE'] ?? null);
-        $this->assertSame('auto', $environment['DOCUP_CONTAINMENT_SCHEME'] ?? null);
+        // RM-722: from .env, so a proxy that ends TLS can be probed through; an empty edge stays empty (`-`, not `:-`).
+        $this->assertSame('${DOCUP_CONTAINMENT_EDGE-app}', $environment['DOCUP_CONTAINMENT_EDGE'] ?? null);
+        $this->assertSame('${DOCUP_CONTAINMENT_SCHEME:-auto}', $environment['DOCUP_CONTAINMENT_SCHEME'] ?? null);
         $this->assertArrayHasKey('APP_KEY', $environment, 'it boots the application, as the app does');
 
         foreach ($production['services'] as $name => $other) {

@@ -212,6 +212,7 @@ setting that does not exist.
 | `DOCUP_CLIENT_CERTIFICATE_VERDICT_SUCCESS` | `SUCCESS` | `config/docup.php` |
 | `DOCUP_COMPONENT_VARIABLE_BYTES` | `65536` | `config/builds.php` |
 | `DOCUP_COMPONENT_VARIABLE_COUNT` | `100` | `config/builds.php` |
+| `DOCUP_CONTAINMENT_EDGE` | *empty* (commented out) | compose and `deploy/` |
 | `DOCUP_CSP_DOCUMENTATION_STRICT` | `false` (commented out) | `config/docup.php` |
 | `DOCUP_DANGEROUSLY_ALLOW_UNLISTED_AUTH_TYPES` | `false` | `config/docup.php` |
 | `DOCUP_DNS_RESOLVERS` | `cloudflare=https://cloudflare-dns.com/dns-query,google=https://dns.google/resolve` (commented out) | `config/domains.php` |

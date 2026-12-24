@@ -217,6 +217,25 @@ if [ "$STATUS" = "000" ]; then
     exit 1
 fi
 
+# 🛑 RM-722: a redirect to HTTPS at the same address proves nothing either.
+# It is what the edge answers a plain-HTTP request it was not told arrived
+# as HTTPS, before it decides anything about the asset; recorded as a
+# refusal, it looked like containment. Behind a proxy that ends TLS, the
+# probe has to come the readers' way: through the proxy.
+case "$STATUS" in
+    301 | 302 | 303 | 307 | 308)
+        # shellcheck disable=SC2086
+        LOCATION="$(curl $CURL_OPTS $CONNECT_TO $HOST_HEADER -w '%{redirect_url}' "$URL" 2>/dev/null || true)"
+        case "$LOCATION" in
+            "https://${HOST}"/* | "https://${HOST}")
+                fail "the edge redirected the probe to ${LOCATION}, which proves nothing; behind a proxy that ends TLS, set DOCUP_CONTAINMENT_EDGE to nothing so the probe goes through it, as readers do"
+                $ARTISAN docup:containment --record --status=0 --host="$HOST" >/dev/null 2>&1 || true
+                exit 1
+                ;;
+        esac
+        ;;
+esac
+
 # ------------------------------- 🛑 the derived surfaces: no credentials either
 # S1-11, S1-12. The cross-reference map, the inventory and the provenance
 # document of a private version each reach its content, so a probe of the page

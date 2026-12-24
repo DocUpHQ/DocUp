@@ -27,6 +27,7 @@ docker compose exec -T app php artisan docup:doctor </dev/null | grep -E 'FAIL|w
 | Compose starts to build instead of downloading | The checkout is not a release, or the host is not x86-64 | Let it build, or check out a release's tag |
 | The doctor says that no scheduled job has succeeded, or names one that fails every time | The scheduler is not running, or its jobs fail while its container says `healthy` | Read `docker compose logs scheduler --tail 50`, then `docker compose restart scheduler`. If the log says that a process cannot be started and DocUp is older than 1.0.0, [upgrade](operate.md#upgrade): earlier versions left a process behind every minute |
 | `containment` has exited with `1` | It ran before the database was prepared | Finish step 6 of the install, then `docker compose up -d` |
+| `containment` has exited with `1`, and its log says the edge redirected the probe to HTTPS | A proxy or tunnel in front ends TLS, and the self-test connected to the app container directly | Set `DOCUP_CONTAINMENT_EDGE=` (empty) in `.env`, so the self-test goes through the proxy as readers do, then `docker compose up -d` |
 
 ## It cannot be reached
 

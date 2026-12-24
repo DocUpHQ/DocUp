@@ -666,8 +666,11 @@ services:
       - /tmp
     environment:
       <<: *app-environment
-      DOCUP_CONTAINMENT_EDGE: app
-      DOCUP_CONTAINMENT_SCHEME: auto
+      # RM-722: both from .env. Behind a proxy that ends TLS, an empty
+      # DOCUP_CONTAINMENT_EDGE (`-`, not `:-`, so empty stays empty) sends the
+      # probe to the documentation host through DNS, the way readers come.
+      DOCUP_CONTAINMENT_EDGE: ${DOCUP_CONTAINMENT_EDGE-app}
+      DOCUP_CONTAINMENT_SCHEME: ${DOCUP_CONTAINMENT_SCHEME:-auto}
       DOCUP_CONTAINMENT_WAIT: ${DOCUP_CONTAINMENT_WAIT:-180}
 
 networks:
