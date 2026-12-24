@@ -19,7 +19,7 @@ use App\Docs\GeneratedBlocks;
  *
  * §17 makes this phase "where the list becomes real", so the list is here and
  * the operator documentation's table is rendered from it by
- * `php artisan docup:branding-table`. One source, two readers.
+ * `php artisan docup:docs:render`. One source, two readers.
  *
  * ## 🛑 Closed means a key the registry does not define is refused
  *

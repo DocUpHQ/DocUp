@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Analytics\AnalyticsRetention;
+use App\Console\Concerns\KeepsJsonOutputClean;
 use Illuminate\Console\Command;
 
 /**
@@ -34,6 +35,8 @@ use Illuminate\Console\Command;
  */
 final class AnalyticsRetentionCommand extends Command
 {
+    use KeepsJsonOutputClean;
+
     protected $signature = 'docup:analytics-retention
         {--json : Machine-readable output}';
 
@@ -92,7 +95,7 @@ final class AnalyticsRetentionCommand extends Command
              * that is told here, because the number they believe is in force is
              * the number they will put in a privacy notice.
              */
-            $this->components->warn(sprintf(
+            $this->warnAside(sprintf(
                 'DOCUP_ANALYTICS_RETENTION_DAYS is outside its bounds (%d–%d); %d days is in force.',
                 AnalyticsRetention::MIN_DAYS,
                 AnalyticsRetention::MAX_DAYS,
@@ -108,7 +111,7 @@ final class AnalyticsRetentionCommand extends Command
              * {@see AnalyticsRetention::MAX_BATCHES} for why it stops rather
              * than looping — and tonight's run did not finish the job.
              */
-            $this->components->warn(sprintf(
+            $this->warnAside(sprintf(
                 'batch ceiling reached with work remaining: %s. Re-run, or lower the batch backlog.',
                 implode(', ', $result['incomplete']),
             ));

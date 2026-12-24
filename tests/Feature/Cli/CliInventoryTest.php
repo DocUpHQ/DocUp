@@ -118,6 +118,29 @@ final class CliInventoryTest extends TestCase
 
     // ------------------------------------------------- the --json requirement
 
+    /**
+     * 🛑 Every `php artisan docup:…` the application names is a command that
+     * exists. `docup:dogfood` told operators to run `docup:poll-repositories`,
+     * which Artisan did not know (RM-801, B25-16).
+     */
+    public function test_every_command_the_application_names_is_registered(): void
+    {
+        $named = [];
+        $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(app_path(), \FilesystemIterator::SKIP_DOTS));
+
+        foreach ($files as $file) {
+            if ($file instanceof \SplFileInfo && $file->getExtension() === 'php'
+                && preg_match_all('/php artisan (docup:[a-z0-9:-]+)/', (string) file_get_contents($file->getPathname()), $matches) > 0) {
+                foreach ($matches[1] as $command) {
+                    $named[$command] = true;
+                }
+            }
+        }
+
+        $this->assertNotSame([], $named, 'the sweep must have found the commands the application names');
+        $this->assertSame([], array_values(array_diff(array_keys($named), array_keys(Artisan::all()))));
+    }
+
     public function test_every_read_command_offers_json(): void
     {
         $missing = CommandInventory::readsWithoutJson();

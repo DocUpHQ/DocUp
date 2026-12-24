@@ -17,7 +17,6 @@ use App\Branding\Values\OptionValue;
 use App\Branding\Values\OriginListValue;
 use App\Branding\Values\RatioValue;
 use App\Branding\Values\ShortTextValue;
-use App\Console\Commands\BrandingTableCommand;
 
 /**
  * The types a branding token may have (§8.14.1's "**typed** design tokens").
@@ -133,7 +132,7 @@ enum TokenType: string
      * A one-line grammar, for the operator documentation's table (§17).
      *
      * 🛑 Here rather than in the Markdown page, and
-     * {@see BrandingTableCommand} renders the page from
+     * `docup:docs:render` renders the page from
      * it. A table maintained by hand beside a registry maintained in code is
      * two registries, and the documented one is the one that goes stale.
      */

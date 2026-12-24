@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Console\Concerns\KeepsJsonOutputClean;
 use App\Operations\MaintenanceMode;
 use App\Operations\OperatorAudit;
 use App\Operations\UpgradePlan;
@@ -35,6 +36,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class UpgradeCommand extends Command
 {
+    use KeepsJsonOutputClean;
+
     protected $signature = 'docup:upgrade
         {--confirm : Actually run the upgrade rather than reporting what it would do}
         {--strict : Treat warnings as refusals (what CI runs)}
@@ -135,6 +138,9 @@ final class UpgradeCommand extends Command
             if ($exit !== self::SUCCESS) {
                 throw new \RuntimeException('migrate exited '.$exit);
             }
+
+            // §10.7: a release may add or remove theme tokens (RM-801, B25-17).
+            $this->callSilently('docup:branding-sync');
 
             $this->close($id, 'succeeded', $before, null);
 
@@ -302,7 +308,7 @@ final class UpgradeCommand extends Command
 
         foreach ($warnings as $warning) {
             $this->newLine();
-            $this->warn('warning: '.$warning);
+            $this->warnAsidePlain('warning: '.$warning);
         }
 
         foreach ($refusals as $refusal) {

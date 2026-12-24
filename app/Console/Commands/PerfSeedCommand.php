@@ -43,9 +43,9 @@ use Illuminate\Support\Facades\DB;
 final class PerfSeedCommand extends Command
 {
     /**
-     * 🛑 `--force` is required in production and the command still refuses.
+     * 🛑 Refused in production, and there is no flag that overrides it.
      *
-     * There is no flag that makes this run against a production database. The
+     * Nothing makes this run against a production database. The
      * rows are indistinguishable from real projects to every part of the
      * product that lists, bills, serves or backs them up, and an operator who
      * ran this once would be deleting invented projects by hand forever.

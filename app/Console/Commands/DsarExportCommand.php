@@ -12,6 +12,7 @@ use App\DataProtection\DsarExport;
 use App\DataProtection\PersonalDataRegister;
 use App\DataProtection\SubjectLookup;
 use App\Operations\OperatorAudit;
+use App\Support\PrivateFile;
 use Illuminate\Console\Command;
 
 /**
@@ -24,11 +25,14 @@ use Illuminate\Console\Command;
  * failure for a reason: "adding a classified personal-data column without
  * extending the export fails CI."
  *
- * The export is read-only and writes nothing, not even an audit event for the
- * export itself — a subject-access request is a read, and §8.22.4 asks for an
- * audit event per **state-changing** action. The one thing worth knowing is
- * that somebody asked, and that belongs in the operator's own records rather
- * than in a hash chain that can never be edited.
+ * The export changes no data, and it is audited: `dsar.exported` records that
+ * one subject's data left the installation, naming the subject by id and
+ * never by address (§8.22.4, §8.22.5). An auditor may rely on that event.
+ *
+ * 🛑 The file is created `0600` through {@see PrivateFile}, and an existing
+ * file is refused without `--force`. It holds every personal-data column about
+ * one person, and under the usual umask it was readable by every account on
+ * the host (RM-801, B25-15).
  */
 final class DsarExportCommand extends Command
 {
@@ -36,6 +40,7 @@ final class DsarExportCommand extends Command
         {subject : An email address, or a UUID}
         {--reader : Treat the subject as a reader identity rather than a dashboard account}
         {--output= : Write the bundle to this file instead of standard output}
+        {--force : Replace a file already at --output}
         {--json : Machine-readable output (the default when --output is given)}';
 
     protected $description = 'Export every personal-data column held about one subject';
@@ -82,8 +87,10 @@ final class DsarExportCommand extends Command
         $path = $this->option('output');
 
         if (is_string($path) && $path !== '') {
-            if (file_put_contents($path, $encoded.PHP_EOL) === false) {
-                $this->components->error('Could not write '.$path.'.');
+            try {
+                PrivateFile::write($path, $encoded.PHP_EOL, replace: (bool) $this->option('force'));
+            } catch (\RuntimeException $failure) {
+                $this->components->error('Could not write '.$path.': '.$failure->getMessage().'. Add --force to replace a file.');
 
                 return self::FAILURE;
             }

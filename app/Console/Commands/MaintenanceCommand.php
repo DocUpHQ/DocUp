@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Console\Concerns\KeepsJsonOutputClean;
 use App\Operations\MaintenanceMode;
 use App\Operations\OperatorAudit;
 use Illuminate\Console\Command;
@@ -21,6 +22,8 @@ use Illuminate\Console\Command;
  */
 final class MaintenanceCommand extends Command
 {
+    use KeepsJsonOutputClean;
+
     protected $signature = 'docup:maintenance
         {state? : on, off, or omitted for status}
         {--reason= : Shown to anyone who reaches the dashboard}
@@ -174,7 +177,7 @@ final class MaintenanceCommand extends Command
         try {
             OperatorAudit::record($action, 'installation');
         } catch (\Throwable $failure) {
-            $this->components->warn('The audit event '.$action.' was not written: '.$failure->getMessage());
+            $this->warnAside('The audit event '.$action.' was not written: '.$failure->getMessage());
         }
     }
 }

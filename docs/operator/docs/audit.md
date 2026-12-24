@@ -101,6 +101,12 @@ itself?**
 docker compose exec app php artisan docup:audit:verify
 ```
 
+The scheduler signs each finished day once a night with `docup:audit:anchor`.
+After an outage, the next run signs every day it missed, back to the last day
+signed. `docup:doctor` warns when the newest signature is more than two days
+old, because a day with no signature is a day that could be rewritten
+unnoticed.
+
 That is a narrower question than it looks. Someone who holds the database
 **and** `DOCUP_AUDIT_KEY` could rewrite an entry, recompute every hash after it,
 and sign the day again with the real key, and `docup:audit:verify` would still

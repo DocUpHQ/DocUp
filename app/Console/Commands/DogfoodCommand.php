@@ -26,7 +26,7 @@ use Illuminate\Console\Command;
  * finds out what is awkward.
  *
  * It provisions the composition and stops. Builds are a webhook's or
- * `docup:poll-repositories`' job (§8.5), and a provisioning command that also
+ * `docup:repositories:poll`' job (§8.5), and a provisioning command that also
  * built would be the one place in DocUp where changing configuration
  * implicitly spends a build sandbox.
  */
@@ -155,7 +155,7 @@ final class DogfoodCommand extends Command
         $this->newLine();
         $this->components->bulletList([
             'Version '.Uuid::toText($version->id).' is composed and not yet published.',
-            'Push to a guide, or run `php artisan docup:poll-repositories`, to build it.',
+            'Push to a guide, or run `php artisan docup:repositories:poll`, to build it.',
             'The same pages build without DocUp: `mkdocs build --strict`.',
         ]);
 

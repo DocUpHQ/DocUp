@@ -160,6 +160,19 @@ final class EraseCommand extends Command
      */
     private function rehearse(DataSubject $subject, string $needle): int
     {
+        // Under --json, the rehearsal as an object: it printed prose only (RM-801, B25-14).
+        if ($this->option('json') === true) {
+            $this->line((string) json_encode([
+                'erased' => false,
+                'subject' => ['type' => $subject->value, 'match' => $needle],
+                'reaches' => ErasureBoundary::STATEMENTS,
+                'content_procedure' => ErasureBoundary::CONTENT_PROCEDURE,
+                'next' => 'Re-run with --confirm to erase. There is no recovery window.',
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+
+            return self::SUCCESS;
+        }
+
         $this->newLine();
         $this->line(sprintf('  <fg=yellow>Not erased.</> %s matching <options=bold>%s</>.', $subject->value, $needle));
         $this->newLine();

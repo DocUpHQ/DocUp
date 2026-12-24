@@ -9,6 +9,7 @@ namespace App\Console\Commands;
 
 use App\Auth\OrganisationContext;
 use App\Builds\RepositoryFanout;
+use App\Console\Concerns\KeepsJsonOutputClean;
 use App\Models\Repository;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
@@ -28,6 +29,8 @@ use Illuminate\Database\Eloquent\Builder;
  */
 final class PollRepositoriesCommand extends Command
 {
+    use KeepsJsonOutputClean;
+
     protected $signature = 'docup:repositories:poll
         {--repository= : Poll one repository by id (hex), whatever its webhook state}
         {--json : Machine-readable output}';
@@ -66,7 +69,7 @@ final class PollRepositoriesCommand extends Command
                  * repositories it never reached are precisely the ones with
                  * no webhook.
                  */
-                $this->warn('poll failed for '.bin2hex($repository->id).': '.$failure->getMessage());
+                $this->warnAsidePlain('poll failed for '.bin2hex($repository->id).': '.$failure->getMessage());
                 $failed++;
             }
 

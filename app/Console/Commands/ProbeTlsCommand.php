@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Auth\OrganisationContext;
+use App\Console\Concerns\KeepsJsonOutputClean;
 use App\Models\Domain;
 use App\Tls\TlsProbe;
 use App\Tls\TlsProber;
@@ -30,6 +31,8 @@ use Illuminate\Console\Command;
  */
 final class ProbeTlsCommand extends Command
 {
+    use KeepsJsonOutputClean;
+
     protected $signature = 'docup:tls:probe
         {--host= : Probe one hostname instead of every active domain}
         {--json : Machine-readable output}';
@@ -65,7 +68,7 @@ final class ProbeTlsCommand extends Command
         }
 
         if ($warned > 0) {
-            $this->components->warn('The certificate for this installation\'s own addresses needs renewing; its owners have been told.');
+            $this->warnAside('The certificate for this installation\'s own addresses needs renewing; its owners have been told.');
         }
 
         $failed = 0;
@@ -98,7 +101,7 @@ final class ProbeTlsCommand extends Command
          * which is what an operator can act on one at a time.
          */
         if ($failed > 0) {
-            $this->components->warn($failed.' of '.count($probes).' domains failed their handshake; see certificate_issuance_attempts');
+            $this->warnAside($failed.' of '.count($probes).' domains failed their handshake; see certificate_issuance_attempts');
         }
 
         return self::SUCCESS;

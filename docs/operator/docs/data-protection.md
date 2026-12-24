@@ -55,6 +55,11 @@ docker compose exec app rm /tmp/subject.json
 The file has one object for each table, including tables that hold nothing about
 the person, because "we hold nothing here" is part of the answer.
 
+DocUp creates the file readable by its owner only, and refuses to write over a
+file already at that path unless you add `--force`. `docker compose cp` keeps
+the file's mode, so the copy on the host is private too. The export is recorded
+in the audit log as `dsar.exported`, naming the person by ID, never by address.
+
 ### Answer one for a reader
 
 A **reader** who signed in through your identity provider has no dashboard

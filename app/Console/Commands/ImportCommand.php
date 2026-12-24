@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Auth\OrganisationContext;
+use App\Console\Concerns\KeepsJsonOutputClean;
 use App\Console\Concerns\ReportsImports;
 use App\Models\Organisation;
 use App\Portability\BundleImporter;
@@ -29,7 +30,7 @@ use Illuminate\Console\Command;
  */
 final class ImportCommand extends Command
 {
-    use ReportsImports;
+    use KeepsJsonOutputClean, ReportsImports;
 
     protected $signature = 'docup:import
         {from : The bundle directory}
@@ -78,7 +79,7 @@ final class ImportCommand extends Command
     private function digestsAgree(string $from): bool
     {
         if ($this->option('skip-digest-check') === true) {
-            $this->warn('Skipping the digest check: this bundle\'s contents are not what its MANIFEST.sha256 claims, '
+            $this->warnAsidePlain('Skipping the digest check: this bundle\'s contents are not what its MANIFEST.sha256 claims, '
                 .'or have not been checked.');
 
             return true;

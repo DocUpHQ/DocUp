@@ -12,6 +12,7 @@ use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Auth\RoleGrants;
 use App\Auth\SeparationOfDuty;
+use App\Console\Concerns\KeepsJsonOutputClean;
 use App\Console\Concerns\ResolvesCliSubjects;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -31,7 +32,7 @@ use Illuminate\Console\Command;
  */
 final class RolesAssignCommand extends Command
 {
-    use ResolvesCliSubjects;
+    use KeepsJsonOutputClean, ResolvesCliSubjects;
 
     protected $signature = 'docup:roles:assign
         {email : Who receives the role (an existing account)}
@@ -78,7 +79,7 @@ final class RolesAssignCommand extends Command
         $this->components->info($role->value.' granted');
 
         if ($combined) {
-            $this->components->warn('this person now holds both installation_owner and installation_security_admin, '
+            $this->warnAside('this person now holds both installation_owner and installation_security_admin, '
                 .'which SPEC 8.13.2 separates. docup:doctor will report it until one is held by someone else.');
         }
 

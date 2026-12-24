@@ -182,6 +182,52 @@ final class InstallationOwnerTest extends TestCase
     }
 
     /**
+     * 🛑 The first install from a checkout, whose `.env` has no audit key yet,
+     * still creates the owner. The key was written to `.env` and not loaded,
+     * so granting the owner's roles threw AuditKeyMissing and the account was
+     * rolled back (RM-801, B25-4).
+     */
+    public function test_a_first_install_that_writes_the_audit_key_still_creates_the_owner(): void
+    {
+        DB::table('role_assignments')->delete();
+        DB::table('users')->delete();
+
+        $checkout = $this->app->basePath();
+        $scratch = sys_get_temp_dir().'/docup-install-'.bin2hex(random_bytes(6));
+        mkdir($scratch);
+        file_put_contents($scratch.'/.env', "APP_NAME=DocUp\nDOCUP_AUDIT_KEY=\n");
+        $file = tempnam(sys_get_temp_dir(), 'docup-admin-');
+        file_put_contents($file, "Ferrous-lantern-antiquary-7\n");
+
+        config()->set('docup.audit.key', '');
+        $this->app->setBasePath($scratch);
+
+        try {
+            /** @var PendingCommand $command */
+            $command = $this->artisan('docup:install', [
+                '--skip-migrations' => true,
+                '--no-interaction' => true,
+                '--admin-name' => 'Grace Hopper',
+                '--admin-email' => 'grace@example.test',
+                '--admin-password-file' => $file,
+            ]);
+            $command->assertExitCode(0)->run();
+
+            $this->assertMatchesRegularExpression('/^DOCUP_AUDIT_KEY=[0-9a-f]{64}$/m', (string) file_get_contents($scratch.'/.env'));
+        } finally {
+            $this->app->setBasePath($checkout);
+            @unlink($file);
+            @unlink($scratch.'/.env');
+            @rmdir($scratch);
+        }
+
+        $user = User::query()->where('email', 'grace@example.test')->sole();
+
+        $this->assertDatabaseHas('role_assignments', ['subject_id' => $user->id, 'role' => Role::InstallationOwner->value]);
+        $this->assertDatabaseHas('role_assignments', ['subject_id' => $user->id, 'role' => Role::InstallationSecurityAdmin->value]);
+    }
+
+    /**
      * The flag path is held to the same password policy as the prompt, and
      * an incomplete set of flags creates nothing rather than half an account.
      *
