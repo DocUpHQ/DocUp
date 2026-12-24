@@ -247,6 +247,17 @@ DocUp never creates an account by itself. An ACME account means agreeing to a
 certificate authority's terms, and a rate budget that is yours to spend, so
 the decision is yours.
 
+Request each certificate once with `docup:tls:certificate`. After that, the
+scheduler renews it: `docup:tls:renew` runs every day and renews each
+certificate DocUp obtained this way once two thirds of its life has passed.
+A renewal counts against the same budget as a first request, and a failed
+renewal tells the organisation's owners. To see what is due without renewing
+anything:
+
+```bash
+docker compose exec app php artisan docup:tls:renew --dry-run
+```
+
 #### The rate budget
 
 DocUp paces new certificates for each registered domain: 50 permits, with one

@@ -139,6 +139,7 @@ list of commands, so it cannot miss one.
 | `docup:tls:account` | Register an ACME account and seal its key | no — writes |
 | `docup:tls:certificate` | Obtain or import a certificate and serve it from the database | no — writes |
 | `docup:tls:probe` | Handshake with every serving domain and record expiry, issuer and error | yes |
+| `docup:tls:renew` | Renew certificates DocUp obtained over ACME once two thirds of their life has passed | no — writes |
 | `docup:tokens:create` | Mint an API token for a person, printing it once | yes |
 | `docup:unsafe:report` | Report the unsafe-modes registry and audit any change of posture | yes |
 | `docup:upgrade` | Check and run a release upgrade | yes |

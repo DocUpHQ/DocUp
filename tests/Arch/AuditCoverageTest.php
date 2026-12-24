@@ -40,6 +40,7 @@ use App\Console\Commands\RunnerCommand;
 use App\Console\Commands\SearchIndexCommand;
 use App\Console\Commands\SearchRetentionCommand;
 use App\Console\Commands\ShareLinkListCommand;
+use App\Console\Commands\TlsRenewCommand;
 use App\Http\Controllers\ConfirmEmailChangeController;
 use App\Http\Controllers\Readers\AuthCallbackController;
 use App\Http\Controllers\Readers\OidcCallbackController;
@@ -219,6 +220,7 @@ final class AuditCoverageTest extends TestCase
         GeneratedFilesCommand::class => 'rebuilds robots.txt, sitemap.xml and the llms files from what is published (§8.11.6); the publishes were audited',
         RenderDocsCommand::class => "renders the generated blocks of DocUp's own documentation into the repository; nothing in the database changes",
         SearchIndexCommand::class => 'rebuilds the search index from published versions (§8.16); the publishes were audited',
+        TlsRenewCommand::class => 'chooses which certificates are due and runs docup:tls:certificate for each (§8.10.14), which does the changing and the recording',
 
         // Commands that enforce a retention period or an expiry set when a row was made.
         AnalyticsRetentionCommand::class => 'removes analytics rollups past retention and destroys rotated visitor salts, as §8.17.3, §8.17.4 and §20.3 require',
