@@ -309,6 +309,11 @@ like. The payload holds the token values for both schemes, the asset addresses
 with their sizes, the navigation and footer, the announcement, the default
 colour scheme and the version banner.
 
+Every token value in the payload is a string. A flag is `"1"` or `"0"`, so
+compare it with `"1"`: in JavaScript the string `"0"` is true. The theme's
+`hash` is the SHA-256 of its stylesheet, the same value as in the stylesheet's
+address.
+
 The repository has a complete example:
 
 - `resources/themes/api-only-reference.json`: the payload.
@@ -426,7 +431,7 @@ the defaults.
 | `font.body` | font_stack | comma-separated catalogue names, CSS generics or `asset:<id>`; no URL ever | installation → mount | `system-ui, sans-serif` |
 | `font.heading` | font_stack | comma-separated catalogue names, CSS generics or `asset:<id>`; no URL ever | installation → mount | `system-ui, sans-serif` |
 | `font.mono` | font_stack | comma-separated catalogue names, CSS generics or `asset:<id>`; no URL ever | installation → mount | `ui-monospace, monospace` |
-| `font.size.root` | length | a positive number in the token's range plus `px`, `rem`, `em`, `ch` or `%`; bare `0` (12–24) | installation → mount | `16px` |
+| `font.size.root` | length | a number from 12 to 24 in `px` | installation → mount | `16px` |
 | `font.weight.heading` | count | an integer in the token's range (100–900) | installation → mount | `650` |
 | `font.line-height.body` | ratio | a plain decimal in the token's range, no unit (1–2.5) | installation → mount | `1.6` |
 
@@ -441,10 +446,10 @@ the defaults.
 
 | Token | Type | Grammar | Cascade level | Default (light / dark) |
 |---|---|---|---|---|
-| `radius.small` | length | a positive number in the token's range plus `px`, `rem`, `em`, `ch` or `%`; bare `0` (0–24) | installation → mount | `4px` |
-| `radius.medium` | length | a positive number in the token's range plus `px`, `rem`, `em`, `ch` or `%`; bare `0` (0–48) | installation → mount | `8px` |
-| `space.unit` | length | a positive number in the token's range plus `px`, `rem`, `em`, `ch` or `%`; bare `0` (2–16) | installation → mount | `4px` |
-| `border.width` | length | a positive number in the token's range plus `px`, `rem`, `em`, `ch` or `%`; bare `0` (0–8) | installation → mount | `1px` |
+| `radius.small` | length | a number from 0 to 24 in `px`; bare `0` | installation → mount | `4px` |
+| `radius.medium` | length | a number from 0 to 48 in `px`; bare `0` | installation → mount | `8px` |
+| `space.unit` | length | a number from 2 to 16 in `px` | installation → mount | `4px` |
+| `border.width` | length | a number from 0 to 8 in `px`; bare `0` | installation → mount | `1px` |
 
 - `radius.small` — Inputs, badges and tags.
 - `radius.medium` — Cards, the flyout and modals.
@@ -455,8 +460,8 @@ the defaults.
 
 | Token | Type | Grammar | Cascade level | Default (light / dark) |
 |---|---|---|---|---|
-| `layout.content.width` | length | a positive number in the token's range plus `px`, `rem`, `em`, `ch` or `%`; bare `0` (20–120) | installation → mount | `48rem` |
-| `layout.sidebar.width` | length | a positive number in the token's range plus `px`, `rem`, `em`, `ch` or `%`; bare `0` (10–32) | installation → mount | `18rem` |
+| `layout.content.width` | length | a number from 20 to 120 in `rem`, `em`, `ch` | installation → mount | `48rem` |
+| `layout.sidebar.width` | length | a number from 10 to 32 in `rem`, `em` | installation → mount | `18rem` |
 | `chrome.header.style` | option | `solid` / `bordered` / `transparent` | installation → mount | `bordered` |
 | `chrome.header.sticky` | flag | `true` or `false` | installation → mount | `true` |
 | `chrome.sidebar.position` | option | `start` / `end` / `none` | installation → mount | `start` |
@@ -491,7 +496,7 @@ the defaults.
 |---|---|---|---|---|
 | `security.frame-ancestors` | origin_list | `'self'`, `'none'` or `https://` origins; never a wildcard | installation → project | `'self'` |
 
-- `security.frame-ancestors` — 🛑 Per project, an explicit allowlist, never a wildcard. **Enforced** as the `frame-ancestors` directive of the documentation Content-Security-Policy, on every file the project serves, HTML or not. A published change takes effect on the next request, with no rebuild.
+- `security.frame-ancestors` — 🛑 Per project, an explicit allowlist, never a wildcard. **Enforced** as the `frame-ancestors` directive of the documentation Content-Security-Policy, on every file the project serves, HTML or not. A published change takes effect with no rebuild: on a reader's next request, a revalidation included, and in a shared cache when its copy of a public page expires.
 
 **45 tokens.** A test holds the count, so adding one is a deliberate decision. Every token is a row in this table, a value the contrast check may have to judge, and a property a theme moved from elsewhere has to find a match for.
 

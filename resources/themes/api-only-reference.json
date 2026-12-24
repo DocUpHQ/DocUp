@@ -1,8 +1,8 @@
 {
     "contract": 1,
     "theme": {
-        "hash": "11e1f6d60e5adbdc470c8eb02215ef9b1ca2b48d351ef552d2f4ce593d6938ac",
-        "stylesheet": "/_/theme/11e1f6d60e5adbdc470c8eb02215ef9b1ca2b48d351ef552d2f4ce593d6938ac.css",
+        "hash": "97d1bff5c0173ee74287496e9773db97fadbf1d3a014f7857527e91eed19b868",
+        "stylesheet": "/_/theme/97d1bff5c0173ee74287496e9773db97fadbf1d3a014f7857527e91eed19b868.css",
         "tokens": {
             "brand.name": {
                 "light": "DocUp",

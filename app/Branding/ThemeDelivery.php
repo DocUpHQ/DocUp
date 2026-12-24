@@ -99,7 +99,14 @@ final readonly class ThemeDelivery
     {
         $fonts = $this->fontsOf($theme);
         $css = (new StylesheetCompiler($fonts))->compile($theme);
-        $hash = $theme->contentHash();
+        /*
+         * 🛑 The address is a hash of the stylesheet's own bytes, not of the
+         * tokens. Addressed by the tokens, a release that changed what the
+         * compiler writes kept every theme's old address and old file, held
+         * for a year as immutable, until somebody edited a token (RM-800,
+         * B30-10).
+         */
+        $hash = hash('sha256', $css);
 
         $this->stylesheets->ensure($hash, $css);
 

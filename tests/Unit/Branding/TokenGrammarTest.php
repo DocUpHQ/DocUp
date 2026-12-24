@@ -211,6 +211,49 @@ final class TokenGrammarTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 A length's range is in its own units, and a bare 0 meets the minimum.
+     * `font.size.root` took `0`, `24rem` and `12%`, invisible or enormous
+     * chrome text (RM-800, B30-7).
+     */
+    public function test_a_length_is_bounded_in_its_own_units_and_zero_meets_the_minimum(): void
+    {
+        $root = TokenRegistry::get('font.size.root');
+
+        foreach (['0' => TokenRejection::NumericOutOfRange, '24rem' => TokenRejection::DisallowedUnit, '12%' => TokenRejection::DisallowedUnit, '25px' => TokenRejection::NumericOutOfRange] as $raw => $expected) {
+            try {
+                $this->grammar->value($root, (string) $raw);
+                $this->fail('font.size.root accepted '.$raw);
+            } catch (TokenRefused $refused) {
+                $this->assertSame($expected, $refused->rejection, (string) $raw);
+            }
+        }
+
+        $this->assertSame('16px', $this->grammar->value($root, '16px')->serialise());
+        $this->assertSame('0', $this->grammar->value(TokenRegistry::get('radius.small'), '0')->serialise(), 'a zero radius is still square corners');
+        $this->assertSame('48rem', $this->grammar->value(TokenRegistry::get('layout.content.width'), '48rem')->serialise());
+    }
+
+    /**
+     * 🛑 §8.14.16: a frame ancestor is an `https://` origin, as the grammar
+     * and the manual say. `http://partner.example` was accepted (RM-800,
+     * B30-12); `http://localhost` stays, for a developer's own copy.
+     */
+    public function test_a_frame_ancestor_must_be_https(): void
+    {
+        $token = TokenRegistry::get('security.frame-ancestors');
+
+        try {
+            $this->grammar->value($token, 'http://partner.example');
+            $this->fail('a plain-HTTP frame ancestor was accepted');
+        } catch (TokenRefused $refused) {
+            $this->assertSame(TokenRejection::MalformedOrigin, $refused->rejection);
+        }
+
+        $this->assertSame('https://partner.example', $this->grammar->value($token, 'https://partner.example')->serialise());
+        $this->assertSame('http://localhost:8080', $this->grammar->value($token, 'http://localhost:8080')->serialise());
+    }
+
     /** 🛑 §8.14.16: `frame-ancestors` is per project, so a mount may not set it. */
     public function test_frame_ancestors_stops_at_project_scope(): void
     {

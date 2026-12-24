@@ -64,6 +64,23 @@ final class AuditPayloads
         ];
     }
 
+    /**
+     * A notification recipient's address, as an audit event may hold it:
+     * keyed, so it joins the events about one address for somebody who holds
+     * the audit key and confirms nothing to somebody who only guesses.
+     *
+     * 🛑 Keyed. A plain SHA-256 of an address outlived the person's erasure in
+     * the insert-only chain, and anybody who could read the log could hash a
+     * guessed address and learn that it was suppressed, and why (RM-800,
+     * B07-14). Lower-cased first, as a mailbox is matched.
+     *
+     * @throws Exceptions\AuditKeyMissing when no audit key is configured
+     */
+    public static function addressDigest(string $address): string
+    {
+        return substr(hash_hmac('sha256', 'notification-address|'.strtolower(trim($address)), Audit::key()), 0, 32);
+    }
+
     private static function host(string $url): string
     {
         $host = parse_url($url, PHP_URL_HOST);

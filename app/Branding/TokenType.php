@@ -110,9 +110,9 @@ enum TokenType: string
      * {@see ShortTextValue} still refuses markup, control characters and
      * bidi overrides. The origin list:
      *
-     * `ForbiddenFunctions` refuses CSS comment delimiters, and every
-     * `https://` URL contains the sequence `/*` — so running it over an origin
-     * list refuses `https://*.example.com` as a *comment* and never reaches the
+     * `ForbiddenFunctions` refuses CSS comment delimiters, and a wildcard
+     * origin, `https://*.example.com`, holds the sequence `/*` — so running it
+     * over an origin list refused that as a *comment* and never reached the
      * wildcard check that §8.14.16 actually cares about. The rejection would
      * name the wrong control, which is precisely the failure the detector
      * exists to avoid: a value refused for a reason nobody can act on.

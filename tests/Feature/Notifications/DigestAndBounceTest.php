@@ -457,6 +457,47 @@ final class DigestAndBounceTest extends TestCase
 
     // ----------------------------------------------------------------- helpers
 
+    /**
+     * 🛑 A digest names what each event was about. It said "3 × A build
+     * failed" and named no project, so somebody looking after twelve had to
+     * open all twelve (RM-800, B33-20).
+     */
+    public function test_a_digest_names_the_projects_its_items_are_about(): void
+    {
+        $items = [];
+
+        foreach (['alpha', 'beta', 'alpha'] as $slug) {
+            $item = new NotificationDigestItem;
+            $item->forceFill(['event' => NotificationEvent::BuildFailed, 'payload' => ['project' => $slug, 'version' => 'v2']]);
+            $items[] = $item;
+        }
+
+        $html = (string) (new DigestNotification(DigestCadence::Weekly, $items))->toMail($this->owner)->render();
+
+        $this->assertStringContainsString('3 × '.rtrim(NotificationEvent::BuildFailed->describe(), '.').': alpha v2, beta v2.', $html);
+    }
+
+    /**
+     * 🛑 A suppression's audit event holds a keyed digest of the address,
+     * not its plain SHA-256, which anybody could match by guessing the
+     * address after the person was erased (RM-800, B07-14).
+     */
+    public function test_a_suppression_audit_event_holds_no_plain_hash_of_the_address(): void
+    {
+        $address = 'erased-'.bin2hex(random_bytes(3)).'@example.com';
+
+        $suppression = app(Suppressions::class)->record($address, SuppressionReason::Unsubscribed);
+
+        $payload = (string) DB::table('audit_events')
+            ->where('action', 'notification.suppressed')
+            ->where('subject_id', $suppression->id)
+            ->value('payload');
+
+        $this->assertStringNotContainsString(hash('sha256', $address), $payload);
+        $this->assertStringNotContainsString($address, $payload);
+        $this->assertStringContainsString('address_digest', $payload);
+    }
+
     private function dispatchBuildFailure(): DispatchOutcome
     {
         app(Subscriptions::class)->set(

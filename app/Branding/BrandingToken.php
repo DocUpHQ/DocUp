@@ -51,6 +51,11 @@ final readonly class BrandingToken
      * @param  int  $maxLength  for {@see TokenType::Text}, in characters
      * @param  string|null  $assetKind  for {@see TokenType::Asset}: which
      *                                  `theme_assets.kind` the reference must name
+     * @param  list<string>  $units  for {@see TokenType::Length}: the units its
+     *                               bounds are written in. 🛑 Its range is a
+     *                               number in these units; with any unit
+     *                               allowed, `font.size.root` took `24rem` and
+     *                               `12%` (RM-800, B30-7)
      */
     public function __construct(
         public string $name,
@@ -65,6 +70,7 @@ final readonly class BrandingToken
         public float $maximum = 0.0,
         public int $maxLength = 0,
         public ?string $assetKind = null,
+        public array $units = [],
     ) {}
 
     /**

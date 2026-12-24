@@ -8,8 +8,6 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Domains\Challenge;
-use App\Domains\DomainLedger;
-use App\Domains\OrganisationOwners;
 use App\Domains\Reverification;
 use App\Models\Domain;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -31,6 +29,11 @@ use Illuminate\Notifications\Notification;
  * 🛑 **The mail carries the record to publish**, not a link to a page that
  * carries it. The recipient is usually not the person who set the domain up,
  * is reading on a phone, and needs one fact: what to put back in DNS.
+ *
+ * 🛑 Sent only through {@see Notifications::dispatch()}, by {@see Reverification},
+ * which honours subscriptions, unsubscribes, bounces and digests. Its own
+ * `dispatch()`, which mailed every owner directly past all four, is gone
+ * (RM-800, B33-23).
  */
 final class DomainFailing extends Notification
 {
@@ -42,23 +45,6 @@ final class DomainFailing extends Notification
         private readonly Domain $domain,
         private readonly string $detail,
     ) {}
-
-    /**
-     * Send the warning to the organisation's owners.
-     *
-     * A static helper rather than a dispatcher of its own: §8.18's
-     * notification routing is a later phase, and inventing half of it here
-     * would be the second subscription mechanism that phase then has to
-     * reconcile. What cannot wait is that somebody is told on day one, and
-     * the domain event {@see DomainLedger} writes is the record
-     * that they were.
-     */
-    public static function dispatch(Domain $domain, string $detail): void
-    {
-        foreach (OrganisationOwners::of($domain->organisation_id) as $user) {
-            $user->notify(new self($domain, $detail));
-        }
-    }
 
     /** @return list<string> */
     public function via(object $notifiable): array

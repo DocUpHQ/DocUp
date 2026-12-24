@@ -196,7 +196,7 @@ final readonly class TokenGrammar
 
         return match ($token->type) {
             TokenType::Colour => ColourValue::parse($raw, $token->name),
-            TokenType::Length => LengthValue::parse($raw, $token->name, $token->minimum, $token->maximum),
+            TokenType::Length => LengthValue::parse($raw, $token->name, $token->minimum, $token->maximum, $token->units),
             TokenType::Ratio => RatioValue::parse($raw, $token->name, $token->minimum, $token->maximum),
             TokenType::Count => CountValue::parse($raw, $token->name, (int) $token->minimum, (int) $token->maximum),
             TokenType::Flag => FlagValue::parse($raw, $token->name),

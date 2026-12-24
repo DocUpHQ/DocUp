@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Branding;
 
+use App\Audit\Exceptions\AuditKeyMissing;
 use App\Auth\OrganisationContext;
 use App\Branding\Assets\AssetIntake;
 use App\Branding\Assets\AssetKind;
@@ -23,8 +24,10 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ThemeRevision;
 use App\Support\Uuid;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 use Tests\Unit\Branding\ContrastGateTest;
@@ -161,6 +164,88 @@ final class ThemePublishTest extends TestCase
     }
 
     /** A 4.0:1 pair publishes, with the warning recorded on the revision. */
+    /**
+     * 🛑 An override the audit log cannot record is not published. The reason
+     * and the override's audit event were written after the commit, so a
+     * failure between them left a theme below 3:1 live and unrecorded
+     * (RM-800, B30-14).
+     */
+    public function test_an_override_the_audit_log_cannot_take_is_not_published(): void
+    {
+        $draft = $this->draftWith(['color.text.primary' => ['light' => '#979797', 'dark' => '#e7eaf0']]);
+
+        config(['docup.audit.key' => null]);
+
+        try {
+            $this->revisions()->publish($draft, override: true, reason: 'Signed off as ACME-4120.');
+            $this->fail('a publication was made that the audit log could not record');
+        } catch (AuditKeyMissing) {
+            // expected
+        }
+
+        $row = DB::table('theme_revisions')->where('id', $draft->id)->first(['state', 'contrast_override_reason']);
+        $this->assertNotNull($row);
+        $this->assertSame('draft', $row->state);
+        $this->assertNull($row->contrast_override_reason);
+    }
+
+    /**
+     * 🛑 Two drafts saved at one scope at the same moment both save. Each read
+     * the same highest number and the second broke the unique index, a 500
+     * (RM-800, B30-13).
+     */
+    public function test_a_draft_whose_number_was_taken_meanwhile_still_saves(): void
+    {
+        $collided = 0;
+
+        /*
+         * Another connection's commit cannot be staged inside this test's own
+         * transaction, so the first insert is refused as the unique index
+         * refuses it, and the draft must take its number again.
+         */
+        Event::listen('eloquent.creating: '.ThemeRevision::class, function () use (&$collided): void {
+            if ($collided++ === 0) {
+                throw new UniqueConstraintViolationException('mysql', 'insert into theme_revisions', [], new \RuntimeException('Duplicate entry'));
+            }
+        });
+
+        $draft = $this->draftWith(['color.brand.primary' => '#0b5cd5']);
+
+        $this->assertSame(2, $collided, 'the premise: the first insert collided and the second was made');
+        $this->assertTrue($draft->exists);
+        $this->assertSame(1, ThemeRevision::query()->whereKey($draft->id)->count());
+        $this->assertTrue($this->audited('branding.theme.drafted', (string) $draft->id), 'the saved draft is audited once');
+    }
+
+    /**
+     * 🛑 The stylesheet's address is the SHA-256 of its body, and a short
+     * file left by a failed write is written again. Addressed by the tokens,
+     * a compiler change never reached an existing theme; and a truncated file
+     * was taken as present and served as immutable for good (RM-800, B30-10).
+     */
+    public function test_the_stylesheet_is_addressed_by_its_bytes_and_a_short_file_is_rewritten(): void
+    {
+        $this->revisions()->publish($this->draftWith(['color.brand.primary' => '#0b5cd5']));
+        $target = new ThemeTarget(organisationId: (string) $this->organisation->id, projectId: (string) $this->project->id);
+
+        $delivered = ThemeDelivery::make()->deliver($target);
+        $path = 'css/'.substr($delivered->contentHash, 0, 2).'/'.$delivered->contentHash.'.css';
+        $css = (string) Storage::disk('theme-assets')->get($path);
+
+        $this->assertSame(hash('sha256', $css), $delivered->contentHash);
+        $this->assertStringEndsWith('/'.$delivered->contentHash.'.css', $delivered->stylesheetUrl);
+
+        Storage::disk('theme-assets')->put($path, substr($css, 0, 40));
+
+        ThemeDelivery::make()->deliver($target);
+
+        $this->assertSame($css, Storage::disk('theme-assets')->get($path), 'the short file was kept');
+        $this->assertSame([], array_values(array_filter(
+            Storage::disk('theme-assets')->allFiles('css'),
+            static fn (string $file): bool => str_ends_with($file, '.part'),
+        )), 'a temporary file was left behind');
+    }
+
     public function test_a_four_to_one_pair_publishes_with_a_warning(): void
     {
         $revisions = $this->revisions();

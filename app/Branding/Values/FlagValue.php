@@ -17,9 +17,10 @@ use App\Branding\TokenRejection;
  * emits custom properties, and chrome reads some of them through
  * `@container style(--docup-x: 1)` and through a CSS `if()`-style guard; a
  * property whose value is the word `true` is a string a selector cannot test
- * numerically. The JSON payload gets the real boolean from
- * {@see self::toStorage()}, so the two consumers each get the shape they need
- * from one parsed value.
+ * numerically. 🛑 The `api_only` payload carries the same `1` or `0`, as
+ * strings, not a JSON boolean: an integrator compares with `'1'`, because in
+ * JavaScript `'0'` is true. The manual says so (RM-800, B30-15 corrected the
+ * claim here that the payload had a real boolean).
  */
 final readonly class FlagValue implements TokenValue
 {

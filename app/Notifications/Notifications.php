@@ -271,11 +271,29 @@ final class Notifications
             $expressed[$row->user_id] = true;
         }
 
+        /*
+         * 🛑 One row per person and channel: the most specific that matches.
+         * A weekly row for every event and an immediate row for one
+         * project's build failures both matched that failure, so it was
+         * mailed at once and again in the digest, and "everything weekly but
+         * this" could not be said (RM-800, B33-24). Project and event beat
+         * event alone, which beats project alone, which beats the wildcard.
+         */
+        $chosen = [];
+
         foreach ($rows as $row) {
             if (! $row->covers($event, $projectId)) {
                 continue;
             }
 
+            $key = $row->user_id.'|'.$row->channel->value;
+
+            if (! isset($chosen[$key]) || self::specificity($row) > self::specificity($chosen[$key])) {
+                $chosen[$key] = $row;
+            }
+        }
+
+        foreach ($chosen as $row) {
             $user = $row->user;
 
             if ($user instanceof User && $this->mayStillHear($user, $event, $organisationId, $projectId)) {
@@ -292,6 +310,12 @@ final class Notifications
         }
 
         return $recipients;
+    }
+
+    /** How narrowly a subscription names what it covers: event over project, both over either. */
+    private static function specificity(NotificationSubscription $row): int
+    {
+        return ($row->event !== null ? 2 : 0) + ($row->project_id !== null ? 1 : 0);
     }
 
     /**

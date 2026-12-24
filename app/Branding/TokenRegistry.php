@@ -275,6 +275,16 @@ final class TokenRegistry
             return $grammar.sprintf(' (≤ %d characters)', $token->maxLength);
         }
 
+        if ($token->type === TokenType::Length && $token->units !== []) {
+            return sprintf(
+                'a number from %s to %s in `%s`%s',
+                self::number($token->minimum),
+                self::number($token->maximum),
+                implode('`, `', $token->units),
+                $token->minimum > 0.0 ? '' : '; bare `0`',
+            );
+        }
+
         if (in_array($token->type, [TokenType::Length, TokenType::Ratio, TokenType::Count], true)) {
             return $grammar.sprintf(' (%s–%s)', self::number($token->minimum), self::number($token->maximum));
         }
@@ -619,6 +629,7 @@ final class TokenRegistry
                 purpose: 'The root font size every `rem` is relative to.',
                 minimum: 12,
                 maximum: 24,
+                units: ['px'],
             ),
             new BrandingToken(
                 name: 'font.weight.heading',
@@ -658,6 +669,7 @@ final class TokenRegistry
                 purpose: 'Inputs, badges and tags.',
                 minimum: 0,
                 maximum: 24,
+                units: ['px'],
             ),
             new BrandingToken(
                 name: 'radius.medium',
@@ -667,6 +679,7 @@ final class TokenRegistry
                 purpose: 'Cards, the flyout and modals.',
                 minimum: 0,
                 maximum: 48,
+                units: ['px'],
             ),
             new BrandingToken(
                 name: 'space.unit',
@@ -676,6 +689,7 @@ final class TokenRegistry
                 purpose: 'The spacing step every chrome gap is a multiple of.',
                 minimum: 2,
                 maximum: 16,
+                units: ['px'],
             ),
             new BrandingToken(
                 name: 'border.width',
@@ -685,6 +699,7 @@ final class TokenRegistry
                 purpose: 'Default border thickness.',
                 minimum: 0,
                 maximum: 8,
+                units: ['px'],
             ),
         ];
     }
@@ -706,6 +721,7 @@ final class TokenRegistry
                 purpose: 'The measure chrome’s own text columns are capped at.',
                 minimum: 20,
                 maximum: 120,
+                units: ['rem', 'em', 'ch'],
             ),
             new BrandingToken(
                 name: 'layout.sidebar.width',
@@ -715,6 +731,7 @@ final class TokenRegistry
                 purpose: 'The navigation column’s width.',
                 minimum: 10,
                 maximum: 32,
+                units: ['rem', 'em'],
             ),
             new BrandingToken(
                 name: 'chrome.header.style',
@@ -843,7 +860,8 @@ final class TokenRegistry
                 purpose: '🛑 Per project, an explicit allowlist, never a wildcard. '
                     .'**Enforced** as the `frame-ancestors` directive of the documentation '
                     .'Content-Security-Policy, on every file the project serves, HTML or not. '
-                    .'A published change takes effect on the next request, with no rebuild.',
+                    .'A published change takes effect with no rebuild: on a reader\'s next request, '
+                    .'a revalidation included, and in a shared cache when its copy of a public page expires.',
             ),
         ];
     }
