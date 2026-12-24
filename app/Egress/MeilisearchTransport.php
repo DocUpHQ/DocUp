@@ -84,6 +84,8 @@ final readonly class MeilisearchTransport implements SearchTransport
         'POST /indexes/{index}/documents',
         'PUT /indexes/{index}/documents',
         'POST /indexes/{index}/documents/delete',
+        // Reads documents by filter with no result cap, for §8.16.8's filter arrays (RM-795, B27-12).
+        'POST /indexes/{index}/documents/fetch',
         'GET /indexes/{index}/stats',
         'POST /indexes/{index}/search',
         'GET /tasks/{task}',

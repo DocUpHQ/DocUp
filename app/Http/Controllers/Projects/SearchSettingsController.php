@@ -15,6 +15,7 @@ use App\Models\ProjectVersion;
 use App\Projects\ProjectNavigation;
 use App\Search\EngineLimits;
 use App\Search\SearchBuildIndex;
+use App\Search\SearchDriver;
 use App\Search\SearchEngine;
 use App\Search\SearchGenerations;
 use App\Search\SearchRanking;
@@ -119,7 +120,8 @@ final class SearchSettingsController
                  * maintainer of the project that grew, and they are looking at
                  * this page rather than at `doctor`.
                  */
-                'above_threshold' => $engine->sectionCount() > $this->threshold(),
+                // The default engine's threshold only: above it, Meilisearch is the advice (RM-795, B38-7).
+                'above_threshold' => $engine->driver() === SearchDriver::MysqlFulltext && $engine->sectionCount() > $this->threshold(),
             ],
 
             /*

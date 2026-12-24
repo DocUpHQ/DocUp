@@ -85,6 +85,34 @@ final class ReadTheDocsMappingTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 A row's token is the one the chrome's rule for that surface reads, and
+     * a row whose surface has no colour of its own says so. Five rows named a
+     * token that changed nothing, so a team following the table saw no
+     * effect (RM-795, B29-10).
+     */
+    public function test_a_mapped_token_is_the_one_its_surface_reads(): void
+    {
+        $css = (string) file_get_contents(dirname(__DIR__, 3).'/resources/js/chrome/docup.js');
+        $rows = array_column(ReadTheDocsMapping::all(), null, 'property');
+
+        foreach ([
+            '--readthedocs-flyout-background-color' => '.listbox {',
+            '--readthedocs-search-result-section-color' => '.option {',
+        ] as $property => $selector) {
+            $token = (string) $rows[$property]['token'];
+            $start = strpos($css, "\n".$selector);
+            $this->assertIsInt($start, $selector.' is not in the chrome');
+            $block = substr($css, $start, (int) strpos($css, '}', $start) - $start);
+
+            $this->assertStringContainsString('var(--docup-'.str_replace('.', '-', $token).')', $block, $property.' names a token its surface does not read');
+        }
+
+        foreach (['--readthedocs-search-result-section-highlight-color', '--readthedocs-search-result-section-border-color', '--readthedocs-search-backdrop-color'] as $property) {
+            $this->assertSame(MappingKind::Covered, $rows[$property]['kind'], $property.' has no DocUp token to change');
+        }
+    }
+
     /** A row with no token says so, and a row with one does not say so. */
     public function test_the_three_kinds_are_used_consistently(): void
     {

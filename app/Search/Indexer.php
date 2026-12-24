@@ -481,6 +481,11 @@ final class Indexer
             if ($live !== null && $this->engine->hasSections($buildId, $live, SectionExtractor::VERSION)) {
                 return new BuildIndexReport(reused: true, generation: $live, sections: 0, skipped: 0);
             }
+
+            // Read once and found empty: not read again (RM-795, B28-17).
+            if ($live === null && $this->builds->indexedEmpty($buildId, SectionExtractor::VERSION)) {
+                return new BuildIndexReport(reused: true, generation: 0, sections: 0, skipped: 0);
+            }
         }
 
         $generation = $this->builds->nextGenerationFor($buildId);

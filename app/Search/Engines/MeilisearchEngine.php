@@ -457,10 +457,26 @@ final readonly class MeilisearchEngine implements SearchEngine
          * The symptom would be a `project:` filter that worked for the first
          * few hundred sections of every build, which is the kind of bug that
          * gets reported as "search is inconsistent".
+         *
+         * 🛑 And paged through `documents/fetch`, not `search`. A search's
+         * offset stops at `maxTotalHits`, 1,000 by default, so the second page
+         * came back empty and every section after a build's first thousand
+         * kept empty arrays: the failure this loop exists to prevent (RM-795,
+         * B27-12; §14.3). The documents endpoint has no such cap.
          */
         while (true) {
-            $hits = $this->search0(filter: $filter, limit: self::FILTER_PAGE, offset: $offset);
-            $page = $hits['hits'] ?? null;
+            $fetched = $this->transport->send('POST', '/indexes/'.$this->index().'/documents/fetch', [
+                'filter' => $filter,
+                'limit' => self::FILTER_PAGE,
+                'offset' => $offset,
+                'fields' => ['id'],
+            ]);
+
+            if ($fetched['status'] !== 200) {
+                throw new SearchRefused(SearchRejection::EngineRefused, ['status' => $fetched['status']]);
+            }
+
+            $page = $fetched['body']['results'] ?? null;
 
             if (! is_array($page) || $page === []) {
                 return;

@@ -60,6 +60,29 @@ final readonly class SearchBuildIndex
     }
 
     /**
+     * Whether a build was read at this extractor version and held nothing.
+     *
+     * 🛑 Such a generation is closed as `superseded` with no sections, which
+     * a retired live generation never is, so the two cannot be confused. Not
+     * asked, it made every pass open a new generation and read every file of
+     * a build drawn by JavaScript, or wholly excluded from search, again: a
+     * 5,000-page build cost 5,000 store reads an hour, for ever (RM-795,
+     * B28-17).
+     *
+     * @param  string  $buildIdText  the build's UUID as text
+     */
+    public function indexedEmpty(string $buildIdText, int $extractorVersion): bool
+    {
+        return DB::table('search_build_index')
+            ->where('build_id', self::bytes($buildIdText))
+            ->where('state', 'superseded')
+            ->where('section_count', 0)
+            ->whereNotNull('indexed_at')
+            ->where('extractor_version', $extractorVersion)
+            ->exists();
+    }
+
+    /**
      * The next generation number for a build.
      *
      * One above the highest ever used, including superseded ones — never

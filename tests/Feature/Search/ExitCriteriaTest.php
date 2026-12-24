@@ -430,6 +430,26 @@ final class ExitCriteriaTest extends TestCase
      *   between them, so a URL copied from the first project would be visibly
      *   wrong for the second.
      */
+    /**
+     * 🛑 A build with nothing to index is read once, not every pass. Closed as
+     * superseded with no sections, it looked unindexed, and every pass read
+     * all its files again (RM-795, B28-17).
+     */
+    public function test_a_build_with_nothing_to_index_is_read_once(): void
+    {
+        $version = $this->fixture->version('v1');
+        $this->fixture->publish($version, ['html/index.html' => '<html><head><title>Empty</title></head><body><script>draw()</script></body></html>']);
+        $this->fixture->channels(default: $version, stable: $version, latest: $version);
+
+        $first = app(Indexer::class)->indexProject($this->fixture->project);
+        $this->assertSame(1, $first->buildsIndexed);
+
+        $second = app(Indexer::class)->indexProject($this->fixture->project);
+        $this->assertSame(0, $second->buildsIndexed, 'the empty build was read again');
+        $this->assertSame(1, $second->buildsReused);
+        $this->assertSame(1, DB::table('search_build_index')->where('build_id', Uuid::toBytes($this->fixture->buildIdOf($version)))->count(), 'a second generation was opened');
+    }
+
     public function test_a_reused_build_is_indexed_once_and_searchable_from_every_project(): void
     {
         $origin = $this->fixture->version('v1');

@@ -20,9 +20,13 @@ use App\Search\ScopeFact;
 use App\Search\SearchBuildIndex;
 use App\Search\SearchDriver;
 use App\Search\SearchEngine;
+use App\Search\SearchRefused;
+use App\Search\SearchRejection;
 use App\Search\SectionBatch;
 use App\Support\Uuid;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Tests\Feature\Search\EngineContractTest;
 
 /**
@@ -102,7 +106,8 @@ final readonly class MysqlFulltextEngine implements SearchEngine
      * consulted.
      *
      * Truncation **loses results**, which is why it is ordered deterministically
-     * and reported rather than silently applied. An accessible set that does
+     * and logged as a warning when it happens (RM-795, B27-16: this said
+     * "reported", and nothing was). An accessible set that does
      * not fit in a predicate has no design here; an installation large enough
      * to hit this is an installation §8.16.1 already recommends Meilisearch to.
      */
@@ -337,7 +342,15 @@ final readonly class MysqlFulltextEngine implements SearchEngine
          * A scope that is not empty has at least one key, so the `IN` list
          * below always has a pair.
          */
-        $keys = array_slice($scope->documentKeys(), 0, self::MAX_SCOPE_KEYS);
+        $all = $scope->documentKeys();
+        $keys = array_slice($all, 0, self::MAX_SCOPE_KEYS);
+
+        if (count($all) > self::MAX_SCOPE_KEYS) {
+            Log::warning('a search scope was cut to its first builds; results from the rest are missing', [
+                'scope_builds' => count($all),
+                'searched' => self::MAX_SCOPE_KEYS,
+            ]);
+        }
         $pairs = array_fill(0, count($keys), '(?, ?)');
 
         /*
@@ -363,6 +376,16 @@ final readonly class MysqlFulltextEngine implements SearchEngine
         $pairs = implode(', ', $pairs);
 
         /*
+         * 🛑 **Whether, never how much.** Each `MATCH` is reduced to whether the
+         * words are there. InnoDB's score is term frequency times the square of
+         * the inverse document frequency, and that frequency is counted over
+         * the whole index, every organisation's private pages included, not
+         * over the rows the scope keeps. Ordered by it, two pages a tenant
+         * planted could be compared to learn how many sections of other
+         * tenants' documentation hold any word (RM-795, B27-9; §8.12.21). A
+         * presence is a fact about the row alone, so the order of a reader's
+         * results now depends on nothing the reader cannot see.
+         *
          * The two forms find the same rows with the same scores and differ in
          * which index MySQL starts from. With `MATCH` in the `WHERE` it has no
          * choice: InnoDB makes the FULLTEXT index the access path. In the
@@ -390,9 +413,9 @@ final readonly class MysqlFulltextEngine implements SearchEngine
                    MATCH (d.title, d.heading_path, d.content) AGAINST (? IN BOOLEAN MODE) AS matched,
                    (
                        (
-                           MATCH (d.title, d.heading_path, d.content) AGAINST (? IN BOOLEAN MODE)
-                           + ? * MATCH (d.title) AGAINST (? IN BOOLEAN MODE)
-                           + ? * MATCH (d.heading_path) AGAINST (? IN BOOLEAN MODE)
+                           (MATCH (d.title, d.heading_path, d.content) AGAINST (? IN BOOLEAN MODE) > 0)
+                           + ? * (MATCH (d.title) AGAINST (? IN BOOLEAN MODE) > 0)
+                           + ? * (MATCH (d.heading_path) AGAINST (? IN BOOLEAN MODE) > 0)
                        )
                        * (1 + (d.page_rank / 10))
                    ) AS relevance
@@ -420,7 +443,19 @@ final readonly class MysqlFulltextEngine implements SearchEngine
             max(1, $limit),
         ];
 
-        $rows = DB::select(sprintf($sql, sprintf($condition, $pairs)), $bindings);
+        /*
+         * 🛑 A database error is the engine refusing, not a 500. A syntax the
+         * expression builder missed, or InnoDB's "FTS query exceeds result
+         * cache limit" on a large index, escaped as an exception, where
+         * §8.16.12 asks for degradation without an error (RM-795, B27-15).
+         */
+        try {
+            $rows = DB::select(sprintf($sql, sprintf($condition, $pairs)), $bindings);
+        } catch (QueryException $failure) {
+            SwallowedErrors::report(SwallowSite::SearchQueryRefused, $failure);
+
+            throw new SearchRefused(SearchRejection::EngineRefused, ['driver' => SearchDriver::MysqlFulltext->value]);
+        }
 
         $hits = [];
 

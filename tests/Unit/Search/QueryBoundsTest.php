@@ -100,13 +100,13 @@ final class QueryBoundsTest extends TestCase
         $parsed = $this->parser->parse(implode(' ', array_fill(0, 6, $token)));
 
         $words = LiteralTerm::wordsOfAll($parsed->terms, count($parsed->phrases));
-        $this->assertCount(QueryParser::MAX_TERMS, $words, '🛑 more words than the cap reach the engine');
+        $this->assertCount(LiteralTerm::MAX_WORDS, $words, '🛑 more words than the cap reach the engine (ten since RM-795: Meilisearch takes no more)');
 
         $repeated = $this->parser->parse(implode(' ', array_fill(0, 6, implode('-', array_fill(0, 20, 'api')))));
         $this->assertSame(['api'], LiteralTerm::wordsOfAll($repeated->terms), 'a repeated word is asked for once');
 
         $mixed = $this->parser->parse($token.' "a phrase" "another phrase"');
-        $this->assertCount(QueryParser::MAX_TERMS - 2, LiteralTerm::wordsOfAll($mixed->terms, count($mixed->phrases)));
+        $this->assertCount(LiteralTerm::MAX_WORDS - 2, LiteralTerm::wordsOfAll($mixed->terms, count($mixed->phrases)));
     }
 
     /**

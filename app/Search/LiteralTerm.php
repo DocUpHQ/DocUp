@@ -54,6 +54,16 @@ final readonly class LiteralTerm
     private const array OPERATORS = ['+', '-', '~', '<', '>', '(', ')', '*', '@', '"', '\\', '^'];
 
     /**
+     * 🛑 The most words, and phrases, an engine is asked for: ten.
+     *
+     * Meilisearch ignores every term after the tenth, so a twelve-word search
+     * found pages without its last two words there and not on MySQL, against
+     * the guide's "switching engines changes speed, not results" (RM-795,
+     * B27-13). Both engines take the first ten, and the guide says so.
+     */
+    public const int MAX_WORDS = 10;
+
+    /**
      * A term or phrase with both engines' syntax removed.
      *
      * Returns `''` when nothing is left, which the drivers drop — a query
@@ -100,7 +110,15 @@ final readonly class LiteralTerm
 
         $words = preg_split('/\s+/u', $reduced);
 
-        return is_array($words) ? array_values(array_filter($words, static fn (string $w): bool => $w !== '')) : [];
+        /*
+         * 🛑 And a word with no letter, mark or number is no word. `100 %`
+         * became `+100 +%`, a MySQL syntax error, because `%` is no token in
+         * boolean mode and `+` with nothing after it ends the expression; the
+         * reader got a 500 (RM-795, B27-15).
+         */
+        return is_array($words)
+            ? array_values(array_filter($words, static fn (string $w): bool => $w !== '' && preg_match('/[\p{L}\p{M}\p{N}]/u', $w) === 1))
+            : [];
     }
 
     /**
@@ -130,7 +148,7 @@ final readonly class LiteralTerm
                     continue;
                 }
 
-                if (count($words) + $phrases >= QueryParser::MAX_TERMS) {
+                if (count($words) + $phrases >= min(QueryParser::MAX_TERMS, self::MAX_WORDS)) {
                     return $words;
                 }
 

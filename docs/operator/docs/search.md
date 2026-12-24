@@ -344,6 +344,10 @@ To remove orphaned search entries and report the space that could be reclaimed:
 docker compose exec app php artisan docup:search-retention
 ```
 
+To watch the figures from a monitoring script without removing anything, add
+`--report --json`. Without `--report`, every run removes orphaned entries,
+including during an indexing pass.
+
 `--force` reads every build of the projects again. Without it, DocUp skips a
 build that is already indexed without reading it, which is what makes a shared
 component cheap.
@@ -356,6 +360,10 @@ Both engines use the same syntax:
   The default engine leaves out [words it cannot
   find](#what-the-default-engine-cannot-find). Meilisearch has no such words,
   so it needs every one.
+- **The first ten words and phrases count.** Meilisearch ignores any after
+  the tenth, so DocUp asks both engines for the first ten only, and both give
+  the same results. A word with no letter or number in it, such as `%` or
+  `&&`, is left out.
 - **A phrase in double quotes is matched exactly.** `"access token"` finds the
   words in that order.
 - **Filters narrow a search**: `project:my-docs`, `project:my-docs/v2`,
