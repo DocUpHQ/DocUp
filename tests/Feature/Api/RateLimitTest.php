@@ -152,6 +152,34 @@ final class RateLimitTest extends TestCase
     }
 
     /**
+     * 🛑 A refused credential is limited too, before the lookup it costs.
+     * The 401 answered ahead of `throttle:api`, so a random bearer was never
+     * counted by any limit (RM-808, B24-2). A valid token from another
+     * address is not held by it.
+     */
+    public function test_refused_credentials_are_limited_per_address(): void
+    {
+        config(['docup.limits.api_refused' => '5']);
+        $this->fromItsOwnAddress();
+
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $this->withToken('docup_pat_'.bin2hex(random_bytes(16)))->getJson('/api/v3')->assertStatus(401);
+        }
+
+        $refused = $this->withToken('docup_pat_'.bin2hex(random_bytes(16)))->getJson('/api/v3');
+        $refused->assertStatus(429)->assertJsonPath('error', RateLimits::REFUSAL);
+        $this->assertGreaterThan(0, (int) $refused->headers->get('Retry-After'));
+
+        $this->flushHeaders();
+        $this->withoutToken();
+        $this->getJson('/api/v3/projects')->assertStatus(429);
+
+        $valid = $this->mintFor([Capability::OrganisationView]);
+        $this->fromItsOwnAddress();
+        $this->withToken($valid)->getJson('/api/v3')->assertOk();
+    }
+
+    /**
      * 🛑 A credentialed caller is limited per **token**, not as an anonymous
      * one — which is the assertion that catches the middleware-ordering
      * regression `bootstrap/app.php` records.

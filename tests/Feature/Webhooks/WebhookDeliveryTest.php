@@ -29,6 +29,7 @@ use App\Support\Uuid;
 use App\Webhooks\IntegrationSecrets;
 use App\Webhooks\SignatureScheme;
 use App\Webhooks\WebhookProvisioner;
+use App\Webhooks\WebhookRejection;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -279,7 +280,7 @@ final class WebhookDeliveryTest extends TestCase
 
         $this->postJson($this->url(), $this->decode($body), $headers)
             ->assertStatus(401)
-            ->assertJson(['error' => 'webhook.signature_invalid']);
+            ->assertExactJson(['error' => WebhookRejection::UNAUTHORISED]);
 
         Queue::assertNothingPushed();
 
@@ -510,11 +511,23 @@ final class WebhookDeliveryTest extends TestCase
     {
         $body = $this->pushBody('refs/heads/main', 'aaaaaaaa'.str_repeat('0', 32));
 
-        $this->postJson(
+        $unknown = $this->postJson(
             '/_/webhook/'.Uuid::toText(Uuid::v7()),
             $this->decode($body),
             $this->githubHeaders($body, 'delivery-unknown'),
         )->assertStatus(401);
+
+        /*
+         * 🛑 The body too, not only the status. An unknown id answered
+         * `unknown_integration` and a real one `signature_missing`, so the
+         * body was the oracle the status was not (RM-808, B16-11).
+         */
+        $unsigned = $this->githubHeaders($body, 'delivery-unsigned');
+        unset($unsigned['X-Hub-Signature-256']);
+        $missing = $this->postJson($this->url(), $this->decode($body), $unsigned)->assertStatus(401);
+
+        $this->assertSame($unknown->json(), $missing->json());
+        $this->assertSame(['error' => WebhookRejection::UNAUTHORISED], $unknown->json());
     }
 
     /**
@@ -606,7 +619,7 @@ final class WebhookDeliveryTest extends TestCase
 
         $this->postJson($this->url(), $this->decode($body), $this->githubHeaders($body, 'delivery-disabled'))
             ->assertStatus(401)
-            ->assertJson(['error' => 'webhook.integration_disabled']);
+            ->assertExactJson(['error' => WebhookRejection::UNAUTHORISED]);
     }
 
     /** 🛑 §8.3.6: "MUST re-provision idempotently without creating duplicates." */

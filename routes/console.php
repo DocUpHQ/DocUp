@@ -531,14 +531,15 @@ Schedule::command('docup:analytics-retention')
 /*
 | 🛑 §8.20.4's "artifacts deleted 7 days later".
 |
-| 04:00 UTC, after everything above, because this one discards bytes that
-| `docup:purge` and the retention sweeps may still have rows referring to —
+| 04:00 UTC, after `docup:purge` and the retention sweeps (03:20 to 03:50),
+| because this one discards bytes they may still have rows referring to —
 | and the order that matters is the opposite of the obvious one: a preview
 | whose version row was hard-purged first would leave its artifacts behind
 | with nothing pointing at them, which is the one state §8.8.9's collector
-| cannot distinguish from a build in flight.
+| cannot distinguish from a build in flight. The telemetry jobs above run
+| later, at 04:40 and 04:50; they touch no artifact (RM-808, B24-10).
 |
-| Staggered off the hour like the rest, and not `->hourly()`: a seven-day
+| Daily, not `->hourly()`: a seven-day
 | deadline does not need a sixty-minute resolution, and an hourly sweep would
 | write a line every hour that an operator then stops reading — which is the
 | opposite of what the line is for.

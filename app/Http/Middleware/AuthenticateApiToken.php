@@ -7,10 +7,14 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Api\RateLimits;
 use App\Auth\ApiTokens;
 use App\Auth\OrganisationContext;
 use App\Models\ApiToken;
+use App\Support\LimiterAddress;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -46,11 +50,29 @@ final class AuthenticateApiToken
 
     /**
      * @param  string  $mode  `required` (the default) or `optional`
+     *
+     * @throws ThrottleRequestsException when the address has had too many credentials refused this minute
      */
     public function handle(Request $request, \Closure $next, string $mode = 'required'): Response
     {
         $optional = $mode === 'optional';
         $plaintext = $this->bearer($request);
+
+        /*
+         * 🛑 §8.19.2's per-address limit, for a caller whose credential is
+         * refused. A refusal answers here, before `throttle:api` runs, so
+         * no limit counted it: a missing or random bearer cost a token
+         * lookup as fast as it could be sent (RM-808, B24-2). Such a caller
+         * has no credential, so it is held to the anonymous limit, counted
+         * before the lookup it would cost.
+         */
+        $refusedKey = 'api-refused|'.LimiterAddress::of((string) $request->ip());
+        $configured = config('docup.limits.api_refused');
+        $allowed = is_numeric($configured) && (int) $configured > 0 ? (int) $configured : RateLimits::ANONYMOUS_PER_MINUTE;
+
+        if (RateLimiter::tooManyAttempts($refusedKey, $allowed)) {
+            throw new ThrottleRequestsException(headers: ['Retry-After' => RateLimiter::availableIn($refusedKey)]);
+        }
 
         /*
          * 🛑 `optional` is for ONE endpoint and it is not a convenience.
@@ -69,7 +91,7 @@ final class AuthenticateApiToken
          * they asked for.
          */
         if ($plaintext === null) {
-            return $optional ? $next($request) : $this->unauthorised();
+            return $optional ? $next($request) : $this->unauthorised($refusedKey);
         }
 
         /*
@@ -86,7 +108,7 @@ final class AuthenticateApiToken
         $token = $this->tokens->find($plaintext, $request->ip());
 
         if (! $token instanceof ApiToken) {
-            return $this->unauthorised();
+            return $this->unauthorised($refusedKey);
         }
 
         /*
@@ -106,10 +128,14 @@ final class AuthenticateApiToken
          * deciding whether a token is dormant enough to revoke — an undercount
          * there argues for revoking a token that is in use.
          *
-         * `updated_at` is deliberately left alone: a touch per request would
-         * make the column meaningless and would write a row on every read.
+         * 🛑 With timestamps off, so `updated_at` still says when the token
+         * was last changed. Saved with them on, it moved on every request,
+         * which is what this comment said it did not do (RM-808, B22-12).
+         * It is still one write per request; `last_used_at` needs it.
          */
+        $token->timestamps = false;
         $token->forceFill(['last_used_at' => now()])->saveQuietly();
+        $token->timestamps = true;
 
         return $next($request);
     }
@@ -139,8 +165,11 @@ final class AuthenticateApiToken
         return $value === '' ? null : $value;
     }
 
-    private function unauthorised(): Response
+    /** A 401, counted against the address's refusals. */
+    private function unauthorised(string $refusedKey): Response
     {
+        RateLimiter::hit($refusedKey, 60);
+
         return response()->json([
             'error' => 'unauthenticated',
             'message' => 'A valid bearer token is required.',

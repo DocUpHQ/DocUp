@@ -17,6 +17,7 @@ use App\Webhooks\DeliveryLedger;
 use App\Webhooks\PullRequestEvent;
 use App\Webhooks\VerifiedDelivery;
 use App\Webhooks\WebhookIngestor;
+use App\Webhooks\WebhookRejection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -64,14 +65,20 @@ final class WebhookController extends Controller
         if (! $delivery->wasAccepted()) {
             /*
              * One shape for every refusal, carrying the §8.1.11 identifier
-             * and nothing else. No hint about which integration exists, no
-             * echo of the signature, no timing difference worth measuring —
-             * the work before this point is the same for a forgery and for
-             * a genuine delivery, because the lookup and the unseal happen
-             * before the comparison.
+             * and nothing else. No echo of the signature, no timing
+             * difference worth measuring — the work before this point is the
+             * same for a forgery and for a genuine delivery, because the
+             * lookup and the unseal happen before the comparison.
+             *
+             * 🛑 And no hint about which integration exists: every refusal
+             * made before the signature verified answers the same
+             * identifier, with the real one in the audit log (RM-808,
+             * B16-11).
              */
             return response()->json(
-                ['error' => $delivery->rejection?->value],
+                ['error' => $delivery->rejection?->isBeforeAuthenticity() === true
+                    ? WebhookRejection::UNAUTHORISED
+                    : $delivery->rejection?->value],
                 $delivery->status(),
             );
         }

@@ -675,6 +675,8 @@ return [
         'oauth_token' => env('DOCUP_LIMIT_OAUTH_TOKEN'),
         'oauth_token_client' => env('DOCUP_LIMIT_OAUTH_TOKEN_CLIENT'),
         'reader_sign_in' => env('DOCUP_LIMIT_READER_SIGN_IN'),
+        // RM-808 (B24-2): API requests whose token is missing or refused, from one address; App\Api\RateLimits::ANONYMOUS_PER_MINUTE when unset.
+        'api_refused' => env('DOCUP_LIMIT_API_REFUSED'),
     ],
 
     'ai_crawlers' => [

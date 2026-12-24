@@ -386,6 +386,17 @@ certificates. It listens on port 80 only:
 Choosing the edge is choosing who manages certificates: Caddy if you want
 DocUp to, nginx if you already run a TLS proxy you trust.
 
+🛑 **Do not run the TLS proxy inside the application's network.** The
+`/_/edge/` routes and `/.well-known/docup-epochs` answer only requests from
+the application's own loopback address, because they hand out the stored
+certificates and their private keys, the list of hostnames and every project's
+identifier. A proxy that shares that loopback, such as a tunnel container with
+`network_mode: service:app`, or a proxy on the same machine as a bare-metal
+installation, makes every visitor's request look local. DocUp refuses a request
+on these routes that carries `X-Forwarded-For`, `X-Forwarded-Proto` or
+`Forwarded`, but a proxy that sends none of those would still get through. Run
+the proxy in its own container or on its own machine.
+
 `compose.nginx.yaml` is a whole installation, as `compose.yaml` is: it runs the
 queue worker and the scheduler beside the application, and keeps the database
 in a named volume. Start it with `docker compose -f compose.nginx.yaml up -d`.

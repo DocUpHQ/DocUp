@@ -56,6 +56,7 @@ docker compose exec -T app php artisan docup:doctor </dev/null | grep -E 'FAIL|w
 | `404` at the project's own address, and `/en/latest/` works | The project has no default version | `PUT /api/v3/projects/<project>/versions/<version>/default` |
 | An upload is refused with `contract.missing_html_index` or another `contract.` code | The archive's layout | It needs `html/index.html`. The rules are in `docs/author/docs/uploads.md` in the checkout |
 | `401` from the API | The token is missing, expired or mistyped | Create a new one |
+| `429` with `rate_limited` from the API, after `401`s | More than 30 requests a minute from this address had a missing or wrong token, so the address is held for the rest of the minute | Stop retrying. Fix the token first, then wait the `Retry-After` seconds |
 | `403` from the API | The token lacks a capability | The error names it. Create a token that has it |
 | `403` when inviting somebody with a token | The token can invite, and cannot give that role | The error names the capability. Create a token that has it, or invite with the role `org_member` |
 | `413` from an address that is not an upload | A request body can be 1 MB. Only archives, theme files and webhooks can be larger | Send less in one request |

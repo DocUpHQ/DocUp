@@ -117,7 +117,10 @@ final readonly class CredentialVault
     {
         $opened = $this->cipher->open($credential->sealed(), $credential->aad());
 
+        // The one column, so `updated_at` still says when the credential was last changed (RM-808, B22-12).
+        $credential->timestamps = false;
         $credential->forceFill(['last_used_at' => now()])->saveQuietly();
+        $credential->timestamps = true;
 
         Audit::record(
             action: 'credential.opened',

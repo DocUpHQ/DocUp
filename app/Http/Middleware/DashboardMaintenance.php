@@ -136,9 +136,11 @@ final class DashboardMaintenance
      * flaw can still read who to tell during a maintenance window. It is one
      * shipped file and depends on nothing an upgrade can break either.
      *
-     * These routes live in `routes/web.php` and so are inside this group; the
-     * exemption is by route NAME rather than by path, because a path prefix
-     * compared by hand is the kind of check a later route rename slips past.
+     * The probes live in `routes/probes.php`, which bootstrap/app.php gives
+     * this middleware by name, and the security.txt route in
+     * `routes/web.php`; the exemption is by route NAME rather than by path,
+     * because a path prefix compared by hand is the kind of check a later
+     * route rename slips past.
      */
     private static function isProbe(Request $request): bool
     {

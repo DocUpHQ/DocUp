@@ -406,6 +406,19 @@ final class AppServiceProvider extends ServiceProvider
         });
 
         /*
+         * §9.3.5: a page's own counter each. `throttle:30,1` keys on the
+         * address or the person alone, not the route, so opening an
+         * invitation spent the attempts to accept one: five colleagues
+         * behind one office address used up the next person's acceptance
+         * (RM-808, B24-7).
+         */
+        RateLimiter::for('invitation_show', static fn (Request $request): Limit => Limit::perMinute(30)->by('invitation-show:'.LimiterAddress::of((string) $request->ip())));
+        RateLimiter::for('invitation_accept', static fn (Request $request): Limit => Limit::perMinute(10)->by('invitation-accept:'.LimiterAddress::of((string) $request->ip())));
+        RateLimiter::for('installation_health', static fn (Request $request): Limit => Limit::perMinute(30)->by(
+            'installation-health:'.hash('sha256', (string) ($request->user()?->getAuthIdentifier() ?? LimiterAddress::of((string) $request->ip()))),
+        ));
+
+        /*
          * §9.3.5 (RM-511): a reader's sign-in pages and callbacks, keyed on
          * the address, checked before the controller. Organisation-free: the
          * routes name no organisation, and a bogus callback names none either.

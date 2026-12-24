@@ -110,6 +110,15 @@ use Illuminate\Support\Facades\Route;
 | path segment is ever trusted to resolve a tenant.
 */
 
+/*
+ * The four every `api/v3` group runs first, in this order, for the reasons
+ * given on the first group below. One list, so the build routes further down
+ * cannot drift from it again: they ran none but the first, so they answered
+ * during maintenance mode, on any host and without §8.14.16's headers
+ * (RM-808, B22-8).
+ */
+$apiFront = ['docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance'];
+
 Route::prefix('api/v3')
     /*
      * 🛑 `docup.maintenance` FIRST. §15.3 takes the API down with the dashboard
@@ -132,7 +141,7 @@ Route::prefix('api/v3')
      * `throttle:api`'s per-IP limit. Without it, behind the edge, both read
      * the edge's own address on every request.
      */
-    ->middleware(['docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance', 'api.token', 'throttle:api'])
+    ->middleware([...$apiFront, 'api.token', 'throttle:api'])
     ->group(function (): void {
         /*
          * §8.19.2's documented rate limits, and the credential's own
@@ -1213,8 +1222,8 @@ Route::prefix('api/v3')
 | splitting them would mean polling a 404 to find out.
 */
 Route::prefix('api/v3')
-    // The client's address for the token's binding and the per-IP limit (RM-69).
-    ->middleware(['docup.trust_proxies', 'api.token:optional', 'throttle:api'])
+    // The same front as every other api/v3 route, then the optional credential.
+    ->middleware([...$apiFront, 'api.token:optional', 'throttle:api'])
     ->group(function (): void {
         Route::get('builds/{build}', BuildController::class)->name('api.v3.builds.show');
         Route::get('builds/{build}/log', BuildLogController::class)->name('api.v3.builds.log');

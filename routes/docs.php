@@ -574,9 +574,10 @@ $reserved = array_values(array_filter(array_map(
 /*
  * A negative lookahead per reserved origin, then the hostname grammar. The
  * two apex groups above are registered first and win on their own hosts, so
- * they need no exclusion here; the dashboard and the asset host are NOT
- * domain-scoped anywhere, which is precisely why they have to be excluded by
- * name rather than by ordering.
+ * they need no exclusion here. The dashboard is not domain-scoped anywhere,
+ * and the asset host is scoped only in routes/branding.php when it has a
+ * host of its own; a host that is neither must not fall to this group, so
+ * both are excluded by name rather than left to ordering (RM-808, B24-10).
  */
 $exclusions = implode('', array_map(
     static fn (string $host): string => '(?!'.preg_quote($host, '/').'$)',

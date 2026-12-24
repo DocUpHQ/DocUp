@@ -176,6 +176,8 @@
              once more than sixty ran in a minute. The limiter's own test sets
              a low figure and a fresh address. -->
         <env name="DOCUP_LIMIT_READER_SIGN_IN" value="100000"/>
+        <!-- RM-808: the same, for API requests whose token is refused. Its own test sets a low figure and a fresh address. -->
+        <env name="DOCUP_LIMIT_API_REFUSED" value="100000"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
         <env name="DB_HOST" value="db"/>
