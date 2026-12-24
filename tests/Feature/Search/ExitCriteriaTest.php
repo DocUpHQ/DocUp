@@ -197,6 +197,50 @@ final class ExitCriteriaTest extends TestCase
     // ------------------------------------------------------------------- 2
 
     /**
+     * 🛑 RM-652 (§9.2): a Sphinx JSON build is indexed a page at a time. Every
+     * section of every page was held at once, so large pages passed PHP's
+     * memory limit in a fatal error that skipped every later project. About
+     * 56 MB of section text here; the indexer may grow by well under that.
+     */
+    public function test_a_large_sphinx_json_build_is_indexed_within_a_bounded_memory(): void
+    {
+        $version = $this->fixture->version('big-sphinx');
+        $files = [
+            'html/index.html' => $this->landing('Big Sphinx JSON'),
+            'html/_json/globalcontext.json' => '{"project":"Fixture"}',
+        ];
+
+        for ($i = 0; $i < 16; $i++) {
+            $body = '';
+
+            for ($h = 0; $h < 175; $h++) {
+                // Random words: repeated text would trip the archive's compression-ratio guard.
+                $paragraph = implode(' ', str_split(bin2hex(random_bytes(9_000)), 12));
+                $body .= '<section id="s'.$h.'"><h2>Section '.$h.'</h2><p>'.$paragraph.'</p></section>';
+            }
+
+            $files['html/page-'.$i.'/index.html'] = '<!DOCTYPE html><html><head><title>P'.$i.'</title></head><body><main><h1>P'.$i.'</h1></main></body></html>';
+            $files['html/_json/page-'.$i.'/index.fjson'] = (string) json_encode(['current_page_name' => 'page-'.$i.'/index', 'title' => 'P'.$i, 'body' => $body]);
+        }
+
+        $this->fixture->publish($version, $files);
+        unset($files, $body);
+        $this->fixture->channels(default: $version, stable: $version, latest: $version);
+
+        gc_collect_cycles();
+        gc_mem_caches();
+        memory_reset_peak_usage();
+        $baseline = memory_get_usage();
+
+        $outcome = app(Indexer::class)->indexProject($this->fixture->project);
+        $grew = memory_get_peak_usage() - $baseline;
+
+        $this->assertSame(1, $outcome->buildsIndexed);
+        $this->assertSame(ExtractedFrom::Sphinx->value, DB::table('search_build_index')->where('state', 'live')->value('extracted_from'));
+        $this->assertLessThan(48 * 1048576, $grew, sprintf('🛑 the indexer grew by %.1f MiB, holding the whole build at once', $grew / 1048576));
+    }
+
+    /**
      * 🛑 "A private version is absent for an anonymous searcher and present for
      * a member."
      *
@@ -386,6 +430,26 @@ final class ExitCriteriaTest extends TestCase
      *   between them, so a URL copied from the first project would be visibly
      *   wrong for the second.
      */
+    /**
+     * 🛑 A build with nothing to index is read once, not every pass. Closed as
+     * superseded with no sections, it looked unindexed, and every pass read
+     * all its files again (RM-795, B28-17).
+     */
+    public function test_a_build_with_nothing_to_index_is_read_once(): void
+    {
+        $version = $this->fixture->version('v1');
+        $this->fixture->publish($version, ['html/index.html' => '<html><head><title>Empty</title></head><body><script>draw()</script></body></html>']);
+        $this->fixture->channels(default: $version, stable: $version, latest: $version);
+
+        $first = app(Indexer::class)->indexProject($this->fixture->project);
+        $this->assertSame(1, $first->buildsIndexed);
+
+        $second = app(Indexer::class)->indexProject($this->fixture->project);
+        $this->assertSame(0, $second->buildsIndexed, 'the empty build was read again');
+        $this->assertSame(1, $second->buildsReused);
+        $this->assertSame(1, DB::table('search_build_index')->where('build_id', Uuid::toBytes($this->fixture->buildIdOf($version)))->count(), 'a second generation was opened');
+    }
+
     public function test_a_reused_build_is_indexed_once_and_searchable_from_every_project(): void
     {
         $origin = $this->fixture->version('v1');

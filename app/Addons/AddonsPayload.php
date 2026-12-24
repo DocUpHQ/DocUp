@@ -218,7 +218,7 @@ final readonly class AddonsPayload
             'cross_references' => $this->crossReferences->for($context),
 
             // §8.15.11's offline formats, so the flyout needs no second round trip.
-            'downloads' => $this->flyout->downloads($context, $this->availableFormats($manifestId)),
+            'downloads' => $this->mayDownload($context) ? $this->flyout->downloads($context, $this->availableFormats($manifestId)) : [],
 
             // §8.15.2's "analytics opt-in".
             'analytics' => $this->analytics($context),
@@ -490,6 +490,38 @@ final readonly class AddonsPayload
             $context->version,
             $context->route->remainder,
         );
+    }
+
+    /**
+     * Whether this reader may download the version's offline formats.
+     *
+     * 🛑 Asked as the download endpoint asks it: the download surface, the
+     * version root, and the root mount's ceiling, because a PDF is the whole
+     * version in one file. The flyout listed the formats to any reader of the
+     * page, so a reader admitted to `/guide/` alone saw links that answered
+     * 404 and learned that a whole-version document existed (RM-795, B29-11;
+     * §8.12.9, §8.15.11). Not recorded: this is a listing, not a download.
+     */
+    private function mayDownload(AddonsContext $context): bool
+    {
+        $version = $context->version;
+        $manifestId = $version?->publishedManifestId;
+
+        if (! $version instanceof SnapshotVersion || $manifestId === null) {
+            return false;
+        }
+
+        $readable = $this->gate->mayReadEach(
+            mount: $context->mount,
+            version: $version,
+            language: $context->route->language,
+            paths: ['/'],
+            surface: AccessSurface::Download,
+            componentCeiling: fn (string $path): ComponentCeiling => ComponentCeiling::of($this->manifests->ceilingFor($manifestId, '')),
+            reader: $context->reader,
+        );
+
+        return ($readable['/'] ?? false) === true;
     }
 
     /**

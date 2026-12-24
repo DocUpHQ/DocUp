@@ -140,6 +140,35 @@ final class MysqlFulltextEngineTest extends TestCase
         $this->assertSame($expected, array_map(static fn (DocumentHit $hit): string => $hit->path, $fromScope));
     }
 
+    /**
+     * 🛑 The order of a reader's results does not move when a build they
+     * cannot see gains sections. It was InnoDB's score, which counts how
+     * often a word occurs across the whole index, so two planted pages told a
+     * tenant how many sections of other tenants' private pages held any word
+     * (RM-795, B27-9; §8.12.21).
+     */
+    public function test_the_order_does_not_depend_on_builds_out_of_scope(): void
+    {
+        $mine = $this->write([
+            $this->section('a.html', 'projectfalcon projectfalcon projectfalcon projectfalcon zqxword'),
+            $this->section('b.html', 'projectfalcon zqxword zqxword zqxword zqxword'),
+        ]);
+        $query = new ParsedQuery(terms: ['projectfalcon', 'zqxword'], phrases: [], scopes: [], raw: 'raw');
+        $order = fn (): array => array_map(static fn (DocumentHit $hit): string => $hit->path, $this->engine->search($query, $this->scopeOf($mine), 10));
+
+        $before = $order();
+
+        $sections = [];
+
+        for ($i = 0; $i < 40; $i++) {
+            $sections[] = $this->section('other-'.$i.'.html', 'projectfalcon appears in somebody else\'s private page '.$i);
+        }
+
+        $this->write($sections);
+
+        $this->assertSame($before, $order(), 'another tenant\'s pages moved the reader\'s results');
+    }
+
     /** @return iterable<string, array{list<string>, list<string>, list<string>}> */
     public static function searchesAskedBothWays(): iterable
     {

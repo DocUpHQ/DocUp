@@ -309,7 +309,9 @@ curl -s -X POST https://docup.example.com/api/v3/repository-credentials \
 | `POST /api/v3/repositories` with `url` and `credential_id` | Connects a repository, and sets up its webhook where it can. |
 | `POST /api/v3/repositories/{repository}/webhook` | Sets up the webhook, or answers with the steps to add it by hand. |
 
-`/api/v3/openapi.json`, on the dashboard host, describes every field.
+`/api/v3/openapi.json`, on the dashboard host, lists every path, the
+capability each needs, and each response. It does not yet describe request
+bodies or query parameters.
 
 ## Next steps
 

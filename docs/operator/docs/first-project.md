@@ -144,8 +144,9 @@ Upload the archive. The version publishes it straight away:
 curl -s -X POST http://docup.localhost:8080/api/v3/projects/$PROJECT/versions/$VERSION/uploads -H "Authorization: Bearer $TOKEN" -F archive=@site.tar.gz
 ```
 
-`/api/v3/openapi.json`, on the dashboard host, describes every request and
-response.
+`/api/v3/openapi.json`, on the dashboard host, lists every path, the
+capability each needs, and each response. It does not yet describe request
+bodies or query parameters: this guide and each feature's page give those.
 
 ## Build from a repository instead
 

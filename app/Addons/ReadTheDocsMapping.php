@@ -76,9 +76,9 @@ final readonly class ReadTheDocsMapping
             self::mapped(
                 '--readthedocs-flyout-background-color',
                 'Flyout',
-                'color.surface.raised',
-                'DocUp paints the flyout on the raised surface, so one token covers '
-                .'the flyout, the header bar and the banners.',
+                'color.surface.page',
+                'The version list is painted on the page surface. The bar that holds '
+                .'its button is `color.surface.raised`.',
             ),
             self::mapped('--readthedocs-flyout-color', 'Flyout', 'color.text.primary', 'Body text inside the flyout.'),
             self::mapped(
@@ -150,17 +150,25 @@ final readonly class ReadTheDocsMapping
             ),
             self::mapped('--readthedocs-search-content-border-color', 'Search', 'color.border.strong', 'The modal\'s own border.'),
             self::mapped('--readthedocs-search-input-background-color', 'Search', 'color.surface.page', 'The input shares the modal\'s surface.'),
-            self::mapped('--readthedocs-search-result-section-color', 'Search', 'color.text.primary', 'A result\'s title.'),
+            self::mapped('--readthedocs-search-result-section-color', 'Search', 'color.text.link', 'A result\'s title, which is a link.'),
             self::mapped('--readthedocs-search-result-section-subheading-color', 'Search', 'color.text.secondary', 'A result\'s breadcrumb.'),
-            self::mapped(
+            self::covered(
                 '--readthedocs-search-result-section-highlight-color',
                 'Search',
-                'color.brand.accent',
-                'The matched term. The contrast check judges the accent against both '
-                .'surfaces, so a highlight is legible by the same rule as everything else.',
+                'A matched term has no colour of its own in DocUp: it is bold and '
+                .'underlined. A tint behind it would be a background the contrast '
+                .'check does not judge.',
             ),
-            self::mapped('--readthedocs-search-result-section-border-color', 'Search', 'color.border.subtle', 'Between results.'),
-            self::mapped('--readthedocs-search-backdrop-color', 'Search', 'color.surface.sunken', 'DocUp derives the backdrop from the sunken surface at reduced opacity.'),
+            self::covered(
+                '--readthedocs-search-result-section-border-color',
+                'Search',
+                'DocUp draws no border between results; space separates them.',
+            ),
+            self::covered(
+                '--readthedocs-search-backdrop-color',
+                'Search',
+                'The backdrop is fixed, a 45% black, so it dims every theme the same way.',
+            ),
             self::covered(
                 '--readthedocs-search-filters-border-color',
                 'Search',

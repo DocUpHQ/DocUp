@@ -16,6 +16,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\PendingCommand;
 use Tests\Support\CommitsSearchDocuments;
 use Tests\TestCase;
 
@@ -167,6 +168,36 @@ final class SearchRetentionTest extends TestCase
             [],
             app(SearchQuery::class)->forMount('secondretword', $fixture->mount('/'))->results,
         );
+    }
+
+    /**
+     * 🛑 `--report` reads the figures and deletes nothing. The command swept
+     * on every run, so a monitor that polled it to watch the index deleted
+     * as it watched (RM-795, B27-16).
+     */
+    public function test_the_report_deletes_nothing(): void
+    {
+        $fixture = $this->searchFixture('ret-r');
+        $version = $fixture->version('v1');
+        $fixture->publish($version, ['html/index.html' => $this->page('firstreportword')]);
+        $fixture->channels(default: $version, stable: $version, latest: $version);
+        app(Indexer::class)->indexProject($fixture->project);
+        $firstBuild = $fixture->buildIdOf($version);
+
+        $fixture->publish($version, ['html/index.html' => $this->page('secondreportword')]);
+        app(Indexer::class)->indexProject($fixture->project);
+
+        /** @var PendingCommand $report */
+        $report = $this->artisan('docup:search-retention', ['--report' => true, '--json' => true]);
+        $report->assertSuccessful()->run();
+
+        $this->assertGreaterThan(0, DB::table('search_documents')->where('build_id', Uuid::toBytes($firstBuild))->count(), 'the report deleted');
+
+        /** @var PendingCommand $sweep */
+        $sweep = $this->artisan('docup:search-retention', ['--json' => true]);
+        $sweep->assertSuccessful()->run();
+
+        $this->assertSame(0, DB::table('search_documents')->where('build_id', Uuid::toBytes($firstBuild))->count(), 'without --report, it sweeps as before');
     }
 
     /**
