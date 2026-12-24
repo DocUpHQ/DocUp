@@ -74,12 +74,12 @@ final class SecondFactorTest extends TestCase
         $person = User::query()->create(['name' => 'Ola', 'email' => 'sid-'.bin2hex(random_bytes(4)).'@example.test', 'password' => self::PASSWORD]);
 
         $this->get('/login')->assertOk();
-        $before = $this->app['session']->getId();
+        $before = session()->getId();
 
         $this->post('/login', ['email' => $person->email, 'password' => self::PASSWORD]);
 
         $this->assertAuthenticatedAs($person);
-        $this->assertNotSame($before, $this->app['session']->getId(), '🛑 the identifier from before sign-in is still the session');
+        $this->assertNotSame($before, session()->getId(), '🛑 the identifier from before sign-in is still the session');
     }
 
     private function enrolled(): User
