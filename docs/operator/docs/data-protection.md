@@ -383,7 +383,9 @@ docker compose exec app php artisan docup:telemetry --advisories
 ```
 
 Both settings are feature flags, so the audit log records turning either one on
-or off. The scheduler sends telemetry weekly and checks for advisories daily.
+or off, as `feature_flag.telemetry.enabled` and the like. The scheduler checks
+the settings every hour and records a change within the hour. It sends
+telemetry weekly and checks for advisories daily.
 With both off, both scheduled jobs do nothing and succeed.
 
 ### Error reports to Sentry

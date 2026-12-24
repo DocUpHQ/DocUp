@@ -212,12 +212,24 @@ final class ResourceBreadthTest extends TestCase
 
         $this->context->forget();
 
-        $this->withToken($token)
+        /*
+         * 🛑 404, as an id nobody has: a 422 naming the organisation told a
+         * caller which ids belonged to people elsewhere on the installation
+         * (RM-805, B19-12).
+         */
+        $stranger404 = $this->withToken($token)
             ->postJson('/api/v3/teams/'.$team['id'].'/members', [
                 'user_id' => Uuid::toText($stranger->id),
             ])
-            ->assertStatus(422)
-            ->assertJsonPath('error', 'team.user_not_in_organisation');
+            ->assertStatus(404);
+
+        $unknown = $this->withToken($token)
+            ->postJson('/api/v3/teams/'.$team['id'].'/members', [
+                'user_id' => Uuid::toText(Uuid::v7()),
+            ])
+            ->assertStatus(404);
+
+        $this->assertSame($unknown->json(), $stranger404->json(), 'the two answers can be told apart');
     }
 
     // ------------------------------------------------------- component grants
@@ -563,6 +575,56 @@ final class ResourceBreadthTest extends TestCase
         $this->withToken($token)
             ->postJson('/api/v3/projects/'.$slug.'/versions', ['slug' => 'v2'])
             ->assertCreated();
+    }
+
+    /**
+     * 🛑 Hidden versions are listed to a credential that may change versions,
+     * and to no other. The list asked only for project.view, so a reader's
+     * token saw the unreleased versions the dashboard hides from them
+     * (RM-805, B19-15).
+     */
+    public function test_a_view_only_token_does_not_see_a_hidden_version(): void
+    {
+        [$organisation, $token] = $this->tenant();
+
+        $this->withToken($token)->postJson('/api/v3/projects', ['slug' => 'secretive', 'name' => 'Secretive'])->assertCreated();
+        $this->withToken($token)->postJson('/api/v3/projects/secretive/versions', ['slug' => 'v1'])->assertCreated();
+        $this->withToken($token)->postJson('/api/v3/projects/secretive/versions', ['slug' => 'v2-preview', 'listed' => false])->assertCreated();
+
+        $slugs = static fn (array $data): array => array_column($data, 'slug');
+
+        $this->assertContains('v2-preview', $slugs((array) $this->withToken($token)->getJson('/api/v3/projects/secretive/versions')->json('data')));
+
+        $reader = $this->mintFor($organisation, [Capability::OrganisationView, Capability::ProjectView]);
+        $this->flushHeaders();
+
+        $listed = $slugs((array) $this->withToken($reader)->getJson('/api/v3/projects/secretive/versions')->json('data'));
+        $this->assertContains('v1', $listed);
+        $this->assertNotContains('v2-preview', $listed, 'a view-only token listed a hidden version');
+    }
+
+    /**
+     * A rollback reason longer than its column is a 422 naming the field,
+     * not a database error answered as a 500 (RM-805, B20-7).
+     */
+    public function test_a_rollback_reason_over_255_characters_is_refused(): void
+    {
+        [$organisation, $token] = $this->tenant();
+        $roller = $this->mintFor($organisation, [Capability::OrganisationView, Capability::ProjectView, Capability::ProjectCreate, Capability::ProjectUpdate, Capability::ProjectVersionRollback]);
+
+        $this->withToken($roller)->postJson('/api/v3/projects', ['slug' => 'rolling', 'name' => 'Rolling'])->assertCreated();
+        $this->withToken($roller)->postJson('/api/v3/projects/rolling/versions', ['slug' => 'v1'])->assertCreated();
+
+        $this->withToken($roller)
+            ->postJson('/api/v3/projects/rolling/versions/v1/rollback', ['reason' => str_repeat('x', 256)])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('reason');
+
+        // And nothing to roll back to is still a conflict, with its identifier.
+        $this->withToken($roller)
+            ->postJson('/api/v3/projects/rolling/versions/v1/rollback', ['reason' => 'nothing published'])
+            ->assertStatus(409)
+            ->assertJsonPath('reason', 'version.nothing_to_roll_back');
     }
 
     /**

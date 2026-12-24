@@ -16,6 +16,8 @@ use App\Features\Features;
 use App\Features\FeatureScope;
 use App\Models\Organisation;
 use App\Support\Uuid;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -318,5 +320,40 @@ final class FeatureRegistryTest extends TestCase
         $this->assertCount(1, $matching);
         $this->assertSame('fail', $matching[0]['status']);
         $this->assertSame('SPEC 8.22.10', $matching[0]['ref']);
+    }
+
+    /**
+     * 🛑 A flag set in `.env` is audited when its value changes, once. Only
+     * {@see Features::set()} audited, and these flags never pass through it, so
+     * turning telemetry on wrote nothing (RM-805, B34-3).
+     */
+    public function test_a_flag_set_in_the_environment_is_audited_when_it_changes(): void
+    {
+        $count = static fn (string $action): int => DB::table('audit_events')->whereNull('organisation_id')->where('action', $action)->count();
+        $enabled = $count('feature_flag.telemetry.enabled');
+        $disabled = $count('feature_flag.telemetry.disabled');
+
+        config()->set('docup.telemetry.enabled', true);
+        $this->assertContains('feature_flag.telemetry.enabled', $this->features->recordInstallationValues());
+        $this->assertSame($enabled + 1, $count('feature_flag.telemetry.enabled'));
+
+        // Unchanged: nothing written.
+        $this->assertNotContains('feature_flag.telemetry.enabled', $this->features->recordInstallationValues());
+        $this->assertSame($enabled + 1, $count('feature_flag.telemetry.enabled'));
+
+        config()->set('docup.telemetry.enabled', false);
+        $this->assertContains('feature_flag.telemetry.disabled', $this->features->recordInstallationValues());
+        $this->assertSame($disabled + 1, $count('feature_flag.telemetry.disabled'));
+    }
+
+    /** The scheduler runs it (RM-805, B34-3). */
+    public function test_the_scheduler_records_the_flags(): void
+    {
+        $names = array_map(
+            static fn (Event $event): string => (string) $event->description,
+            $this->app->make(Schedule::class)->events(),
+        );
+
+        $this->assertContains('docup:features:record', $names);
     }
 }

@@ -161,8 +161,11 @@ for one organisation and off for one of its projects.
 Analytics has its own switches and consent rules, so the flag hands that
 decision to them, as [Analytics and page feedback](analytics.md) describes.
 
-The audit log records every change to a flag, in the same transaction as the
-change. Setting a flag to the value it already has records nothing.
+The audit log records every change to a flag. A change made through DocUp is
+recorded in the same transaction as the change. A setting in `.env`, such as
+`DOCUP_TELEMETRY`, is checked by the scheduler every hour, and a change is
+recorded within the hour. Setting a flag to the value it already has records
+nothing.
 
 🛑 **No security control sits behind a flag that defaults to open**, and
 `docup:doctor` fails if one does. Each flag declares whether it controls a

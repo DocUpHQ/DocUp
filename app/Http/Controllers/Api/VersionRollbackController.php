@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Artifacts\Publisher;
+use App\Artifacts\RollbackRefused;
 use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
 use App\Models\ProjectVersion;
 use Illuminate\Http\JsonResponse;
@@ -38,6 +39,9 @@ final class VersionRollbackController
             return response()->json(['error' => 'not_found'], 404);
         }
 
+        // The column is VARCHAR(255): a longer reason failed the update itself, a 500 (RM-805, B20-7).
+        $request->validate(['reason' => ['sometimes', 'nullable', 'string', 'max:255']]);
+
         $reason = $request->string('reason')->trim()->value();
 
         try {
@@ -46,14 +50,16 @@ final class VersionRollbackController
                 reason: $reason === '' ? 'Rolled back through the API.' : $reason,
                 actorId: $this->actor($request),
             );
-        } catch (\RuntimeException $e) {
+        } catch (RollbackRefused $e) {
             /*
              * Nothing to roll back to is the caller's situation, not a fault:
              * 409 says "the resource is not in a state that allows this". A 500
              * would page somebody because a CI script asked a reasonable
-             * question and got a reasonable no.
+             * question and got a reasonable no. 🛑 Only this: a busy audit
+             * lock or a database error is a fault, and answering it 409 told
+             * a script not to retry (RM-805, B20-7).
              */
-            return response()->json(['error' => 'conflict', 'message' => $e->getMessage()], 409);
+            return response()->json(['error' => 'conflict', 'reason' => RollbackRefused::IDENTIFIER, 'message' => $e->getMessage()], 409);
         }
 
         return response()->json($outcome->toArray());

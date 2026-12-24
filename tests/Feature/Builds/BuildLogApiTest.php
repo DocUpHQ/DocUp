@@ -268,6 +268,21 @@ final class BuildLogApiTest extends TestCase
     }
 
     /**
+     * 🛑 Nor to a version that is not public, in a project that is. Only the
+     * project was asked, so a restricted version's build and log were
+     * readable by anybody holding the build's id (RM-805, B19-6).
+     */
+    public function test_the_setting_does_not_expose_a_restricted_version(): void
+    {
+        $this->log()->append('unreleased');
+        $this->project->forceFill(['anonymous_build_logs' => true])->save();
+        DB::table('project_versions')->where('id', $this->build->project_version_id)->update(['visibility' => 'restricted']);
+
+        $this->getJson('/api/v3/builds/'.bin2hex($this->build->id).'/log')->assertNotFound();
+        $this->getJson('/api/v3/builds/'.bin2hex($this->build->id))->assertNotFound();
+    }
+
+    /**
      * 🛑 A WRONG credential is 401, never a silent downgrade to the
      * anonymous view.
      *
@@ -520,6 +535,27 @@ final class BuildLogApiTest extends TestCase
          * waits eleven stops believing the number at all.
          */
         $this->assertNull($response->json('estimated_wait_seconds'));
+    }
+
+    /**
+     * 🛑 Two cancels write one request and one audit row, naming the token.
+     * Read before the transaction and saved unconditionally, a retried
+     * cancel audited twice, and the row named the holder's user id as an
+     * api_token actor (RM-805, B19-14).
+     */
+    public function test_two_cancels_record_one_request_naming_the_token(): void
+    {
+        [$token, $plaintext] = app(ApiTokens::class)->mint($this->holder, $this->organisation, 'canceller', [Capability::ProjectView, Capability::ProjectVersionPublish]);
+
+        foreach ([1, 2] as $attempt) {
+            $this->withToken($plaintext)->postJson('/api/v3/builds/'.bin2hex($this->build->id).'/cancel')->assertStatus(202);
+        }
+
+        $rows = DB::table('audit_events')->where('action', 'build.cancel.requested')->where('subject_id', $this->build->id)->get(['actor_id', 'actor_type']);
+
+        $this->assertCount(1, $rows, 'the second cancel was audited too');
+        $this->assertSame('api_token', $rows[0]->actor_type);
+        $this->assertSame($token->id, $rows[0]->actor_id);
     }
 
     /** @param  list<Capability>  $capabilities */

@@ -705,7 +705,8 @@ final class OpenApiTest extends TestCase
         $this->created(
             'api.v3.domains.mounts.store',
             '/api/v3/domains/'.$domain.'/mounts',
-            ['project' => $portal],
+            // A scope, so its declared type is checked against a real answer (RM-805, B23-5).
+            ['project' => $portal, 'version_scope' => ['v1.0']],
             $token,
         );
 

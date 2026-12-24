@@ -116,7 +116,8 @@ final class ApiTokenController
             'capabilities.*' => ['required', 'string'],
             'expires_at' => ['sometimes', 'nullable', 'date'],
             'scope' => ['sometimes', 'string'],
-            'scope_id' => ['sometimes', 'nullable', 'string', 'max:255'],
+            // A project or collection token names which; without it, it stored the organisation's id and could do nothing (RM-805, B19-13).
+            'scope_id' => ['required_if:scope,project,collection', 'nullable', 'string', 'max:255'],
             'cidr_allowlist' => ['sometimes', 'nullable', 'string', 'max:512'],
         ]);
 

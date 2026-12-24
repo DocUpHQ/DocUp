@@ -9,6 +9,7 @@ namespace App\Features;
 
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Audit\Exceptions\AuditKeyMissing;
 use App\Features\Exceptions\FeatureDelegated;
 use App\Features\Exceptions\FeatureNotScoped;
 use App\Features\Exceptions\FeatureRegistryInvalid;
@@ -285,6 +286,70 @@ final class Features
     public function flush(): void
     {
         $this->resolved = [];
+    }
+
+    /**
+     * 🛑 Record the installation value of every flag set in the environment,
+     * when it differs from the last one recorded (§8.22.10).
+     *
+     * A flag set in `.env` changes without passing through {@see self::set()},
+     * so turning telemetry, the advisory check or the installation's analytics
+     * on or off wrote no audit event, while the manual said every flag change
+     * is audited (RM-805, B34-3). The scheduler calls this hourly; the audit
+     * log itself is the memory of the last value, so there is nothing else to
+     * keep in step. A flag still at its default, never recorded, writes
+     * nothing.
+     *
+     * @return list<string> the audit actions written
+     *
+     * @throws AuditKeyMissing when no audit key is configured
+     */
+    public function recordInstallationValues(): array
+    {
+        $written = [];
+
+        foreach (Feature::cases() as $feature) {
+            $declaration = $this->declaration($feature);
+            $config = $declaration['config'] ?? null;
+
+            if (! is_string($config)) {
+                continue;
+            }
+
+            $default = (bool) ($declaration['default'] ?? false);
+            $value = self::affirmative(config($config), $default);
+            $state = $value ? 'enabled' : 'disabled';
+
+            $last = DB::table('audit_events')
+                ->whereNull('organisation_id')
+                ->whereIn('action', [$feature->auditAction().'.enabled', $feature->auditAction().'.disabled'])
+                // The installation chain's own order.
+                ->orderByDesc('sequence')
+                ->value('action');
+
+            $unchanged = is_string($last)
+                ? $last === $feature->auditAction().'.'.$state
+                : $value === $default;
+
+            if ($unchanged) {
+                continue;
+            }
+
+            Audit::record(
+                action: $feature->auditAction().'.'.$state,
+                actorType: ActorType::System,
+                reasonCode: 'feature_flag_environment',
+                payload: [
+                    'flag' => $feature->value,
+                    'scope' => 'installation',
+                    'source' => 'environment',
+                ],
+            );
+
+            $written[] = $feature->auditAction().'.'.$state;
+        }
+
+        return $written;
     }
 
     /** Whether a flag declares a scope. */
