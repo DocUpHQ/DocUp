@@ -62,6 +62,8 @@ final class KnowledgeRetentionTest extends TestCase
         app(Indexer::class)->indexProject($fixture->project);
         $second = Uuid::toBytes($fixture->buildIdOf($version));
 
+        // Past the grace a freshly closed generation has (RM-796, B27-4).
+        $this->travel(7)->hours();
         app(SearchRetention::class)->sweep();
 
         $this->assertSame(0, DB::table('search_documents')->where('build_id', $first)->count());

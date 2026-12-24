@@ -190,6 +190,10 @@ final class SearchEndpointTest extends TestCase
 
         $this->assertSame([], $this->resultsOf($this->search('oldword')), 'a deactivated version is not');
         $this->assertNotSame([], $this->resultsOf($this->search('openword')), 'and the rest of the project still is');
+
+        // 🛑 And a hidden one, at once, as the flyout loses it (RM-796, B28-11).
+        $old->forceFill(['active' => true, 'listed' => false])->save();
+        $this->assertSame([], $this->resultsOf($this->search('oldword')), 'a hidden version stayed in search until the next pass');
     }
 
     // ------------------------------------------------------------------- 2

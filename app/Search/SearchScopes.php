@@ -12,6 +12,7 @@ use App\Access\ComponentCeiling;
 use App\Access\DecisionLog;
 use App\Access\ReaderContext;
 use App\Access\ReaderGate;
+use App\Access\ReaderPolicies;
 use App\Auth\OrganisationContext;
 use App\Serving\ManifestReader;
 use App\Serving\SnapshotMount;
@@ -158,7 +159,7 @@ final readonly class SearchScopes
         ?ReaderContext $reader = null,
         array $requests = [],
     ): AuthorisedScope {
-        $versionFilter = $this->versionFilter($this->projectRequests($requests));
+        $versionFilters = $this->versionFilters($this->projectRequests($requests));
 
         $facts = [];
         $gateClosed = false;
@@ -175,7 +176,7 @@ final readonly class SearchScopes
         $budget = self::MAX_SCOPE_ROWS;
 
         // One write for every version decided below (RM-302).
-        DecisionLog::together(function () use ($mounts, $reader, $versionFilter, $generations, $rows, &$budget, &$facts, &$gateClosed): void {
+        DecisionLog::together(function () use ($mounts, $reader, $versionFilters, $generations, $rows, &$budget, &$facts, &$gateClosed): void {
             foreach ($mounts as $mount) {
                 if ($budget <= 0) {
                     break;
@@ -183,6 +184,8 @@ final readonly class SearchScopes
 
                 $before = count($facts);
                 $project = $mount->project->id;
+                // Each project's own version, if one was given for it (RM-796, B28-13).
+                $versionFilter = $versionFilters[$mount->project->slug] ?? null;
                 $gateClosed = $this->collect($mount, $reader, $versionFilter, $generations[$project], array_slice($rows[$project] ?? [], 0, $budget), $facts) || $gateClosed;
                 $budget -= count($facts) - $before;
             }
@@ -191,7 +194,15 @@ final readonly class SearchScopes
         // Each hit is decided against its component's level now, so all of them are read together.
         $this->manifests->prepare(array_map(static fn (ScopeFact $fact): ?string => $fact->manifestId, $facts));
 
-        return new AuthorisedScope($facts, $gateClosed);
+        $pathRules = false;
+
+        foreach ($mounts as $mount) {
+            foreach (app(ReaderPolicies::class)->forProject($mount->project->id, $mount->project->authzEpoch)->rules as $rule) {
+                $pathRules = $pathRules || $rule->pathPrefixes !== [];
+            }
+        }
+
+        return new AuthorisedScope($facts, $gateClosed, $pathRules);
     }
 
     /**
@@ -641,7 +652,9 @@ final readonly class SearchScopes
         }
 
         foreach ($mount->project->versions as $version) {
-            if ($version->id === $versionId && $version->isServable() && $mount->exposes($version->slug)) {
+            // 🛑 And listed: a hidden version is absent from search as from the
+            // flyout, at once, not after the next pass (RM-796, B28-11).
+            if ($version->id === $versionId && $version->isServable() && $version->listed && $mount->exposes($version->slug)) {
                 return $version;
             }
         }
@@ -662,18 +675,26 @@ final readonly class SearchScopes
     }
 
     /**
-     * The `/<version>` half of `project:<slug>/<version>`, or null.
+     * The `/<version>` half of each `project:<slug>/<version>`, by project slug.
+     *
+     * 🛑 Per project. The first version given was applied to every project
+     * named, so `project:api/v2 project:sdk` dropped all of the SDK's results,
+     * which has no `v2`, and `project:sdk/v5` beside it was ignored (RM-796,
+     * B28-13). A project named without a version is not filtered.
      *
      * @param  list<ScopeRequest>  $requests
+     * @return array<string, string>
      */
-    private function versionFilter(array $requests): ?string
+    private function versionFilters(array $requests): array
     {
+        $filters = [];
+
         foreach ($requests as $request) {
             if ($request->version !== null && $request->version !== '') {
-                return $request->version;
+                $filters[$request->slug] ??= $request->version;
             }
         }
 
-        return null;
+        return $filters;
     }
 }

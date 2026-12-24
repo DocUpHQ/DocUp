@@ -178,7 +178,7 @@ final readonly class SearchReach
         array $slugs,
         array $projects,
     ): array {
-        $members = $this->membersOf($slugs, $resolved->project->organisationId);
+        $members = $this->membersOf($slugs, $resolved->project->organisationId, candidates: self::projectIdsOf([$resolved, ...$siblings]));
 
         if (! in_array($resolved->project->id, $members, true)) {
             return [];
@@ -237,7 +237,7 @@ final readonly class SearchReach
             return in_array($resolved->project->slug, $slugs, true) ? [$resolved] : [];
         }
 
-        $members = $this->membersOf($shared, $resolved->project->organisationId, bySlug: false);
+        $members = $this->membersOf($shared, $resolved->project->organisationId, bySlug: false, candidates: self::projectIdsOf([$resolved, ...$siblings]));
         $mounts = [];
 
         foreach ([$resolved, ...$siblings] as $mount) {
@@ -271,16 +271,17 @@ final readonly class SearchReach
      * snapshot rather than from the reader.
      *
      * @param  list<string>  $slugs  collection slugs, or ids when `$bySlug` is false
+     * @param  list<string>  $candidates  raw ids of the projects mounted on this host
      * @return list<string> raw 16-byte project ids
      */
-    private function membersOf(array $slugs, ?string $organisationId, bool $bySlug = true): array
+    private function membersOf(array $slugs, ?string $organisationId, bool $bySlug = true, array $candidates = []): array
     {
-        if ($slugs === [] || $organisationId === null) {
+        if ($slugs === [] || $organisationId === null || $candidates === []) {
             return [];
         }
 
         /** @var list<string> */
-        return $this->context->acrossAllOrganisations(function () use ($slugs, $organisationId, $bySlug): array {
+        return $this->context->acrossAllOrganisations(function () use ($slugs, $organisationId, $bySlug, $candidates): array {
             $collections = DB::table('collections')
                 ->where('organisation_id', $organisationId)
                 ->whereIn($bySlug ? 'slug' : 'id', $slugs)
@@ -291,10 +292,17 @@ final readonly class SearchReach
                 return [];
             }
 
+            /*
+             * 🛑 Asked about the projects mounted on this host, not read
+             * whole and cut. A limit with no order kept some 256 members of a
+             * 300-project portal, and a reader on one of the rest always got
+             * nothing (RM-796, B28-12). The candidates bound the query as the
+             * limit did, without leaving anyone out.
+             */
             $rows = DB::table('collection_projects')
                 ->where('organisation_id', $organisationId)
                 ->whereIn('collection_id', $collections)
-                ->limit(self::MAX_MOUNTS * 4)
+                ->whereIn('project_id', $candidates)
                 ->pluck('project_id')
                 ->all();
 
@@ -382,5 +390,16 @@ final readonly class SearchReach
         usort($rest, static fn (SnapshotMount $a, SnapshotMount $b): int => strcmp($a->project->slug, $b->project->slug));
 
         return array_slice([...$first, ...$rest], 0, self::MAX_MOUNTS);
+    }
+
+    /**
+     * The raw project ids of some mounts.
+     *
+     * @param  list<SnapshotMount>  $mounts
+     * @return list<string>
+     */
+    private static function projectIdsOf(array $mounts): array
+    {
+        return array_values(array_unique(array_map(static fn (SnapshotMount $mount): string => $mount->project->id, $mounts)));
     }
 }

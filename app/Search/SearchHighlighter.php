@@ -103,10 +103,37 @@ final readonly class SearchHighlighter
             return [];
         }
 
-        $ranges = $this->rangesIn($content, $query->tokens());
-        $window = $this->windowFor($content, $ranges);
+        /*
+         * 🛑 The window is placed at the first place any word occurs, and the
+         * marks are found inside it, with the limit applied there. Marked over
+         * the whole section first, the longest word could spend every mark
+         * outside the excerpt, so a word inside it went unmarked, and the
+         * window was placed without the rarer word in mind (RM-796, B28-16).
+         */
+        $first = $this->firstOccurrence($content, $query->tokens());
+        $window = $this->windowFor($content, $first === null ? [] : [[$first, 0]]);
 
-        return $this->segment($window['text'], $this->shift($ranges, $window['from'], $window['length']), $window['ellipsis']);
+        return $this->segment($window['text'], $this->rangesIn($window['text'], $query->tokens()), $window['ellipsis']);
+    }
+
+    /**
+     * Where the first of any of these words occurs, in characters, or null.
+     *
+     * @param  list<string>  $tokens
+     */
+    private function firstOccurrence(string $haystack, array $tokens): ?int
+    {
+        $first = null;
+
+        foreach ($tokens as $token) {
+            $at = $token === '' ? false : mb_stripos($haystack, $token);
+
+            if ($at !== false && ($first === null || $at < $first)) {
+                $first = $at;
+            }
+        }
+
+        return $first;
     }
 
     /**
@@ -218,31 +245,6 @@ final readonly class SearchHighlighter
             'length' => $length,
             'ellipsis' => true,
         ];
-    }
-
-    /**
-     * The ranges that fall inside the window, rebased on it.
-     *
-     * A range straddling the window's end is **dropped** rather than clipped: a
-     * half-marked word reads as a rendering fault, and the excerpt already ends
-     * in an ellipsis that says there is more.
-     *
-     * @param  list<array{0: int, 1: int}>  $ranges
-     * @return list<array{0: int, 1: int}>
-     */
-    private function shift(array $ranges, int $from, int $length): array
-    {
-        $out = [];
-
-        foreach ($ranges as [$at, $size]) {
-            if ($at < $from || $at + $size > $from + $length) {
-                continue;
-            }
-
-            $out[] = [$at - $from, $size];
-        }
-
-        return $out;
     }
 
     /**

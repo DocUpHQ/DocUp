@@ -367,7 +367,9 @@ Both engines use the same syntax:
 - **A phrase in double quotes is matched exactly.** `"access token"` finds the
   words in that order.
 - **Filters narrow a search**: `project:my-docs`, `project:my-docs/v2`,
-  `collection:platform` and `self:me`.
+  `collection:platform` and `self:me`. A version applies to the project it is
+  written with: `project:api/v2 project:sdk` searches the API's `v2` and every
+  version of the SDK.
 
 Everything else is searched for as text. `OR`, `~`, `*`, a leading `-` and a
 trailing `^5` are not operators, so a search never fails with a syntax error. A

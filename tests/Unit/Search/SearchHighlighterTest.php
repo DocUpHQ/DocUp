@@ -256,6 +256,23 @@ final class SearchHighlighterTest extends TestCase
      * below that in practice, and this asserts the bound rather than the
      * practice.
      */
+    /**
+     * 🛑 Every word in the excerpt is marked, however often another occurs
+     * later. The longest word was marked first across the whole section and
+     * spent every mark outside the excerpt, so `redis` in it went unmarked
+     * (RM-796, B28-16).
+     */
+    public function test_each_word_in_the_excerpt_is_marked_however_often_another_occurs_later(): void
+    {
+        $content = 'Set redis configuration here. '.str_repeat('Then the configuration again. ', 60);
+        $segments = $this->highlighter->excerpt($content, $this->parser->parse('redis configuration'));
+
+        $marked = array_map(static fn (array $segment): string => mb_strtolower($segment['text']), array_values(array_filter($segments, static fn (array $segment): bool => $segment['mark'])));
+
+        $this->assertContains('redis', $marked, 'a word in the excerpt went unmarked');
+        $this->assertContains('configuration', $marked);
+    }
+
     public function test_the_number_of_marks_is_capped(): void
     {
         $segments = $this->highlighter->excerpt(

@@ -139,6 +139,12 @@ final readonly class PublicProjectIndex
                 ->from('project_versions')
                 ->whereColumn('project_versions.project_id', 'projects.id')
                 ->where('project_versions.published', true)
+                // 🛑 Active, and not a preview: a project whose only version was
+                // deactivated was still named here, linking to a 404, and a
+                // pull request's preview is no project's documentation
+                // (RM-796, B28-15).
+                ->where('project_versions.active', true)
+                ->where('project_versions.kind', '!=', 'preview')
                 ->where('project_versions.visibility', 'public')
                 ->whereNull('project_versions.deleted_at')
                 ->whereNotNull('project_versions.published_manifest_id'))

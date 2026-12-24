@@ -172,6 +172,21 @@ final class ProjectIndexTest extends TestCase
     }
 
     /**
+     * 🛑 A public project whose only version was deactivated is absent. Its
+     * host serves nothing, and the index still named it, linking to a 404
+     * (RM-796, B28-15).
+     */
+    public function test_a_public_project_whose_only_version_is_inactive_is_absent(): void
+    {
+        $project = $this->aProject('public', 'public');
+        $this->assertCount(1, $this->entries(), 'the control: published and active, it is listed');
+
+        ProjectVersion::query()->where('project_id', $project->id)->update(['active' => false]);
+
+        $this->assertSame([], $this->entries(), 'a project with nothing servable was still named');
+    }
+
+    /**
      * 🛑 A public project whose only published version is private is absent.
      *
      * §8.2.10 makes project visibility dominate version visibility in one

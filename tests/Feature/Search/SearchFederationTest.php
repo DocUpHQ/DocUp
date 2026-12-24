@@ -347,6 +347,51 @@ final class SearchFederationTest extends TestCase
      * documentation's capability matrix because a reader on a very large
      * installation can observe it.
      */
+    /**
+     * 🛑 Membership is asked about the projects on this host, never read
+     * whole and cut. A limit with no order kept some 256 members of a larger
+     * collection, and a reader on one of the rest always got nothing (RM-796,
+     * B28-12).
+     */
+    public function test_collection_membership_is_asked_for_the_projects_on_this_host(): void
+    {
+        $this->publishBoth();
+        $slug = $this->guide->collect('everything', $this->guide, $this->api);
+
+        $queries = [];
+        DB::listen(static function ($query) use (&$queries): void {
+            $queries[] = strtolower($query->sql);
+        });
+
+        $this->assertNotSame([], $this->resultsOf($this->search('collection:'.$slug.' apiword')));
+
+        $membership = array_values(array_filter($queries, static fn (string $sql): bool => str_contains($sql, 'from `collection_projects`')));
+        $this->assertNotSame([], $membership, 'membership was not asked');
+
+        foreach ($membership as $sql) {
+            $this->assertStringContainsString('`project_id` in', $sql, 'membership was read for every project');
+            $this->assertStringNotContainsString(' limit ', $sql, 'membership was cut at a limit');
+        }
+    }
+
+    /**
+     * 🛑 A version given for one project filters that project alone. The
+     * first one given was applied to every project named, so `project:a/v9
+     * project:b` dropped all of b's results (RM-796, B28-13).
+     */
+    public function test_a_version_given_for_one_project_filters_that_project_alone(): void
+    {
+        $this->publishBoth();
+        $this->guide->collect('everything', $this->guide, $this->api);
+
+        $api = $this->api->project->slug;
+        $guide = $this->guide->project->slug;
+
+        $this->assertNotSame([], $this->resultsOf($this->search('project:'.$api.'/v9 project:'.$guide.' guideword')), 'the guide was filtered by the API\'s version');
+        $this->assertSame([], $this->resultsOf($this->search('project:'.$api.'/v9 project:'.$guide.' apiword')), 'the API was not filtered by its own version');
+        $this->assertNotSame([], $this->resultsOf($this->search('project:'.$api.'/v1 project:'.$guide.'/v9 apiword')), 'the second version given replaced the first');
+    }
+
     public function test_the_number_of_reachable_mounts_is_capped(): void
     {
         $domainId = $this->guide->domainId();

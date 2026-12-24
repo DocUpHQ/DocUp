@@ -12,7 +12,10 @@ use App\Support\Refusal;
 /**
  * A refusal by §8.16's indexer or by an engine.
  *
- * 🛑 Thrown on the **indexing** path and never on the reader's. §8.16.1 makes
+ * 🛑 Thrown on the indexing path, and on the reader's only as far as
+ * `SearchQuery`, which catches it there (a busy search from {@see SearchPlaces},
+ * an engine that refuses); it never reaches a reader as an error (RM-796,
+ * B28-18: this said it is never thrown on the reader's path). §8.16.1 makes
  * the default engine serviceless so that the optional one's outage is
  * survivable, and that promise is only kept if a query path treats an
  * unreachable engine as an empty result set with a stated reason rather than as
