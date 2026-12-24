@@ -127,6 +127,28 @@ final class AssetPipelineTest extends TestCase
         $this->assertSame('First upload', $second->asset->label);
     }
 
+    /**
+     * 🛑 One image uploaded as a logo and as a favicon is two rows, one of
+     * each kind, over the same stored bytes. It was one row, kind `logo`,
+     * and the favicon token refused it as the wrong kind (RM-799, B29-5).
+     */
+    public function test_one_image_uploaded_as_two_kinds_is_a_row_of_each(): void
+    {
+        $gif = self::gif(16, 16);
+
+        $logo = $this->accept($gif, AssetKind::Logo, 'Mark');
+        $favicon = $this->accept($gif, AssetKind::Favicon, 'Tab icon');
+
+        $this->assertFalse($favicon->deduplicated, 'the favicon was answered with the logo row');
+        $this->assertSame('logo', $logo->asset->kind);
+        $this->assertSame('favicon', $favicon->asset->kind);
+        $this->assertNotSame((string) $logo->asset->id, (string) $favicon->asset->id);
+        $this->assertSame($logo->asset->content_hash, $favicon->asset->content_hash, 'the bytes are shared');
+
+        // And a second favicon upload of the same image is the favicon row.
+        $this->assertSame((string) $favicon->asset->id, (string) $this->accept($gif, AssetKind::Favicon)->asset->id);
+    }
+
     /** 🛑 The byte cap, checked before anything parses the bytes. */
     public function test_an_oversized_upload_is_refused_by_the_byte_cap(): void
     {

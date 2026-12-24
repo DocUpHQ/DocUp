@@ -351,7 +351,9 @@ test('an announcement\'s script and handlers do not survive (§8.14.3)', async (
                             'Read <strong onmouseover="steal()">this</strong>'
                             + '<script>steal()</script>'
                             + '<a href="javascript:steal()">now</a>'
-                            + '<a href="/en/v2/">and this</a>',
+                            + '<a href="/en/v2/">and this</a>'
+                            + '<a href="http://wiki.internal/notes">notes</a>'
+                            + '<a href="/\\evil.example/x">elsewhere</a>',
                         tone: 'notice',
                     },
                     homepage: [],
@@ -373,6 +375,9 @@ test('an announcement\'s script and handlers do not survive (§8.14.3)', async (
 
     assert.ok(!hrefs.includes('javascript:steal()'), 'a javascript: href must be dropped')
     assert.ok(hrefs.includes('/en/v2/'), 'a same-origin href survives')
+    // RM-799: an http link the server accepts is a link here too, and /\host is not.
+    assert.ok(hrefs.includes('http://wiki.internal/notes'), 'an http href accepted on save survives (B29-13)')
+    assert.ok(!hrefs.some((href) => href !== null && href.includes('evil.example')), 'a /\\host href must be dropped (B29-12)')
     assert.equal(node.querySelector('a[href="/en/v2/"]').getAttribute('rel'), 'noopener nofollow')
 
     // The words survive even where the element did not — the filter unwraps

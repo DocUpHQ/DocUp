@@ -74,9 +74,13 @@ final class ContrastMatrix
              */
             self::pair('color.text.secondary', 'color.surface.page', ContrastRole::Text, 'metadata on the page'),
             self::pair('color.text.secondary', 'color.surface.raised', ContrastRole::Text, 'metadata in a card'),
+            // The reader chrome paints the feedback outcome on the sunken surface (RM-799, B29-9).
+            self::pair('color.text.secondary', 'color.surface.sunken', ContrastRole::Text, 'the feedback outcome'),
 
             self::pair('color.text.link', 'color.surface.page', ContrastRole::Text, 'a chrome link on the page'),
             self::pair('color.text.link', 'color.surface.raised', ContrastRole::Text, 'a chrome link in the header'),
+            // The version banner and the announcement are sunken, and each carries a link (RM-799, B29-9).
+            self::pair('color.text.link', 'color.surface.sunken', ContrastRole::Text, 'a link in a banner'),
 
             // The primary action, and the one pair where both colours are brand.
             self::pair('color.brand.on-primary', 'color.brand.primary', ContrastRole::Text, 'a primary button’s label'),
@@ -99,6 +103,7 @@ final class ContrastMatrix
             self::pair('color.border.strong', 'color.surface.page', ContrastRole::NonText, 'a control outline'),
             self::pair('color.focus.ring', 'color.surface.page', ContrastRole::NonText, 'the focus indicator'),
             self::pair('color.focus.ring', 'color.surface.raised', ContrastRole::NonText, 'the focus indicator in the header'),
+            self::pair('color.focus.ring', 'color.surface.sunken', ContrastRole::NonText, 'the focus indicator in a banner'),
         ];
     }
 

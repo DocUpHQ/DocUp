@@ -118,7 +118,11 @@ DocUp handles each kind of upload differently:
   references. The logo still draws, and the response says what was left out.
   DocUp refuses an SVG with a `DOCTYPE` or an entity declaration, because those
   act on the parser before anything else runs. A `url(#gradient)` reference is
-  kept, because every SVG gradient uses one.
+  kept, because every SVG gradient uses one, and so is a gradient's
+  `href="#other"`, which Inkscape writes as `xlink:href`. An attribute holding
+  a backslash is left out, because CSS reads it as an escape.
+- **One image can be both a logo and a favicon.** Upload it once for each,
+  and DocUp keeps one copy of the file.
 - **A favicon or a social card cannot be an SVG.** Some browsers fetch a
   favicon outside the page's security rules, and crawlers fetch and serve a
   social card in ways DocUp cannot see.
@@ -150,9 +154,11 @@ does not parse is refused, with a reason. A value that parses is written in one
 standard form, so `#FFF` comes back as `#ffffff`, and `rgb(11, 92, 213)` as
 `rgb(11 92 213)`.
 
-No token can hold a function call, such as `url(...)`, `var(...)`, `calc(...)`
-or `expression(...)`. These are not blocked by a check you could get round with
-a different spelling: the rules for a value cannot express them at all.
+No token that becomes CSS can hold a function call, such as `url(...)`,
+`var(...)`, `calc(...)` or `expression(...)`. These are not blocked by a check
+you could get round with a different spelling: the rules for a value cannot
+express them at all. A text token, such as `banner.text`, is words on the page
+and never CSS, so `Upgrade to libcurl (8.9)` is accepted there.
 
 ### Fonts
 
@@ -207,6 +213,10 @@ Please read this rather than trust the green tick:
 - **It measures each colour's sRGB value.** A wide-gamut `oklch()` colour is
   judged at its nearest sRGB value, which is never less readable than what the
   screen shows.
+- **A translucent colour is judged where the chrome paints it.** A surface with
+  transparency is measured over your page colour, and your page colour over
+  the browser's white or black, so a faint tint is judged by what it looks
+  like on your page.
 
 An accessible theme is one somebody checked. This check stops the worst.
 
@@ -216,6 +226,11 @@ The chrome around your documentation can carry navigation links, footer links,
 an announcement and homepage blocks. All of it is **structured data**, never
 HTML: a link is a label and a target, and a block is one of a fixed set of
 types, with typed fields.
+
+A link target is a path on your site, such as `/guide/`, or an `http://` or
+`https://` address. DocUp refuses any other scheme, an address that starts
+`//`, and any target holding a backslash, because a browser reads `/\host` as
+another site.
 
 The announcement is the one exception, and a small one. It can use five inline
 elements, `strong`, `em`, `code`, `a` and `br`, and one attribute, `href`. DocUp
@@ -274,7 +289,12 @@ DocUp supplies the layout, the button and its own footer, which you cannot
 remove, because an email with no way back to its sender is one that recipients
 report as spam.
 
-Slots are Markdown without HTML: emphasis, a link and a paragraph break.
+Slots are Markdown without HTML: emphasis, a link and a paragraph break. A
+link in an email needs a whole address, `https://…` or `mailto:…`, because a
+mail client has no site to resolve `/guide` against. The intro slot can link
+`{action_url}`, the same address as the email's button: `[See it]({action_url})`.
+DocUp logs a slot it had to leave out of an email, such as one naming a value
+that email does not have.
 Placeholders such as `{project}` are filled in from a fixed list for each slot,
 with the values escaped. DocUp refuses a placeholder that a slot does not offer
 when you save it, rather than sending it as literal text in a thousand emails.

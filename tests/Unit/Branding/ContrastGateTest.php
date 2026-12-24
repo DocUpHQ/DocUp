@@ -211,6 +211,65 @@ final class ContrastGateTest extends TestCase
     }
 
     /**
+     * 🛑 A translucent surface is judged over the theme's own page, not over
+     * white. A 5% white code tint on a dark light-scheme page passed at
+     * 18.88:1 with near-black code text, which reads at 1.24:1 (RM-799,
+     * B29-8).
+     */
+    public function test_a_translucent_surface_is_judged_over_the_themes_own_page(): void
+    {
+        $report = $this->judgeLight([
+            'color.surface.page' => '#1a1a1a',
+            'color.text.primary' => '#ffffff',
+            'color.code.surface' => '#ffffff0d',
+            'color.code.text' => '#111111',
+        ]);
+
+        $code = array_values(array_filter(
+            $report->refusals(),
+            static fn (ContrastFinding $finding): bool => $finding->foreground === 'color.code.text' && $finding->scheme === ColourScheme::Light,
+        ));
+
+        $this->assertCount(1, $code, 'the unreadable inline-code pair was not refused');
+        $this->assertLessThan(1.5, $code[0]->ratio);
+    }
+
+    /**
+     * 🛑 The link and the secondary text are judged on the sunken surface the
+     * banner and the feedback outcome are painted on. A grey sunken surface
+     * with the default link passed while every banner link read at 1.84:1
+     * (RM-799, B29-9).
+     */
+    public function test_a_banner_link_on_the_sunken_surface_is_judged(): void
+    {
+        $report = $this->judgeLight(['color.surface.sunken' => '#8a8f98']);
+
+        $refused = array_map(
+            static fn (ContrastFinding $finding): string => $finding->foreground.' on '.$finding->background,
+            array_filter($report->refusals(), static fn (ContrastFinding $finding): bool => $finding->scheme === ColourScheme::Light),
+        );
+
+        $this->assertContains('color.text.link on color.surface.sunken', $refused);
+    }
+
+    /**
+     * The default theme with these light-scheme values replaced.
+     *
+     * @param  array<string, string>  $values
+     */
+    private function judgeLight(array $values): ContrastReport
+    {
+        $defaults = $this->grammar->defaults();
+        $lightValues = $this->scheme($defaults, ColourScheme::Light);
+
+        foreach ($values as $name => $value) {
+            $lightValues[$name] = $this->grammar->value(TokenRegistry::get($name), $value);
+        }
+
+        return ContrastGate::judge($lightValues, $this->scheme($defaults, ColourScheme::Dark));
+    }
+
+    /**
      * 🛑 A focus ring is judged at WCAG's 3:1, not at 4.5:1.
      *
      * {@see ContrastRole} says why: warning at 4.5:1 on a pair WCAG requires

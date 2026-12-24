@@ -40,6 +40,7 @@ final class BrandingHostiles
             'use_external' => self::useExternal(),
             'animate_href' => self::animateHref(),
             'style_url' => self::styleUrl(),
+            'escaped_url' => self::escapedUrl(),
             'html_root' => self::htmlRoot(),
             'gif_html_polyglot' => self::gifHtmlPolyglot(),
             'pixel_bomb' => self::pixelBomb(),
@@ -142,6 +143,12 @@ final class BrandingHostiles
         return self::svg(
             '<rect width="64" height="64" style="fill:#0b5cd5;background:url(https://evil.example/t.png)"/>',
         );
+    }
+
+    /** `branding-043`: `url(` spelled with a CSS escape in a presentation attribute (RM-799, B29-15). */
+    private static function escapedUrl(): string
+    {
+        return self::svg('<rect width="64" height="64" fill="\\75 rl(https://evil.example/x.svg#p)"/>');
     }
 
     /** `branding-031`: an HTML document that sniffs as XML. */

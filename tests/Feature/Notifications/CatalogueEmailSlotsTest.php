@@ -18,6 +18,7 @@ use App\Notifications\CatalogueNotification;
 use App\Notifications\NotificationEvent;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -168,6 +169,44 @@ final class CatalogueEmailSlotsTest extends TestCase
         $this->assertStringContainsString('Installation greeting', $html);
         $this->assertStringNotContainsString('About', $html);
         $this->assertStringContainsString('Event: '.NotificationEvent::BuildFailed->value, $html);
+    }
+
+    /**
+     * 🛑 An intro linking `{action_url}` carries the mail's own link. Nothing
+     * supplied the value, so the intro was dropped from every mail, with no
+     * log line (RM-799, B30-8).
+     */
+    public function test_an_intro_linking_the_action_url_carries_the_mails_link(): void
+    {
+        $this->publishAt(CascadeLevel::Project, (string) $this->project->id, [
+            'intro' => 'Your build finished. [See it]({action_url})',
+        ]);
+
+        $url = 'https://docup.test/o/'.$this->organisation->slug.'/builds/1';
+        $notification = new CatalogueNotification(
+            NotificationEvent::BuildFailed,
+            ['project' => $this->project->slug, 'url' => $url],
+            $this->project->id,
+        );
+
+        $html = (string) $notification->toMail(User::factory()->make())->render();
+
+        // The template inlines styles into the tag, so the address and the label are matched apart.
+        $this->assertMatchesRegularExpression('~Your build finished\. <a href="'.preg_quote($url, '~').'"[^>]*>See it</a>~', $html);
+    }
+
+    /** And a slot left out is logged, so an operator can find why (RM-799, B30-8). */
+    public function test_a_slot_left_out_of_a_mail_is_logged(): void
+    {
+        $log = Log::spy();
+
+        $this->publishAt(CascadeLevel::Installation, null, ['intro' => 'About {project}.']);
+
+        $this->render(null);
+
+        $log->shouldHaveReceived('warning')
+            ->withArgs(static fn (string $message, array $context): bool => $context['slot'] === 'intro')
+            ->once();
     }
 
     // ------------------------------------------------------------------ helpers

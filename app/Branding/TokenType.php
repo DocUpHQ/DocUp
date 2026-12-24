@@ -16,6 +16,7 @@ use App\Branding\Values\LengthValue;
 use App\Branding\Values\OptionValue;
 use App\Branding\Values\OriginListValue;
 use App\Branding\Values\RatioValue;
+use App\Branding\Values\ShortTextValue;
 use App\Console\Commands\BrandingTableCommand;
 
 /**
@@ -98,8 +99,17 @@ enum TokenType: string
     /**
      * Whether {@see ForbiddenFunctions} runs over a value of this type.
      *
-     * 🛑 **True for everything except {@see self::OriginList}, and that
-     * exception is a category correction rather than a relaxation.**
+     * 🛑 **True for everything except {@see self::OriginList} and
+     * {@see self::Text}, and each exception is a category correction rather
+     * than a relaxation.**
+     *
+     * Text is words a reader sees, set with `textContent`, and the reader
+     * chrome writes no text token into a stylesheet (RM-701, the runtime's
+     * `TEXT_TOKENS`). The check refused `Upgrade to libcurl (8.9)`, because
+     * `curl(` holds `url(`, and `C:\docs` as a CSS escape (RM-799, B30-11).
+     * {@see ShortTextValue} still refuses markup, control characters and
+     * bidi overrides. The origin list:
+     *
      * `ForbiddenFunctions` refuses CSS comment delimiters, and every
      * `https://` URL contains the sequence `/*` — so running it over an origin
      * list refuses `https://*.example.com` as a *comment* and never reaches the
@@ -116,7 +126,7 @@ enum TokenType: string
      */
     public function refusesCssFunctions(): bool
     {
-        return $this !== self::OriginList;
+        return $this !== self::OriginList && $this !== self::Text;
     }
 
     /**

@@ -7,10 +7,12 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Branding;
 
+use App\Branding\Assets\SvgSanitiser;
 use App\Branding\CascadeLevel;
 use App\Branding\Chrome\ChromeContent;
 use App\Branding\Chrome\HomepageBlock;
 use App\Branding\Chrome\InlineMarkup;
+use App\Branding\Chrome\SafeHref;
 use App\Branding\Email\EmailSlot;
 use App\Branding\Email\EmailSlots;
 use App\Branding\Email\EmailVariables;
@@ -292,6 +294,68 @@ final class ChromeAndEmailTest extends TestCase
         $this->assertStringContainsString('<strong>{project}</strong>', $html);
         $this->assertStringContainsString('<a href="https://docs.example/log">the log</a>', $html);
         $this->assertSame(2, substr_count($html, '<p>'));
+    }
+
+    /**
+     * 🛑 An asterisk in a link's address stays in the address. Emphasis ran
+     * over the written `href`, so `*list*` put `<em>` inside it (RM-799,
+     * B30-9).
+     */
+    public function test_an_asterisk_in_a_link_address_is_not_emphasis(): void
+    {
+        $html = SlotMarkdown::render('[docs](https://e.com/api/*list*) and *this*', 'email.intro', 1200, []);
+
+        $this->assertStringContainsString('<a href="https://e.com/api/*list*">docs</a>', $html);
+        $this->assertStringContainsString('<em>this</em>', $html);
+    }
+
+    /** 🛑 A site path is refused in an email: a mail client has nothing to resolve it against (RM-799, B30-9). */
+    public function test_a_site_path_is_refused_as_an_email_link(): void
+    {
+        try {
+            SlotMarkdown::render('[docs](/guide)', 'email.intro', 1200, []);
+            $this->fail('a path with no site was accepted as a link in an email');
+        } catch (TokenRefused $refused) {
+            $this->assertSame(TokenRejection::UnsafeLinkTarget, $refused->rejection);
+        }
+    }
+
+    /** 🛑 A chrome link holding a backslash is refused: `/\host` opens another origin (RM-799, B29-12). */
+    public function test_a_chrome_link_with_a_backslash_is_refused(): void
+    {
+        foreach (['/\\evil.example/x', '/guide\\x'] as $href) {
+            try {
+                SafeHref::parse($href, 'navigation.0.href');
+                $this->fail('accepted '.$href);
+            } catch (TokenRefused $refused) {
+                $this->assertSame(TokenRejection::UnsafeLinkTarget, $refused->rejection, $href);
+            }
+        }
+
+        $this->assertSame('/guide', SafeHref::parse('/guide', 'navigation.0.href'));
+    }
+
+    /**
+     * 🛑 A gradient drawn as two elements keeps the reference between them,
+     * from Inkscape's `xlink:href` or the modern `href`, on a linear and a
+     * radial gradient. Dropping it painted the logo with nothing. An external
+     * reference is still dropped (RM-799, B29-14).
+     */
+    public function test_a_two_element_gradient_keeps_its_local_reference(): void
+    {
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">'
+            .'<defs><linearGradient id="a"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>'
+            .'<linearGradient id="b" xlink:href="#a" x1="0" x2="1"/>'
+            .'<radialGradient id="c" href="#a" cx="5" cy="5" r="5"/>'
+            .'<radialGradient id="d" xlink:href="https://evil.example/g.svg#a"/></defs>'
+            .'<rect width="10" height="10" fill="url(#b)"/></svg>';
+
+        $clean = SvgSanitiser::sanitise($svg)->svg;
+
+        $this->assertMatchesRegularExpression('/<linearGradient[^>]*id="b"[^>]*href="#a"/', $clean);
+        $this->assertMatchesRegularExpression('/<radialGradient[^>]*id="c"[^>]*href="#a"/', $clean);
+        $this->assertStringNotContainsString('evil.example', $clean);
+        $this->assertStringNotContainsString('xlink', $clean);
     }
 
     /** `mailto:` is admitted in an email and refused in chrome. */

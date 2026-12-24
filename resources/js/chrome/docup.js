@@ -749,12 +749,17 @@ function setAnnouncement(container, markup) {
                 const href = child.getAttribute('href') || ''
 
                 /*
-                 * 🛑 Same-origin or `https:` only, and `rel` set by us. A
+                 * 🛑 A fragment, a site path or an http(s) URL, by the rule
+                 * the navigation and the footer use, and `rel` set by us. A
                  * `javascript:` href is the one thing an allowlisted `<a>` can
-                 * still do, and it survives every element filter.
+                 * still do, and it survives every element filter. An `http:`
+                 * link was accepted on save and then rendered as words with
+                 * nothing to select (RM-799, B29-13).
                  */
-                if (/^(https:\/\/|\/|#)/.test(href)) {
-                    node.setAttribute('href', href)
+                const safe = href.startsWith('#') ? href : safeAssetUrl(href)
+
+                if (safe !== null) {
+                    node.setAttribute('href', safe)
                     node.setAttribute('rel', 'noopener nofollow')
                 }
             }
@@ -2339,6 +2344,11 @@ function renderLogo(assets, scheme) {
 /** An absolute http(s) URL or a root-relative path, or null. */
 function safeAssetUrl(value) {
     if (typeof value !== 'string' || value === '') {
+        return null
+    }
+
+    // 🛑 A browser reads `/\host` as `//host`, another origin (RM-799, B29-12).
+    if (value.includes('\\')) {
         return null
     }
 

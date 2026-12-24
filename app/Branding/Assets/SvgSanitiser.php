@@ -115,7 +115,7 @@ final class SvgSanitiser
         'polyline' => ['points'],
         'polygon' => ['points'],
         'linearGradient' => ['x1', 'y1', 'x2', 'y2', 'gradientUnits', 'gradientTransform', 'spreadMethod', 'href'],
-        'radialGradient' => ['cx', 'cy', 'r', 'fx', 'fy', 'fr', 'gradientUnits', 'gradientTransform', 'spreadMethod'],
+        'radialGradient' => ['cx', 'cy', 'r', 'fx', 'fy', 'fr', 'gradientUnits', 'gradientTransform', 'spreadMethod', 'href'],
         'stop' => ['offset', 'stop-color', 'stop-opacity'],
         'clipPath' => ['clipPathUnits'],
         'mask' => ['maskUnits', 'maskContentUnits', 'x', 'y', 'width', 'height'],
@@ -274,7 +274,8 @@ final class SvgSanitiser
             $permitted = self::permittedAttribute($name, $attribute, $removed);
 
             if ($permitted !== null) {
-                $copy->setAttribute($attribute->name, $permitted);
+                // A gradient's local `xlink:href` is written as a plain `href` (RM-799, B29-14).
+                $copy->setAttribute(self::isXlinkHref($attribute) ? 'href' : $attribute->name, $permitted);
             }
         }
 
@@ -334,7 +335,7 @@ final class SvgSanitiser
         }
 
         /*
-         * 🛑 EVERY namespaced attribute, with no exception.
+         * 🛑 EVERY namespaced attribute, but the one exception below.
          *
          * `xlink:href` is the external-reference vector and `xlink:` is
          * deprecated anyway; the rest carry editor metadata (`inkscape:`,
@@ -350,7 +351,19 @@ final class SvgSanitiser
          * which collapses a run of spaces in a logo's text and is the right
          * trade for not reconstructing a namespace on the output element.
          */
-        if ($attribute->namespaceURI !== null) {
+        /*
+         * 🛑 One exception, and it is not a namespace being trusted: a
+         * gradient's `xlink:href` to a fragment of this document is read as
+         * the plain `href` it means, and the caller writes it as one. Inkscape
+         * draws a gradient as two elements, the stops and the geometry, joined
+         * by `xlink:href="#a"`, and dropping it left a shape filled with
+         * nothing (RM-799, B29-14). Its value meets the same local-fragment
+         * rule as `href` below; any other `xlink:href` is still dropped.
+         */
+        if (self::isXlinkHref($attribute) && in_array($element, ['linearGradient', 'radialGradient'], true)) {
+            $name = 'href';
+            $lower = 'href';
+        } elseif ($attribute->namespaceURI !== null) {
             $removed[] = $name.' (namespaced)';
 
             return null;
@@ -366,6 +379,18 @@ final class SvgSanitiser
         }
 
         $value = $attribute->value;
+
+        /*
+         * 🛑 A backslash, in any value. SVG reads a presentation attribute as
+         * CSS, where `\75 rl(` is `url(`, so an escape spelled an external
+         * reference past every check below (RM-799, B29-15). Nothing a design
+         * tool writes needs one.
+         */
+        if (str_contains($value, '\\')) {
+            $removed[] = $name.' (a backslash, which CSS reads as an escape)';
+
+            return null;
+        }
 
         /*
          * 🛑 A `url()` that leaves the document. Permitted only as
@@ -407,6 +432,12 @@ final class SvgSanitiser
         }
 
         return $value;
+    }
+
+    /** Whether this is `xlink:href`, by its namespace rather than its prefix. */
+    private static function isXlinkHref(\DOMAttr $attribute): bool
+    {
+        return $attribute->namespaceURI === 'http://www.w3.org/1999/xlink' && $attribute->localName === 'href';
     }
 
     /** @return list<\DOMAttr> */

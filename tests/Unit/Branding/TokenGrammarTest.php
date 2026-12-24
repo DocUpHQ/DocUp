@@ -66,6 +66,37 @@ final class TokenGrammarTest extends TestCase
      *
      * @param  non-empty-string  $value
      */
+    /**
+     * 🛑 Ordinary words in a text token are not read as CSS. `libcurl (8.9)`
+     * was refused as a `url()` call, and a Windows path as a CSS escape;
+     * a text token never reaches a stylesheet (RM-799, B30-11).
+     */
+    public function test_ordinary_words_in_a_text_token_are_not_read_as_css(): void
+    {
+        foreach (['Upgrade to libcurl (8.9)', 'See curl(1)', 'Files live in C:\\docs', 'Applies to docs/*/index'] as $text) {
+            $this->assertSame($text, $this->grammar->value(TokenRegistry::get('banner.text'), $text)->serialise(), $text);
+        }
+    }
+
+    /**
+     * 🛑 Which is safe only while the reader chrome writes no text token into
+     * its stylesheet: every text token in the registry is in the runtime's
+     * `TEXT_TOKENS`, which `hostTokens()` skips (RM-701, RM-799).
+     */
+    public function test_every_text_token_is_one_the_runtime_keeps_out_of_css(): void
+    {
+        $runtime = (string) file_get_contents(base_path('resources/js/chrome/docup.js'));
+        preg_match('/const TEXT_TOKENS = new Set\\(\\[([^\\]]*)\\]\\)/', $runtime, $match);
+        $listed = $match[1] ?? null;
+        $this->assertIsString($listed, 'the runtime no longer declares TEXT_TOKENS');
+
+        foreach (TokenRegistry::all() as $token) {
+            if ($token->type === TokenType::Text) {
+                $this->assertStringContainsString("'".$token->name."'", $listed, $token->name.' could reach the chrome stylesheet');
+            }
+        }
+    }
+
     #[DataProvider('forbiddenFunctionValues')]
     public function test_a_forbidden_function_is_refused_by_the_grammar(string $value): void
     {

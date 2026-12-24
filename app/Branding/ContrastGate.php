@@ -24,18 +24,21 @@ use App\Branding\Values\TokenValue;
  * WCAG 2.x defines relative luminance as a weighted sum of linearised sRGB
  * channels, and contrast as `(L_lighter + 0.05) / (L_darker + 0.05)`. Both are
  * reproduced here exactly, including the 0.04045 / 12.92 piecewise transfer
- * function — which is **not** the sRGB specification's own 0.03928 breakpoint.
- * WCAG's numbers are the normative ones for a conformance claim, so they are
- * the numbers used, and a reader comparing this against the sRGB standard
- * should not "fix" it.
+ * function. WCAG 2.2 and the published sRGB standard both use 0.04045. The
+ * 0.03928 a reader may meet elsewhere came from an early sRGB draft, and was
+ * in WCAG 2.0 and 2.1 until WCAG corrected it in 2021.
  *
  * ## 🛑 Translucency
  *
  * A colour with alpha has no contrast ratio of its own. The gate composites it
- * over the pair's background, and composites a translucent *background* over
- * {@see ColourScheme::fallbackBackdrop()} — white in light, black in dark. Both
- * choices push the measured ratio down rather than up, so a translucent colour
- * is never flattered by the gate.
+ * over the pair's background, and composites the background over what the
+ * chrome paints it on: the page surface over
+ * {@see ColourScheme::fallbackBackdrop()}, the browser's own canvas, and every
+ * other surface over that page.
+ *
+ * 🛑 Over the theme's own page, not over white or black alone. A 5% white
+ * code tint on a dark page was judged as if painted on white, and passed at
+ * 18.88:1 a pair that reads at 1.24:1 (RM-799, B29-8).
  *
  * ## What this class deliberately does not do
  *
@@ -45,6 +48,9 @@ use App\Branding\Values\TokenValue;
  */
 final class ContrastGate
 {
+    /** The surface every other surface is painted on. */
+    private const string PAGE = 'color.surface.page';
+
     /**
      * Judge one resolved token set, in both schemes.
      *
@@ -57,6 +63,10 @@ final class ContrastGate
 
         foreach (ColourScheme::both() as $scheme) {
             $values = $scheme === ColourScheme::Light ? $light : $dark;
+            $pageColour = $values[self::PAGE] ?? null;
+            $page = $pageColour instanceof ColourValue
+                ? $pageColour->over($scheme->fallbackBackdrop())
+                : $scheme->fallbackBackdrop();
 
             foreach (ContrastMatrix::pairs() as $pair) {
                 $foreground = $values[$pair['foreground']] ?? null;
@@ -75,7 +85,9 @@ final class ContrastGate
                     continue;
                 }
 
-                $backdrop = $background->over($scheme->fallbackBackdrop());
+                $backdrop = $pair['background'] === self::PAGE
+                    ? $page
+                    : $background->over($page);
                 $ratio = self::ratio($foreground->over($backdrop), $backdrop);
 
                 $findings[] = new ContrastFinding(
@@ -140,13 +152,13 @@ final class ContrastGate
     }
 
     /**
-     * 🛑 WCAG's piecewise transfer function, with WCAG's breakpoint.
+     * 🛑 The piecewise sRGB transfer function, with its 0.04045 breakpoint.
      *
-     * 0.04045 and 12.92 are the figures in the WCAG 2.x definition of relative
-     * luminance. The sRGB standard itself uses 0.03928, and the two disagree in
-     * the fourth decimal place over a range where nothing rounds differently —
-     * but a conformance claim is made against WCAG, so WCAG's constants are the
-     * ones that belong in a gate that reports WCAG ratios.
+     * 0.04045 and 12.92 are the figures in WCAG 2.2's definition of relative
+     * luminance and in the published sRGB standard. 0.03928 is the older
+     * figure, from an early sRGB draft, which WCAG 2.0 and 2.1 carried until
+     * 2021. The two differ in the fourth decimal place over a range where
+     * nothing rounds differently, so this is not a reason to change it.
      */
     private static function linearise(float $channel): float
     {

@@ -107,8 +107,15 @@ final readonly class AssetIntake
 
         $this->store->put($hash, $extension, $processed['bytes']);
 
+        /*
+         * 🛑 By kind as well. One image uploaded as a logo and then as a
+         * favicon was returned as the logo row, which the favicon token then
+         * refused as the wrong kind (RM-799, B29-5). The bytes stay shared:
+         * their path is the hash.
+         */
         $existing = ThemeAsset::query()
             ->where('scope_type', $scope->value)
+            ->where('kind', $kind->value)
             ->where('content_hash', $hash)
             ->when($scopeId === null, fn ($query) => $query->whereNull('scope_id'))
             ->when($scopeId !== null, fn ($query) => $query->where('scope_id', $scopeId))
