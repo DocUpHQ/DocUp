@@ -889,7 +889,9 @@ const PAGES = {
         revoked_at: null,
       },
     ],
-    issuedSecret: { secret: 'shown-once', url: 'https://docs.example.test/?share=shown-once' },
+    flash: {
+      issuedSecret: { secret: 'shown-once', url: 'https://docs.example.test/?share=shown-once' },
+    },
     status: 'Saved.',
   },
   'Projects/Analytics': {
