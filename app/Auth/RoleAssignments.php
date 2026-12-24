@@ -278,6 +278,28 @@ final class RoleAssignments
         );
     }
 
+    /**
+     * 🛑 RM-685 (§8.22.6): a purged project's role assignments go with it, and
+     * the people who held them have their permission epoch moved, as a
+     * removal here always does. They referenced the project by scope alone,
+     * so the purge's cascade never reached them.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     * @param  string  $organisationId  raw 16 bytes
+     */
+    public function projectPurged(string $projectId, string $organisationId): void
+    {
+        $assigned = DB::table('role_assignments')->where('scope_type', 'project')->where('scope_id', $projectId);
+        $people = array_values(array_filter(
+            (clone $assigned)->where('subject_type', 'user')->pluck('subject_id')->all(),
+            'is_string',
+        ));
+
+        $assigned->delete();
+
+        Invalidation::bumpPermission(cause: self::CAUSE, userIds: $people, organisationId: $organisationId);
+    }
+
     /** The bump every write here makes, reached from the assignment's own scope. */
     private function bump(RoleAssignment $assignment, ?string $actorId): void
     {

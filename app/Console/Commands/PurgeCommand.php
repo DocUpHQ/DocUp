@@ -20,6 +20,7 @@ use App\Models\Component;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Projects\ProjectRemains;
 use App\Retention\Purgeable;
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
@@ -288,6 +289,11 @@ final class PurgeCommand extends Command
                          * cascade that follows removes the rows naming its
                          * members and calls no code on the way.
                          */
+                        // RM-685: a project's rows that name it by scope, which the cascade cannot reach.
+                        if ($row->getTable() === 'projects') {
+                            ProjectRemains::forget((string) $row->getKey(), (string) $row->getAttribute('organisation_id'));
+                        }
+
                         if ($row->getTable() === 'organisations') {
                             app(RoleAssignments::class)->organisationPurged((string) $row->getKey());
                             // RM-683: its sign-in methods' credentials and identities first.

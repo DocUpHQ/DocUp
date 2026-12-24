@@ -223,6 +223,55 @@ final class HardPurgeTest extends TestCase
         $this->assertSame(1, $status, 'a broken sweep reported success');
     }
 
+    /**
+     * 🛑 RM-685 (§8.22.6): a purged project takes what names it by scope: its
+     * sign-in method and its sealed secret, the readers that method vouched
+     * for, its roles, tokens, flag overrides, theme and subscriptions. They
+     * outlived it, out of reach of every page and command.
+     */
+    public function test_a_purged_project_leaves_nothing_that_names_it(): void
+    {
+        $organisation = $this->organisation();
+        $this->context->for($organisation->id);
+        $project = Project::query()->create(['slug' => 'p-'.bin2hex(random_bytes(3)), 'name' => 'P', 'visibility' => 'members']);
+        $binding = app(Bindings::class)->create(
+            scopeType: 'project',
+            scopeId: $project->id,
+            type: 'password',
+            name: 'readers',
+            secrets: ['password' => 'Reading-Room-42'],
+            organisationId: $organisation->id,
+        );
+        DB::table('reader_identities')->insert([
+            'id' => Uuid::v7(), 'organisation_id' => $organisation->id, 'binding_id' => $binding,
+            'subject_hash' => random_bytes(32), 'display_label' => 'A reader', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $member = User::factory()->create();
+        app(RoleAssignments::class)->grant($member, Role::ProjectReader, Scope::Project, $project->id, $organisation->id, 'manual');
+        DB::table('feature_flag_overrides')->insert([
+            'id' => Uuid::v7(), 'scope_type' => 'project', 'scope_id' => $project->id,
+            'flag' => 'analytics', 'enabled' => true, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('notification_subscriptions')->insert([
+            'id' => Uuid::v7(), 'organisation_id' => $organisation->id, 'user_id' => $member->id, 'project_id' => $project->id,
+            'channel' => 'mail', 'digest' => 'daily', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->context->spanAllOrganisations();
+
+        $project->delete();
+        Carbon::setTestNow(now()->addDays(app(Retention::class)->days(RetentionClass::SoftDeletedRows) + 1));
+        $output = new BufferedOutput;
+        $this->assertSame(0, Artisan::call('docup:purge', [], $output), $output->fetch());
+        Carbon::setTestNow();
+
+        $this->assertSame(0, DB::table('projects')->where('id', $project->id)->count(), 'the project was not purged, so this proves nothing');
+        $this->assertSame(0, DB::table('auth_provider_bindings')->where('id', $binding)->count(), '🛑 the project\'s sign-in method and its secret outlived it');
+        $this->assertSame(0, DB::table('reader_identities')->where('binding_id', $binding)->count(), '🛑 its readers\' names outlived it');
+        $this->assertSame(0, DB::table('role_assignments')->where('scope_type', 'project')->where('scope_id', $project->id)->count());
+        $this->assertSame(0, DB::table('feature_flag_overrides')->where('scope_type', 'project')->where('scope_id', $project->id)->count());
+        $this->assertSame(0, DB::table('notification_subscriptions')->where('project_id', $project->id)->count());
+    }
+
     public function test_purging_an_organisation_bumps_its_members_permission_epochs(): void
     {
         $organisation = $this->organisation();

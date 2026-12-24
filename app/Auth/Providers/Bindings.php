@@ -808,6 +808,34 @@ final readonly class Bindings
         /** @var list<string> $ids */
         $ids = DB::table('auth_provider_bindings')->where('organisation_id', $organisationId)->pluck('id')->all();
 
+        $this->releaseBindings($ids, deleteThem: false);
+    }
+
+    /**
+     * 🛑 RM-685 (§8.22.6): a purged project's own sign-in methods go with it:
+     * their sealed secrets, the reader identities they vouched for (and those
+     * readers' names and sessions), their credentials and pending sign-ins.
+     * They hung from the organisation only, so a purged project left its
+     * identity provider's client secret and its readers behind for as long as
+     * the organisation lasted, out of reach of every page and command.
+     *
+     * @param  string  $projectId  raw 16 bytes
+     */
+    public function releaseProject(string $projectId): void
+    {
+        /** @var list<string> $ids */
+        $ids = DB::table('auth_provider_bindings')->where('scope_type', 'project')->where('scope_id', $projectId)->pluck('id')->all();
+
+        $this->releaseBindings($ids, deleteThem: true);
+    }
+
+    /**
+     * What holds these bindings in place, deleted; then the bindings, when asked.
+     *
+     * @param  list<string>  $ids  raw 16 bytes each
+     */
+    private function releaseBindings(array $ids, bool $deleteThem): void
+    {
         if ($ids === []) {
             return;
         }
@@ -819,6 +847,10 @@ final readonly class Bindings
 
         DB::table(ReaderCredentials::TABLE)->whereIn('binding_id', $ids)->delete();
         DB::table('reader_identities')->whereIn('binding_id', $ids)->delete();
+
+        if ($deleteThem) {
+            DB::table('auth_provider_bindings')->whereIn('id', $ids)->delete();
+        }
     }
 
     /**
