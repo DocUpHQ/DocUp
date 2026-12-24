@@ -21,12 +21,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { measureContrast, problems } from './contrast.mjs'
-import { launch, pagesFor, seedFixture, signIn, skip, url } from './dashboard-pages.mjs'
+import { componentOf, launch, pagesFor, seedFixture, signIn, skip, unswept, url } from './dashboard-pages.mjs'
+
+/** The Inertia components the sweep has rendered, for RM-750's coverage check. */
+const seen = new Set()
 
 async function contrastOf(page, path) {
     const response = await page.goto(url(path))
     assert.equal(response.status(), 200, `${path} answered ${response.status()}`)
     await page.locator('h1, h2').first().waitFor()
+    seen.add(await componentOf(page))
 
     return measureContrast(page)
 }
@@ -74,6 +78,9 @@ async function sweep(colorScheme) {
             }
         }
     }
+
+    // RM-750: every page component was rendered here, or is named in NOT_SWEPT with why.
+    assert.deepEqual(unswept(seen), [], 'a page under resources/js/Pages is neither swept nor named in NOT_SWEPT')
 
     // Every page is swept before judging, so one run names every failure
     // rather than stopping at the first page with one.

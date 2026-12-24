@@ -14,6 +14,8 @@
  */
 import assert from 'node:assert/strict'
 import { execSync } from 'node:child_process'
+import { readdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 
 export const base = process.env.DOCUP_BROWSER_BASE
@@ -70,6 +72,11 @@ export function pagesFor(person) {
       '/installation/health',
       '/installation/mcp',
       '/account',
+      // RM-750: where signing in usually lands, and the pages of one team,
+      // one webhook endpoint and a project's API references and agent access.
+      org,
+      `${org}/teams/${person.team}`,
+      `${org}/webhooks/${person.webhook}`,
       `${org}/projects`,
       `${org}/new-project`,
       `${org}/search?q=handbook`,
@@ -93,8 +100,46 @@ export function pagesFor(person) {
       `${project}/search`,
       `${project}/theme`,
       `${project}/policy/simulate`,
+      `${project}/api-references`,
+      `${project}/agents`,
     ],
   }
+}
+
+/*
+ * 🛑 RM-750: every page component under resources/js/Pages is swept, or
+ * named here with the reason it is not. The sweeps record which component
+ * each path rendered and fail on one that is neither, so a page added later
+ * is not left out of the report quietly.
+ */
+export const NOT_SWEPT = {
+  'Auth/ReaderSignIn': 'needs a pending reader sign-in; password-reader.test.mjs checks its contrast in both schemes',
+  'Auth/TwoFactorChallenge': 'needs a correct password for an account with two-step sign-in, which this fixture\'s person has not',
+  'Auth/Unsubscribe': 'needs a signed link from a sent notification',
+  'OAuth/AgentSignIn': "an agent's OAuth flow, walked by agent-consent.test.mjs",
+  'OAuth/AgentConsent': "an agent's OAuth flow, walked by agent-consent.test.mjs",
+  'OAuth/AgentAwaitingApproval': "an agent's OAuth flow, walked by agent-consent.test.mjs",
+}
+
+/** Every page component, as Inertia names it: `Projects/Show` for resources/js/Pages/Projects/Show.vue. */
+export function pageComponents() {
+  const root = fileURLToPath(new URL('../../resources/js/Pages/', import.meta.url))
+
+  return readdirSync(root, { recursive: true })
+    .map((name) => String(name).replaceAll('\\', '/'))
+    .filter((name) => name.endsWith('.vue'))
+    .map((name) => name.slice(0, -'.vue'.length))
+    .sort()
+}
+
+/** The components neither swept nor named in NOT_SWEPT, as lines; none when every page is covered. */
+export function unswept(seen) {
+  return pageComponents().filter((component) => !seen.has(component) && !(component in NOT_SWEPT))
+}
+
+/** The Inertia component the page in this tab rendered. */
+export async function componentOf(page) {
+  return page.evaluate(() => JSON.parse(document.getElementById('app')?.dataset.page ?? '{}').component ?? null)
 }
 
 /**

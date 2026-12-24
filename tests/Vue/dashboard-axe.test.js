@@ -16,6 +16,11 @@
  * A page added to that directory without an entry below fails the first test,
  * so coverage cannot quietly shrink.
  *
+ * RM-751: each page is audited over the whole of `<body>`, where the kit's
+ * dialogs, sheets and menus are moved; with each of them opened in turn; and a
+ * second time with every form field in error. Its props grant every
+ * permission, and project pages carry their breadcrumb and header.
+ *
  * ## 🛑 What is NOT checked, said rather than implied
  *
  * Colour contrast, and anything needing layout, for the reasons
@@ -33,13 +38,22 @@
 import { readdirSync } from 'node:fs'
 import axe from 'axe-core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, reactive } from 'vue'
+import { Teleport, defineComponent, h, reactive } from 'vue'
 import { mount, projectNav, settle } from './mount.js'
 
 /*
  * The page object every component reads. `component` is set per test, so the
  * shell frames exactly the pages it frames in the browser.
  */
+/** RM-751: whether forms answer with an error on every field. */
+const formErrors = vi.hoisted(() => ({ on: false }))
+
+/** An error message for every field a form declares. */
+const erroredFields = vi.hoisted(
+  () => (fields) =>
+    Object.fromEntries(Object.keys(fields ?? {}).map((key) => [key, `[${key} is not valid]`])),
+)
+
 const shellPage = vi.hoisted(() => ({
   component: '',
   url: '/o/acme',
@@ -93,7 +107,8 @@ vi.mock('@inertiajs/vue3', () => ({
   useForm: (fields) =>
     reactive({
       ...(typeof fields === 'function' ? fields() : fields),
-      errors: {},
+      // RM-751: a field's error, on every field, in the pass that asks for one.
+      errors: formErrors.on ? erroredFields(typeof fields === 'function' ? fields() : fields) : {},
       processing: false,
       recentlySuccessful: false,
       hasErrors: false,
@@ -165,6 +180,17 @@ const project = { id: 'p-1', slug: 'guide', name: 'Guide', visibility: 'public' 
 const branding = { name: 'DocUp', logo: null, colour: null }
 
 /** One representative render per page, by its path under resources/js/Pages. */
+// RM-751: the breadcrumb and the project header, which every project page draws.
+const fullProjectNav = {
+  ...projectNav,
+  trail: { label: 'Breadcrumb', projects: 'Projects', projects_href: '/o/acme/projects' },
+  project: {
+    name: 'Guide',
+    visibility: { level: 'members', label: 'Members' },
+    default_version: { label: 'Default version', slug: 'latest' },
+  },
+}
+
 const PAGES = {
   'Auth/AcceptInvitation': {
     branding,
@@ -392,7 +418,7 @@ const PAGES = {
     t: tShow,
     organisation,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     locked: [
       {
         component: 'c-1',
@@ -405,6 +431,9 @@ const PAGES = {
       },
     ],
     mayOpenComponents: true,
+    // RM-751: every permission, so the visibility and composition forms render too.
+    mayChangeVisibility: true,
+    mayChangeComposition: true,
     opened: { name: 'API reference', versions: ['v2'] },
     builds: [
       {
@@ -700,7 +729,7 @@ const PAGES = {
   'Projects/Build': {
     t,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     builds_href: '/o/acme/projects/guide/builds',
     build: {
       id: '01a28a2e44d47353a420898654d6616d',
@@ -733,7 +762,7 @@ const PAGES = {
   'Projects/Builds': {
     t,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     builds: [
       {
         id: '01a28a2e44d47353a420898654d6616d',
@@ -777,7 +806,7 @@ const PAGES = {
     t: tDomains,
     organisation,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     may: { manage: true },
     status: 'The domain was added.',
     addresses: [
@@ -818,7 +847,7 @@ const PAGES = {
     t,
     organisation,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     may: { update: true, publish: true, visibility: true },
     levels: ['public', 'authenticated', 'members', 'restricted'],
     upload_limit_megabytes: 1024,
@@ -858,7 +887,7 @@ const PAGES = {
     t,
     organisation,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     bindings: [
       {
         id: 'bd-1',
@@ -904,7 +933,7 @@ const PAGES = {
   'Projects/Analytics': {
     t,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     settings: {
       installation_enabled: true,
       analytics_enabled: true,
@@ -944,7 +973,7 @@ const PAGES = {
     t,
     organisation,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     hosts: [{ host: 'docs.example.test', state: 'active' }],
     identities: [{ uuid: 'i-1', label: 'reader@example.test' }],
     members: [{ uuid: 'm-1', label: 'Owner' }],
@@ -1105,7 +1134,7 @@ const PAGES = {
       exposure_choices: { inherit: 'As the organisation', exposed: 'Exposed', hidden: 'Hidden' },
     }),
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     crawlers: {
       reviewed: '2026-12-20',
       kinds: [
@@ -1143,7 +1172,7 @@ const PAGES = {
   'Projects/ApiReferences': {
     t,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     renderers: ['redoc', 'swagger_ui'],
     default_renderer: 'redoc',
     references: [
@@ -1163,7 +1192,7 @@ const PAGES = {
   'Projects/ReaderChrome': {
     t,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     settings: { version_order: ['latest', 'stable'] },
     chrome_modes: ['flyout', 'none'],
     comparators: ['semver', 'manual'],
@@ -1172,7 +1201,7 @@ const PAGES = {
   'Projects/SearchSettings': {
     t,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     limits: {
       driver_label: 'MySQL full-text',
       min_token_size: 3,
@@ -1204,7 +1233,7 @@ const PAGES = {
   'Projects/Theme': {
     t,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     revisions: [
       {
         id: 'tr-1',
@@ -1232,6 +1261,36 @@ const PAGES = {
 }
 
 const modules = import.meta.glob('../../resources/js/Pages/**/*.vue')
+
+/*
+ * 🛑 RM-751: what a page draws only when something happens. The kit moves
+ * dialogs, sheets and menus to the end of `<body>`, outside the page's own
+ * element, so the audit runs over `document.body`; each control that opens
+ * one is opened in turn; and every page is audited again with every form
+ * field in error.
+ */
+const AUDITED = () => ({ runOnly: { type: 'tag', values: TAGS }, rules: RULES })
+
+async function violationsIn(root) {
+  const results = await axe.run(root, AUDITED())
+
+  return results.violations.map(
+    (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+  )
+}
+
+/** Every control on the page that opens a dialog, a sheet or a menu. */
+function openers(root) {
+  return [...root.querySelectorAll('button[aria-haspopup], button[aria-expanded="false"]')]
+}
+
+async function closeWhatIsOpen() {
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  document.activeElement?.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+  )
+  await settle()
+}
 const { default: UnsafeBanners } = await import('../../resources/js/Layouts/UnsafeBanners.vue')
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
@@ -1298,15 +1357,63 @@ describe('§9.5.1: every dashboard page has no WCAG 2.2 AA violations', () => {
         `${name} rendered no heading of its own, so axe would audit only the shell`,
       ).toBeDefined()
 
-      const results = await axe.run(page.el, {
-        runOnly: { type: 'tag', values: TAGS },
-        rules: RULES,
-      })
-      const found = results.violations.map(
-        (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
-      )
+      const found = await violationsIn(document.body)
+
+      // RM-751: then each dialog, sheet and menu, open.
+      for (const opener of openers(page.el)) {
+        if (!opener.isConnected) {
+          continue
+        }
+
+        opener.click()
+        await settle()
+        found.push(
+          ...(await violationsIn(document.body)).map(
+            (line) =>
+              `with "${opener.textContent.trim() || opener.getAttribute('aria-label')}" open: ${line}`,
+          ),
+        )
+        await closeWhatIsOpen()
+      }
 
       expect(found).toEqual([])
     })
+
+    // RM-751: and with every form field in error, which no page was audited with.
+    it(`${name}, with every field in error`, async () => {
+      const { default: component } = await modules[`../../resources/js/Pages/${name}.vue`]()
+      shellPage.component = name
+      const { flash = {}, ...pageProps } = props
+      shellPage.flash = flash
+      formErrors.on = true
+
+      try {
+        page = await mount(
+          defineComponent({
+            render: () => h(UnsafeBanners, null, { default: () => h(component, pageProps) }),
+          }),
+        )
+        await settle()
+
+        expect(await violationsIn(document.body)).toEqual([])
+      } finally {
+        formErrors.on = false
+      }
+    })
   }
+
+  // RM-751: the body-wide audit sees what the kit teleports out of the page.
+  it('finds a violation in a teleported dialog', async () => {
+    page = await mount(
+      defineComponent({
+        render: () =>
+          h(Teleport, { to: 'body' }, [
+            h('div', { role: 'dialog', 'aria-label': 'Version' }, [h('input', { type: 'text' })]),
+          ]),
+      }),
+    )
+    await settle()
+
+    expect((await violationsIn(document.body)).join('\n')).toContain('label')
+  })
 })
