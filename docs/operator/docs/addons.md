@@ -4,7 +4,7 @@
 # Reader chrome
 
 **Reader chrome** is what DocUp adds around your documentation: the version
-menu, the search box, the notification banners and your branding. This page
+menu, a collection's menu, the search box, the notification banners and your branding. This page
 covers how to change it, why it might be missing, and how Read the Docs'
 styling maps onto it.
 
@@ -83,6 +83,27 @@ A fourth banner cannot be switched off. A page requested in a language the
 project publishes, but that has not been translated yet, gets a 404 page **and**
 a banner naming the languages it does exist in. DocUp never serves the English
 page at a Japanese address.
+
+## Collections
+
+A collection presents several projects under one hostname, and is set up
+through the API's `collections` endpoints. A project in a collection gets a
+second menu in the bar, named after the collection. It lists the collection's parent project first, then
+its members in the collection's order, and marks the one being read. Choosing
+one opens that project's default version.
+
+The menu lists only the projects **anyone may open**: a project, its mount and
+its default version all public, and no access rule refusing a reader who has
+not signed in. A member that any of these keeps from the public is left out
+altogether, so its name never appears, even for readers who have signed in and
+could open it. The list is the same for everyone because a menu that grew when
+a reader signed in would tell them which private projects share the collection.
+
+The menu appears only when there is somewhere else to go. A collection with no
+other project a reader may open shows no collection menu at all.
+
+When a project publishes more than one language, the version menu names each
+version with its language, such as `v1 (en)` and `v1 (ja)`.
 
 ## Search
 

@@ -19,6 +19,8 @@ use App\Branding\ApiOnlyChrome;
 use App\Branding\DeliveredTheme;
 use App\Branding\ThemeDelivery;
 use App\Branding\ThemeTarget;
+use App\Collections\CollectionIndex;
+use App\Collections\CollectionMember;
 use App\Models\Build;
 use App\Projects\ApiReferenceSettings;
 use App\Search\SearchContract;
@@ -80,6 +82,7 @@ final readonly class AddonsPayload
      * @param  CanonicalLocations  $canonical  a project's canonical mount (§8.10.3)
      * @param  PublishedBuild  $published  which build a version actually publishes
      * @param  ReaderGate  $gate  §8.12.21's gate: load the policy, decide, record
+     * @param  CollectionIndex  $collections  §8.2.5's collection, as an anonymous reader sees it
      */
     public function __construct(
         private Flyout $flyout,
@@ -89,6 +92,7 @@ final readonly class AddonsPayload
         private CanonicalLocations $canonical,
         private PublishedBuild $published,
         private ReaderGate $gate,
+        private CollectionIndex $collections,
     ) {}
 
     /**
@@ -192,6 +196,7 @@ final readonly class AddonsPayload
             'flyout' => [
                 'configuration' => $this->flyout->configuration($project),
                 'versions' => $this->flyout->versions($context),
+                'collection' => $this->collection($context),
             ],
 
             // §8.15.2's "notifications" — §8.15.6's three, plus §8.6.13's.
@@ -495,6 +500,38 @@ final readonly class AddonsPayload
             $context->version,
             $context->route->remainder,
         );
+    }
+
+    /**
+     * 🛑 §8.2.5's collection, for the flyout: its parent and members, each
+     * one an anonymous reader may open, or null outside a collection.
+     *
+     * The decision is {@see CollectionIndex}'s, which asks `EffectiveAccess`
+     * for every member at its default version (RM-495). A member list that
+     * followed the signed-in reader would tell them which private projects
+     * share the collection, so it does not.
+     *
+     * @return array{slug: string, name: string, members: list<array{alias: string, name: string, href: string, parent: bool, current: bool}>}|null
+     */
+    private function collection(AddonsContext $context): ?array
+    {
+        $collection = $this->collections->forProject($context->project->id);
+
+        if ($collection === null) {
+            return null;
+        }
+
+        return [
+            'slug' => $collection['slug'],
+            'name' => $collection['name'],
+            'members' => array_map(static fn (CollectionMember $member): array => [
+                'alias' => $member->alias,
+                'name' => $member->name,
+                'href' => $member->href,
+                'parent' => $member->isParent,
+                'current' => $member->projectSlug === (string) $context->project->slug,
+            ], $collection['members']),
+        ];
     }
 
     /**
