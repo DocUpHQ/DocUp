@@ -337,6 +337,24 @@ If every page redirects to itself, the proxy's address is not in
 If it also asks people to sign in, as Cloudflare Access does, it stops programs
 too. That includes the API and [AI agents](agents.md#behind-a-proxy-or-a-tunnel).
 
+#### One custom domain's HTTPS ends in front of DocUp
+
+A custom domain can end its HTTPS at a load balancer or CDN of its own while
+the rest of the installation keeps DocUp's certificates. Tell DocUp, so that
+it stops asking for a certificate for that hostname:
+
+```bash
+docker compose exec app php artisan docup:domains:tls-mode docs.example.org passthrough
+```
+
+🛑 **Only for a hostname where every page is public.** A device in front of
+DocUp may cache a page, and then serve the first reader's page to the next
+reader without asking DocUp. So DocUp refuses passthrough while any project on
+the hostname has a page that needs a sign-in, and afterwards refuses any
+change that would add one: a private project mounted there, a project or
+version made private, or a reader policy that turns anonymous readers away.
+To undo it, set the mode back to `managed`.
+
 ## The nginx edge terminates no TLS
 
 The nginx edge (`compose.nginx.yaml` and `deploy/nginx.conf`) serves

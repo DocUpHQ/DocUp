@@ -9,11 +9,15 @@ namespace Tests\Feature\Tls;
 
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
+use App\Domains\DomainRefused;
+use App\Domains\DomainRejection;
+use App\Domains\Domains;
 use App\Models\Domain;
 use App\Models\DomainMount;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
+use App\Projects\Projects;
 use App\Providers\TlsServiceProvider;
 use App\Support\Uuid;
 use App\Tls\CertificateRefused;
@@ -26,7 +30,9 @@ use App\Tls\WildcardZones;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -421,6 +427,48 @@ final class TlsConfigurationTest extends TestCase
             $this->assertSame(CertificateRejection::PassthroughNotPublic, $refused->rejection);
             $this->assertStringContainsString($project->slug, $refused->getMessage());
         }
+    }
+
+    /**
+     * 🛑 RM-749 (§8.10.21): the operator's write path, and the policy behind
+     * it. The policy was called only by the two tests above, and the guide
+     * named a setting nothing could set but SQL.
+     */
+    public function test_the_command_sets_passthrough_only_where_every_page_is_public(): void
+    {
+        $open = $this->domain('lb.'.bin2hex(random_bytes(4)).'.example');
+        $this->mount($open, $this->project(AccessLevel::Public));
+
+        $this->assertSame(0, Artisan::call('docup:domains:tls-mode', ['host' => $open->host, 'mode' => 'passthrough']));
+        $this->assertSame('passthrough', $open->fresh()?->tls_mode);
+        $this->assertSame(1, DB::table('audit_events')->where('action', 'domain.tls_mode_set')->where('subject_id', $open->id)->count());
+
+        $closed = $this->domain('lb.'.bin2hex(random_bytes(4)).'.example');
+        $this->mount($closed, $this->project(AccessLevel::Members));
+
+        $this->assertSame(1, Artisan::call('docup:domains:tls-mode', ['host' => $closed->host, 'mode' => 'passthrough']), '🛑 passthrough was set on a hostname with a members-only page');
+        $this->assertSame('managed', $closed->fresh()?->tls_mode);
+    }
+
+    /**
+     * 🛑 RM-749: and afterwards, nothing may put a page that needs a sign-in
+     * behind it. Making the project private was never checked.
+     */
+    public function test_a_passthrough_hostname_refuses_a_change_that_would_make_a_page_private(): void
+    {
+        $domain = $this->domain('lb.'.bin2hex(random_bytes(4)).'.example');
+        $project = $this->project(AccessLevel::Public);
+        $this->mount($domain, $project);
+        app(Domains::class)->setTlsMode($domain, 'passthrough');
+
+        try {
+            app(Projects::class)->setVisibility($project, AccessLevel::Members);
+            $this->fail('🛑 a project behind a passthrough hostname was made members-only');
+        } catch (DomainRefused $refused) {
+            $this->assertSame(DomainRejection::PassthroughNotPublic, $refused->rejection);
+        }
+
+        $this->assertSame(AccessLevel::Public, Project::query()->whereKey($project->id)->firstOrFail()->visibility, 'the refused change was kept');
     }
 
     private function domain(string $host): Domain

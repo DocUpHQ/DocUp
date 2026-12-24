@@ -27,8 +27,10 @@ use App\Serving\CanonicalPath;
 use App\Serving\HostMatcher;
 use App\Support\Invalidation;
 use App\Support\Uuid;
+use App\Tls\CertificateRefused;
 use App\Tls\CertificateStore;
 use App\Tls\IssuancePermission;
+use App\Tls\PassthroughPolicy;
 use App\Tls\PermittedHosts;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -815,6 +817,53 @@ final readonly class Domains
 
             $this->bumpRouting($domain);
         });
+
+        return $domain;
+    }
+
+    /**
+     * 🛑 Set a domain's TLS mode (§8.10.21, RM-749): `managed`, where DocUp's
+     * edge terminates TLS, or `passthrough`, where a device in front of it
+     * does.
+     *
+     * The write path the guide's passthrough instruction names. Nothing could
+     * set the mode but SQL, so PassthroughPolicy's refusal of a non-public
+     * project never ran. Passthrough is refused while any project on the
+     * hostname turns an anonymous reader away; SharedOrigin keeps it so when
+     * a mount, a visibility or a reader policy changes later.
+     *
+     * @param  'managed'|'passthrough'  $mode
+     * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     *
+     * @throws CertificateRefused when passthrough is asked for a hostname serving a non-public project
+     */
+    public function setTlsMode(Domain $domain, string $mode, ?string $actorId = null): Domain
+    {
+        DB::transaction(function () use ($domain, $mode, $actorId): void {
+            SharedOrigin::lock($domain);
+
+            if ($mode === 'passthrough') {
+                PassthroughPolicy::assertUsable($domain);
+            }
+
+            $from = $domain->tls_mode;
+            $domain->forceFill(['tls_mode' => $mode])->save();
+
+            Audit::record(
+                action: 'domain.tls_mode_set',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $domain->organisation_id,
+                actorId: $actorId,
+                subjectType: 'domain',
+                subjectId: $domain->id,
+                payload: ['from' => $from, 'to' => $mode],
+            );
+
+            $this->bumpRouting($domain);
+        });
+
+        // The permission endpoint's cached answer for this host is now wrong.
+        IssuancePermission::forgetVerdict($domain->host);
 
         return $domain;
     }

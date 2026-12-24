@@ -1587,6 +1587,7 @@ return [
             'domain_resolvers_disagreed' => 'The DNS servers DocUp asked gave different answers. Try again in a few minutes.',
             'domain_answer_not_public' => 'The hostname points at a private address, which DocUp does not accept as proof.',
             'domain_shared_origin_exposure_mismatch' => 'That domain already serves a project with different readers. Two projects share a domain only when the same people can read both.',
+            'domain_passthrough_not_public' => 'That domain\'s HTTPS ends at a device in front of DocUp, which may cache pages, so it can serve only what everyone may read.',
             'domain_shared_origin_disabled' => 'This installation runs in single-origin mode, where a domain serves one project.',
             'domain_path_prefix_taken' => 'A project is already served at that address.',
             'domain_path_prefix_malformed' => 'That path cannot be served. Write it without a slash at either end, such as docs or docs/api, and do not start it with _ or .well-known.',
