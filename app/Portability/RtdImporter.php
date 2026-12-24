@@ -126,6 +126,9 @@ final readonly class RtdImporter
 
         $report = new ImportReport($source->describe(), $organisation->slug, $options->dryRun);
 
+        // 🛑 RM-673: every read before the transaction opens, so it lasts seconds, not minutes.
+        $source = PrefetchedRtdSource::fetch($source, $slug, $options);
+
         /*
          * 🛑 One transaction for the whole import, dry run or not. A partial
          * import is the worst outcome available: the operator points DNS at
