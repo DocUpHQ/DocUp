@@ -82,6 +82,9 @@ enum TokenRejection: string
     /** A scope this build does not define. */
     case ScopeUnknown = 'token.scope_unknown';
 
+    /** A project or collection scope with no project or collection named (RM-805, B19-13). */
+    case ScopeIdMissing = 'token.scope_id_missing';
+
     /** The requested expiry has already passed. */
     case ExpiryInThePast = 'token.expiry_in_the_past';
 

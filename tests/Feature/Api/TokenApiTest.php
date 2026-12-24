@@ -605,6 +605,26 @@ final class TokenApiTest extends TestCase
             ->assertJsonPath('error', 'token.cidr_invalid');
     }
 
+    /**
+     * 🛑 A project token with no project is refused, and no row is written.
+     * It stored the organisation's id in its place: a secret shown once that
+     * every later call refused (RM-805, B19-13).
+     */
+    public function test_a_project_scope_without_a_project_is_refused(): void
+    {
+        [, $plaintext] = $this->mintFor([Capability::TokenMint, Capability::ProjectView]);
+
+        $this->withToken($plaintext)
+            ->postJson('/api/v3/tokens', [
+                'name' => 'Nowhere',
+                'capabilities' => [Capability::ProjectView->value],
+                'scope' => 'project',
+            ])
+            ->assertStatus(422);
+
+        $this->assertSame(0, $this->tokensNamed('Nowhere'));
+    }
+
     /** How many live rows carry a name, spanning the tenant the request left behind. */
     private function tokensNamed(string $name): int
     {

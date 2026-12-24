@@ -503,13 +503,13 @@ final class Publisher
         $current = $version->published_manifest_id;
 
         if ($current === null) {
-            throw new \RuntimeException('Cannot roll back a version that is not published.');
+            throw new RollbackRefused('Cannot roll back a version that is not published.');
         }
 
         $target = $this->revisionBefore($version, $current);
 
         if ($target === null) {
-            throw new \RuntimeException('Cannot roll back: this version has no earlier revision whose files are still stored.');
+            throw new RollbackRefused('Cannot roll back: this version has no earlier revision whose files are still stored.');
         }
 
         return $this->flip(

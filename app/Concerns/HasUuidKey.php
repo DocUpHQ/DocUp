@@ -127,6 +127,19 @@ trait HasUuidKey
 
         unset($array[$this->getKeyName()]);
 
+        /*
+         * 🛑 Every other binary value too, not the key alone. A foreign key
+         * such as organisation_id stayed 16 raw bytes, so returning a model
+         * from a controller or calling toJson() failed on malformed UTF-8,
+         * a 500 (RM-805, B34-5). A 16-byte value is a UUID and is written as
+         * one; any other binary value as hex.
+         */
+        foreach ($array as $name => $value) {
+            if (is_string($value) && ! mb_check_encoding($value, 'UTF-8')) {
+                $array[$name] = strlen($value) === 16 ? Uuid::toText($value) : bin2hex($value);
+            }
+        }
+
         $array['uuid'] = $this->getUuidAttribute();
 
         return $array;

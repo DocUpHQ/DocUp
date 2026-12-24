@@ -27,9 +27,9 @@ use Illuminate\Validation\ValidationException;
  * which is the dashboard's session-authenticated read of the same rows. The two
  * differ in credential and in what they are allowed to show: that one offers
  * `?include=hidden` to somebody who holds `project.update`, because the SET of
- * hidden versions is itself information about the project. This one is a write
- * surface and lists everything, because a credential that may create and delete
- * versions is not being protected from knowing they exist.
+ * hidden versions is itself information about the project. This one lists the
+ * hidden versions to a credential that holds `project.update` too, and to no
+ * other: its list route asks only for `project.view` (RM-805, B19-15).
  *
  * 🛑 Ordered by {@see VersionOrder}, never by the database, for the reason that
  * controller gives: §8.6.5 makes the flyout's order the project's comparator,
@@ -55,10 +55,19 @@ final class VersionController
     {
         $resolved = $this->locate(Project::class, $project);
 
+        /*
+         * 🛑 Hidden versions only for a credential that may change versions.
+         * The route asks for project.view, so a reader's token listed the
+         * unreleased versions the dashboard hides from them (§8.6.2; RM-805,
+         * B19-15). The set of hidden versions is itself information.
+         */
+        $includeHidden = $this->tokenMay($request, Capability::ProjectUpdate, $resolved);
+
         /** @var list<ProjectVersion> $versions */
-        $versions = array_values(
+        $versions = array_values(array_filter(
             ProjectVersion::query()->where('project_id', $resolved->id)->get()->all(),
-        );
+            static fn (ProjectVersion $version): bool => $includeHidden || $version->listed,
+        ));
 
         $ordered = $this->order->forDashboard($resolved, $versions);
 

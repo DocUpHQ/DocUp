@@ -54,7 +54,9 @@ use Illuminate\Support\Carbon;
 final class ComponentVariable extends Model
 {
     use BelongsToOrganisation;
-    use HasUuidKey;
+    use HasUuidKey {
+        HasUuidKey::toArray as private uuidKeyArray;
+    }
 
     /** @var list<string> */
     protected $guarded = ['id'];
@@ -116,7 +118,8 @@ final class ComponentVariable extends Model
      */
     public function toArray(): array
     {
-        $attributes = parent::toArray();
+        // The trait's, not Eloquent's: parent:: skipped it, so the raw id stayed in and `uuid` was missing (RM-805, B34-5).
+        $attributes = $this->uuidKeyArray();
 
         unset($attributes['wrapped_key'], $attributes['ciphertext'], $attributes['kek_fingerprint'], $attributes['envelope_version']);
 

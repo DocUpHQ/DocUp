@@ -72,6 +72,15 @@ final class ProjectVersionController
             ? $this->order->forDashboard($project, $versions)
             : $this->order->forFlyout($project, $versions);
 
+        /*
+         * 🛑 The channel and default slugs from the same set: a hidden
+         * version that was the default was named here to somebody the list
+         * kept it from (RM-805, B19-15).
+         */
+        $named = $includeHidden
+            ? $versions
+            : array_values(array_filter($versions, static fn (ProjectVersion $version): bool => $version->listed));
+
         return new JsonResponse([
             'data' => array_map(fn (ProjectVersion $version): array => $this->present($version), $ordered),
             'meta' => [
@@ -84,9 +93,9 @@ final class ProjectVersionController
                  * slug it already has avoids a second lookup. Null is a real
                  * value — §8.6.4's step 5 makes "no `stable` at all" valid.
                  */
-                'stable' => $this->slugOf($versions, $project->resolved_stable_version_id),
-                'latest' => $this->slugOf($versions, $project->resolved_latest_version_id),
-                'default' => $this->slugOf($versions, $project->default_version_id),
+                'stable' => $this->slugOf($named, $project->resolved_stable_version_id),
+                'latest' => $this->slugOf($named, $project->resolved_latest_version_id),
+                'default' => $this->slugOf($named, $project->default_version_id),
             ],
         ]);
     }

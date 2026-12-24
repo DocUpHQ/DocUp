@@ -101,7 +101,7 @@ final class Schema
             // §8.15.4's per-project chrome warning, on the dashboard's own
             // reads only: a health probe does not belong behind every
             // automated listing.
-            'chrome' => 'array?',
+            'chrome' => 'object?',
             'created_at' => 'string',
         ],
         'version' => [
@@ -284,9 +284,10 @@ final class Schema
             'id' => 'string',
             'project_version_id' => 'string',
             'revision' => 'integer',
-            'mounts' => 'array',
-            'nav' => 'array',
-            'xref' => 'array',
+            // Objects, `{schema: …, mounts: …}`, not lists (RM-805, B23-5).
+            'mounts' => 'object',
+            'nav' => 'object',
+            'xref' => 'object',
             'created_at' => 'string',
         ],
         'componentVariable' => [
@@ -523,7 +524,8 @@ final class Schema
             'mode' => 'string',
             'exposure' => 'string',
             'is_indexable' => 'boolean',
-            'version_scope' => 'string',
+            // A list of version slugs, or null (RM-805, B23-5).
+            'version_scope' => 'array',
             'position' => 'integer',
         ],
         'webhookEndpoint' => [
@@ -601,7 +603,7 @@ final class Schema
             'identity_groups_lapsed' => 'boolean',
             'degraded_binding' => 'string',
             'unsimulatable' => 'array',
-            'decision' => 'array',
+            'decision' => 'object',
         ],
         'dns' => [
             'host' => 'string',
@@ -1070,7 +1072,15 @@ final class Schema
                 'string' => is_string($value[$field]),
                 'integer' => is_int($value[$field]),
                 'boolean' => is_bool($value[$field]),
-                'array' => is_array($value[$field]),
+                /*
+                 * 🛑 A list and an object told apart, as JSON tells them
+                 * apart. Both were `is_array()`, so a field declared array
+                 * and answered as an object, or declared string and answered
+                 * as a list, passed this check (RM-805, B23-5). An empty
+                 * array is both, as PHP decodes `[]` and `{}` alike.
+                 */
+                'array' => is_array($value[$field]) && array_is_list($value[$field]),
+                'object' => is_array($value[$field]) && ($value[$field] === [] || ! array_is_list($value[$field])),
                 // JSON has one number type; PHP decodes a whole one as int.
                 'number' => is_int($value[$field]) || is_float($value[$field]),
                 default => true,

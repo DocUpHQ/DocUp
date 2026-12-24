@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Builds;
 
+use App\Access\ReaderPolicies;
+use App\Auth\AccessLevel;
 use App\Auth\ApiTokens;
 use App\Auth\Capability;
 use App\Auth\OrganisationContext;
@@ -182,6 +184,18 @@ final class BuildAccess
         }
 
         if ($project->visibility->value !== 'public' || $project->anonymous_build_logs !== true) {
+            return null;
+        }
+
+        /*
+         * 🛑 And the version must be public too, with no reader policy on the
+         * project that could refuse an anonymous reader. Only the project was
+         * asked, so a restricted version's log was readable by anybody with
+         * the build's id, and §8.5.22 says a log can carry paths, dependency
+         * versions and content (RM-805, B19-6).
+         */
+        if ($build->projectVersion->visibility !== AccessLevel::Public
+            || app(ReaderPolicies::class)->policyRow($project) !== null) {
             return null;
         }
 

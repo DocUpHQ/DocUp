@@ -66,25 +66,37 @@ final class BuildCancelController extends Controller
             ], 409, ['Cache-Control' => 'no-store']);
         }
 
-        if ($model->cancel_requested_at === null) {
-            DB::transaction(function () use ($model, $token): void {
-                $model->forceFill([
+        /*
+         * 🛑 The request is recorded once, by whichever call sets it. Read
+         * before the transaction and saved unconditionally, two retried
+         * cancels both wrote it and both audited it, the second replacing who
+         * asked first (RM-805, B19-14). The audit row names the token as an
+         * api_token actor, as an api_token is looked up.
+         */
+        DB::transaction(function () use ($model, $token): void {
+            $claimed = Build::query()
+                ->whereKey($model->getKey())
+                ->whereNull('cancel_requested_at')
+                ->update([
                     'cancel_requested_at' => now(),
                     'cancel_requested_by' => $token->user_id,
-                ])->save();
+                ]);
 
-                Audit::record(
-                    action: 'build.cancel.requested',
-                    actorType: ActorType::ApiToken,
-                    organisationId: $model->organisation_id,
-                    actorId: $token->user_id,
-                    subjectType: 'build',
-                    subjectId: $model->id,
-                );
-            });
+            if ($claimed === 0) {
+                return;
+            }
 
-            $model->refresh();
-        }
+            Audit::record(
+                action: 'build.cancel.requested',
+                actorType: ActorType::ApiToken,
+                organisationId: $model->organisation_id,
+                actorId: $token->id,
+                subjectType: 'build',
+                subjectId: $model->id,
+            );
+        });
+
+        $model->refresh();
 
         return new JsonResponse([
             'build' => bin2hex($model->id),

@@ -765,6 +765,11 @@ final class ApiTokens
      */
     private static function effectiveScopeId(Scope $scope, ?string $scopeId, string $organisationId): ?string
     {
+        // 🛑 Only an organisation's own scope may default to it (RM-805, B19-13).
+        if ($scopeId === null && ($scope === Scope::Project || $scope === Scope::Collection)) {
+            throw TokenRejected::scopeIdMissing($scope);
+        }
+
         return $scope === Scope::Installation ? null : ($scopeId ?? $organisationId);
     }
 

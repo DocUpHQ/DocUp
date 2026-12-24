@@ -8,12 +8,14 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Api\Presenter;
+use App\Auth\RoleResolver;
 use App\Http\Controllers\Api\Concerns\ResolvesApiSubjects;
 use App\Http\Controllers\Api\Concerns\ResolvesTokenActor;
 use App\Models\Team;
 use App\Models\TeamMember;
 use App\Models\User;
 use App\Organisations\Teams;
+use App\Support\Uuid;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -33,7 +35,11 @@ final class TeamMemberController
     use ResolvesTokenActor;
 
     /** @param  Teams  $teams  teams and their membership (§8.2.3) */
-    public function __construct(private readonly Teams $teams) {}
+    /**
+     * @param  Teams  $teams  team membership
+     * @param  RoleResolver  $roles  who is in the organisation
+     */
+    public function __construct(private readonly Teams $teams, private readonly RoleResolver $roles) {}
 
     /** A team's members (§8.2.3). */
     public function index(Request $request, string $team): JsonResponse
@@ -78,7 +84,21 @@ final class TeamMemberController
         ]);
 
         $resolved = $this->locate(Team::class, $team);
-        $user = $this->locate(User::class, (string) $validated['user_id']);
+
+        /*
+         * 🛑 Only people in the team's organisation are found at all, as
+         * {@see RoleAssignmentController} finds them. The lookup searched every
+         * user: an unknown id was 404 and another organisation's user was 422
+         * `team.user_not_in_organisation`, so a caller could tell which ids
+         * belonged to people elsewhere on the installation (RM-805, B19-12).
+         */
+        $id = Uuid::tryToBytes((string) $validated['user_id']);
+
+        if ($id === null || ! in_array($id, $this->roles->peopleIn($resolved->organisation_id), true)) {
+            throw $this->notFound();
+        }
+
+        $user = User::query()->find($id) ?? throw $this->notFound();
 
         $member = $this->teams->addMember($resolved, $user, $this->actor($request));
 

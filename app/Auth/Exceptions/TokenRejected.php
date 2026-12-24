@@ -216,6 +216,20 @@ final class TokenRejected extends \RuntimeException implements Refusal
         );
     }
 
+    /**
+     * A project or collection scope that names no project or collection. It
+     * stored the organisation's id in its place, a token that could do
+     * nothing, shown once and refused on every use (RM-805, B19-13).
+     */
+    public static function scopeIdMissing(Scope $scope): self
+    {
+        return new self(
+            TokenRejection::ScopeIdMissing,
+            'A '.$scope->value.' token needs scope_id, naming the '.$scope->value.'.',
+            'A '.$scope->value.' token needs scope_id.',
+        );
+    }
+
     /** An expiry that has already passed. */
     public static function expiryInThePast(): self
     {

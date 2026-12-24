@@ -6,6 +6,7 @@
 declare(strict_types=1);
 
 use App\Console\ScheduleLocks;
+use App\Features\Features;
 use App\Operations\MaintenanceWindow;
 use Illuminate\Support\Facades\Schedule;
 
@@ -130,6 +131,17 @@ Schedule::command('docup:audit:anchor')
 | that account's password to, so this entry is where the audit log is retired
 | and nowhere else can do it.
 */
+/*
+| §8.22.10: a feature flag set in `.env` is audited when its value changes
+| (RM-805, B34-3). Hourly, so a change is in the log within the hour; each run
+| that finds nothing changed writes nothing.
+*/
+Schedule::call(static fn (): array => app(Features::class)->recordInstallationValues())
+    ->name('docup:features:record')
+    ->hourly()
+    ->withoutOverlapping(ScheduleLocks::LOCK_HOURLY)
+    ->onOneServer();
+
 Schedule::command('docup:partitions:maintain')
     ->dailyAt('02:40')
     ->timezone('UTC')

@@ -53,8 +53,9 @@ final class ComponentGrantController
             'data' => array_map(static fn (ComponentGrant $g): array => Presenter::componentGrant($g), $grants),
             /*
              * Published beside the list because it is the thing that makes the
-             * list meaningful: with a null owner every grant here permits
-             * nothing (§8.7.8), which is why a write in that state is refused.
+             * list meaningful: with a null owner, a grant is the only thing
+             * that permits mounting the component (§8.7.8; RM-805, B51-7
+             * corrected a comment that said the opposite).
              */
             'owner_team_id' => $resolved->owner_team_id === null
                 ? null
