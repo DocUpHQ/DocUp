@@ -144,6 +144,7 @@ list of commands, so it cannot miss one.
 | `docup:upgrade` | Check and run a release upgrade | yes |
 | `docup:users:invite` | Invite a person with a role and print the link to accept it | yes |
 | `docup:users:reset-two-step` | Remove an account's two-step sign-in so its owner can set it up again | no — writes |
+| `docup:users:sign-out` | End every dashboard and documentation session one person holds | no — writes |
 | `docup:webhooks:deliver` | Dispatch the webhook deliveries that are due | yes |
 | `docup:webhooks:prune` | Remove webhook deliveries past their retention period | yes |
 

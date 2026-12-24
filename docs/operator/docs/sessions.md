@@ -170,7 +170,9 @@ minutes.
 
 - **No "sign out everywhere" button for dashboard users.** Changing your
   password ends your other sessions, each on its next request, without asking
-  first. Otherwise they end at the idle timeout or the absolute lifetime.
+  first. An operator can end every session one person holds, on the dashboard
+  and on documentation, with `docup:users:sign-out <email> --confirm`.
+  Otherwise they end at the idle timeout or the absolute lifetime.
 - **No session list in the dashboard.** A person cannot see their own sessions
   and end one of them. ASVS V7.5.2 asks for this, and DocUp does not have it. The
   short absolute lifetime and the epoch bump stand in for it, and the [ASVS
