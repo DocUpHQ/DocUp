@@ -58,7 +58,8 @@ const password = ref('')
 </script>
 
 <template>
-  <Head :title="t.title">
+  <Head>
+    <title>{{ t.title }}</title>
     <link
       v-if="branding?.stylesheet"
       head-key="installation-theme"

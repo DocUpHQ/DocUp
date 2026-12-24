@@ -237,7 +237,7 @@ const text = computed(() => {
 // A request in another tab, seen as it happens rather than at the next tick.
 function storageChanged(event) {
   if (event.key === SHARED_KEY) {
-    tick()
+    void tick()
   }
 }
 
