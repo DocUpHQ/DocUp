@@ -302,6 +302,19 @@ Schedule::command('docup:tls:probe')
     ->onOneServer();
 
 /*
+| §8.10.14 (RM-609): the certificates DocUp obtained over ACME itself, renewed
+| at two thirds of their life. The guide promised it and nothing ran it, so an
+| air-gapped installation's step-ca certificates expired and the sites went
+| down. Daily is enough: two thirds of a 64-day certificate leaves 21 days.
+| At :45, after the probe, so a renewal it needs is seen on the next probe.
+*/
+Schedule::command('docup:tls:renew')
+    ->dailyAt('03:45')
+    ->timezone('UTC')
+    ->withoutOverlapping(ScheduleLocks::LOCK_DAILY)
+    ->onOneServer();
+
+/*
 | §8.12.19's probe of every sign-in method in service (RM-500). Nothing ran it
 | but a button, so a provider that went down, or a SAML certificate that
 | expired, never made its binding `degraded`: readers met a not-found page

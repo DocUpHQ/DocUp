@@ -15,6 +15,8 @@ use App\Auth\Providers\Bindings;
 use App\Auth\Role;
 use App\Credentials\EnvelopeCipher;
 use App\Domains\Domains;
+use App\Egress\TlsHandshake;
+use App\Models\CertificateIssuanceAttempt;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -23,6 +25,7 @@ use App\Notifications\CatalogueNotification;
 use App\Notifications\NotificationEvent;
 use App\Support\Uuid;
 use App\Tls\Acme\AcmeAccountKey;
+use App\Tls\TlsProber;
 use App\Webhooks\Outgoing\Endpoints;
 use App\Webhooks\Outgoing\OutgoingWebhooks;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -183,6 +186,33 @@ final class CatalogueProducersTest extends TestCase
         $this->assertEvent('certificate.issuance_failing', [
             'host: '.$domain->host,
             'count: 1',
+        ]);
+    }
+
+    /** RM-607: the proxy's failed issuance, found by the prober, is told as the command's is. */
+    #[Test]
+    public function a_failed_on_demand_issuance_tells_the_organisations_owners(): void
+    {
+        $domain = app(Domains::class)->add($this->organisation->id, 'edge-'.bin2hex(random_bytes(4)).'.example');
+        $domain->forceFill(['state' => 'active', 'verified_at' => now()])->save();
+        CertificateIssuanceAttempt::query()->create([
+            'host' => $domain->host, 'registered_domain' => 'x', 'source' => 'edge',
+            'outcome' => 'permitted', 'attempted_at' => now()->subMinute(),
+        ]);
+
+        $handshake = new class implements TlsHandshake
+        {
+            public function probe(string $host, int $port = 443): array
+            {
+                return ['trusted' => false, 'error' => 'tls: no certificate available', 'certificate' => null];
+            }
+        };
+        (new TlsProber($handshake))->probe($domain);
+
+        $this->assertEvent('certificate.issuance_failing', [
+            'host: '.$domain->host,
+            'count: 1',
+            'failure_identifier: tls.no_certificate_served',
         ]);
     }
 

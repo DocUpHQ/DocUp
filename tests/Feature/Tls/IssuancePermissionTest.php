@@ -320,6 +320,39 @@ final class IssuancePermissionTest extends TestCase
     }
 
     /**
+     * 🛑 RM-607 (§8.10.13): an on-demand grant spends the budget, once per
+     * host per week, so the bucket refuses before the authority does. It
+     * stayed full through a bulk move of sixty hostnames.
+     */
+    public function test_a_grant_spends_the_budget_once_per_host(): void
+    {
+        $apex = $this->uniqueApex();
+        $first = 'one.'.$apex;
+        $second = 'two.'.$apex;
+        $this->verifiedDomain($first);
+        $this->verifiedDomain($second);
+
+        $budget = new IssuanceBudget;
+        $budget->forceFill([
+            'registered_domain' => RegisteredDomain::fromConfig($first),
+            'tokens' => '1.5000',
+            'tokens_at' => Carbon::now(),
+        ])->save();
+
+        $permission = $this->permission($this->resolversSeeing([$first => [self::INGRESS], $second => [self::INGRESS]]));
+
+        $this->assertSame(PermissionVerdict::Permitted, $permission->decide($first));
+        $this->assertEqualsWithDelta(0.5, (new IssuanceBudgets)->remaining(RegisteredDomain::fromConfig($first)), 0.01, '🛑 the grant spent nothing');
+
+        Cache::flush();
+        $this->assertSame(PermissionVerdict::Permitted, $permission->decide($first), 'asked again while the proxy retries');
+        $this->assertEqualsWithDelta(0.5, (new IssuanceBudgets)->remaining(RegisteredDomain::fromConfig($first)), 0.01, 'a retry is not a second certificate');
+
+        $this->assertSame(PermissionVerdict::BudgetExhausted, $permission->decide($second), '🛑 the empty bucket did not refuse');
+        $this->assertSame(0, CertificateIssuanceAttempt::query()->where('host', $second)->count(), 'a refused grant is not recorded');
+    }
+
+    /**
      * 🛑 §8.10.21: a passthrough host terminates TLS somewhere else, so this
      * installation has no handshake to certify.
      */

@@ -32,8 +32,10 @@ use App\Tls\Acme\Jws;
  * certificate. §8.10.11's design has the proxy obtain that one on demand,
  * gated by the permission endpoint, which is why "no row in `certificates`"
  * is a valid and common state for a live hostname. This class exists for the
- * air-gapped case, for an operator who would rather the application held the
- * key, and for §8.10.10's wildcard where the proxy has no SNI to work from.
+ * air-gapped case and for an operator who would rather the application held
+ * the key. Not for §8.10.10's wildcard: it answers HTTP-01 only, and a
+ * wildcard needs DNS-01 (RM-609 corrected this). `docup:tls:renew` renews what
+ * it obtained.
  */
 final readonly class AcmeCertificateSource implements CertificateSource
 {

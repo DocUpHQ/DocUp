@@ -192,6 +192,12 @@ DocUp says no for any hostname that is not a verified domain of a live
 project. That stops a stranger from pointing their own domain at your
 installation and spending your certificate budget.
 
+Each yes counts against the certificate budget for that registrable domain,
+once a week per hostname, so retries do not count again. When a hostname
+still has no certificate after a yes, `docup:tls:probe` stops the edge from
+asking for it again for a while, and tells the organisation's owners. A
+certificate that works resets that wait.
+
 The permission check fails closed: an unreadable hostname, a DNS server that
 does not answer, or a broken cache all mean no. If you see refusals you did
 not expect, look for a broken dependency before you look for a policy mistake.
@@ -249,6 +255,17 @@ docker compose exec app php artisan docup:tls:account
 DocUp never creates an account by itself. An ACME account means agreeing to a
 certificate authority's terms, and a rate budget that is yours to spend, so
 the decision is yours.
+
+Request each certificate once with `docup:tls:certificate`. After that, the
+scheduler renews it: `docup:tls:renew` runs every day and renews each
+certificate DocUp obtained this way once two thirds of its life has passed.
+A renewal counts against the same budget as a first request, and a failed
+renewal tells the organisation's owners. To see what is due without renewing
+anything:
+
+```bash
+docker compose exec app php artisan docup:tls:renew --dry-run
+```
 
 #### The rate budget
 
