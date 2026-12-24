@@ -62,8 +62,8 @@ final class ThemeAssetController
         $resolved = $this->locate(Project::class, $project);
 
         $validated = $request->validate([
-            // The largest kind's cap, before the kind's own (RM-380).
-            'file' => ['required', 'file', 'max:'.AssetIntake::largestCapKilobytes()],
+            // AssetIntake::UPLOAD_CEILING_KILOBYTES, before the kind's own cap (RM-380, RM-660).
+            'file' => ['required', 'file', 'max:2048'],
             'kind' => ['required', 'string', Rule::enum(AssetKind::class)],
             'label' => ['required', 'string', 'min:1', 'max:120'],
         ]);

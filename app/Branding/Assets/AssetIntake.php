@@ -307,26 +307,22 @@ final readonly class AssetIntake
     }
 
     /**
-     * The largest of the kinds' byte caps, in kilobytes, for a validator's
-     * `max:` rule.
+     * 🛑 The most any theme upload may be, in kilobytes, whatever its kind.
      *
-     * A ceiling on any upload before its kind is known, so a request that
-     * names no kind or a wrong one still cannot hand the controller more
-     * than the largest asset DocUp accepts. The kind's own cap, which may be
-     * smaller, is {@see self::assertWithinCap()}'s.
+     * Every upload route's validator says `max:2048` as a literal, so the
+     * limit is visible where the request is read (RM-660, SonarCloud S5693),
+     * and a request naming no kind or a wrong one is still bounded. A kind's
+     * configured cap is clamped to it, so the two cannot disagree;
+     * `AssetPipelineTest` holds the literal and this constant together.
      */
-    public static function largestCapKilobytes(): int
-    {
-        $largest = max(array_map(self::maxBytesFor(...), AssetKind::cases()));
-
-        return (int) ceil($largest / 1024);
-    }
+    public const int UPLOAD_CEILING_KILOBYTES = 2048;
 
     private static function maxBytesFor(AssetKind $kind): int
     {
         $configured = config('branding.assets.max_bytes.'.$kind->value);
+        $bytes = is_numeric($configured) ? (int) $configured : 512 * 1024;
 
-        return is_numeric($configured) ? (int) $configured : 512 * 1024;
+        return min($bytes, self::UPLOAD_CEILING_KILOBYTES * 1024);
     }
 
     private static function maxEdgeFor(AssetKind $kind): int
