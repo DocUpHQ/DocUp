@@ -66,6 +66,9 @@ function useForm(fields) {
 /** The validation errors the page under test is given, as Inertia shares them. */
 export const pageErrors = {}
 
+/** The flash data the page under test is given: a secret shown once (RM-694). */
+export const pageFlash = {}
+
 export const stub = {
   Head: { render: () => null },
   Link: {
@@ -81,6 +84,7 @@ export const stub = {
   // RM-347: the shell's words a shared part reads.
   usePage: () => ({
     props: { shell: { t: { new_tab: 'opens in a new tab' } }, errors: pageErrors },
+    flash: pageFlash,
   }),
 }
 
@@ -88,6 +92,7 @@ export const stub = {
 export function resetInertia() {
   forms.length = 0
   Object.keys(pageErrors).forEach((key) => delete pageErrors[key])
+  Object.keys(pageFlash).forEach((key) => delete pageFlash[key])
   Object.values(router).forEach((visit) => visit.mockClear())
   poll.start.mockClear()
   poll.stop.mockClear()

@@ -12,6 +12,7 @@ use App\Auth\Capability;
 use App\Auth\Exceptions\TokenRejected;
 use App\Auth\Scope;
 use App\Http\Controllers\Organisations\Concerns\ManagesOwnTokens;
+use App\Http\Responses\OneTimeSecrets;
 use App\Models\ApiToken;
 use App\Models\Project;
 use App\Projects\RefusalWording;
@@ -71,7 +72,7 @@ final class ApiTokensController
 
         $names = $projects->mapWithKeys(static fn (Project $p): array => [(string) $p->uuid => (string) $p->name]);
 
-        return Inertia::render('Organisations/ApiTokens', [
+        return OneTimeSecrets::on(Inertia::render('Organisations/ApiTokens', [
             'organisation' => ['slug' => (string) $organisation->slug, 'name' => (string) $organisation->name],
             'tokens' => $tokens->map(fn (ApiToken $t): array => $this->row($t, $names->all()))->values()->all(),
             'capabilities' => array_map(static fn (Capability $c): array => [
@@ -85,7 +86,6 @@ final class ApiTokensController
             // The browser's date picker stops here; the server checks again.
             'latest' => now()->addDays(ApiTokens::MAXIMUM_LIFETIME_DAYS)->toDateString(),
             'may' => ['revoke' => in_array(Capability::TokenRevoke, $held, true)],
-            'issued' => $request->session()->get('tokens.issued'),
             'status' => $request->session()->get('status') === 'revoked' ? __('dashboard.tokens.revoked') : null,
             't' => [
                 ...(array) __('dashboard.tokens', ['organisation' => (string) $organisation->name]),
@@ -94,7 +94,7 @@ final class ApiTokensController
                     'maximum' => ApiTokens::MAXIMUM_LIFETIME_DAYS,
                 ]),
             ],
-        ]);
+        ]), ['issued' => $request->session()->get('tokens.issued')]);
     }
 
     /**

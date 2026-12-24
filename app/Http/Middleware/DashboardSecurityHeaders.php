@@ -72,6 +72,15 @@ final class DashboardSecurityHeaders
         $response->headers->set('Content-Security-Policy', self::policy((string) Vite::cspNonce()));
         $response->headers->set('X-Frame-Options', 'DENY');
 
+        /*
+         * 🛑 §8.13.6 (RM-694): a signed-in page is never kept by the browser.
+         * Without it, Back after signing out could restore a page, with a
+         * secret it showed once, from the back/forward cache.
+         */
+        if ($request->user() !== null) {
+            $response->headers->set('Cache-Control', 'no-store, private');
+        }
+
         if ($request->isSecure()) {
             $response->headers->set('Strict-Transport-Security', 'max-age='.self::HSTS_MAX_AGE);
         }

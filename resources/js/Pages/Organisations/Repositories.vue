@@ -37,7 +37,6 @@ const props = defineProps({
   repositories: { type: Array, required: true },
   providers: { type: Array, required: true },
   browse: { type: Object, default: null },
-  webhook: { type: Object, default: null },
   status: { type: String, default: null },
 
   // §8.1.7: false while this installation builds nothing.
@@ -46,6 +45,9 @@ const props = defineProps({
   // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
   t: { type: Object, required: true },
 })
+
+// 🛑 RM-694 (§8.13.6): from flash data, which Inertia keeps out of history, so Back never shows it again.
+const webhook = computed(() => usePage().flash?.webhook ?? null)
 
 const base = computed(() => `/o/${props.organisation.slug}`)
 const page = computed(() => `${base.value}/repositories`)

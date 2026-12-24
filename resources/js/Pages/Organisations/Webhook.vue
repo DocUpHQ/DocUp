@@ -14,7 +14,8 @@
     is shown to a manager, who could read it off the receiver anyway.
 -->
 <script setup>
-import { Head, Link, router } from '@inertiajs/vue3'
+import { computed } from 'vue'
+import { Head, Link, router, usePage } from '@inertiajs/vue3'
 import { ArrowLeft } from '@lucide/vue'
 import ConfirmButton from '@/Components/ConfirmButton.vue'
 import CopyValue from '@/Components/CopyValue.vue'
@@ -31,12 +32,14 @@ const props = defineProps({
   organisation: { type: Object, required: true },
   endpoint: { type: Object, required: true },
   deliveries: { type: Array, required: true },
-  secret: { type: String, default: null },
   may: { type: Object, required: true },
   status: { type: String, default: null },
   errors: { type: Object, default: () => ({}) },
   t: { type: Object, required: true },
 })
+
+// 🛑 RM-694 (§8.13.6): from flash data, which Inertia keeps out of history, so Back never shows it again.
+const secret = computed(() => usePage().flash?.secret ?? null)
 
 const STATE_TONES = { active: 'success', disabled: 'neutral', auto_disabled: 'danger' }
 const DELIVERY_TONES = { pending: 'info', delivering: 'info', delivered: 'success', dead: 'danger' }

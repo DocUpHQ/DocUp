@@ -30,9 +30,9 @@ declare(strict_types=1);
 | developer's machine and failed in CI, and it would have done so for **any**
 | page. Nothing was wrong with the page, the route or the controller.
 |
-| 🛑 Only `pages` is restated here. Laravel merges a published package
-| configuration over the package's own at the **top level**, so every other key
-| — `ssr`, `testing`, `history`, `devtools` — keeps the package default and
+| 🛑 Only `pages` and `history` are restated here. Laravel merges a published
+| package configuration over the package's own at the **top level**, so every
+| other key — `ssr`, `testing`, `devtools` — keeps the package default and
 | follows the package when it changes. Restating the whole file would freeze
 | defaults this project has no opinion about, which is how a published config
 | file becomes a thing nobody dares upgrade.
@@ -45,6 +45,19 @@ declare(strict_types=1);
 */
 
 return [
+
+    /*
+     * 🛑 §8.13.6 (RM-694): the one other key with an opinion here. History is
+     * encrypted with a key held in sessionStorage, and SignedOut clears it
+     * when a session ends, so a page a signed-out browser rebuilds from
+     * history decrypts to nothing. Without HTTPS the browser has no
+     * crypto.subtle and Inertia stores history in the clear, with a warning.
+     */
+    'history' => [
+
+        'encrypt' => true,
+
+    ],
 
     'pages' => [
 

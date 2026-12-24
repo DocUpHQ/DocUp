@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { forms, messages, resetInertia, router } from './inertia-stub.js'
+import { forms, messages, pageFlash, resetInertia, router } from './inertia-stub.js'
 import { alertDialog, kitEnvironment, mount, settle } from './mount.js'
 
 vi.mock('@inertiajs/vue3', async () => (await import('./inertia-stub.js')).stub)
@@ -189,9 +189,8 @@ describe('Organisations/Members', () => {
   })
 
   it('creates an invitation, and shows its link once with a copy button', async () => {
-    view = await render({
-      issued: { email: 'new@example.com', url: 'https://docs.test/invitations/abc' },
-    })
+    pageFlash.issued = { email: 'new@example.com', url: 'https://docs.test/invitations/abc' }
+    view = await render()
     const [, inviting] = forms
 
     view.el.querySelector('[data-testid="invite-form"]').dispatchEvent(new Event('submit'))

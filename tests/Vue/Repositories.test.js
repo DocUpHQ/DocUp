@@ -11,6 +11,8 @@ const destroy = vi.fn()
 let forms
 // The shared validation errors the page reads, which a test may fill.
 const pageErrors = reactive({})
+// RM-694: the webhook steps, with their secret, arrive as flash data.
+const pageFlash = reactive({})
 
 vi.mock('@inertiajs/vue3', () => ({
   Link: {
@@ -22,7 +24,7 @@ vi.mock('@inertiajs/vue3', () => ({
   },
   Head: { render: () => null },
   router: { post: (...args) => post(...args), delete: (...args) => destroy(...args) },
-  usePage: () => ({ props: { errors: pageErrors } }),
+  usePage: () => ({ props: { errors: pageErrors }, flash: pageFlash }),
   useForm: (fields) => {
     const form = reactive({
       ...fields,
@@ -75,6 +77,7 @@ describe('Repositories page', () => {
     forms = []
     post.mockClear()
     formPost.mockClear()
+    delete pageFlash.webhook
     destroy.mockClear()
   })
   afterEach(() => page?.unmount())
@@ -146,7 +149,6 @@ describe('Repositories page', () => {
         { id: 'gitea', name: 'Gitea', usual_host: null, fixed_host: false },
       ],
       browse: null,
-      webhook: null,
       status: null,
       builds_enabled: true,
       ...overrides,
@@ -301,11 +303,13 @@ describe('Repositories page', () => {
       content_type: 'application/json',
       secret: 'shown-once',
     }
-    page = await render({ webhook })
+    pageFlash.webhook = webhook
+    page = await render()
     expect(page.el.querySelector('[data-testid="webhook-secret"]').textContent).toBe('shown-once')
     page.unmount()
 
-    page = await render({ webhook: { ...webhook, secret: null } })
+    pageFlash.webhook = { ...webhook, secret: null }
+    page = await render()
     expect(page.el.querySelector('[data-testid="webhook-secret"]')).toBeNull()
     expect(page.el.querySelector('[data-testid="webhook-steps"]').textContent).toContain(
       '[manual_secret_kept]',

@@ -173,12 +173,14 @@ final class AccessScreenTest extends TestCase
         ])->assertSessionHasNoErrors();
 
         $first = $this->as($admin)->get($this->url());
-        $secret = $first->viewData('page')['props']['issuedSecret']['secret'] ?? null;
+        // RM-694 (§8.13.6): flash data, which Inertia keeps out of history; never a prop.
+        $this->assertArrayNotHasKey('issuedSecret', $first->viewData('page')['props']);
+        $secret = $first->viewData('page')['flash']['issuedSecret']['secret'] ?? null;
         $this->assertIsString($secret);
         $this->assertStringStartsWith('docup_link', $secret);
 
         $this->as($admin)->get($this->url())->assertInertia(fn (AssertableInertia $inertia) => $inertia
-            ->where('issuedSecret', null)
+            ->missingFlash('issuedSecret')
             ->where('shareLinks.0.label', 'for the auditors'));
 
         $link = (string) DB::table('reader_credentials')->where('project_id', $this->project->id)->value('id');

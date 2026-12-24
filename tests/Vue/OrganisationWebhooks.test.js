@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { forms, messages, resetInertia, router } from './inertia-stub.js'
+import { forms, messages, pageFlash, resetInertia, router } from './inertia-stub.js'
 import { alertDialog, kitEnvironment, mount, settle } from './mount.js'
 
 vi.mock('@inertiajs/vue3', async () => (await import('./inertia-stub.js')).stub)
@@ -139,7 +139,8 @@ describe('Organisations/Webhook', () => {
     const writeText = vi.fn(() => Promise.resolve())
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
 
-    view = await render({ secret })
+    pageFlash.secret = secret
+    view = await render()
 
     const notice = view.el.querySelector('[data-testid="webhook-secret"]')
     expect(notice.querySelector('code').textContent).toBe(secret)

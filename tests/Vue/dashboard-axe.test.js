@@ -333,14 +333,16 @@ const PAGES = {
         },
       ],
     },
-    webhook: {
-      repository: 'github.com/acme/site',
-      state: 'manual_required',
-      reason: '[reason]',
-      url: 'https://docup.example/_/webhook/r-2',
-      events: ['push'],
-      content_type: 'application/json',
-      secret: 'shown-once',
+    flash: {
+      webhook: {
+        repository: 'github.com/acme/site',
+        state: 'manual_required',
+        reason: '[reason]',
+        url: 'https://docup.example/_/webhook/r-2',
+        events: ['push'],
+        content_type: 'application/json',
+        secret: 'shown-once',
+      },
     },
     status: 'repository_connected',
   },
@@ -523,7 +525,7 @@ const PAGES = {
         body: '{"event":"build.failed"}',
       },
     ],
-    secret: ['whsec', 'made', 'up'].join('_'),
+    flash: { secret: ['whsec', 'made', 'up'].join('_') },
     may: { manage: true },
   },
   // RM-320: people with roles, an invitation waiting, a link just issued, both forms.
@@ -557,7 +559,9 @@ const PAGES = {
     projects: [{ id: 'p-1', name: 'Guide' }],
     me: 'u-1',
     may: { assign: true, invite: true },
-    issued: { email: 'new@example.com', url: 'https://docs.example.com/invitations/abc' },
+    flash: {
+      issued: { email: 'new@example.com', url: 'https://docs.example.com/invitations/abc' },
+    },
   },
   // RM-320: the organisation's domains, one waiting with its record, one given by DocUp.
   'Organisations/Domains': {
@@ -667,7 +671,7 @@ const PAGES = {
     latest: '2027-12-18',
     may: { revoke: true },
     // Joined at run time so no commit carries a credential-shaped string (.gitleaks.toml).
-    issued: { name: 'release', secret: ['docup', 'pat', 'abcdef0123456789'].join('_') },
+    flash: { issued: { name: 'release', secret: ['docup', 'pat', 'abcdef0123456789'].join('_') } },
   },
   // RM-325: one result of each kind, and the note that there were more.
   'Organisations/Search': {
@@ -892,7 +896,9 @@ const PAGES = {
         revoked_at: null,
       },
     ],
-    issuedSecret: { secret: 'shown-once', url: 'https://docs.example.test/?share=shown-once' },
+    flash: {
+      issuedSecret: { secret: 'shown-once', url: 'https://docs.example.test/?share=shown-once' },
+    },
     status: 'Saved.',
   },
   'Projects/Analytics': {
@@ -1025,7 +1031,7 @@ const PAGES = {
         confidential: true,
       },
     ],
-    registered: { name: 'Build bot', client_id: 'docup_app_1', secret: 'shown-once' },
+    flash: { registered: { name: 'Build bot', client_id: 'docup_app_1', secret: 'shown-once' } },
     status: 'registered',
     organisation: { slug: 'acme', name: 'Acme' },
     access: {
@@ -1266,11 +1272,14 @@ describe('§9.5.1: every dashboard page has no WCAG 2.2 AA violations', () => {
 
       const { default: component } = await load()
       shellPage.component = name
+      // RM-694: a secret shown once is flash data, not a prop.
+      const { flash = {}, ...pageProps } = props
+      shellPage.flash = flash
 
       // Inside the default layout, as resources/js/app.js renders every page.
       page = await mount(
         defineComponent({
-          render: () => h(UnsafeBanners, null, { default: () => h(component, props) }),
+          render: () => h(UnsafeBanners, null, { default: () => h(component, pageProps) }),
         }),
       )
       await settle()

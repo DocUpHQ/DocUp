@@ -36,6 +36,11 @@ it has, the sign-in page opens and says why. If another tab kept it alive, the
 page stays as it was. If DocUp cannot be reached, the page says so, keeps what
 you typed, and tries again every few seconds.
 
+The browser keeps no copy of a signed-in dashboard page. A secret the
+dashboard shows once, such as a new API token, an invitation link or a webhook
+secret, is not shown again when you press Back. After you sign out, Back
+shows the sign-in page, not the pages you were on.
+
 Ten minutes before the twelve hours are up, the dashboard says so once, so that
 you can save your work. Nothing extends that limit: signing out and in again
 starts a new session.

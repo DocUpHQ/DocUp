@@ -168,14 +168,20 @@ final class RepositoriesPageTest extends TestCase
             ->post($this->page.'/'.$this->repository()->uuid.'/webhook')
             ->assertRedirect($this->page);
 
-        $this->get($this->page)->assertInertia(static fn (AssertableInertia $page): AssertableInertia => $page
-            ->where('webhook.state', 'manual_required')
-            ->where('webhook.reason', __('dashboard.repositories.reasons.no_api_token'))
-            ->where('webhook.events', ['push', 'pull_request'])
-            ->where('webhook.content_type', 'application/json')
-            ->where('webhook.secret', static fn (mixed $secret): bool => is_string($secret) && strlen($secret) === 64));
+        // RM-694 (§8.13.6): flash data, which Inertia keeps out of history; never a prop.
+        $this->get($this->page)->assertInertia(static function (AssertableInertia $page): AssertableInertia {
+            $secret = $page->toArray()['flash']['webhook']['secret'] ?? null;
+            self::assertTrue(is_string($secret) && strlen($secret) === 64, 'the steps carry no 64-character secret');
 
-        $this->get($this->page)->assertInertia(static fn (AssertableInertia $page): AssertableInertia => $page->where('webhook', null));
+            return $page
+                ->hasFlash('webhook.state', 'manual_required')
+                ->hasFlash('webhook.reason', __('dashboard.repositories.reasons.no_api_token'))
+                ->hasFlash('webhook.events', ['push', 'pull_request'])
+                ->hasFlash('webhook.content_type', 'application/json')
+                ->missing('webhook');
+        });
+
+        $this->get($this->page)->assertInertia(static fn (AssertableInertia $page): AssertableInertia => $page->missingFlash('webhook'));
     }
 
     /** A provider that refuses leaves a page that can still remove the account. */

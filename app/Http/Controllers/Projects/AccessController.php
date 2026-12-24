@@ -13,6 +13,7 @@ use App\Api\Presenter;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\ReaderCredentials;
 use App\Http\Controllers\Projects\Concerns\AuthorisesAccessConfiguration;
+use App\Http\Responses\OneTimeSecrets;
 use App\Models\Project;
 use App\Projects\ProjectNavigation;
 use Illuminate\Http\Request;
@@ -61,7 +62,7 @@ final class AccessController
 
         $policy = $policies->policyRow($project);
 
-        return Inertia::render('Projects/Access', [
+        return OneTimeSecrets::on(Inertia::render('Projects/Access', [
             'nav' => ProjectNavigation::for($request->user(), $organisationSlug, $project, 'access'),
             'organisation' => ['slug' => $organisationSlug],
             'project' => [
@@ -83,12 +84,10 @@ final class AccessController
                 static fn (\stdClass $row): array => Presenter::shareCredential($row),
                 $credentials->rowsForProject($project),
             ),
-            // Shown once, straight after issue, then gone from the session.
-            'issuedSecret' => $request->session()->get('access.issued_secret'),
             'status' => $request->session()->get('status'),
             // §9.5.2: the page's copy comes from the message file (RM-71).
             't' => __('dashboard.access'),
-        ]);
+        ]), ['issuedSecret' => $request->session()->get('access.issued_secret')]);
     }
 
     /**

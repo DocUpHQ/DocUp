@@ -15,7 +15,7 @@
     already here.
 -->
 <script setup>
-import { Head, router, useForm } from '@inertiajs/vue3'
+import { Head, router, useForm, usePage } from '@inertiajs/vue3'
 import { computed } from 'vue'
 import ConfirmButton from '@/Components/ConfirmButton.vue'
 import CopyValue from '@/Components/CopyValue.vue'
@@ -41,13 +41,15 @@ const props = defineProps({
   projects: { type: Array, required: true },
   me: { type: String, required: true },
   may: { type: Object, required: true },
-  issued: { type: Object, default: null },
   status: { type: String, default: null },
   // Inertia's shared validation errors; `member` and `invitation` are refusals from the server.
   errors: { type: Object, default: () => ({}) },
   // §9.5.2: every string on the page, from lang/<locale>/dashboard.php.
   t: { type: Object, required: true },
 })
+
+// 🛑 RM-694 (§8.13.6): from flash data, which Inertia keeps out of history, so Back never shows it again.
+const issued = computed(() => usePage().flash?.issued ?? null)
 
 const base = computed(() => `/o/${props.organisation.slug}/members`)
 

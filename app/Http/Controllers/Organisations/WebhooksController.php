@@ -9,6 +9,7 @@ namespace App\Http\Controllers\Organisations;
 
 use App\Auth\Capability;
 use App\Http\Controllers\Organisations\Concerns\ManagesWebhooks;
+use App\Http\Responses\OneTimeSecrets;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\WebhookDelivery;
@@ -137,7 +138,12 @@ final class WebhooksController
 
         $issued = $request->session()->get('webhooks.issued');
 
-        return Inertia::render('Organisations/Webhook', [
+        // Only on the page the change led to, and only for this endpoint.
+        $secret = is_array($issued) && ($issued['endpoint'] ?? null) === $found->uuid && is_string($issued['secret'] ?? null)
+            ? $issued['secret']
+            : null;
+
+        return OneTimeSecrets::on(Inertia::render('Organisations/Webhook', [
             'organisation' => ['slug' => (string) $organisation->slug],
             'endpoint' => $this->row($found, $manage, $this->visibleProjects($user)),
             'deliveries' => array_values(array_map(
@@ -163,14 +169,10 @@ final class WebhooksController
                     ->get()
                     ->all(),
             )),
-            // Only on the page the change led to, and only for this endpoint.
-            'secret' => is_array($issued) && ($issued['endpoint'] ?? null) === $found->uuid && is_string($issued['secret'] ?? null)
-                ? $issued['secret']
-                : null,
             'may' => ['manage' => $manage],
             'status' => $request->session()->get('status'),
             't' => __('dashboard.webhooks', ['organisation' => (string) $organisation->name]),
-        ]);
+        ]), ['secret' => $secret]);
     }
 
     /**
