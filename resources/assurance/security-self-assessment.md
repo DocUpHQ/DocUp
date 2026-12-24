@@ -64,6 +64,13 @@ enterprise installation actually runs:
 - **Physical and social engineering.**
 - **Third-party identity providers.** An Okta misconfiguration is not a DocUp
   finding; DocUp's refusal to detect one may be.
+- **HTTP message framing and request smuggling, untested.** The edge (Caddy,
+  or nginx in that profile) is the only component that reads a request off the
+  wire, and DocUp adds no second parser. Testing framing means writing
+  malformed HTTP/1.1 at a real edge, which tests the edge rather than DocUp,
+  so this pass does not. What is tested is what smuggling is used to reach: no
+  request header selects a project, and the internal endpoints refuse every
+  caller but the local hop (ASVS V4.2.1).
 
 ## Method
 
