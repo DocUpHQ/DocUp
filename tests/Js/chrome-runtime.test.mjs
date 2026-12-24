@@ -778,3 +778,32 @@ test('§8.14.7: a theme with no footer adds no host for one', async () => {
 
     context.close()
 })
+
+test('🛑 RM-662 (§8.14.2): an uploaded font is registered with the document, and nothing else is', async () => {
+    const data = payload()
+    const font = '/_/theme/font/' + 'b'.repeat(64) + '.woff2'
+
+    data.branding.theme.fonts = [
+        { family: 'docup-font-018f0a0b0c0d0e0f', url: font },
+        // Not DocUp's path: a payload must not make the page fetch elsewhere.
+        { family: 'docup-font-0123456789abcdef', url: 'https://fonts.example.test/x.woff2' },
+        // Not DocUp's family: it must not shadow one the documentation uses.
+        { family: 'Body Font', url: '/_/theme/font/' + 'c'.repeat(64) + '.woff2' },
+    ]
+
+    // jsdom has no FontFace or document.fonts; these record what a browser would load.
+    const before = `window.__fonts = []
+window.FontFace = function (family, source, descriptors) { this.family = family; this.source = source; this.descriptors = descriptors }
+Object.defineProperty(document, 'fonts', { value: { add: (face) => window.__fonts.push(face) } })`
+
+    const context = await run({ data, before })
+
+    assert.deepEqual(
+        // Through JSON: the arrays are the page's, from another realm.
+        JSON.parse(JSON.stringify(context.window.__fonts.map((face) => [face.family, face.source, face.descriptors.display]))),
+        [['docup-font-018f0a0b0c0d0e0f', 'url("' + font + '") format("woff2")', 'swap']],
+        'the chrome named a font nothing defined, or defined one it should not have',
+    )
+
+    context.close()
+})
