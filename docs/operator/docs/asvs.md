@@ -209,7 +209,7 @@ DocUp runs no LaTeX processor.
 
 **Tested** · Level 2
 
-A search term never becomes a regular expression: it is matched as literal text, and a glob by a linear walk. A redirect rule of kind `regex` is the one place a user's own pattern is compiled, by design (RM-713): RegexGuard refuses one prone to catastrophic backtracking, one too long and one that does not compile, before it is saved; it runs within a match budget; a chain of rules inside the hop cap is followed server-side; and the kind sits behind §8.11.4's installation-wide switch.
+A search term never becomes a regular expression: it is matched as literal text, and a glob by a linear walk. A redirect rule of kind `regex` is the one place a user's own pattern is compiled, by design (RM-713): RegexGuard refuses one prone to catastrophic backtracking, one too long and one that does not compile, before it is saved; it runs within a match budget; a chain of rules inside the hop cap is followed server-side; and the kind can be switched off for the whole installation with `DOCUP_REDIRECT_REGEX`.
 
 <details><summary>Evidence (6)</summary>
 
@@ -943,7 +943,7 @@ There is one WebSocket surface, the build-log stream, and DocUp does not termina
 
 **The control instead.** The core compose file contains no WebSocket service: it is an optional overlay, off by default, and broadcasting defaults to null. When it is turned on it listens on the loopback interface only (`127.0.0.1:8082`), and neither of DocUp's edges proxies it, so a browser can reach it only through a reverse proxy the operator puts in front, which is where TLS is terminated. The overlay says so beside the port. 🛑 What this does NOT cover: an operator who publishes that port on another interface serves build logs in the clear. The earlier claim that the socket is behind DocUp's own edge was wrong.
 
-*Accepted 2026-12-24 in PENDING.*
+*Accepted 2026-12-24 in 191362f.*
 
 <details><summary>Evidence (3)</summary>
 
