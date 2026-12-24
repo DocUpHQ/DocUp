@@ -77,7 +77,7 @@ final readonly class StructuredIndex
      * therefore the cheapest thing to rule in or out. Sphinx's route needs a
      * scan of the manifest for `.fjson` pages, so it is asked second.
      *
-     * @return array{0: ExtractedFrom, 1: list<Section>}|null
+     * @return array{0: ExtractedFrom, 1: iterable<Section>}|null
      */
     public function read(BuildFiles $files, SearchRanking $ranking): ?array
     {
