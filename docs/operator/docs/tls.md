@@ -331,6 +331,16 @@ DocUp serves a plain-HTTP request that carries `X-Forwarded-Proto` only when
 it comes from a trusted address that says the reader used HTTPS. A request
 from anywhere else is redirected to HTTPS, whatever the header says.
 
+Send the containment self-test the same way, through the proxy. Otherwise it
+connects to the `app` container directly, is redirected to HTTPS, and fails
+on every start, because a redirect proves nothing about private pages. Set
+the edge to nothing in `.env`, so the self-test looks the documentation host
+up in DNS and reaches your proxy:
+
+```dotenv
+DOCUP_CONTAINMENT_EDGE=
+```
+
 If every page redirects to itself, the proxy's address is not in
 `DOCUP_TRUSTED_PROXIES`.
 
