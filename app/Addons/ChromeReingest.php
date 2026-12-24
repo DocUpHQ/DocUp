@@ -15,6 +15,7 @@ use App\Artifacts\StoredTree;
 use App\Artifacts\TarArchiveWriter;
 use App\Auth\OrganisationContext;
 use App\Models\Build;
+use App\Models\ComponentMount;
 use App\Models\ProjectVersion;
 use App\Support\Uuid;
 
@@ -114,6 +115,8 @@ final readonly class ChromeReingest
      * @param  string  $workDirectory  where the intermediate archive is written
      * @return string|null the new build's id as text, or null when there was
      *                     nothing to copy
+     *
+     * @throws ReingestRefused when the version would not, or did not, move onto the new build
      */
     public function reingest(ProjectVersion $version, string $workDirectory): ?string
     {
@@ -122,6 +125,9 @@ final readonly class ChromeReingest
         if (! $build instanceof Build) {
             return null;
         }
+
+        // RM-657: before a copy is stored, so a version that cannot move costs no quota on every run.
+        $this->assertCanMove($version);
 
         $buildIdText = Uuid::toText($build->id);
         $prefix = $this->store->prefixFor($buildIdText);
@@ -150,8 +156,17 @@ final readonly class ChromeReingest
                 (string) $version->organisation_id,
                 function () use ($version, $archive): string {
                     $outcome = $this->publisher->publishUpload($version, $archive);
+                    $built = $outcome->build === null ? '' : Uuid::toText($outcome->build->id);
+                    $served = $this->published->forVersion($version->refresh());
 
-                    return $outcome->build === null ? '' : Uuid::toText($outcome->build->id);
+                    // 🛑 RM-657: done means readers get the new build, not that a publish ran.
+                    if ($built === '' || ! $served instanceof Build || Uuid::toText($served->id) !== $built) {
+                        $reason = $outcome->refusal() ?? 'not_selected';
+
+                        throw new ReingestRefused($reason, self::REMEDIES[$reason]);
+                    }
+
+                    return $built;
                 },
             );
         } finally {
@@ -159,6 +174,45 @@ final readonly class ChromeReingest
             // already and a stale tar in a work directory is a disclosure
             // waiting for somebody to serve the directory.
             @unlink($archive);
+        }
+    }
+
+    /**
+     * What a person has to do, by refusal (RM-657).
+     *
+     * @var array<'pinned'|'not_selected'|'awaiting_approval'|'awaiting_component'|'lost_race', string>
+     */
+    private const array REMEDIES = [
+        'pinned' => 'pinned by a rollback: unpin it, or publish its build again deliberately',
+        'not_selected' => 'its primary mount selects by ref, commit or a pinned build, so it keeps the old build: change the selector, or rebuild it',
+        'awaiting_approval' => 'its publishing is manual: approve the new build',
+        'awaiting_component' => 'a component it needs has no build yet',
+        'lost_race' => 'another publish won; run again',
+    ];
+
+    /**
+     * Refuse a version a re-ingested build could not reach.
+     *
+     * 🛑 A rollback pin (§8.8.5) refuses every automatic publish, and this is
+     * one, so the pin is respected rather than overridden. A primary mount
+     * that selects anything but the latest successful build selects the old
+     * build again, because the re-ingested one carries no ref or commit.
+     *
+     * @throws ReingestRefused
+     */
+    private function assertCanMove(ProjectVersion $version): void
+    {
+        if ($version->pinned) {
+            throw new ReingestRefused('pinned', self::REMEDIES['pinned']);
+        }
+
+        $selector = ComponentMount::withoutGlobalScopes()
+            ->where('project_version_id', $version->id)
+            ->where('is_primary', true)
+            ->value('selector_kind');
+
+        if (is_string($selector) && $selector !== 'latest_success') {
+            throw new ReingestRefused('not_selected', self::REMEDIES['not_selected']);
         }
     }
 
