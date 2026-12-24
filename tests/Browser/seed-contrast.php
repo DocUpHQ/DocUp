@@ -46,9 +46,12 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
+use App\Notifications\NotificationEvent;
+use App\Organisations\Teams;
 use App\Search\Indexer;
 use App\Support\Origins;
 use App\Support\Uuid;
+use App\Webhooks\Outgoing\Endpoints;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -212,6 +215,10 @@ foreach (['search', 'fetch', 'fetch'] as $tool) {
     app(AgentUsage::class)->record(new Request, $call, $tool, false, 20_480);
 }
 
+// RM-750: a team and a webhook endpoint, so each has its own page swept.
+$team = app(Teams::class)->create($organisation->id, 'Writers', 'writers', $person->id);
+[$endpoint] = app(Endpoints::class)->create($organisation->id, 'https://hooks.example.com/docup', [NotificationEvent::BuildFailed->value], actorId: $person->id);
+
 // One of the two builds the uploads above made, for the build's own page.
 $build = Build::query()->where('project_version_id', $version->id)->latest('created_at')->firstOrFail();
 
@@ -223,4 +230,6 @@ echo json_encode([
     'project' => ['slug' => $project->slug],
     'build' => bin2hex($build->id),
     'invitation' => $invitation,
+    'team' => $team->slug,
+    'webhook' => $endpoint->uuid,
 ], JSON_THROW_ON_ERROR), "\n";
