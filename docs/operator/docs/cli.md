@@ -87,6 +87,7 @@ list of commands, so it cannot miss one.
 | `docup:doctor` | Check this installation for misconfiguration | yes |
 | `docup:dogfood` | Compose DocUp's own manual from its three documentation repositories | no — writes |
 | `docup:domains:hsts` | Set a custom domain's HSTS policy | yes |
+| `docup:domains:tls-mode` | Set where a custom domain's TLS ends | yes |
 | `docup:domains:verify` | Re-verify custom domains' DNS proof | yes |
 | `docup:dsar:export` | Export every personal-data column held about one subject | yes |
 | `docup:erase` | Erase one subject's platform personal data, leaving the audit chain verifiable | yes |

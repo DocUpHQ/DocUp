@@ -111,6 +111,7 @@ final class SharedOrigin
             self::assertOnePrivacyLevel($domain, $mounts);
         }
 
+        self::assertPassthroughStaysPublic($domain);
         self::record($domain, $shared);
     }
 
@@ -186,6 +187,40 @@ final class SharedOrigin
             self::assertOnePrivacyLevel(
                 $domain,
                 DomainMount::query()->withoutGlobalScopes()->where('domain_id', $domain->id)->sharedLock()->get()->all(),
+            );
+        }
+
+        // RM-749: a passthrough hostname this project is on, shared or not.
+        $passthrough = Domain::query()
+            ->withoutGlobalScopes()
+            ->whereIn('id', DB::table('domain_mounts')->where('project_id', $projectId)->select('domain_id'))
+            ->where('tls_mode', 'passthrough')
+            ->get();
+
+        foreach ($passthrough as $domain) {
+            self::lock($domain);
+            self::assertPassthroughStaysPublic($domain);
+        }
+    }
+
+    /**
+     * 🛑 §8.10.21 (RM-749): a passthrough hostname serves only what every
+     * reader may read, asked after the write that might have changed it.
+     *
+     * @throws DomainRefused
+     */
+    private static function assertPassthroughStaysPublic(Domain $domain): void
+    {
+        if ($domain->tls_mode !== 'passthrough') {
+            return;
+        }
+
+        $offenders = self::projectsRefusingAnonymousReaders($domain);
+
+        if ($offenders !== []) {
+            throw DomainRefused::of(
+                DomainRejection::PassthroughNotPublic,
+                $domain->host.' passes TLS through and would serve '.implode(', ', $offenders).', which is not public',
             );
         }
     }

@@ -252,7 +252,10 @@ certificate to be issued:
   you cannot change that: DocUp cannot control access on a connection it does
   not handle itself.
 
-[Domains and certificates](tls.md#3-you-bring-the-certificate) describes both.
+[Domains and certificates](tls.md#3-you-bring-the-certificate) describes the
+first, and [one custom domain's HTTPS ends in front of
+DocUp](tls.md#one-custom-domains-https-ends-in-front-of-docup) the second,
+with the command that sets it.
 Neither is a workaround.
 
 ### 5. Afterwards

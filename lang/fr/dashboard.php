@@ -1569,6 +1569,7 @@ return [
             'domain_resolvers_disagreed' => 'Les serveurs DNS interrogés par DocUp ont donné des réponses différentes. Réessayez dans quelques minutes.',
             'domain_answer_not_public' => 'Le nom d’hôte pointe vers une adresse privée, que DocUp n’accepte pas comme preuve.',
             'domain_shared_origin_exposure_mismatch' => 'Ce domaine sert déjà un projet dont les lecteurs sont différents. Deux projets ne partagent un domaine que si les mêmes personnes peuvent lire les deux.',
+            'domain_passthrough_not_public' => 'Le HTTPS de ce domaine se termine sur un équipement placé devant DocUp, qui peut mettre les pages en cache : il ne peut servir que ce que tout le monde peut lire.',
             'domain_shared_origin_disabled' => 'Cette installation fonctionne en mode origine unique, où un domaine sert un seul projet.',
             'domain_path_prefix_taken' => 'Un projet est déjà servi à cette adresse.',
             'domain_path_prefix_malformed' => 'Ce chemin ne peut pas être servi. Écrivez-le sans barre oblique au début ni à la fin, par exemple docs ou docs/api, et ne le commencez pas par _ ni par .well-known.',

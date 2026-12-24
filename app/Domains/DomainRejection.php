@@ -100,6 +100,14 @@ enum DomainRejection: string
      */
     case SharedOriginDisabled = 'domain.shared_origin_disabled';
 
+    /**
+     * 🛑 §8.10.21 (RM-749): a hostname whose TLS ends at a device in front of
+     * DocUp serves only what every reader may read. A mount, a visibility or
+     * a reader policy that would put a non-public page behind it is refused,
+     * because that device caches the first reader's page for the next.
+     */
+    case PassthroughNotPublic = 'domain.passthrough_not_public';
+
     /** §8.10.3: exactly one canonical mount per project. */
     case CanonicalMountExists = 'domain.canonical_mount_exists';
 
