@@ -159,7 +159,27 @@ final readonly class StylesheetCompiler
      */
     private function fontFaces(ResolvedTheme $theme): array
     {
-        $rules = [];
+        return array_map(
+            static fn (array $font): string => sprintf(
+                "@font-face {\n  font-family: \"%s\";\n  src: url(\"%s\") format(\"woff2\");\n  font-display: swap;\n}",
+                $font['family'],
+                $font['url'],
+            ),
+            $this->fonts($theme),
+        );
+    }
+
+    /**
+     * Each uploaded font the theme names, as a family and DocUp's own path to
+     * its bytes. The stylesheet's `@font-face` rules are built from this, and
+     * so is the addons payload's `theme.fonts`, which the reader chrome
+     * registers with the document (RM-662).
+     *
+     * @return list<array{family: string, url: string}>
+     */
+    public function fonts(ResolvedTheme $theme): array
+    {
+        $fonts = [];
         $seen = [];
 
         foreach (TokenRegistry::all() as $name => $token) {
@@ -194,15 +214,14 @@ final readonly class StylesheetCompiler
                         continue;
                     }
 
-                    $rules[] = sprintf(
-                        "@font-face {\n  font-family: \"%s\";\n  src: url(\"/_/theme/font/%s.woff2\") format(\"woff2\");\n  font-display: swap;\n}",
-                        FontEntry::assetFamily($entry->name),
-                        $asset->content_hash,
-                    );
+                    $fonts[] = [
+                        'family' => FontEntry::assetFamily($entry->name),
+                        'url' => '/_/theme/font/'.$asset->content_hash.'.woff2',
+                    ];
                 }
             }
         }
 
-        return $rules;
+        return $fonts;
     }
 }

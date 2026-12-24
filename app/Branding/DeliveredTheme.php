@@ -24,6 +24,7 @@ final readonly class DeliveredTheme
 {
     /**
      * @param  array<string, ThemeAsset>  $assets  token name => row
+     * @param  list<array{family: string, url: string}>  $fonts  the uploaded fonts the theme names
      */
     public function __construct(
         public ResolvedTheme $theme,
@@ -31,6 +32,7 @@ final readonly class DeliveredTheme
         public string $contentHash,
         public array $assets,
         public ChromeContent $chrome,
+        public array $fonts = [],
     ) {}
 
     /**
@@ -57,6 +59,14 @@ final readonly class DeliveredTheme
                 'hash' => $this->contentHash,
                 'stylesheet' => $this->stylesheetUrl,
                 'tokens' => $this->tokenPayload(),
+                /*
+                 * RM-662 (§8.14.2): the uploaded fonts the tokens name. A
+                 * documentation page never loads the stylesheet, and a
+                 * `@font-face` inside a shadow root does not register, so the
+                 * chrome adds these to `document.fonts` itself. An addition to
+                 * contract 1: a consumer that ignores it loses nothing.
+                 */
+                'fonts' => $this->fonts,
             ],
             'assets' => $this->assetPayload(),
             'chrome' => $this->chrome->toPayloadFragment(),

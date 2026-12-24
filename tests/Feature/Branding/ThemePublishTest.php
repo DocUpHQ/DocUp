@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace Tests\Feature\Branding;
 
 use App\Auth\OrganisationContext;
+use App\Branding\Assets\AssetIntake;
+use App\Branding\Assets\AssetKind;
 use App\Branding\CascadeLevel;
 use App\Branding\ContrastVerdict;
 use App\Branding\ResolvedTheme;
@@ -16,6 +18,7 @@ use App\Branding\ThemeRevisions;
 use App\Branding\ThemeTarget;
 use App\Branding\TokenRefused;
 use App\Branding\TokenRejection;
+use App\Branding\Values\FontEntry;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ThemeRevision;
@@ -271,6 +274,36 @@ final class ThemePublishTest extends TestCase
 
         $this->assertNotSame(CascadeLevel::Project, $resolved->origin('font.body'), '🛑 a value that no longer parses was served');
         $this->assertSame('#6d28d9', $resolved->serialised('color.brand.primary'), 'the rest of the theme was lost with one bad value');
+    }
+
+    /**
+     * 🛑 RM-662 (§8.14.2): the payload names each uploaded font the theme uses,
+     * with DocUp's own path to it, so the chrome can register it with the
+     * document. The chrome was given a family nothing defined.
+     */
+    public function test_the_payload_names_each_uploaded_font_with_its_path(): void
+    {
+        $font = AssetIntake::make()->accept(
+            bytes: 'wOF2'.str_repeat("\x00", 64),
+            kind: AssetKind::Font,
+            label: 'Brand Sans',
+            scope: CascadeLevel::Organisation,
+            scopeId: (string) $this->organisation->id,
+            organisationId: (string) $this->organisation->id,
+        )->asset;
+        $id = Uuid::toText((string) $font->id);
+
+        $this->revisions()->publish($this->draftWith(['font.body' => 'asset:'.$id.', sans-serif']));
+
+        $payload = ThemeDelivery::make((string) $this->organisation->id, (string) $this->project->id)
+            ->deliver(new ThemeTarget(organisationId: (string) $this->organisation->id, projectId: (string) $this->project->id))
+            ->toPayload();
+
+        $this->assertSame(
+            [['family' => FontEntry::assetFamily($id), 'url' => '/_/theme/font/'.$font->content_hash.'.woff2']],
+            $payload['theme']['fonts'],
+            '🛑 the chrome is not told where the font it names is',
+        );
     }
 
     /** A group name locks its members and is stored expanded. */

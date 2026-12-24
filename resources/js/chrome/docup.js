@@ -2218,6 +2218,8 @@ async function start() {
         return
     }
 
+    registerFonts(payload?.branding?.theme?.fonts)
+
     const host = document.createElement(tag)
 
     document.body.prepend(host)
@@ -2259,6 +2261,42 @@ async function start() {
 
         document.body.append(footerHost)
         renderFooter(footerHost, payload)
+    }
+}
+
+/**
+ * 🛑 §8.14.2's uploaded fonts, registered with the DOCUMENT (RM-662).
+ *
+ * The chrome's tokens named `docup-font-<id>` and nothing defined it: the
+ * theme stylesheet's `@font-face` is never loaded on a documentation page
+ * (§8.15.1 lets the injected markup carry the build id and nothing else), and
+ * a `@font-face` inside a shadow root does not register. A `FontFace` added
+ * to `document.fonts` is one every shadow root on the page can use.
+ *
+ * Only DocUp's own forms are accepted: a family of the `docup-font-` shape,
+ * so a payload cannot shadow a family the documentation itself uses, and a
+ * same-origin path to `/_/theme/font/<64 hex>.woff2`, which §8.14.10's
+ * `font-src 'self'` admits and nothing else could be. A browser with no
+ * `FontFace` keeps the fallback in the stack, as a failed load would.
+ */
+function registerFonts(fonts) {
+    if (!Array.isArray(fonts) || typeof window.FontFace !== 'function' || !document.fonts) {
+        return
+    }
+
+    for (const font of fonts) {
+        const family = typeof font?.family === 'string' ? font.family : ''
+        const url = typeof font?.url === 'string' ? font.url : ''
+
+        if (!/^docup-font-[0-9a-f]{1,32}$/.test(family) || !/^\/_\/theme\/font\/[0-9a-f]{64}\.woff2$/.test(url)) {
+            continue
+        }
+
+        try {
+            document.fonts.add(new window.FontFace(family, 'url("' + url + '") format("woff2")', { display: 'swap' }))
+        } catch {
+            // Refused by the browser: the stack's fallback stands.
+        }
     }
 }
 
