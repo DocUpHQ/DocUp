@@ -9,6 +9,10 @@ namespace Tests\Feature\Notifications;
 
 use App\Console\Commands\DoctorCommand;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Mail;
+use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\SentMessage;
+use Symfony\Component\Mailer\Transport\AbstractTransport;
 use Tests\TestCase;
 
 /**
@@ -50,6 +54,45 @@ final class MailDoctorTest extends TestCase
 
         $this->assertSame('fail', $report['status'], $report['detail']);
         $this->assertNotSame('', $report['detail'], 'a failure with no detail is not a report');
+    }
+
+    /**
+     * 🛑 The check sends nothing. It mailed doctor@localhost on every run, so a
+     * relay that refuses a localhost recipient failed a working installation
+     * (RM-802, B26-16). A transport that would refuse that recipient passes,
+     * and is never asked to send.
+     */
+    public function test_the_check_sends_no_message(): void
+    {
+        $sent = 0;
+
+        Mail::extend('refuses-localhost', static fn (): AbstractTransport => new class($sent) extends AbstractTransport
+        {
+            public function __construct(private int &$sent)
+            {
+                parent::__construct();
+            }
+
+            protected function doSend(SentMessage $message): void
+            {
+                $this->sent++;
+
+                throw new TransportException('550 recipient domain localhost refused');
+            }
+
+            public function __toString(): string
+            {
+                return 'refuses-localhost';
+            }
+        });
+
+        config()->set('mail.mailers.refusing', ['transport' => 'refuses-localhost']);
+        config()->set('mail.default', 'refusing');
+
+        $report = $this->doctor();
+
+        $this->assertSame('pass', $report['status'], $report['detail']);
+        $this->assertSame(0, $sent, 'the doctor sent a message');
     }
 
     /**

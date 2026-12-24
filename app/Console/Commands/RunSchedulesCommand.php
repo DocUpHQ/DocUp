@@ -10,6 +10,7 @@ namespace App\Console\Commands;
 use App\Auth\OrganisationContext;
 use App\Automation\CronSchedule;
 use App\Builds\VersionBuildRequests;
+use App\Console\Concerns\KeepsJsonOutputClean;
 use App\Models\BuildSchedule;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -34,6 +35,8 @@ use Illuminate\Console\Command;
  */
 final class RunSchedulesCommand extends Command
 {
+    use KeepsJsonOutputClean;
+
     protected $signature = 'docup:schedules:run
         {--dry-run : Report what would fire without firing it}
         {--json : Machine-readable output}';
@@ -67,8 +70,18 @@ final class RunSchedulesCommand extends Command
         $fired = 0;
         $skipped = 0;
 
+        $failed = 0;
+
         foreach ($due as $schedule) {
             $version = $this->versionFor($schedule);
+
+            if (! $version instanceof ProjectVersion && $dryRun) {
+                // 🛑 A dry run moves nothing on: it advanced this schedule, and the evidence went (RM-802, B26-14).
+                $this->line('would skip: '.bin2hex($schedule->id).' (no version to build)');
+                $skipped++;
+
+                continue;
+            }
 
             if (! $version instanceof ProjectVersion) {
                 /*
@@ -92,11 +105,23 @@ final class RunSchedulesCommand extends Command
                 continue;
             }
 
-            // The governor stops webhooks only, so the components of one version are all queued or none is.
-            if (! $requests->requestBuild($version, 'schedule')->isTerminal()) {
-                $fired++;
-            } else {
-                $skipped++;
+            /*
+             * 🛑 One schedule's failure is that schedule's: reported, and the
+             * rest still fire. An exception stopped the run, and every
+             * schedule after it waited for the next minute's, which stopped
+             * at the same place (RM-802, B26-11).
+             */
+            try {
+                // The governor stops webhooks only, so the components of one version are all queued or none is.
+                if (! $requests->requestBuild($version, 'schedule')->isTerminal()) {
+                    $fired++;
+                } else {
+                    $skipped++;
+                }
+            } catch (\Throwable $failure) {
+                report($failure);
+                $this->warnAside('schedule '.bin2hex($schedule->id).' failed: '.$failure->getMessage());
+                $failed++;
             }
 
             $schedule->advance($now);
@@ -107,14 +132,15 @@ final class RunSchedulesCommand extends Command
                 'due' => count($due),
                 'fired' => $fired,
                 'skipped' => $skipped,
+                'failed' => $failed,
             ], JSON_THROW_ON_ERROR));
 
-            return self::SUCCESS;
+            return $failed === 0 ? self::SUCCESS : self::FAILURE;
         }
 
-        $this->info(sprintf('%d due, %d fired, %d skipped', count($due), $fired, $skipped));
+        $this->info(sprintf('%d due, %d fired, %d skipped, %d failed', count($due), $fired, $skipped, $failed));
 
-        return self::SUCCESS;
+        return $failed === 0 ? self::SUCCESS : self::FAILURE;
     }
 
     /**
@@ -131,7 +157,8 @@ final class RunSchedulesCommand extends Command
         if ($schedule->project_version_id !== null) {
             $version = $schedule->version;
 
-            return $version instanceof ProjectVersion ? $version : null;
+            // A deleted project's version is gone with it (RM-802, B26-12).
+            return $version instanceof ProjectVersion && $version->project !== null ? $version : null;
         }
 
         $project = $schedule->project;

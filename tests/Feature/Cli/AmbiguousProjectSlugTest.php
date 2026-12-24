@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Testing\PendingCommand;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Tests\TestCase;
 
 /**
@@ -75,6 +76,20 @@ final class AmbiguousProjectSlugTest extends TestCase
     {
         $this->assertSame(1, Artisan::call('docup:auth:probe', ['binding' => 'no-such-binding-'.bin2hex(random_bytes(3)), '--check' => true]));
         $this->assertSame(1, Artisan::call('docup:auth:list', ['--project' => 'no-such-project-'.bin2hex(random_bytes(3))]));
+
+        // RM-802 (B26-13): the same for a host and a repository that do not exist.
+        $this->assertSame(1, Artisan::call('docup:tls:probe', ['--host' => 'no-such-host-'.bin2hex(random_bytes(3)).'.example']));
+        $this->assertSame(1, Artisan::call('docup:repositories:poll', ['--repository' => bin2hex(random_bytes(16))]));
+    }
+
+    /** Under --json, a project with no reader policy is an object, not a sentence (RM-802, B26-13). */
+    public function test_policy_show_without_a_policy_prints_json(): void
+    {
+        [$slug, $organisations] = $this->twins();
+        $output = new BufferedOutput;
+
+        $this->assertSame(0, Artisan::call('docup:policy:show', ['project' => $organisations[0]->slug.'/'.$slug, '--json' => true], $output));
+        $this->assertSame(['policy' => null, 'rules' => []], json_decode($output->fetch(), true));
     }
 
     /**

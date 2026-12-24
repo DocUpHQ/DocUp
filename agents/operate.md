@@ -37,7 +37,7 @@ MAIL_USERNAME=docup@example.com
 MAIL_FROM_ADDRESS="docup@example.com"
 ```
 
-🛑 The person types `MAIL_PASSWORD` into `.env` on the server themselves. Then run `docker compose up -d`, and `docup:doctor`: its **Mail delivery** check sends a test message.
+🛑 The person types `MAIL_PASSWORD` into `.env` on the server themselves. Then run `docker compose up -d`, and `docup:doctor`: its **Mail delivery** check connects to the relay and signs in, without sending anything. To prove a message arrives, have the person invite themselves or trigger a notification they subscribe to.
 
 ## Invite people
 

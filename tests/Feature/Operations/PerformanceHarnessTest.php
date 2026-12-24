@@ -11,6 +11,7 @@ use App\Console\Commands\PerfMeasureCommand;
 use App\Console\Commands\PerfSeedCommand;
 use App\Console\Perf\AgentLoad;
 use App\Console\Perf\AgentScale;
+use App\Metrics\Sli;
 use App\Models\Organisation;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -218,6 +219,18 @@ final class PerformanceHarnessTest extends TestCase
      * nobody timed.
      */
     #[Test]
+    /**
+     * 🛑 A decision the gate did not time is no sample, never a 0. Counted as
+     * 0 seconds, a gate that stopped recording its span met the budget at a
+     * p95 of 0 ms (RM-802, B25-18).
+     */
+    public function test_a_missing_authorisation_span_is_no_sample(): void
+    {
+        $this->assertNull(PerfMeasureCommand::authorisationSpan([]));
+        $this->assertNull(PerfMeasureCommand::authorisationSpan([Sli::Resolution->value => 0.001]));
+        $this->assertSame(0.002, PerfMeasureCommand::authorisationSpan([Sli::Authorisation->value => 0.002]));
+    }
+
     public function test_an_unmeasured_budget_is_named(): void
     {
         $row = ['samples' => 200];

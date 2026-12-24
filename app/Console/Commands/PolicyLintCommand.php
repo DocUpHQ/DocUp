@@ -15,6 +15,7 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Console\Concerns\KeepsJsonOutputClean;
+use App\Models\Project;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
 use App\Notifications\PolicyReachabilityChanged;
@@ -77,6 +78,11 @@ final class PolicyLintCommand extends Command
 
         $projects = $this->projects($policies);
 
+        // 🛑 A --project that names nothing fails: a pipeline recorded a clean policy never checked (RM-802, B26-13).
+        if ($projects === null) {
+            return self::FAILURE;
+        }
+
         if ($projects === []) {
             $this->report([], 0);
 
@@ -85,14 +91,28 @@ final class PolicyLintCommand extends Command
 
         $faults = 0;
         $alerted = 0;
+        $errors = 0;
         $lines = [];
 
         foreach ($projects as $project) {
-            $observations = $linter->lint(
-                projectId: $project['id'],
-                organisationId: $project['organisation_id'],
-                authzEpoch: $project['authz_epoch'],
-            );
+            /*
+             * 🛑 One project's error is that project's: reported, counted,
+             * and the rest are still linted. It stopped the run, and every
+             * project after it went unchecked every night (RM-802, B26-11).
+             */
+            try {
+                $observations = $linter->lint(
+                    projectId: $project['id'],
+                    organisationId: $project['organisation_id'],
+                    authzEpoch: $project['authz_epoch'],
+                );
+            } catch (\Throwable $failure) {
+                report($failure);
+                $this->warnAside($project['slug'].': the lint failed: '.$failure->getMessage());
+                $errors++;
+
+                continue;
+            }
 
             if ($observations === []) {
                 continue;
@@ -103,14 +123,22 @@ final class PolicyLintCommand extends Command
                 static fn (PolicyObservation $observation): bool => $observation->alerts(),
             ));
 
-            $faulty = array_values(array_filter(
+            /*
+             * 🛑 One list, one filter. A rule that both changed and broke was
+             * in two lists, so it was audited twice and printed twice
+             * (RM-802, B26-15).
+             */
+            $findings = array_values(array_filter(
+                $observations,
+                static fn (PolicyObservation $observation): bool => $observation->alerts() || $observation->isFaulty(),
+            ));
+
+            $faults += count(array_filter(
                 $observations,
                 static fn (PolicyObservation $observation): bool => $observation->isFaulty(),
             ));
 
-            $faults += count($faulty);
-
-            foreach ([...$changed, ...$faulty] as $observation) {
+            foreach ($findings as $observation) {
                 $lines[] = $project['slug'].': '.$observation->summary();
             }
 
@@ -120,7 +148,7 @@ final class PolicyLintCommand extends Command
              * tamper-evident record that the installation knew; mail is best
              * effort and an operator can delete it.
              */
-            $this->record($project, [...$changed, ...$faulty]);
+            $this->record($project, $findings);
 
             if ($changed !== [] && $this->option('quiet-alerts') !== true) {
                 /*
@@ -152,7 +180,7 @@ final class PolicyLintCommand extends Command
          * 🛑 Non-zero only for a fault. See the class note: a change is for a
          * human to judge and a fault is for a machine to page about.
          */
-        return $faults === 0 ? self::SUCCESS : self::FAILURE;
+        return $faults === 0 && $errors === 0 ? self::SUCCESS : self::FAILURE;
     }
 
     /**
@@ -164,9 +192,10 @@ final class PolicyLintCommand extends Command
      * first-match-wins: it is "not what anybody writes by accident", so there
      * is exactly one place that reads the rows and turns them into rules.
      *
-     * @return list<array{id: string, organisation_id: string, slug: string, authz_epoch: int}>
+     * @return list<array{id: string, organisation_id: string, slug: string, authz_epoch: int}>|null
+     *                                                                                               null when --project names nothing
      */
-    private function projects(ReaderPolicies $policies): array
+    private function projects(ReaderPolicies $policies): ?array
     {
         $one = $this->option('project');
 
@@ -179,7 +208,13 @@ final class PolicyLintCommand extends Command
         if ($bytes === null) {
             $this->components->error('--project takes a project UUID');
 
-            return [];
+            return null;
+        }
+
+        if (! Project::query()->whereKey($bytes)->exists()) {
+            $this->components->error('No project has the id '.$one.'.');
+
+            return null;
         }
 
         return $policies->projectsWithAPolicy($bytes);

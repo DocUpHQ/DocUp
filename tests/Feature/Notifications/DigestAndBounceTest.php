@@ -192,6 +192,32 @@ final class DigestAndBounceTest extends TestCase
         Notification::assertNothingSent();
     }
 
+    /**
+     * 🛑 Items another run took are left to it, and the rest are still sent.
+     * The claim returned nothing when it took fewer rows than it read, so an
+     * item that fell due between two runs was marked sent and never mailed
+     * (RM-802, B25-10).
+     */
+    public function test_the_items_another_run_did_not_take_are_still_sent(): void
+    {
+        Notification::fake();
+
+        $this->defer(3);
+        $this->age(25);
+
+        $first = NotificationDigestItem::query()->where('user_id', $this->owner->id)->orderBy('id')->firstOrFail();
+        $first->forceFill(['sent_at' => now()])->save();
+
+        $this->digest('daily');
+
+        Notification::assertSentTo($this->owner, DigestNotification::class, function (DigestNotification $digest): bool {
+            $items = (new \ReflectionProperty($digest, 'items'))->getValue($digest);
+
+            return is_array($items) && count($items) === 2;
+        });
+        $this->assertSame(0, NotificationDigestItem::query()->where('user_id', $this->owner->id)->whereNull('sent_at')->count());
+    }
+
     public function test_an_unsubscribe_between_the_deferral_and_the_send_stops_the_digest(): void
     {
         Notification::fake();

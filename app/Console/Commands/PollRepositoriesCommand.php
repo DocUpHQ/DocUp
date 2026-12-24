@@ -43,6 +43,14 @@ final class PollRepositoriesCommand extends Command
         $context->spanAllOrganisations();
 
         $repositories = $this->candidates();
+        $named = is_string($this->option('repository')) && $this->option('repository') !== '';
+
+        // 🛑 A named repository that does not exist is a failure, not "0 polled" (RM-802, B26-13).
+        if ($named && $repositories === []) {
+            $this->components->error('No repository has the id '.$this->option('repository').'.');
+
+            return self::FAILURE;
+        }
 
         $polled = 0;
         $triggered = 0;
@@ -73,11 +81,21 @@ final class PollRepositoriesCommand extends Command
                 $failed++;
             }
 
-            $repository->forceFill(['webhook_checked_at' => now()])->save();
-            $polled++;
-
-            $context->spanAllOrganisations();
+            /*
+             * Whatever happened above. Left unset after a failure, a
+             * repository stayed at the head of the queue and no other
+             * unprovisioned one was polled (RM-802, B26-11).
+             */
+            try {
+                $repository->forceFill(['webhook_checked_at' => now()])->save();
+            } finally {
+                $polled++;
+                $context->spanAllOrganisations();
+            }
         }
+
+        // The scheduled sweep exits 0 with its failures counted; one named repository that failed is a failure.
+        $result = $named && $failed > 0 ? self::FAILURE : self::SUCCESS;
 
         if ($this->option('json') === true) {
             $this->line((string) json_encode([
@@ -86,12 +104,12 @@ final class PollRepositoriesCommand extends Command
                 'failed' => $failed,
             ], JSON_THROW_ON_ERROR));
 
-            return self::SUCCESS;
+            return $result;
         }
 
         $this->info(sprintf('%d polled, %d triggered, %d failed', $polled, $triggered, $failed));
 
-        return self::SUCCESS;
+        return $result;
     }
 
     /**

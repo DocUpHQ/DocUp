@@ -371,6 +371,39 @@ final class BuildScheduleTest extends TestCase
      * silencing that with a cast would hide the day it genuinely returns
      * the wrong thing.
      */
+    /**
+     * 🛑 A dry run moves nothing on. A due schedule with no version to build
+     * was advanced by the dry run meant to show why it had not fired
+     * (RM-802, B26-14).
+     */
+    public function test_a_dry_run_leaves_a_schedule_with_no_version_due(): void
+    {
+        $this->project->forceFill(['default_version_id' => null])->save();
+        $schedule = $this->schedule('0 2 * * *', 'UTC', version: null);
+        $due = CarbonImmutable::now()->subMinute()->startOfSecond();
+        $schedule->forceFill(['next_run_at' => $due])->save();
+
+        $this->assertSame(0, Artisan::call('docup:schedules:run', ['--dry-run' => true]));
+
+        $this->assertSame($due->getTimestamp(), $schedule->refresh()->next_run_at?->getTimestamp());
+    }
+
+    /**
+     * 🛑 A deleted project's schedule builds nothing. It went on cloning and
+     * building for the 30-day recovery window (RM-802, B26-12).
+     */
+    public function test_a_deleted_projects_schedule_builds_nothing(): void
+    {
+        $schedule = $this->schedule('0 2 * * *', 'UTC');
+        $schedule->forceFill(['next_run_at' => CarbonImmutable::now()->subMinute()])->save();
+        $this->project->delete();
+
+        $this->runCommand('docup:schedules:run');
+
+        Queue::assertNothingPushed();
+        $this->assertSame(0, BuildRequest::query()->where('project_version_id', $this->version->id)->count());
+    }
+
     private function runCommand(string $command): void
     {
         $this->assertSame(0, Artisan::call($command), $command.' must succeed');

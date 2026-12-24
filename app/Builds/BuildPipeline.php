@@ -643,7 +643,15 @@ final class BuildPipeline
 
         $version = $request->version;
 
-        if (! $version instanceof ProjectVersion) {
+        /*
+         * 🛑 And its project, which a soft delete hides. A deleted project's
+         * schedules went on cloning with its credential and building for the
+         * 30-day recovery window, for pages nobody could reach (RM-802,
+         * B26-12). Here, so every trigger is covered. A fork build of a
+         * deleted project goes on to the check below, which refuses it by
+         * the fork rule's own name.
+         */
+        if (! $version instanceof ProjectVersion || ($request->from_fork !== true && $version->project === null)) {
             $request->settle('rejected', 'rejected.version_missing');
 
             return null;

@@ -28,6 +28,24 @@ final class ArgonCheck implements DoctorCheck
             return;
         }
 
-        $report->pass('Password hashing', "Argon2id m={$memory} KiB, t=".(int) config('hashing.argon.time'), 'SPEC 8.12.16');
+        $time = (int) config('hashing.argon.time');
+        $threads = (int) config('hashing.argon.threads');
+
+        /*
+         * 🛑 The time cost and the threads too. §8.12.16's floor is
+         * m=19456, t=2, p=1, and ARGON_TIME=1 passed this check with the
+         * memory at its floor (RM-802, B60-0).
+         */
+        if ($time < 2 || $threads < 1) {
+            $report->fail(
+                'Password hashing',
+                "Argon2id t={$time}, p={$threads}, below the OWASP floor of t=2, p=1. Set ARGON_TIME and ARGON_THREADS.",
+                'SPEC 8.12.16',
+            );
+
+            return;
+        }
+
+        $report->pass('Password hashing', "Argon2id m={$memory} KiB, t={$time}, p={$threads}", 'SPEC 8.12.16');
     }
 }

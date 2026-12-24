@@ -223,8 +223,9 @@ final class WildcardExpiryTest extends TestCase
     {
         $this->app->instance(WildcardExpiry::class, $this->expiry($this->serving(Carbon::now()->addDays(5))));
 
-        // Also the one-host run's own test: it used to need an organisation.
-        $this->assertSame(0, Artisan::call('docup:tls:probe', ['--host' => 'nobody.example.org', '--json' => true]));
+        // Also the one-host run's own test: it used to need an organisation. A
+        // host with no domain row exits 1 (RM-802, B26-13), and still sends nothing.
+        $this->assertSame(1, Artisan::call('docup:tls:probe', ['--host' => 'nobody.example.org', '--json' => true]));
         Notification::assertNothingSent();
 
         Artisan::call('docup:tls:probe', ['--json' => true]);

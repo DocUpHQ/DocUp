@@ -110,7 +110,10 @@ final class SearchIndexCommand extends Command
         if ($projects === []) {
             $this->components->warn('No projects matched.');
 
-            return self::SUCCESS;
+            // 🛑 A --project that names nothing is a failure; an empty installation is not (RM-802, B26-13).
+            $named = $this->option('project');
+
+            return is_string($named) && $named !== '' ? self::FAILURE : self::SUCCESS;
         }
 
         $limit = max(0, (int) $this->option('limit'));
