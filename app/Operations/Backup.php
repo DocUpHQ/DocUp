@@ -51,14 +51,26 @@ final class Backup
     {
         $this->prepare($destination);
 
-        $items = [];
         $lines = [];
+
+        /*
+         * 🛑 The database first, then the files (RM-665, §15.2). Copying the
+         * artifacts takes minutes to hours on a live installation; a build
+         * published meanwhile had its rows in the later dump and its bytes in
+         * no copy, so it restored as a 404. Every file a dumped row names is
+         * now on disk before the copy starts, and a file the dump does not
+         * name is only an orphan the collector reclaims. The restore order
+         * is unchanged: files first, then the database that names them, and
+         * the manifest lists the items in that order.
+         */
+        $database = $this->writeDatabase($destination, $skipTables, $checksums, $lines);
+        $items = [];
 
         foreach (BackupItem::inRestoreOrder() as $item) {
             $items[$item->value] = match ($item) {
+                BackupItem::Database => $database,
                 BackupItem::Artifacts => $this->copyDisk($item, 'artifacts', $destination, $checksums, $lines),
                 BackupItem::ThemeAssets => $this->copyDisk($item, 'theme-assets', $destination, $checksums, $lines),
-                BackupItem::Database => $this->writeDatabase($destination, $skipTables, $checksums, $lines),
                 default => $this->declaration($item),
             };
         }

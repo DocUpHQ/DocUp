@@ -86,6 +86,36 @@ final class DatabaseDump
      */
     public function writeTo(mixed $handle, array $skip = []): array
     {
+        /*
+         * 🛑 One snapshot for every table (RM-666, §15.2). Each table was read
+         * in its own autocommit statement, alphabetically, so a publish
+         * between two of them left a dump whose versions named manifests, or
+         * manifests builds, that it did not hold; the restore turns foreign
+         * keys off, and nothing said so. Inside a caller's transaction the
+         * reads already share one view, and a START TRANSACTION here would
+         * commit the caller's work, so it is opened only when none is.
+         */
+        if (DB::transactionLevel() > 0) {
+            return $this->dumpTo($handle, $skip);
+        }
+
+        DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        DB::statement('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');
+
+        try {
+            return $this->dumpTo($handle, $skip);
+        } finally {
+            DB::statement('COMMIT');
+        }
+    }
+
+    /**
+     * @param  resource  $handle
+     * @param  list<string>  $skip
+     * @return array{format: string, schema: string, server: string, tables: array<string, int>, skipped: list<string>, triggers: list<string>, bytes: int}
+     */
+    private function dumpTo(mixed $handle, array $skip): array
+    {
         $schema = (string) DB::connection()->getDatabaseName();
         /** @var object{v: string} $version */
         $version = DB::selectOne('SELECT VERSION() AS v');

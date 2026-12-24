@@ -10,10 +10,12 @@ namespace Tests\Feature\Operations;
 use App\Operations\Backup;
 use App\Operations\BackupItem;
 use App\Operations\BackupKind;
+use App\Operations\DatabaseDump;
 use App\Operations\FileDate;
 use App\Operations\KeyFingerprint;
 use App\Operations\Restore;
 use App\Support\Uuid;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -99,6 +101,63 @@ final class BackupTest extends TestCase
             hash_file('sha256', $copied),
         );
         $this->assertFileExists($this->temporary.'/out/theme-assets/logo.svg');
+    }
+
+    /**
+     * 🛑 RM-665 (§15.2): the database is dumped before the files are copied,
+     * so a build published while the backup runs is in the copy if its rows
+     * are in the dump. Here a file lands while the dump runs; the files were
+     * copied first, so it was missed, and its build restored as a 404.
+     */
+    public function test_a_file_written_while_the_database_is_dumped_is_in_the_copy(): void
+    {
+        $landed = false;
+
+        DB::listen(function (QueryExecuted $query) use (&$landed): void {
+            if (! $landed && str_starts_with($query->sql, 'SHOW CREATE TABLE')) {
+                $landed = true;
+                file_put_contents($this->temporary.'/artifacts-live/project/en/latest/published-meanwhile.html', '<h1>late</h1>');
+            }
+        });
+
+        $this->backup($this->temporary.'/out');
+
+        $this->assertTrue($landed, 'the dump ran no SHOW CREATE TABLE, so this proves nothing');
+        $this->assertFileExists($this->temporary.'/out/artifacts/project/en/latest/published-meanwhile.html', '🛑 the files were copied before the database was dumped');
+    }
+
+    /**
+     * 🛑 RM-666 (§15.2): with no transaction open, the dump reads every table
+     * from one consistent, read-only snapshot. Each table was read in its own
+     * statement, so a publish between two of them left dangling rows.
+     */
+    public function test_the_dump_reads_one_snapshot_when_no_transaction_is_open(): void
+    {
+        $level = DB::transactionLevel();
+        $statements = [];
+        DB::listen(static function (QueryExecuted $query) use (&$statements): void {
+            $statements[] = $query->sql;
+        });
+
+        // The test's own transaction stands in for a caller's: unwound here
+        // and restored after, so the dump sees what production sees.
+        for ($i = 0; $i < $level; $i++) {
+            DB::rollBack();
+        }
+
+        try {
+            $handle = fopen('php://memory', 'w+b');
+            $this->assertIsResource($handle);
+            app(DatabaseDump::class)->writeTo($handle, []);
+            fclose($handle);
+        } finally {
+            for ($i = 0; $i < $level; $i++) {
+                DB::beginTransaction();
+            }
+        }
+
+        $this->assertSame('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY', $statements[1] ?? null, '🛑 the dump does not read one snapshot');
+        $this->assertSame('COMMIT', end($statements));
     }
 
     /**

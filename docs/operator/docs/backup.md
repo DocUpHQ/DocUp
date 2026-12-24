@@ -56,10 +56,13 @@ Without `--destination`, the backup goes into the `backups` volume, at
 `/var/lib/docup/backups` in the container, in a folder named after the time it
 started, in UTC.
 
-`docup:backup` always copies the built documentation **before** the database.
-Versions name the builds they serve. A database restored without its builds
-would answer every request and check access correctly, then serve a 404 page for
-everything, with nothing in any log saying why.
+`docup:backup` always dumps the database **first**, from one consistent
+moment, and copies the built documentation after it. Versions name the builds
+they serve, so every build the dump names is already on disk when the copy
+starts, even one published while the backup runs. A restore goes the other
+way: the builds first, then the database that names them. A database restored
+without its builds would answer every request and check access correctly, then
+serve a 404 page for everything, with nothing in any log saying why.
 
 Two more things it does:
 
