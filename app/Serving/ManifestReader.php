@@ -21,6 +21,7 @@ use App\Support\Uuid;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Reads the two manifests the serving path needs (§8.8.3, §8.7.18).
@@ -118,6 +119,15 @@ final class ManifestReader
      * out of memory. A build read after a week is read from the store again.
      */
     private const int FILES_TTL_SECONDS = 604_800;
+
+    /**
+     * 🛑 How long a build with no readable file manifest is remembered: half
+     * a minute. Remembered with the rest, an artifact volume not yet mounted
+     * at start-up, or a build half-way back from quarantine, made every page
+     * of that build a 404 for the whole week, with nothing logged (RM-797,
+     * B09-9).
+     */
+    private const int MISSING_TTL_SECONDS = 30;
 
     /**
      * @param  ArtifactStore  $store  where manifests are kept
@@ -370,12 +380,14 @@ final class ManifestReader
             return $held[$buildIdText];
         }
 
-        /** @var array<string, array{sha256: string, bytes: int, content_type: string}> $files */
-        $files = Cache::remember(
-            'manifest:files:'.$buildIdText,
-            self::FILES_TTL_SECONDS,
-            fn (): array => $this->loadFiles($buildIdText),
-        );
+        $key = 'manifest:files:'.$buildIdText;
+        /** @var array<string, array{sha256: string, bytes: int, content_type: string}>|null $files */
+        $files = Cache::get($key);
+
+        if (! is_array($files)) {
+            $files = $this->loadFiles($buildIdText);
+            Cache::put($key, $files, $files === [] ? self::MISSING_TTL_SECONDS : self::FILES_TTL_SECONDS);
+        }
 
         self::decodedFiles()[$request] = [$buildIdText => $files];
 
@@ -679,7 +691,10 @@ final class ManifestReader
         $map = [];
 
         foreach ($components as $key => $entry) {
-            if (! is_string($key) || ! is_array($entry)) {
+            // A key of digits is an int once decoded; it is still the component's key (RM-797, B09-12).
+            $key = (string) $key;
+
+            if (! is_array($entry)) {
                 continue;
             }
 
@@ -746,8 +761,11 @@ final class ManifestReader
              * correct answer — the build's bytes may have been swept (§8.8.9) —
              * and is far better than a 500: a reader gets "not found" rather
              * than an error page, and the operator sees the 404 rate rather
-             * than an exception storm.
+             * than an exception storm. And a warning that names the build,
+             * because a 404 rate says nothing about which (RM-797, B09-9).
              */
+            Log::warning('a published build has no readable file manifest; its pages answer 404', ['build' => $buildIdText]);
+
             return [];
         }
 

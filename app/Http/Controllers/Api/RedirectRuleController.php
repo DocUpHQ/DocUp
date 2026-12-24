@@ -85,7 +85,8 @@ final class RedirectRuleController
         $validated = $request->validate([
             'kind' => ['required', 'string'],
             'from' => ['required', 'string', 'max:512'],
-            'to' => ['required', 'string', 'max:1024'],
+            // Optional for `clean_url` and `html_extension`, whose scope is their pattern (RM-797, B08-8).
+            'to' => ['sometimes', 'string', 'max:1024'],
             'status' => ['sometimes', 'integer'],
             'forced' => ['sometimes', 'boolean'],
             'position' => ['sometimes', 'integer', 'min:0'],
@@ -114,7 +115,7 @@ final class RedirectRuleController
             project: $this->locate(Project::class, $project),
             kind: $kind,
             from: (string) $validated['from'],
-            to: (string) $validated['to'],
+            to: (string) ($validated['to'] ?? ''),
             status: isset($validated['status']) ? (int) $validated['status'] : 301,
             forced: isset($validated['forced']) && (bool) $validated['forced'],
             position: isset($validated['position']) ? (int) $validated['position'] : null,

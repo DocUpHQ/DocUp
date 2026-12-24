@@ -209,10 +209,13 @@ tab. DocUp rewrites what it recognises **before the row is written**:
 | Typed | Stored |
 |---|---|
 | `errors for alice@example.com` | `errors for [email]` |
+| `reset josé@bücher.example` | `reset [email]` |
 | `eyJhbGciOi…` (a JWT) | `[token]` |
+| `key AKIAIOSFODNN7EXAMPLE` (a mix of capitals and digits, 20 or more long) | `key [token]` |
 | `why does https://internal.corp/x fail` | `why does [url] fail` |
 | `timeout from 203.0.113.9` | `timeout from [ip]` |
 | `order 4111111111111111` | `order [number]` |
+| `call (555) 123-4567` | `call [number]` |
 
 🛑 **Redacted before storage, not before display.** A filter on display is
 undone by a database dump, a restored backup, a replica or someone with a

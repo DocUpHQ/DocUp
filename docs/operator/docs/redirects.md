@@ -44,7 +44,8 @@ curl -s -X POST https://docup.example.com/api/v3/projects/$PROJECT/redirects \
 The request takes these fields:
 
 - **`kind`**: the rule type, from [the table of rule types](#rule-types).
-- **`from`** and **`to`**: the pattern and the target.
+- **`from`** and **`to`**: the pattern and the target. A `clean_url` or
+  `html_extension` rule takes no `to`, because DocUp works the target out.
 - **`status`**: `301`, `302`, `307` or `308`. The default is `301`.
 - **`forced`**: `true` for a forced rule. The default is `false`.
 - **`position`**: where the rule sits among the project's rules. Rules are
@@ -99,7 +100,7 @@ DocUp checks a rule when you add it:
 |---|---|
 | `redirect.cycle_detected` | Your rules would form a loop. |
 | `redirect.self_redirect` | The pattern and the target are the same path. |
-| `redirect.splat_missing` | A `:splat` pattern's target drops `:splat`, so a whole section would go to one page. |
+| `redirect.splat_missing` | A `prefix` pattern does not end in `:splat`, or a `:splat` pattern's target drops `:splat`, so a whole section would go to one page. |
 | `redirect.target_not_proven` | The target is on a domain your organisation has not verified. |
 | `redirect.status_refused` | The status is not `301`, `302`, `307` or `308`. |
 | `redirect.regex_nested_quantifier` | The pattern has a nested quantifier, such as `(a+)+`, which can take exponential time. |
@@ -180,8 +181,12 @@ When no page and no rule matches, DocUp tries these in order:
 2. Your redirect rules, in order
 3. The `404.html` page of the mount the address belongs to
 4. The primary mount's `404.html`
-5. The default version's `404.html`
+5. The default version's `404.html`, when that version and the project are
+   both public
 6. DocUp's own 404 page
+
+A target may end in a `#fragment`, such as `/en/v2/guide.html#install`.
+DocUp keeps it, and the browser goes to that heading.
 
 ### Why your `404.html` is sometimes skipped
 
@@ -205,8 +210,10 @@ A shared cache at the edge can keep a 404 page for a short time when the page
 really does not exist. DocUp never lets a cache keep a 404 page that stands in
 for something private.
 
-A source that causes more than 60 404 pages in a minute is held off, for a
-time that doubles each time it happens, up to an hour. Readers with a few
+A source that causes more than 60 404 pages in a minute is held off for a
+minute. More 404 pages while it is held off do not lengthen it. If the source
+does it again after the minute is over, it is held off for two minutes, then
+four, up to an hour. DocUp forgets the count after a day. Readers with a few
 stale bookmarks are never affected.
 
 ## Files for crawlers and agents

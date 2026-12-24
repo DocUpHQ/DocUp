@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Analytics;
 
+use App\Analytics\AnalyticsReports;
 use App\Analytics\DailySalt;
 use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
@@ -18,6 +19,7 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Serving\CanonicalPath;
 use App\Support\Uuid;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -216,6 +218,28 @@ final class BrokenLinkTest extends TestCase
         $this->assertSame(1, (int) $rows[1]->hits);
         $this->assertStringEndsWith('/one.html', $rows[0]->path);
         $this->assertStringEndsWith('/two.html', $rows[1]->path);
+    }
+
+    /**
+     * 🛑 The report keeps two broken paths that differ only by case apart.
+     * It grouped by a column whose collation ignores case and accents, so
+     * `/Install` and `/install` were one row under one spelling (RM-797,
+     * B33-19).
+     */
+    public function test_the_report_keeps_paths_that_differ_by_case_apart(): void
+    {
+        $this->document('/en/v1/Install.html');
+        $this->document('/en/v1/install.html');
+
+        $report = app(AnalyticsReports::class)->brokenLinks(
+            (string) $this->project->getRawOriginal('id'),
+            CarbonImmutable::now()->subDay(),
+            CarbonImmutable::now()->addDay(),
+        );
+
+        $paths = array_column($report, 'path');
+        sort($paths);
+        $this->assertSame(['/en/v1/Install.html', '/en/v1/install.html'], $paths);
     }
 
     /** Nothing is recorded while the project's own switch is off. */

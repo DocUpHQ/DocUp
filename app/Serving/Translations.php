@@ -104,18 +104,22 @@ final readonly class Translations
     }
 
     /**
-     * Every language this project publishes, with that language's default
-     * landing page on the canonical mount.
+     * Every language this project publishes that the caller admits, with that
+     * language's landing page on the canonical mount: the flyout's language
+     * switcher.
      *
-     * For §8.6.13's other case: the reader asked for a language the project
-     * does not publish at all, so there is no page to look for and the honest
-     * offer is the language's own root. A version root always exists for a
-     * servable version — §8.4.5 makes `html/index.html` mandatory — so this
-     * needs no existence check and costs no manifest read.
+     * A version root always exists for a servable version — §8.4.5 makes
+     * `html/index.html` mandatory — so this needs no existence check and costs
+     * no manifest read.
      *
+     * 🛑 `$admits` is required, as it is for {@see self::pagesFor()}. A list of
+     * every servable version's language, asked of nobody, named private
+     * versions to anybody (S2-08, RM-797 B09-13).
+     *
+     * @param  \Closure(SnapshotVersion): bool  $admits  whether this version may be named
      * @return list<array{language: string, href: string}>
      */
-    public function languageRoots(SnapshotProject $project, CanonicalLocation $location): array
+    public function languageRoots(SnapshotProject $project, CanonicalLocation $location, \Closure $admits): array
     {
         $mount = $location->mountFor($project);
         $scheme = $project->versioningScheme;
@@ -130,8 +134,8 @@ final readonly class Translations
          * way to tell. §8.6.12's group is the only thing that says two
          * versions are the same documentation.
          */
-        $preferred = $default === null ? [] : $this->byLanguage($project->translationsOf($default));
-        $fallback = $this->byLanguage($project->versions);
+        $preferred = $default === null ? [] : $this->byLanguage($project->translationsOf($default), $admits);
+        $fallback = $this->byLanguage($project->versions, $admits);
 
         $roots = [];
 
@@ -151,14 +155,15 @@ final readonly class Translations
      * The first servable version of each language, keyed by language.
      *
      * @param  list<SnapshotVersion>  $versions
+     * @param  \Closure(SnapshotVersion): bool  $admits
      * @return array<string, SnapshotVersion>
      */
-    private function byLanguage(array $versions): array
+    private function byLanguage(array $versions, \Closure $admits): array
     {
         $found = [];
 
         foreach ($versions as $version) {
-            if ($version->isServable() && ! isset($found[$version->language])) {
+            if ($version->isServable() && ! isset($found[$version->language]) && $admits($version)) {
                 $found[$version->language] = $version;
             }
         }

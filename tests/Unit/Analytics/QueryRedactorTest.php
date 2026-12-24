@@ -168,6 +168,12 @@ final class QueryRedactorTest extends TestCase
         ];
 
         // ------------------------- what must survive, or the figure is worthless
+        // RM-797 (B33-18, B67-4): what the redactor let through.
+        yield 'an email with an accented local part' => ['reset josé@example.com', 'reset [email]'];
+        yield 'an email at an internationalised domain' => ['alice@bücher.example access', '[email] access'];
+        yield 'a base64 secret with slashes' => ['aws secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', 'aws secret [token]'];
+        yield 'a twenty-character access key id' => ['key AKIAIOSFODNN7EXAMPLE', 'key [token]'];
+        yield 'a bracketed phone number' => ['call (555) 123-4567', 'call [number]'];
         yield 'a version number' => ['upgrade to v2 from v1', 'upgrade to v2 from v1'];
         yield 'a port' => ['listen on 8080', 'listen on 8080'];
         yield 'an HTTP status' => ['why do i get a 404', 'why do i get a 404'];

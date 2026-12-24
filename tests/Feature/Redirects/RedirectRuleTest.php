@@ -864,6 +864,74 @@ final class RedirectRuleTest extends TestCase
         }
     }
 
+    /**
+     * 🛑 A rule placed ahead of an older one for the same path is judged
+     * where the engine meets it. Appended last, `/a → /b` at position 1 was
+     * hidden by `/a → /c` at 5, so with `/b → /a` at 6 it was saved and the
+     * engine looped (RM-797, B08-10).
+     */
+    public function test_a_rule_placed_ahead_of_an_older_one_is_checked_in_its_place(): void
+    {
+        $this->redirects->create($this->project, RedirectKind::Exact, '/a.html', '/c.html', position: 5);
+        $this->redirects->create($this->project, RedirectKind::Exact, '/b.html', '/a.html', position: 6);
+
+        try {
+            $this->redirects->create($this->project, RedirectKind::Exact, '/a.html', '/b.html', position: 1);
+            $this->fail('a rule that loops ahead of the older one was saved');
+        } catch (RedirectRefused $refused) {
+            $this->assertSame(RedirectRejection::CycleDetected, $refused->rejection);
+        }
+    }
+
+    /** 🛑 A full-address target keeps its `#section`, as a path does (RM-797, B08-11). */
+    public function test_an_absolute_target_keeps_its_fragment(): void
+    {
+        $this->provenHost('handbook.acme.example');
+
+        $rule = $this->redirects->create($this->project, RedirectKind::Exact, '/install.html', 'https://handbook.acme.example/guide/#install');
+
+        $this->assertSame('https://handbook.acme.example/guide/#install', $rule->to_target);
+    }
+
+    /**
+     * 🛑 A `prefix` pattern without `:splat` is refused. It sent every page
+     * under it to one page, and was refused only when the splat was in the
+     * pattern (RM-797, B08-9).
+     */
+    public function test_a_prefix_pattern_without_its_splat_is_refused(): void
+    {
+        try {
+            $this->redirects->create($this->project, RedirectKind::Prefix, '/en/v2/guide/', '/en/v2/handbook/');
+            $this->fail('a prefix rule without :splat was saved');
+        } catch (RedirectRefused $refused) {
+            $this->assertSame(RedirectRejection::SplatMissing, $refused->rejection);
+        }
+
+        $rule = $this->redirects->create($this->project, RedirectKind::Prefix, '/en/v2/guide/:splat', '/en/v2/handbook/:splat');
+        $this->assertSame('/en/v2/guide/:splat', $rule->from_pattern);
+    }
+
+    /**
+     * 🛑 The clean-URL conflict is judged by the patterns, which the engine
+     * scopes by, and the pattern is stored as the scope. It compared `to`,
+     * which the engine never read, so two different scopes sent with `to: /`
+     * were refused and one scope sent with two targets was accepted (RM-797,
+     * B08-8).
+     */
+    public function test_the_clean_url_conflict_is_judged_by_the_patterns(): void
+    {
+        $this->redirects->create($this->project, RedirectKind::CleanUrl, '/en/v1/', '/');
+        $other = $this->redirects->create($this->project, RedirectKind::HtmlExtension, '/en/v2/', '/');
+        $this->assertSame('/en/v2/', $other->to_target, 'the pattern is the scope');
+
+        try {
+            $this->redirects->create($this->project, RedirectKind::HtmlExtension, '/en/v1/', '/x');
+            $this->fail('one scope was made both clean_url and html_extension');
+        } catch (RedirectRefused $refused) {
+            $this->assertSame(RedirectRejection::CycleDetected, $refused->rejection);
+        }
+    }
+
     /** A hostname with a proven claim, which is what §8.11.2 gates on. */
     private function provenHost(string $host, ?string $organisationId = null): Domain
     {

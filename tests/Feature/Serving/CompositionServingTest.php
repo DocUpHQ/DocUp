@@ -9,6 +9,7 @@ namespace Tests\Feature\Serving;
 
 use App\Access\ReaderGate;
 use App\Artifacts\ArtifactIngestor;
+use App\Artifacts\ArtifactStore;
 use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
@@ -28,8 +29,10 @@ use App\Operations\Exceptions\UnreadableStoredFormat;
 use App\Readers\Grants\Grant;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderSessions;
+use App\Serving\ManifestReader;
 use App\Serving\RejectionReason;
 use App\Support\Uuid;
+use Illuminate\Cache\RedisStore;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -269,6 +272,68 @@ final class CompositionServingTest extends TestCase
             $response->headers->get('Content-Type'),
             'a browser must not try to render an inventory',
         );
+    }
+
+    /**
+     * 🛑 A component keyed with digits keeps its place in the map. PHP made
+     * the decoded key `2024` an int, and the loader skipped it, so its
+     * inventory and every cross-reference into it answered 404 (RM-797,
+     * B09-12).
+     */
+    public function test_a_component_keyed_with_digits_is_in_the_cross_reference_map(): void
+    {
+        $this->composeTwoComponents(withInventory: true);
+        $manifestId = (string) $this->version->refresh()->getRawOriginal('published_manifest_id');
+
+        $row = DB::table('project_version_manifests')->where('id', $manifestId)->value('xref_json');
+        $decoded = json_decode((string) $row, true, 16, JSON_THROW_ON_ERROR);
+        $decoded['components']['2024'] = $decoded['components'][$this->parts['glossary']->key];
+        DB::table('project_version_manifests')->where('id', $manifestId)->update(['xref_json' => json_encode($decoded, JSON_THROW_ON_ERROR)]);
+        Cache::flush();
+
+        $map = app(ManifestReader::class)->crossReferences($manifestId);
+
+        $this->assertArrayHasKey('2024', $map, 'a component keyed with digits was dropped from the map');
+    }
+
+    /**
+     * 🛑 A build whose file manifest could not be read is not remembered as
+     * empty for a week. An artifact volume not yet mounted, or a build half
+     * way back from quarantine, made all its pages 404 until the cache went
+     * (RM-797, B09-9).
+     */
+    public function test_a_build_whose_manifest_was_missing_is_read_again(): void
+    {
+        $this->composeTwoComponents();
+        $build = $this->latestBuildOf($this->parts['glossary']);
+        $buildText = Uuid::toText($build->id);
+        $store = app(ArtifactStore::class);
+        $key = $store->keyFor($build->id, 'manifest').'/manifest.json';
+        $bytes = (string) $store->get($key);
+        Cache::flush();
+
+        Storage::disk('artifacts')->delete($key);
+        ManifestReader::forgetDecoded();
+        $this->assertSame([], app(ManifestReader::class)->files($buildText), 'the premise: the manifest is missing');
+
+        Storage::disk('artifacts')->put($key, $bytes);
+        ManifestReader::forgetDecoded();
+
+        // Remembered for half a minute, not the week a readable manifest is.
+        // Redis keeps its own clock, so there the expiry is read; the array
+        // store keeps the application's, so there the clock is moved.
+        $store = Cache::getStore();
+
+        if ($store instanceof RedisStore) {
+            $ttl = (int) $store->connection()->ttl($store->getPrefix().'manifest:files:'.$buildText);
+            $this->assertGreaterThan(0, $ttl);
+            $this->assertLessThanOrEqual(30, $ttl, 'an unreadable manifest was remembered as long as a readable one');
+            Cache::forget('manifest:files:'.$buildText);
+        } else {
+            $this->travel(31)->seconds();
+        }
+
+        $this->assertNotSame([], app(ManifestReader::class)->files($buildText));
     }
 
     /** A component with no inventory answers 404, never a broken handoff. */

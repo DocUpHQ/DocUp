@@ -44,7 +44,7 @@ final class TranslationNoticeTest extends TestCase
     public function test_with_every_link_refused_no_alternative_is_offered(): void
     {
         $body = (new TranslationNotice(
-            code: TranslationNotice::LANGUAGE_ABSENT,
+            code: TranslationNotice::PAGE_UNTRANSLATED,
             requestedLanguage: 'fr',
             available: [['language' => 'xx', 'href' => 'data:text/html,hi']],
         ))->body();

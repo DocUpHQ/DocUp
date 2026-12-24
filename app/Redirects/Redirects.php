@@ -121,7 +121,7 @@ final readonly class Redirects
              * request, so it must not pretend to.
              */
             if (! $kind->derivesTarget()) {
-                $cycle = CycleDetector::cycleFor($this->literalEdges($stored), ['from' => $from, 'to' => $to]);
+                $cycle = CycleDetector::cycleFor($this->literalEdges($stored), ['from' => $from, 'to' => $to], $position);
 
                 if ($cycle !== null) {
                     throw RedirectRefused::of(
@@ -380,13 +380,32 @@ final readonly class Redirects
          * the commonest scope there is.
          */
         if ($kind->derivesTarget()) {
-            $scope = trim($to) === '' ? $from : trim($to);
-
-            if (! str_starts_with($scope, '/')) {
+            /*
+             * 🛑 The pattern is the scope, and it is what is stored. The
+             * engine scopes these two kinds by their pattern, so whatever was
+             * sent as `to` was never read, and the conflict check below read
+             * it instead (RM-797, B08-8).
+             */
+            if (! str_starts_with($from, '/')) {
                 throw RedirectRefused::of(RedirectRejection::TargetMalformed, 'a scope must be root-relative');
             }
 
-            return $scope;
+            return $from;
+        }
+
+        /*
+         * 🛑 A `prefix` pattern must end in `:splat`. Without it the engine
+         * reads the pattern as a bare prefix and sends every page under it to
+         * one page, the accident the check below exists to refuse, and it was
+         * refused only when the splat was written in the pattern, so leaving
+         * it out of both got through (RM-797, B08-9).
+         */
+        if ($kind === RedirectKind::Prefix && ! str_ends_with($from, ':splat')) {
+            throw RedirectRefused::of(
+                RedirectRejection::SplatMissing,
+                'a prefix rule\'s pattern ends in :splat, as "'.rtrim($from, '/').'/:splat"; '.
+                'without it every page under "'.$from.'" would land on "'.$to.'"',
+            );
         }
 
         if ($kind->carriesSplat() && str_contains($from, ':splat') && ! str_contains($to, ':splat')) {
@@ -463,7 +482,7 @@ final readonly class Redirects
      * target is derived, and the opposite-derivation check looks only at
      * those. A query per question would be three reads of one fact.
      *
-     * @return list<array{kind: RedirectKind, from: string, to: string}>
+     * @return list<array{kind: RedirectKind, from: string, to: string, position: int}>
      */
     private function storedRules(Project $project): array
     {
@@ -473,12 +492,13 @@ final readonly class Redirects
             RedirectRule::query()
                 ->where('project_id', $project->id)
                 ->orderBy('position')
-                ->get(['kind', 'from_pattern', 'to_target']) as $rule
+                ->get(['kind', 'from_pattern', 'to_target', 'position']) as $rule
         ) {
             $rules[] = [
                 'kind' => $rule->kind,
                 'from' => (string) $rule->from_pattern,
                 'to' => (string) $rule->to_target,
+                'position' => (int) $rule->position,
             ];
         }
 
@@ -488,8 +508,8 @@ final readonly class Redirects
     /**
      * The subset of stored rules that have a literal destination.
      *
-     * @param  list<array{kind: RedirectKind, from: string, to: string}>  $stored
-     * @return list<array{from: string, to: string}>
+     * @param  list<array{kind: RedirectKind, from: string, to: string, position: int}>  $stored
+     * @return list<array{from: string, to: string, position: int}>
      */
     private function literalEdges(array $stored): array
     {
@@ -500,7 +520,7 @@ final readonly class Redirects
                 continue;
             }
 
-            $edges[] = ['from' => $rule['from'], 'to' => $rule['to']];
+            $edges[] = ['from' => $rule['from'], 'to' => $rule['to'], 'position' => $rule['position']];
         }
 
         return $edges;
@@ -518,7 +538,7 @@ final readonly class Redirects
      * Refused here because the cycle detector above structurally cannot see
      * it: neither rule has a literal edge to put in the graph.
      *
-     * @param  list<array{kind: RedirectKind, from: string, to: string}>  $stored
+     * @param  list<array{kind: RedirectKind, from: string, to: string, position: int}>  $stored
      *
      * @throws RedirectRefused
      */
@@ -539,11 +559,12 @@ final readonly class Redirects
                 continue;
             }
 
-            if ($this->scopesOverlap($rule['to'], $to)) {
+            // The patterns, which the engine scopes by, not the stored targets (RM-797, B08-8).
+            if ($this->scopesOverlap($rule['from'], $from)) {
                 throw RedirectRefused::of(
                     RedirectRejection::CycleDetected,
-                    $opposite->value.' already covers "'.$rule['to'].'", which '.$kind->value
-                        .' would undo for "'.$to.'"',
+                    $opposite->value.' already covers "'.$rule['from'].'", which '.$kind->value
+                        .' would undo for "'.$from.'"',
                 );
             }
         }

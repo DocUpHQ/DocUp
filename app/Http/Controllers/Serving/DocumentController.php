@@ -1289,9 +1289,10 @@ final class DocumentController
      *
      * Each is skipped when {@see NotFoundChain::mayServeBuildPage()} says
      * its root-absolute references would resolve somewhere else, which is
-     * ADR 0003's whole point. The default version's page, the chain's next
-     * link, is not consulted yet: it needs a second version's manifest on
-     * the 404 path, and §9.3.5 makes that the path a flood receives.
+     * ADR 0003's whole point. Then the default version's, the chain's next
+     * link (RM-797, B09-10): its manifest is one cached read, and it is asked
+     * only when that version and the project are public, so its page is
+     * nothing this reader could not already read.
      *
      * 🛑 The primary mount's page only when its ceiling is `public`. The
      * gate checked the ceiling of the mount that MATCHED this path (§8.7.7);
@@ -1326,6 +1327,42 @@ final class DocumentController
             $buildId = $entry['build_id'];
 
             if ($buildId === null
+                || ! NotFoundChain::mayServeBuildPage($root, $entry['mount_path'], $entry['notfound_root_absolute'] ?? null)
+                || ! isset($this->manifests->files($buildId)[ArtifactIngestor::NOTFOUND_PAGE])) {
+                continue;
+            }
+
+            return $this->manifests->storageKeyFor($buildId, ArtifactIngestor::NOTFOUND_PAGE);
+        }
+
+        return $this->defaultVersionNotFoundPage($mount, $version);
+    }
+
+    /**
+     * §8.11.5's fifth link: the default version's `404.html`, or null.
+     *
+     * 🛑 Only a public default version of a public project, from its public
+     * primary mount, and only where its root-absolute references would
+     * resolve, by the same rule as the links before it. The manual promised
+     * this link and the chain went straight to the built-in page (RM-797,
+     * B09-10).
+     */
+    private function defaultVersionNotFoundPage(SnapshotMount $mount, SnapshotVersion $version): ?string
+    {
+        $default = $mount->defaultVersion();
+
+        if ($default === null || $default->id === $version->id || ! $default->isServable()
+            || $default->visibility !== AccessLevel::Public->value
+            || $mount->project->visibility !== AccessLevel::Public->value) {
+            return null;
+        }
+
+        $root = VersionUrl::root($mount, $mount->versioningScheme(), $default);
+
+        foreach ($this->manifests->mounts((string) $default->publishedManifestId) as $entry) {
+            $buildId = $entry['build_id'];
+
+            if (! $entry['is_primary'] || $entry['min_access'] !== AccessLevel::Public->value || $buildId === null
                 || ! NotFoundChain::mayServeBuildPage($root, $entry['mount_path'], $entry['notfound_root_absolute'] ?? null)
                 || ! isset($this->manifests->files($buildId)[ArtifactIngestor::NOTFOUND_PAGE])) {
                 continue;

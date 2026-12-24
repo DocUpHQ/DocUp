@@ -107,7 +107,12 @@ final class QueryRedactor
          * every query being discarded. Caught by the corpus on its first run,
          * where twenty cases returned the empty string at once.
          */
-        '~[\w.!#$%&\'*+/=?^`{|}\~-]+@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+~i' => '[email]',
+        /*
+         * 🛑 Any letter, in any script, on either side of the `@`, and `u` so
+         * the letters are read as characters. `josé@example.com` and
+         * `alice@bücher.example` were stored as typed (RM-797, B33-18).
+         */
+        '~[\p{L}\p{M}\p{N}_.!#$%&\'*+/=?^`{|}\~-]+@[\p{L}\p{N}]([\p{L}\p{M}\p{N}-]*[\p{L}\p{N}])?(\.[\p{L}\p{N}]([\p{L}\p{M}\p{N}-]*[\p{L}\p{N}])?)+~iu' => '[email]',
 
         /*
          * A JWT: three base64url segments separated by dots. Matched before the
@@ -124,6 +129,14 @@ final class QueryRedactor
          * common use.
          */
         '~\b[A-Za-z0-9_-]{24,}\b~' => '[token]',
+
+        /*
+         * 🛑 And a standard-base64 secret, which may hold `/`, `+` and `=`, or
+         * a shorter key id: a run of twenty or more with a capital letter and
+         * a digit in it. An AWS secret key, and its 20-character access key id,
+         * were stored as typed (RM-797, B33-18, B67-4).
+         */
+        '~(?<![A-Za-z0-9+/=_-])(?=[A-Za-z0-9+/=_-]*[A-Z])(?=[A-Za-z0-9+/=_-]*[0-9])[A-Za-z0-9+/=_-]{20,}~' => '[token]',
 
         /*
          * An IPv4 address, and a loose net for colon-separated runs.
@@ -143,7 +156,8 @@ final class QueryRedactor
          * port, an HTTP status and a version; it is at or below a phone number,
          * a card number and most account numbers.
          */
-        '~\b[\d][\d\s.-]{7,}[\d]\b~' => '[number]',
+        // With brackets too, as `(555) 123-4567` is written (RM-797, B33-18).
+        '~(?<![\w])\+?\(?\d[\d\s().-]{7,}\d\b~' => '[number]',
     ];
 
     /**
