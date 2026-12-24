@@ -105,16 +105,24 @@ final class ExportCommand extends Command
             return self::FAILURE;
         }
 
+        // 🛑 Files the store did not have fail the export, named in the descriptor (RM-804, B33-22).
+        $missing = $result['missing_files'] ?? [];
+        $outcome = is_array($missing) && $missing !== [] ? self::FAILURE : self::SUCCESS;
+
         if ($this->option('json') === true) {
             $this->line((string) json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 
-            return self::SUCCESS;
+            return $outcome;
         }
 
         $this->line('wrote '.$to);
         $this->line((string) json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 
-        return self::SUCCESS;
+        if ($outcome === self::FAILURE) {
+            $this->error(count($missing).' file(s) the builds list are missing from the store, named under missing_files.');
+        }
+
+        return $outcome;
     }
 
     /**

@@ -126,7 +126,7 @@ To back up every night, offer this line for `crontab -e`:
 
 DocUp never deletes an old backup. Agree with the person how many to keep.
 
-To restore one, read `docs/operator/docs/backup.md` in the checkout first. `docup:restore` only checks the backup until you add `--confirm`, and then it replaces everything.
+To restore one, read `docs/operator/docs/backup.md` in the checkout first. `docup:restore` only checks the backup until you add `--confirm`, and then it replaces everything. Stop the edge (`docker compose stop caddy`) before a confirmed restore and start it after. 🛑 Tell the person that anything revoked since the backup (API tokens, share links, sessions, removed accounts, access rules) is live again and must be revoked again: that step is theirs.
 
 ## Upgrade
 

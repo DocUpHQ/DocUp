@@ -80,13 +80,20 @@ final readonly class BundleExporter
 
         $files = 0;
         $bytes = 0;
+        $missing = [];
 
         if ($withArtifacts) {
             foreach ($versions as $version) {
-                foreach ($this->filesOf($version) as $path => $contents) {
+                $absent = [];
+
+                foreach ($this->filesOf($version, null, $absent) as $path => $contents) {
                     $writer->artifact($this->artifactPath($version, $path), $contents);
                     $files++;
                     $bytes += strlen($contents);
+                }
+
+                foreach ((array) $absent as $path) {
+                    $missing[] = $this->artifactPath($version, $path);
                 }
             }
         }
@@ -106,6 +113,13 @@ final readonly class BundleExporter
              * indistinguishable from a truncated one without this.
              */
             'includes_artifacts' => $withArtifacts,
+            /*
+             * 🛑 Files the build's manifest lists that the store did not
+             * have. They were skipped without a word, so a team leaving
+             * DocUp found the holes after deleting the installation (RM-804,
+             * B33-22). Named here, and `docup:export` exits non-zero.
+             */
+            'missing_files' => $missing,
         ];
 
         $writer->descriptor($descriptor);
@@ -129,9 +143,10 @@ final readonly class BundleExporter
      *
      * @param  list<string>|null  $only  reader paths from {@see self::pathsOf()};
      *                                   null means every one
+     * @param  list<string>|null  $missing  filled with the reader paths the store did not have
      * @return iterable<string, string> reader path => bytes
      */
-    public function filesOf(ProjectVersion $version, ?array $only = null): iterable
+    public function filesOf(ProjectVersion $version, ?array $only = null, ?array &$missing = null): iterable
     {
         $wanted = $only === null ? null : array_flip($only);
 
@@ -144,6 +159,8 @@ final readonly class BundleExporter
 
             if ($contents !== null) {
                 yield $path => $contents;
+            } elseif ($missing !== null) {
+                $missing[] = (string) $path;
             }
         }
     }

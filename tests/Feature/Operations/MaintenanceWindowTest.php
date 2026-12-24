@@ -101,6 +101,24 @@ final class MaintenanceWindowTest extends TestCase
         $this->assertFalse($window->open(CarbonImmutable::parse('2026-12-14 04:30', 'UTC')), 'Monday is not Sunday');
     }
 
+    /**
+     * 🛑 A window that starts late on Saturday is open after midnight. It was
+     * measured in the week that had just begun, and read as shut (RM-804,
+     * B31-6, B60-7).
+     */
+    public function test_a_window_across_saturday_midnight_is_open_after_it(): void
+    {
+        Config::set('docup.operations.maintenance_window', 'sat 23:00');
+        Config::set('docup.operations.maintenance_window_minutes', 120);
+
+        // 2026-12-19 is a Saturday; 2026-12-20 the Sunday after.
+        $window = $this->window();
+
+        $this->assertTrue($window->open(CarbonImmutable::parse('2026-12-19 23:30', 'UTC')));
+        $this->assertTrue($window->open(CarbonImmutable::parse('2026-12-20 00:30', 'UTC')), 'shut after midnight');
+        $this->assertFalse($window->open(CarbonImmutable::parse('2026-12-20 01:00', 'UTC')));
+    }
+
     public function test_the_duration_is_configurable_and_floored(): void
     {
         Config::set('docup.operations.maintenance_window', 'wed 22:00');

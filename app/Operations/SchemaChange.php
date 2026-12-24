@@ -84,6 +84,11 @@ final readonly class SchemaChange
      */
     public function mayBlockHotTable(): bool
     {
+        // An INSERT locks only the rows it adds; an UPDATE or a DELETE every row it touches (RM-804, B32-4).
+        if ($this->kind === SchemaChangeKind::Data) {
+            return $this->hot !== null && preg_match('/^\s*(?:update|delete)\b/i', $this->sql) === 1;
+        }
+
         return $this->hot !== null && $this->kind->mayBlock() && ! $this->instant;
     }
 
@@ -104,6 +109,8 @@ final readonly class SchemaChange
             '/^truncate (?:table )?([`"\[]?[\w.]+[`"\]]?)/',
             '/^(?:insert into|update|delete from)\s+([`"\[]?[\w.]+[`"\]]?)/',
             '/^optimize table\s+([`"\[]?[\w.]+[`"\]]?)/',
+            // The table a `create index` names, so one on a hot table is judged as such (RM-804, B32-4).
+            '/^create (?:unique |fulltext |spatial )?index\s+\S+\s+on\s+([`"\[]?[\w.]+[`"\]]?)/',
         ] as $pattern) {
             if (preg_match($pattern, $normalised, $found) === 1) {
                 return self::bare($found[1]);
@@ -122,7 +129,12 @@ final readonly class SchemaChange
             return [SchemaChangeKind::Create, []];
         }
 
-        if (preg_match('/^create (?:unique |fulltext |spatial )?index/', $normalised) === 1) {
+        // A full-text or spatial index takes no concurrent writes while it builds (RM-804, B32-4).
+        if (preg_match('/^create (?:fulltext |spatial )index/', $normalised) === 1) {
+            return [SchemaChangeKind::Rewrite, []];
+        }
+
+        if (preg_match('/^create (?:unique )?index/', $normalised) === 1) {
             return [SchemaChangeKind::Expand, []];
         }
 
@@ -231,7 +243,17 @@ final readonly class SchemaChange
         }
 
         /*
-         * 🛑 `change `old` `new` ...` is `renameColumn()`, so the old name goes away:
+         * 🛑 `rename column `old` to `new``, which is what `renameColumn()`
+         * emits on MySQL 8.0.3 and later, this project's MySQL. Only the older
+         * `change` form below was matched, so a rename was an unrecognised
+         * statement and no ledger entry was asked for (RM-804, B32-3).
+         */
+        if (preg_match('/^rename\s+column\s+([`"\[]?[\w]+[`"\]]?)\s+to\s+([`"\[]?[\w]+[`"\]]?)$/', $clause, $found) === 1) {
+            return [SchemaChangeKind::Contract, [$table.'.'.self::bare($found[1])]];
+        }
+
+        /*
+         * 🛑 `change `old` `new` ...` is `renameColumn()` on MySQL before 8.0.3, so the old name goes away:
          * a contraction. `modify `col` ...` keeps the name and is a rewrite. The
          * dangerous-looking keyword is the safe one.
          */
@@ -254,6 +276,18 @@ final readonly class SchemaChange
         }
 
         if (preg_match('/^rename\s+(?:index|key)\s+/', $clause) === 1) {
+            return [SchemaChangeKind::Rewrite, []];
+        }
+
+        /*
+         * 🛑 Additions that copy or lock the table: a foreign key (a copy with
+         * the checks on), a full-text or spatial index (no concurrent
+         * writes), and a stored generated column (a copy). Expansions to the
+         * ledger, but each can stall a hot table, and they were silent
+         * (RM-804, B32-4).
+         */
+        if (preg_match('/^add\b.*\b(?:foreign\s+key|fulltext|spatial)\b/', $clause) === 1
+            || preg_match('/^add\b.*\bstored\b/', $clause) === 1) {
             return [SchemaChangeKind::Rewrite, []];
         }
 

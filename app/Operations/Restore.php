@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Operations;
 
+use App\Support\Invalidation;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -99,6 +101,9 @@ final class Restore
             throw new \RuntimeException('there is no manifest to restore from');
         }
 
+        // Before anything is dropped: the epochs the live timeline has reached (RM-804, B32-0).
+        $floors = Invalidation::restoreFloors();
+
         $copied = [];
 
         foreach (BackupItem::inRestoreOrder() as $item) {
@@ -123,6 +128,15 @@ final class Restore
         } finally {
             fclose($handle);
         }
+
+        /*
+         * 🛑 Then past them, and the cache emptied. A grant or a cached policy
+         * from before the restore must not outlive a revocation made after
+         * it, and a policy cached while the tables were half restored must
+         * not be read (RM-804, B32-0).
+         */
+        Invalidation::advancePastRestore($floors);
+        Cache::flush();
 
         return [
             'artifacts' => $copied['artifacts'] ?? 0,

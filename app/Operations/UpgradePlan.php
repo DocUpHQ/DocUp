@@ -153,6 +153,11 @@ final class UpgradePlan
             $refusals[] = $reason;
         }
 
+        foreach ($this->unclassified() as $change) {
+            $refusals[] = 'unrecognised statement in '.$change->migration.', which the expand/contract rule cannot '
+                .'judge, so the upgrade stops until the classifier recognises it (§10.9): '.$change->sql;
+        }
+
         /*
          * 🛑 Refused here, before maintenance mode, rather than left to the
          * first `ALTER` to fail. MySQL does not roll DDL back, so a run that
@@ -205,15 +210,14 @@ final class UpgradePlan
 
             $rows = $this->rowCounts[$hot->value];
 
-            $warnings[] = $hot->value.': '.$change->kind->label().' on a hot table'
-                .' of roughly '.number_format($rows).' rows'
-                .'. '.$hot->why().'. §10.9 prefers ALGORITHM=INSTANT here, and gh-ost or pt-osc '
-                .'when instant is not available. Statement: '.$change->sql;
-        }
-
-        foreach ($this->unclassified() as $change) {
-            $warnings[] = 'unrecognised statement in '.$change->migration.', treated as a contraction: '
-                .$change->sql;
+            $warnings[] = $change->kind === SchemaChangeKind::Data
+                ? $hot->value.': a data statement on a hot table of roughly '.number_format($rows).' rows'
+                    .'. '.$hot->why().'. It locks every row it touches; run it in batches, or in a '
+                    .'maintenance window. Statement: '.$change->sql
+                : $hot->value.': '.$change->kind->label().' on a hot table'
+                    .' of roughly '.number_format($rows).' rows'
+                    .'. '.$hot->why().'. §10.9 prefers ALGORITHM=INSTANT here, and gh-ost or pt-osc '
+                    .'when instant is not available. Statement: '.$change->sql;
         }
 
         foreach ($this->unanalysed as $migration => $why) {

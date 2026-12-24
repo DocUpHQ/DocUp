@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Operations;
 
 use App\Operations\MaintenanceMode;
+use App\Operations\MaintenanceWindow;
 use App\Operations\PartitionedTable;
 use App\Operations\Partitions;
 use App\Support\Uuid;
@@ -477,6 +478,33 @@ final class PartitionsTest extends TestCase
             $mode->disable();
         }
 
+        $this->assertFalse($this->partitions->survey($table)['catch_all_occupied']);
+    }
+
+    /**
+     * 🛑 So does the declared window, with the dashboard up. Only maintenance
+     * mode was asked, so a repair waiting for DOCUP_MAINTENANCE_WINDOW was
+     * deferred every night (RM-804, B31-6).
+     */
+    public function test_the_declared_window_permits_the_rebuild(): void
+    {
+        $table = $this->touching(PartitionedTable::AccessDecisions);
+        $today = CarbonImmutable::now('UTC')->startOfDay();
+
+        $this->layout($table, sprintf(
+            "PARTITION `%s` VALUES LESS THAN ('%s'), PARTITION `pmax` VALUES LESS THAN (MAXVALUE)",
+            $table->partitionName($today),
+            $table->boundary($today),
+        ));
+
+        $this->decision($today->addDays(5)->toDateString());
+
+        $opened = CarbonImmutable::now('UTC')->subMinutes(5);
+        config()->set('docup.operations.maintenance_window', strtolower($opened->format('D')).' '.$opened->format('H:i'));
+        config()->set('docup.operations.maintenance_window_minutes', 60);
+        $this->assertTrue($this->app->make(MaintenanceWindow::class)->open(), 'the premise: the window is open now');
+
+        $this->assertSame(0, Artisan::call('docup:partitions:maintain'));
         $this->assertFalse($this->partitions->survey($table)['catch_all_occupied']);
     }
 

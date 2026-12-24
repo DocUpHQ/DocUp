@@ -139,12 +139,18 @@ final class Invitations
          * the organisation's owners hear of it. 🛑 The role and nothing else:
          * the address is personal data (§8.22.5), and the code is a
          * credential.
+         *
+         * 🛑 After the commit, which a rollback discards. A dry-run import
+         * rolls back the invitations it issues, and the owners were mailed
+         * about each one anyway, on every rehearsal (RM-804, B33-15).
          */
-        app(Notifications::class)->dispatch(
+        $organisationId = $organisation->id;
+
+        DB::afterCommit(static fn () => app(Notifications::class)->dispatch(
             event: NotificationEvent::MemberInvited,
-            organisationId: $organisation->id,
+            organisationId: $organisationId,
             data: ['role' => $role->value],
-        );
+        ));
 
         return $issued;
     }

@@ -71,6 +71,11 @@ final class SchemaChangeTest extends TestCase
      */
     public function test_a_renamed_column_contracts_but_a_modified_one_does_not(): void
     {
+        // RM-804 (B32-3): the form MySQL 8.0.3 and later is given.
+        $current = SchemaChange::classify('m', 'alter table `builds` rename column `old_name` to `new_name`');
+        $this->assertSame(SchemaChangeKind::Contract, $current->kind);
+        $this->assertSame(['builds.old_name'], $current->removes);
+
         $renamed = SchemaChange::classify('m', 'alter table `builds` change `old_name` `new_name` varchar(20) null');
 
         $this->assertSame(SchemaChangeKind::Contract, $renamed->kind);
@@ -157,6 +162,33 @@ final class SchemaChangeTest extends TestCase
 
             $this->assertSame(SchemaChangeKind::Expand, $change->kind, $sql);
             $this->assertSame([], $change->removes, $sql);
+        }
+    }
+
+    /**
+     * 🛑 Additions that copy or lock the table warn on a hot table, and an
+     * UPDATE or DELETE there warns too; a plain nullable column, an ordinary
+     * index and an INSERT stay silent (RM-804, B32-4).
+     */
+    public function test_additions_and_updates_that_can_stall_a_hot_table_warn(): void
+    {
+        foreach ([
+            'alter table `builds` add constraint `builds_x_foreign` foreign key (`x`) references `projects` (`id`)',
+            'alter table `search_documents` add fulltext `search_documents_body_fulltext`(`body`)',
+            'create fulltext index `search_documents_title_fulltext` on `search_documents` (`title`)',
+            'alter table `builds` add `g` int as (1) stored',
+            'update `access_decisions` set `reason` = ?',
+            'delete from `access_decisions` where `id` = ?',
+        ] as $sql) {
+            $this->assertTrue(SchemaChange::classify('m', $sql)->mayBlockHotTable(), $sql);
+        }
+
+        foreach ([
+            'alter table `builds` add `note` varchar(20) null',
+            'alter table `builds` add index `builds_note_index`(`note`)',
+            'insert into `access_decisions` (`id`) values (?)',
+        ] as $sql) {
+            $this->assertFalse(SchemaChange::classify('m', $sql)->mayBlockHotTable(), $sql);
         }
     }
 
