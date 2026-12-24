@@ -1779,10 +1779,11 @@ The session identifier is regenerated on authentication AND on privilege change,
 
 **Tested** · Level 1
 
-A disabled or deleted identity loses every session: revoking a reader identity ends all of them, a deprovisioned identity is refused by the simulator and by a live request alike, and IdP-sourced role assignments are reconciled - added AND REMOVED - on every login.
+A disabled or deleted identity loses every session: revoking a reader identity ends all of them, a deprovisioned identity is refused by the simulator and by a live request alike, and IdP-sourced role assignments are reconciled - added AND REMOVED - on every login. A dashboard account's sessions are ended by `docup:users:sign-out` (RM-716).
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (4)</summary>
 
+- `tests/Feature/Operations/UsersSignOutTest.php::test_an_operator_ends_every_dashboard_session_of_one_person`
 - `tests/Feature/Access/PolicySimulatorTest.php::test_a_deprovisioned_identity_is_refused`
 - `tests/Feature/Readers/ReaderSessionTest.php::test_revoking_a_session_stops_service_on_the_next_request`
 - `tests/Feature/Providers/ProvisioningSeamTest.php::test_a_deactivation_stamps_the_column_and_revokes_the_sessions`
@@ -1825,12 +1826,13 @@ Changing an authentication factor does not offer to end other sessions. A change
 
 **Tested** · Level 2
 
-An administrator can end sessions for one identity or for all of them: revoke a reader identity, revoke every session on a project, or bump the authorisation epoch - which is the installation-wide instrument and takes effect on the next request.
+An administrator can end sessions for one person or for many: end one dashboard account's sessions, with its reader sessions, through `docup:users:sign-out` (RM-716); revoke a reader identity; or revoke every reader session on a project. 🛑 Bumping the authorisation epoch ends reader grants, not sessions: a reader with a live session is given a fresh grant.
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (4)</summary>
 
+- `tests/Feature/Operations/UsersSignOutTest.php::test_an_operator_ends_every_dashboard_session_of_one_person`
 - `tests/Feature/Readers/ReaderSessionTest.php::test_revoking_a_session_stops_service_on_the_next_request`
-- `tests/Feature/Readers/ReaderSessionTest.php::test_bumping_the_authz_epoch_stops_service_on_the_next_request`
+- `tests/Feature/Readers/ReaderSessionRevocationTest.php::test_the_command_signs_every_reader_of_a_project_out`
 - `tests/Feature/Docs/SessionsPageTest.php::test_the_page_answers_the_concurrency_question_and_says_why`
 
 </details>
