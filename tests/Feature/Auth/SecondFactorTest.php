@@ -11,6 +11,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Session;
 use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
 use Laravel\Fortify\Fortify;
 use PragmaRX\Google2FA\Google2FA;
@@ -74,12 +75,12 @@ final class SecondFactorTest extends TestCase
         $person = User::query()->create(['name' => 'Ola', 'email' => 'sid-'.bin2hex(random_bytes(4)).'@example.test', 'password' => self::PASSWORD]);
 
         $this->get('/login')->assertOk();
-        $before = session()->getId();
+        $before = Session::getId();
 
         $this->post('/login', ['email' => $person->email, 'password' => self::PASSWORD]);
 
         $this->assertAuthenticatedAs($person);
-        $this->assertNotSame($before, session()->getId(), '🛑 the identifier from before sign-in is still the session');
+        $this->assertNotSame($before, Session::getId(), '🛑 the identifier from before sign-in is still the session');
     }
 
     private function enrolled(): User
