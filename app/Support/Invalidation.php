@@ -35,6 +35,77 @@ use Illuminate\Support\Facades\DB;
 final class Invalidation
 {
     /**
+     * Every epoch and generation a cache key or a grant carries, by table.
+     *
+     * @var array<string, list<string>>
+     */
+    private const array RESTORED_COUNTERS = [
+        'projects' => ['routing_epoch', 'authz_epoch', 'identity_epoch', 'permission_epoch', 'policy_generation'],
+        'users' => ['permission_epoch'],
+        'project_versions' => ['serving_epoch'],
+    ];
+
+    /** How far past the old timeline a restored counter is moved, when nothing older can be read. */
+    public const int RESTORE_STEP = 1000;
+
+    /**
+     * The highest value each counter holds now, read before a restore drops
+     * the tables (§15.2).
+     *
+     * @return array<string, array<string, int>> table => column => highest
+     */
+    public static function restoreFloors(): array
+    {
+        $floors = [];
+
+        foreach (self::RESTORED_COUNTERS as $table => $columns) {
+            foreach ($columns as $column) {
+                $highest = DB::getSchemaBuilder()->hasColumn($table, $column)
+                    ? DB::table($table)->max($column)
+                    : null;
+                $floors[$table][$column] = is_numeric($highest) ? (int) $highest : 0;
+            }
+        }
+
+        return $floors;
+    }
+
+    /**
+     * 🛑 Move every restored counter past the timeline it replaced (§15.2,
+     * §10.8, §8.12.15).
+     *
+     * A restore wrote back the epochs the backup held, lower than the live
+     * ones. A reader grant minted before it carried the higher epoch, and the
+     * verifier refuses only one below the current, so a reader revoked after
+     * the restore kept reading until the grant expired; and once a restored
+     * counter climbed back to a value used before, a policy cached under it
+     * answered from the abandoned timeline (RM-804, B32-0). Each counter is
+     * set above both its restored value and the highest it held before, by
+     * {@see self::RESTORE_STEP}, so no key or grant from before is reachable.
+     *
+     * @param  array<string, array<string, int>>  $floors  from {@see self::restoreFloors()}
+     */
+    public static function advancePastRestore(array $floors): void
+    {
+        foreach (self::RESTORED_COUNTERS as $table => $columns) {
+            if (! DB::getSchemaBuilder()->hasTable($table)) {
+                continue;
+            }
+
+            foreach ($columns as $column) {
+                if (! DB::getSchemaBuilder()->hasColumn($table, $column)) {
+                    continue;
+                }
+
+                // Past its own restored value, then past the old timeline's highest.
+                $floor = ($floors[$table][$column] ?? 0) + self::RESTORE_STEP;
+                DB::table($table)->increment($column, self::RESTORE_STEP);
+                DB::table($table)->where($column, '<', $floor)->update([$column => $floor]);
+            }
+        }
+    }
+
+    /**
      * Bump a project's `routing_epoch` (§8.9.10).
      *
      * 🛑 Per **project**, which §8.9.10 is explicit about: the epoch is "the

@@ -146,6 +146,16 @@ final class MaintenanceWindow
             ->addDays($declared['day'])
             ->setTime($declared['hour'], $declared['minute']);
 
+        /*
+         * 🛑 The latest start at or before now, which may be last week's. A
+         * window from Saturday 23:00 for two hours read as shut at Sunday
+         * 00:30, because the week it was measured in had just begun (RM-804,
+         * B31-6, B60-7).
+         */
+        if ($start->greaterThan($at)) {
+            $start = $start->subWeek();
+        }
+
         return $at->greaterThanOrEqualTo($start)
             && $at->lessThan($start->addMinutes($this->minutes()));
     }

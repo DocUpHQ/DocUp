@@ -34,6 +34,7 @@ use App\Support\Origins;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\PendingCommand;
 use Tests\TestCase;
 
@@ -510,6 +511,9 @@ final class RtdImportTest extends TestCase
      */
     public function test_a_dry_run_names_the_invitation_and_prints_no_link(): void
     {
+        // 🛑 RM-804 (B33-15): and mails nobody about an invitation it rolls back.
+        Notification::fake();
+
         $report = $this->importer->import(
             $this->organisation,
             'acme-sdk',
@@ -520,6 +524,7 @@ final class RtdImportTest extends TestCase
         $this->assertCount(1, $report->invitations());
         $this->assertNull($report->invitations()[0]['url']);
         $this->assertSame(0, Invitation::query()->count());
+        Notification::assertNothingSent();
     }
 
     /** The command prints the link, once, as `docup:users:invite` does. */

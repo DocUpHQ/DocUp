@@ -194,6 +194,43 @@ final class UpgradePlanTest extends TestCase
         $this->assertStringContainsString('§10.9', $refusals, 'and cites the rule');
     }
 
+    /**
+     * 🛑 A renamed column, as Laravel compiles it for this project's MySQL,
+     * is a contraction the ledger must cover. On 8.0.3 and later it is
+     * `rename column … to …`, which was an unrecognised statement and
+     * applied with a warning (RM-804, B32-3).
+     */
+    public function test_a_renamed_column_on_mysql_8_is_a_contraction(): void
+    {
+        $this->stage(<<<'PHP'
+        Schema::table('projects', function (Blueprint $table): void {
+            $table->renameColumn('slug', 'handle');
+        });
+        PHP);
+
+        config()->set('docup.release', '1.4.0');
+
+        $plan = UpgradePlan::build($this->migrator());
+
+        $this->assertSame([['projects.slug']], array_map(static fn ($change): array => $change->removes, $plan->contractions()));
+        $this->assertStringContainsString('projects.slug', implode("\n", $plan->refusals()));
+    }
+
+    /**
+     * 🛑 An unrecognised statement refuses the upgrade. It was printed as a
+     * warning and then applied (RM-804, B32-3).
+     */
+    public function test_an_unrecognised_statement_refuses_the_upgrade(): void
+    {
+        $this->stage(<<<'PHP'
+        DB::statement('alter table `projects` discard tablespace');
+        PHP);
+
+        config()->set('docup.release', '1.4.0');
+
+        $this->assertStringContainsString('unrecognised statement', implode("\n", UpgradePlan::build($this->migrator())->refusals()));
+    }
+
     /** The command refuses on the same grounds, and refuses before it migrates. */
     public function test_the_command_refuses_and_migrates_nothing(): void
     {

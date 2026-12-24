@@ -241,8 +241,14 @@ cannot read as no window at all, rather than guessing, so check
 ok    Maintenance window    weekly window at Sun 04:00 UTC for 120 minutes
 ```
 
-🛑 Maintenance mode counts as a window too. While the dashboard is down, these
-jobs use the chance rather than waiting for the next window.
+Both jobs run when the window opens. The nightly partition job, at 02:40 UTC,
+also repairs the layout when that time falls inside your window. A window may
+run past midnight: `sat 23:00` for 120 minutes is still open at 00:30 on
+Sunday.
+
+🛑 Maintenance mode counts as a window too. While the dashboard is down, the
+partition job repairs the layout on its next run, rather than waiting for the
+next window.
 
 ## More than one host
 

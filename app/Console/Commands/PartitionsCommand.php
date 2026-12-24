@@ -9,8 +9,8 @@ namespace App\Console\Commands;
 
 use App\Audit\AuditRetention;
 use App\Logging\RedactSecrets;
-use App\Operations\MaintenanceMode;
 use App\Operations\MaintenancePrincipal;
+use App\Operations\MaintenanceWindow;
 use App\Operations\PartitionedTable;
 use App\Operations\Partitions;
 use Illuminate\Console\Command;
@@ -73,7 +73,7 @@ final class PartitionsCommand extends Command
      * Keep the partition horizon ahead of now, retire the audit log past retention, and alert when
      * either cannot (§10.9, §8.22.1, §20.3).
      */
-    public function handle(Partitions $partitions, MaintenanceMode $maintenance, AuditRetention $auditRetention): int
+    public function handle(Partitions $partitions, MaintenanceWindow $maintenance, AuditRetention $auditRetention): int
     {
         /*
          * 🛑 The maintenance window is read, not assumed.
@@ -84,8 +84,13 @@ final class PartitionsCommand extends Command
          * the repair is deferred and reported, never taken quietly, as
          * `docup:search-retention` reports the same class of work and waits to be
          * asked.
+         *
+         * 🛑 The declared window counts as well as maintenance mode. Only the
+         * mode was asked, so a repair waiting for DOCUP_MAINTENANCE_WINDOW was
+         * deferred every night for ever (RM-804, B31-6). The schedule also
+         * runs this at the window's own start.
          */
-        $window = $maintenance->active();
+        $window = $maintenance->open();
         $permitted = $window || $this->option('rebuild') === true;
         $dryRun = $this->option('dry-run') === true;
 

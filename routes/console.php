@@ -474,6 +474,23 @@ Schedule::command('docup:search-retention --optimize')
     ->onOneServer();
 
 /*
+| 🛑 The partition repair in the declared window too (RM-804, B31-6). The
+| nightly 02:40 run asked only maintenance mode, so a repair waiting for
+| DOCUP_MAINTENANCE_WINDOW was deferred, and logged as an error, every night.
+| The command now asks MaintenanceWindow itself; this entry runs it when the
+| window opens, under the same guard as the search reclaim.
+*/
+Schedule::command('docup:partitions:maintain')
+    ->weeklyOn(
+        app(MaintenanceWindow::class)->dayOfWeek(),
+        app(MaintenanceWindow::class)->startsAt(),
+    )
+    ->timezone('UTC')
+    ->when(static fn (): bool => app(MaintenanceWindow::class)->open())
+    ->withoutOverlapping(ScheduleLocks::LOCK_DAILY)
+    ->onOneServer();
+
+/*
 | §8.17.3's salt destruction and §8.17.4's rollup purge, in one job.
 |
 | 🛑 Daily at 03:50 UTC — after the audit anchors (01:30), the purge (03:00),

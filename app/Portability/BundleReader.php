@@ -134,14 +134,20 @@ final readonly class BundleReader
     {
         $file = $this->root.'/'.BundleFormat::DIGESTS;
 
+        /*
+         * 🛑 No digest file is a failure, not a match. A copy that stopped
+         * part way lost it with some artifacts, and the empty list read as
+         * "everything matches" (RM-804, B33-21). `--skip-digest-check` is
+         * still the operator's way past a bundle they trust.
+         */
         if (! is_file($file)) {
-            return [];
+            throw PortabilityRefused::of(PortabilityRejection::BundleMalformed, BundleFormat::DIGESTS.' is missing; the bundle may be incomplete');
         }
 
         $contents = file_get_contents($file);
 
         if ($contents === false) {
-            return [];
+            throw PortabilityRefused::of(PortabilityRejection::BundleMalformed, BundleFormat::DIGESTS.' cannot be read');
         }
 
         $bad = [];

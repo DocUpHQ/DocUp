@@ -135,6 +135,24 @@ The checks answer, before anything is touched:
 perfectly, and the dashboard loads. Nothing seems wrong until a build fails to
 fetch a repository weeks later, by which time the right key might be gone.
 
+### 🛑 Stop serving while the restore runs
+
+The restore replaces the tables one at a time. A reader whose request arrives
+part way through can be answered from a half-restored database. Stop the edge
+first, and start it again once the restore has finished:
+
+```bash
+docker compose stop caddy
+```
+
+When the restore has finished, DocUp moves every project's access counters
+past where they stood before, and empties its cache. Every reader grant issued
+before the restore stops working at once, and readers sign in again.
+
+🛑 **Anything revoked since the backup was taken is live again.** That includes
+API tokens, share links, reader sessions, removed accounts and changed access
+rules. Revoke them again after the restore.
+
 ### 🛑 Restore as the database's owner
 
 A restore drops and recreates every table. Since the [append-only

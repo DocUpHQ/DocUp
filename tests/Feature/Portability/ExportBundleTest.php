@@ -254,6 +254,45 @@ final class ExportBundleTest extends TestCase
      * reader opens half a page. `--skip-digest-check` is the deliberate way
      * past it and says so in the output.
      */
+    /**
+     * 🛑 A bundle with no MANIFEST.sha256 is refused, not read as matching. A
+     * copy that stopped part way lost it with some artifacts, and imported
+     * what was left without a word (RM-804, B33-21).
+     */
+    public function test_a_bundle_without_its_digest_file_is_refused(): void
+    {
+        $this->publishedVersion('stable', ['html/index.html']);
+        $this->exporter()->export($this->project, $this->scratch);
+        unlink($this->scratch.'/'.BundleFormat::DIGESTS);
+
+        $output = new BufferedOutput;
+
+        $this->assertSame(1, Artisan::call('docup:import', [
+            'from' => $this->scratch,
+            '--organisation' => $this->receiver()->slug,
+        ], $output));
+        $this->assertStringContainsString('bundle_malformed', $output->fetch());
+    }
+
+    /**
+     * 🛑 A file the build lists and the store does not have is named, and the
+     * export fails. It was skipped, and the export reported success (RM-804,
+     * B33-22).
+     */
+    public function test_a_file_missing_from_the_store_is_named_and_fails_the_export(): void
+    {
+        $version = $this->publishedVersion('stable', ['html/index.html', 'html/guide.html']);
+        $build = Build::query()->where('project_version_id', $version->id)->sole();
+        $store = app(ArtifactStore::class);
+        Storage::disk('artifacts')->delete($store->keyFor($build->id, 'html/guide.html'));
+        Cache::flush();
+
+        $descriptor = $this->exporter()->export($this->project, $this->scratch);
+
+        $this->assertSame(['en/stable/guide.html'], $descriptor['missing_files']);
+        $this->assertSame(1, $descriptor['artifact_files'], 'the file the store had is still exported');
+    }
+
     public function test_a_tampered_bundle_is_not_imported_until_the_check_is_waived(): void
     {
         $this->publishedVersion('stable', ['html/index.html']);

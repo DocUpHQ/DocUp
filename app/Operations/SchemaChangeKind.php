@@ -55,7 +55,12 @@ enum SchemaChangeKind: string
      */
     case Rewrite = 'rewrite';
 
-    /** A data statement: `INSERT`, `UPDATE`, `DELETE`. */
+    /**
+     * A data statement: `INSERT`, `UPDATE`, `DELETE`.
+     *
+     * Not governed by the ledger, but on a hot table an `UPDATE` or a
+     * `DELETE` locks every row it touches, so it warns there (RM-804, B32-4).
+     */
     case Data = 'data';
 
     /**
@@ -72,8 +77,11 @@ enum SchemaChangeKind: string
     /**
      * Something this classifier does not recognise.
      *
-     * 🛑 Governed by the ledger exactly as {@see Contract} is. See the class
-     * docblock: the unanticipated statement is the one worth stopping.
+     * 🛑 Refused: {@see UpgradePlan::refusals()} stops an upgrade holding one
+     * until the classifier recognises it. It has no removal target, so a
+     * ledger entry could not cover it; it used to be printed as a warning and
+     * then applied (RM-804, B32-3). See the class docblock: the unanticipated
+     * statement is the one worth stopping.
      */
     case Unknown = 'unknown';
 
@@ -98,6 +106,7 @@ enum SchemaChangeKind: string
     {
         return match ($this) {
             self::Contract, self::Rewrite, self::Unknown => true,
+            // A data statement is judged by its verb: SchemaChange::mayBlockHotTable().
             self::Create, self::Expand, self::Data, self::Read => false,
         };
     }
