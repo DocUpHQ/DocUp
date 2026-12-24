@@ -73,6 +73,16 @@ final class DashboardSecurityHeaders
         $response->headers->set('X-Frame-Options', 'DENY');
 
         /*
+         * RM-717 (ASVS V3.4.5): a dashboard URL can name an organisation, a
+         * project and a search, so another site is told the origin and no
+         * more. A response that carries a token has set `no-referrer` itself,
+         * and that stricter choice is kept.
+         */
+        if (! $response->headers->has('Referrer-Policy')) {
+            $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
+        }
+
+        /*
          * 🛑 §8.13.6 (RM-694): a signed-in page is never kept by the browser.
          * Without it, Back after signing out could restore a page, with a
          * secret it showed once, from the back/forward cache.

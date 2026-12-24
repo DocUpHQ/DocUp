@@ -143,8 +143,9 @@ Every JSON response is built by a declared presenter and validated against a bod
 
 🛑 Values reach the database as bindings: through Eloquent, through the query builder, or as the bindings of a raw statement, which takes its identifiers from code and never from input. The architecture tests enforce the seams rather than trusting them: a UUIDv7 BINARY(16) key is resolved through canonical binding rather than string concatenation, tenancy is a scope no query may escape, and no permitted exception selects a secret column. The taint scan on each release pull request follows input into every query.
 
-<details><summary>Evidence (4)</summary>
+<details><summary>Evidence (5)</summary>
 
+- `tests/Feature/Auth/InjectionInputTest.php::test_sql_in_a_sign_in_matches_nobody`
 - `tests/Feature/UuidKeyTest.php::test_find_and_where_in_resolve_canonical_strings`
 - `tests/Arch/TenancyTest.php::test_organisation_scoped_models_apply_the_global_scope`
 - `tests/Arch/ArchitectureTest.php::test_no_permitted_exception_selects_a_secret_column`
@@ -359,9 +360,9 @@ No format string takes user input as its format. Every log call passes the messa
 
 <details><summary>Evidence (3)</summary>
 
+- `tests/Feature/Auth/InjectionInputTest.php::test_a_line_break_in_a_name_never_becomes_a_mail_header`
 - `tests/Feature/Logging/LoggingCorpusTest.php::test_corpus_logging_002_an_inbound_header_cannot_forge_a_record`
 - `tests/Feature/Notifications/UnsubscribeTest.php::test_the_one_click_post_records_the_stop_without_a_csrf_token`
-- `tests/Feature/Notifications/DigestAndBounceTest.php::test_a_permanent_smtp_refusal_records_a_hard_bounce_and_does_not_escape`
 
 </details>
 
@@ -746,13 +747,14 @@ A global policy is emitted on documentation responses and the `frame-ancestors` 
 
 **Tested** · Level 2
 
-A referrer policy is emitted, and the complementary half is that DocUp trims what it RECEIVES: a 404's recorded referrer is trimmed before it is stored and an unusable one is discarded while the hit is still counted, so an analytics table cannot accumulate other people's URLs.
+A referrer policy is emitted (RM-717): every dashboard page sends `strict-origin-when-cross-origin`, so another site learns the origin and never a path naming an organisation, a project or a search, and every response that carries a token sends `no-referrer`. The complementary half is that DocUp trims what it RECEIVES: a 404's recorded referrer is trimmed before it is stored and an unusable one is discarded while the hit is still counted.
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (4)</summary>
 
+- `tests/Feature/Edge/DashboardSecurityHeadersTest.php::test_a_dashboard_page_tells_another_site_its_origin_and_no_more`
+- `tests/Feature/Readers/ReaderSessionTest.php::test_the_handoff_refuses_what_it_cannot_resolve`
 - `tests/Feature/Analytics/BrokenLinkTest.php::test_a_404_records_the_path_and_the_trimmed_referrer`
 - `tests/Feature/Analytics/BrokenLinkTest.php::test_an_unusable_referrer_is_discarded_and_the_hit_is_still_recorded`
-- `tests/Unit/Analytics/RefererTrimmerTest.php::test_trimming_a_trimmed_referrer_changes_nothing`
 
 </details>
 
@@ -1275,7 +1277,7 @@ Every credential field is `type="password"`, including the reader sign-in pages,
 
 <details><summary>Evidence (2)</summary>
 
-- `tests/Feature/Providers/ReaderProviderTest.php::test_a_password_grants_exactly_the_rule_s_scope`
+- `tests/Feature/Auth/PasswordFieldsTest.php::test_every_password_field_is_of_type_password`
 - `tests/Feature/Branding/CredentialBrandingRefusalTest.php::test_the_reader_credential_page_carries_installation_branding_only`
 
 </details>
@@ -1288,8 +1290,8 @@ Nothing blocks paste, nothing disables autocomplete on a password field, and not
 
 <details><summary>Evidence (2)</summary>
 
+- `tests/Feature/Auth/PasswordFieldsTest.php::test_nothing_stops_a_password_being_pasted_or_filled`
 - `tests/Feature/Docs/AuthenticationPageTest.php::test_every_figure_is_read_from_the_code`
-- `tests/Feature/Branding/CredentialBrandingRefusalTest.php::test_the_reader_credential_page_carries_installation_branding_only`
 
 </details>
 
@@ -1441,13 +1443,13 @@ No password hints and no knowledge-based authentication, anywhere - asserted as 
 
 **Tested** · Level 2
 
-🛑 The reset flow does not bypass MFA, and the test that proves it is the one asserting which endpoints ARE reachable while the MFA gate blocks: logout, the enrolment page, password confirmation and the two-factor endpoints, and nothing else. A reset therefore lands a user back at the gate rather than past it. The reset also applies the full password policy.
+🛑 The reset flow does not bypass MFA: a person who resets their password and signs in with the new one is sent to the second-factor challenge, not past it (RM-717). While the MFA gate blocks, only logout, the enrolment page, password confirmation and the two-factor endpoints are reachable. The reset also applies the full password policy.
 
 <details><summary>Evidence (3)</summary>
 
+- `tests/Feature/Auth/SecondFactorTest.php::test_a_password_reset_still_asks_for_the_second_factor`
 - `tests/Feature/Auth/MfaEnforcementTest.php::test_the_two_factor_endpoints_are_reachable_while_blocked`
 - `tests/Feature/Auth/MfaEnforcementTest.php::test_the_enrolment_page_is_reachable_while_blocked`
-- `tests/Feature/Auth/MfaEnforcementTest.php::test_a_json_client_is_refused_rather_than_redirected`
 
 </details>
 
@@ -1574,8 +1576,8 @@ Every out-of-band secret is bound to the request that produced it and cannot com
 
 <details><summary>Evidence (2)</summary>
 
+- `tests/Feature/Auth/SecondFactorTest.php::test_a_sixth_code_for_one_pending_sign_in_is_refused`
 - `tests/Feature/Docs/AuthenticationPageTest.php::test_every_figure_is_read_from_the_code`
-- `tests/Feature/Providers/ProviderCorpusTest.php::test_a_flood_is_throttled_before_any_argon2_verification`
 
 </details>
 
@@ -1737,9 +1739,11 @@ Reference tokens are CSPRNG-drawn, stored hashed with an indexed prefix, and abo
 
 The session identifier is regenerated on authentication AND on privilege change, which is the half most products miss. A fresh session is served, a session with no stamp is ended outright rather than adopted, and a reader whose project turns private loses a live session.
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (5)</summary>
 
-- `tests/Feature/SessionSecurityTest.php::test_a_fresh_session_is_served`
+- `tests/Feature/Auth/SecondFactorTest.php::test_signing_in_replaces_the_session_identifier`
+- `tests/Feature/Auth/PermissionEpochTest.php::test_a_privilege_change_regenerates_the_dashboard_session_on_the_next_request`
+- `tests/Feature/Auth/PermissionEpochTest.php::test_a_session_stamped_under_an_older_epoch_is_regenerated`
 - `tests/Feature/SessionSecurityTest.php::test_a_session_with_no_stamp_is_ended`
 - `tests/Feature/Readers/ReaderSessionTest.php::test_a_live_session_is_refused_when_the_project_turns_private`
 
@@ -2988,10 +2992,11 @@ Cryptographic operations run in the application process, not in an isolated secu
 
 **Tested** · Level 1
 
-Nothing under the document root is reachable except `public/`, and the artifact handoff serves from a separate root the application never exposes. A path traversal out of either is refused with the status the corpus commits to.
+Each edge serves files from two roots and no other: the application's `public/` and the artifact store, which the application never exposes (RM-717). A path traversal out of either is refused with the status the corpus commits to.
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (4)</summary>
 
+- `tests/Feature/Edge/DocumentRootTest.php::test_each_edge_serves_from_the_two_roots_and_no_other`
 - `tests/Feature/Serving/CanonicalPathTest.php::test_a_hostile_path_is_refused_with_the_status_the_corpus_commits_to`
 - `tests/Feature/Serving/DocumentServingTest.php::test_a_sidecar_cannot_be_requested_directly`
 - `tests/Feature/Serving/ExposureTest.php::test_nothing_above_the_document_root_is_reachable`
@@ -3004,8 +3009,9 @@ Nothing under the document root is reachable except `public/`, and the artifact 
 
 🛑 Debug mode in production is a boot refusal, not a warning, and the unsafe-mode registry is the general case: every flag that weakens a control is named, and `docup:doctor` fails when one is set.
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (4)</summary>
 
+- `tests/Feature/Operations/FirstRunCorpusTest.php::test_firstrun_005_the_shipped_environment_is_not_a_debug_installation`
 - `tests/Feature/Unsafe/UnsafeModesTest.php::test_a_clean_installation_reports_one_pass`
 - `tests/Arch/ArchitectureTest.php::test_every_unsafe_flag_is_in_the_registry`
 - `tests/Feature/ComposeFilesTest.php::test_the_production_compose_file_contains_no_development_images`
@@ -3029,7 +3035,7 @@ A directory in an artifact resolves to its index document or to a 404, never to 
 
 **Tested** · Level 2
 
-Only the methods a documentation host needs are answered. TRACE, TRACK and the rest are refused at the edge before routing.
+Only the methods a documentation host needs are answered. TRACE, TRACK and the rest are refused by the application before routing; the edge passes them through to that refusal (RM-717).
 
 <details><summary>Evidence (2)</summary>
 
@@ -3472,7 +3478,7 @@ Timestamps are UTC, the day boundary every retention rule uses is UTC rather tha
 <details><summary>Evidence (2)</summary>
 
 - `tests/Feature/Analytics/RetentionTest.php::test_the_day_boundary_is_utc_and_not_the_installations_timezone`
-- `tests/Feature/Operations/DoctorClockAndDnsTest.php::test_a_resolving_random_label_is_a_pass`
+- `tests/Feature/Operations/DoctorClockAndDnsTest.php::test_the_clock_check_measures_the_pair_and_says_what_it_cannot_prove`
 
 </details>
 
