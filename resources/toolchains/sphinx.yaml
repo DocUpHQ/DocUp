@@ -97,11 +97,28 @@ formats:
     # fragment to a labelled section, so this must never fail a build.
     - |
       cat > "$DOCUP_WORK_DIR/docup-nav.py" <<'DOCUP_NAV_EOF'
-      import json, os, re, sys
+      import fnmatch, json, os, re, sys
 
       source_dir = sys.argv[1]
       target = sys.argv[2]
       builder = sys.argv[3] if len(sys.argv) > 3 else 'html'
+
+      # RM-719: `singlehtml` writes one page, so a menu of separate pages
+      # would be a menu of 404s. No fragment; the section label stands.
+      if builder == 'singlehtml':
+          sys.exit(0)
+
+      SUFFIXES = ('.rst', '.md', '.txt', '.ipynb')
+
+      def docnames():
+          found = []
+          for directory, _, files in os.walk(source_dir):
+              for name in files:
+                  stem, suffix = os.path.splitext(name)
+                  if suffix in SUFFIXES:
+                      relative = os.path.relpath(os.path.join(directory, stem), source_dir)
+                      found.append(relative.replace(os.sep, '/'))
+          return sorted(found)
 
       root = None
       for candidate in ('index.rst', 'index.md', 'index.txt', 'contents.rst'):
@@ -130,6 +147,7 @@ formats:
           fence = opened.group(2)[0] if opened.group(2)[0] in '`:' else None
           index += 1
           caption = None
+          glob = False
           entries = []
 
           while index < len(lines):
@@ -152,12 +170,15 @@ formats:
               if stripped.startswith(':') and stripped.count(':') >= 2:
                   if stripped.startswith(':caption:'):
                       caption = stripped.split(':caption:', 1)[1].strip()
+                  if stripped.startswith(':glob:'):
+                      glob = True
                   continue
 
               if stripped:
                   entries.append(stripped)
 
-          children = []
+          root_name = os.path.splitext(os.path.basename(root))[0]
+          documents = []
           for entry in entries:
               label, marker, document = entry.rpartition('<')
               if marker:
@@ -165,10 +186,35 @@ formats:
                   label = label.strip()
               else:
                   document = entry.strip()
-                  label = document.rsplit('/', 1)[-1].replace('-', ' ').replace('_', ' ').strip()
+                  label = ''
 
-              if not document or document.startswith(('http://', 'https://', '/')):
+              if not document or document.startswith(('http://', 'https://', '//')):
                   continue
+
+              # RM-719: what Sphinx accepts and the old reading did not.
+              # `self` is the root page; a leading `/` is relative to the
+              # source directory; a source suffix names the same page.
+              if document == 'self':
+                  document = root_name
+                  label = label or 'Home'
+              document = document.lstrip('/')
+              for suffix in SUFFIXES:
+                  if document.endswith(suffix):
+                      document = document[:-len(suffix)]
+
+              if glob and any(character in document for character in '*?['):
+                  for name in docnames():
+                      if fnmatch.fnmatchcase(name, document) and name != root_name:
+                          documents.append(('', name))
+                  continue
+
+              documents.append((label, document))
+
+          children = []
+          for label, document in documents:
+              if not label:
+                  named = document[:-len('/index')] if document.endswith('/index') else document
+                  label = named.rsplit('/', 1)[-1].replace('-', ' ').replace('_', ' ').strip()
 
               # `dirhtml` serves `a/b` as `a/b/`; `html` serves it as
               # `a/b.html`. A fragment that assumed one would link to
@@ -178,8 +224,14 @@ formats:
               # write the fragment to a file named after the last nav
               # entry — which `|| true` then swallowed, so the only
               # symptom was a Sphinx component with no navigation.
+              # RM-719: `a/index` is served as `a/`, as `index` is as ``.
               if builder == 'dirhtml':
-                  url = '' if document == 'index' else document + '/'
+                  if document == 'index':
+                      url = ''
+                  elif document.endswith('/index'):
+                      url = document[:-len('index')]
+                  else:
+                      url = document + '/'
               else:
                   url = document + '.html'
 
