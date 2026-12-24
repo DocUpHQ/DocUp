@@ -32,6 +32,14 @@ use Illuminate\Support\Facades\DB;
 final class RoleResolver
 {
     /**
+     * Roles read for a list, by raw user id and raw project id, for the
+     * length of one {@see self::allowedAmong()} call and no longer.
+     *
+     * @var array<string, array<string, list<Role>>>
+     */
+    private array $primed = [];
+
+    /**
      * Every role a user holds that bears on the given target.
      *
      * Passing no target asks only "what does this person hold installation-wide",
@@ -41,6 +49,12 @@ final class RoleResolver
      */
     public function rolesFor(User $user, ?Project $project = null, ?string $organisationId = null): array
     {
+        // Read once for a list by allowedAmong(), for this project as itself.
+        if ($project !== null && ($organisationId === null || $organisationId === $project->organisation_id)
+            && isset($this->primed[$user->id][$project->id])) {
+            return $this->primed[$user->id][$project->id];
+        }
+
         $organisationId ??= $project?->organisation_id;
         $inherited = self::inherited($project, $organisationId);
 
@@ -428,6 +442,42 @@ final class RoleResolver
         }
 
         return array_values($capabilities);
+    }
+
+    /**
+     * The projects among these on which the user holds a capability, with
+     * their roles read once for the whole list.
+     *
+     * 🛑 Each project is still decided by the gate (§12.1), so a rule added
+     * there later applies to lists too. Only the role read is shared: the
+     * roles are primed for the length of this call and read back by
+     * {@see self::rolesFor()}, then dropped, so nothing outlives the list.
+     * Asked one project at a time, a list of an organisation's 500 projects
+     * sent 500 role queries for one page view (RM-806, B20-12).
+     *
+     * @template TProject of Project
+     *
+     * @param  iterable<TProject>  $projects
+     * @return list<TProject> in the order given
+     */
+    public function allowedAmong(User $user, Capability $capability, iterable $projects): array
+    {
+        $list = [];
+
+        foreach ($projects as $project) {
+            $list[] = $project;
+        }
+
+        $this->primed[$user->id] = $this->rolesForEach($user, $list);
+
+        try {
+            return array_values(array_filter(
+                $list,
+                static fn (Project $project): bool => $user->can($capability->value, $project) === true,
+            ));
+        } finally {
+            unset($this->primed[$user->id]);
+        }
     }
 
     /** Whether a user holds a capability on a target. */

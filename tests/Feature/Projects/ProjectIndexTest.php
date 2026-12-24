@@ -9,6 +9,7 @@ namespace Tests\Feature\Projects;
 
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Models\Component;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -151,6 +152,83 @@ final class ProjectIndexTest extends TestCase
         $this->rows();
 
         $this->assertCount(1, $queries);
+    }
+
+    /**
+     * 🛑 Who may view each project is read once for the list, not once per
+     * project. With 500 projects each list page sent 500 role queries
+     * (RM-806, B20-12).
+     */
+    public function test_the_roles_are_read_the_same_number_of_times_for_3_projects_and_23(): void
+    {
+        $this->actingAs($this->personWith(Role::ProjectReader, $this->guide));
+
+        $count = function (): int {
+            $queries = 0;
+            DB::listen(static function ($query) use (&$queries): void {
+                if (str_contains((string) $query->sql, '`role_assignments`')) {
+                    $queries++;
+                }
+            });
+            $this->rows();
+            $this->get('/o/'.$this->organisation->slug)->assertOk();
+
+            return $queries;
+        };
+
+        $few = $count();
+
+        $context = app(OrganisationContext::class);
+        $context->for($this->organisation->id);
+
+        for ($i = 0; $i < 20; $i++) {
+            Project::query()->create(['slug' => 'more-'.$i, 'name' => 'More '.$i, 'visibility' => 'public']);
+        }
+
+        $context->forget();
+
+        $this->assertSame($few, $count(), '20 more projects sent more role queries');
+    }
+
+    /**
+     * 🛑 The overview lists the builds of projects the person may view, even
+     * when other projects built more recently. The newest 24 were read and
+     * then filtered, so a quiet project in a busy organisation showed no
+     * builds while the counts above said there were (RM-806, B20-11).
+     */
+    public function test_the_overview_lists_a_quiet_projects_build(): void
+    {
+        $context = app(OrganisationContext::class);
+        $context->for($this->organisation->id);
+        $sealed = Project::query()->where('slug', 'sealed')->firstOrFail();
+        $component = Component::query()->create(['key' => 'quiet-'.bin2hex(random_bytes(4)), 'name' => 'Quiet', 'min_access' => 'public']);
+        $build = function (Project $project, int $minutesAgo) use ($component): void {
+            DB::table('builds')->insert([
+                'id' => Uuid::v7(),
+                'component_id' => $component->id,
+                'organisation_id' => $this->organisation->id,
+                'project_version_id' => $project->default_version_id,
+                'content_key' => bin2hex(random_bytes(32)),
+                'state' => 'published',
+                'kind' => 'full',
+                'created_at' => now()->subMinutes($minutesAgo),
+                'updated_at' => now()->subMinutes($minutesAgo),
+            ]);
+        };
+        $build($this->guide, 600);
+
+        for ($i = 0; $i < 30; $i++) {
+            $build($sealed, $i);
+        }
+
+        $context->forget();
+        $this->actingAs($this->personWith(Role::ProjectReader, $this->guide));
+
+        $this->get('/o/'.$this->organisation->slug)->assertOk()->assertInertia(
+            static fn (AssertableInertia $inertia): AssertableInertia => $inertia
+                ->has('recent_builds', 1)
+                ->where('recent_builds.0.project_slug', 'guide'),
+        );
     }
 
     /** @return list<array{uuid: string, slug: string, name: string, visibility: string, can_open: bool, default_version: string|null}> */

@@ -14,6 +14,7 @@ use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Branding\CascadeLevel;
 use App\Branding\ThemeRevisions;
+use App\Http\Controllers\Projects\ThemeController;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -340,6 +341,37 @@ final class ThemeJourneyTest extends TestCase
         $this->assertSame(['color.brand.primary'], json_decode((string) $draft->locks, true), '🛑 the locks were dropped');
         $this->assertSame('Lost?', json_decode((string) $draft->chrome, true)['not_found']['heading'] ?? null, '🛑 the chrome was dropped');
         $this->assertSame('Hello from the team', json_decode((string) $draft->email, true)['greeting'] ?? null, '🛑 the e-mail slots were dropped');
+    }
+
+    /**
+     * 🛑 The page lists the newest revisions and the live one, with only the
+     * table's columns. It sent every revision ever saved, tokens and chrome
+     * included, so it slowed with every save (RM-806, B21-15).
+     */
+    public function test_the_page_lists_the_newest_revisions_and_the_live_one(): void
+    {
+        $revisions = ThemeRevisions::make($this->project->organisation_id, $this->project->id);
+        $draft = fn () => $revisions->draft(
+            level: CascadeLevel::Project,
+            scopeId: $this->project->id,
+            organisationId: $this->project->organisation_id,
+            tokens: [],
+        );
+
+        $revisions->publish($draft());
+
+        for ($i = 0; $i < 59; $i++) {
+            $draft();
+        }
+
+        $this->actingAs($this->administrator())->get($this->screen())
+            ->assertOk()
+            ->assertInertia(static fn (AssertableInertia $page): AssertableInertia => $page
+                ->has('revisions', ThemeController::REVISIONS_SHOWN + 1)
+                ->where('revisions_total', 60)
+                ->where('revisions.0.revision_number', 60)
+                ->where('revisions.'.ThemeController::REVISIONS_SHOWN.'.state', 'published')
+                ->missing('revisions.0.tokens'));
     }
 
     /**

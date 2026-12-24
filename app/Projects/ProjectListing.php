@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Projects;
 
 use App\Auth\Capability;
+use App\Auth\RoleResolver;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\User;
@@ -42,11 +43,31 @@ final class ProjectListing
     {
         $projects = Project::query()->orderBy('slug')->get();
         $member = self::seesEveryProject($user, $organisation);
+        $viewable = array_fill_keys(array_map(static fn (Project $project): string => $project->id, self::viewable($user, $projects)), true);
 
         return $projects
             ->filter(static fn (Project $project): bool => ($member && $project->getAttribute('inherit_organisation_roles') !== false)
-                || $user?->can(Capability::ProjectView->value, $project) === true)
+                || isset($viewable[$project->id]))
             ->values();
+    }
+
+    /**
+     * The projects among these this person may view, in the order given.
+     *
+     * §12.1's answer for each, read once for the whole list: asked one
+     * project at a time, every list page sent a role query per project
+     * (RM-806, B20-12).
+     *
+     * @template TProject of Project
+     *
+     * @param  iterable<TProject>  $projects
+     * @return list<TProject>
+     */
+    public static function viewable(?User $user, iterable $projects): array
+    {
+        return $user instanceof User
+            ? app(RoleResolver::class)->allowedAmong($user, Capability::ProjectView, $projects)
+            : [];
     }
 
     /** Whether this person holds `organisation.view` here. */

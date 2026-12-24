@@ -86,7 +86,9 @@ your draft at its own level, with every other level as published, so it shows
 what publishing would really do.
 
 Publishing replaces the previous revision, but does not delete it, because a
-reader might hold a cached stylesheet that names the old revision.
+reader might hold a cached stylesheet that names the old revision. The
+**Revisions** list shows the newest 25 and the live one, and says how many there
+are in all.
 
 ### Why a change needs no cache clearing
 

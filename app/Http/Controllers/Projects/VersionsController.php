@@ -14,6 +14,7 @@ use App\Builds\ManualBuilds;
 use App\Composition\HeldChanges;
 use App\Http\Controllers\Projects\Concerns\ResolvesProjectSubjects;
 use App\Http\Middleware\ResolveOrganisation;
+use App\Models\DriftEvent;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Projects\ProjectAddresses;
@@ -84,6 +85,18 @@ final class VersionsController
             array_values(ProjectVersion::query()->where('project_id', $project->id)->get()->all()),
         );
 
+        /*
+         * For the whole list at once, and the project from the model in
+         * hand. Row by row, 300 versions cost about 900 queries for one view
+         * of this page (RM-806, B21-14).
+         */
+        foreach ($versions as $version) {
+            $version->setRelation('project', $project);
+        }
+
+        $held = $mayPublish ? $this->held->waitingFor($versions) : [];
+        $buildable = $mayPublish ? $this->builds->buildableAmong($versions) : [];
+
         return Inertia::render('Projects/Versions', [
             'nav' => ProjectNavigation::for($actor, $organisationSlug, $project, 'versions'),
             'organisation' => ['slug' => $organisationSlug],
@@ -108,9 +121,9 @@ final class VersionsController
                  * mounts it changes and since when, so the page can offer the
                  * decision. Only to somebody who may make it.
                  */
-                'held' => $mayPublish ? $this->heldOn($version) : null,
+                'held' => isset($held[$version->id]) ? self::heldOn($held[$version->id]) : null,
                 // RM-408: "Build now", offered only where it can start.
-                'buildable' => $mayPublish && $this->builds->refusal($version) === null,
+                'buildable' => isset($buildable[$version->id]),
             ], $versions),
 
             // What the page offers. Each action's own route still checks.
@@ -223,18 +236,12 @@ final class VersionsController
     }
 
     /**
-     * The change waiting for approval on a version, as the page shows it, or null.
+     * The change waiting for approval on a version, as the page shows it.
      *
-     * @return array{mounts_changed: int, since: string|null}|null
+     * @return array{event: string, mounts_changed: int, since: string|null}
      */
-    private function heldOn(ProjectVersion $version): ?array
+    private static function heldOn(DriftEvent $event): array
     {
-        $event = $this->held->waiting($version);
-
-        if ($event === null) {
-            return null;
-        }
-
         $mounts = $event->changes_json['mounts'] ?? [];
 
         return [

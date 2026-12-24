@@ -205,6 +205,33 @@ final class SearchSettingsPageTest extends TestCase
     }
 
     /**
+     * 🛑 The ranking shown is the published build's, and a build that
+     * declares none says so. The newest build that declared one was shown,
+     * so removing the `search:` section left the old rules on this page for
+     * good while the index used the defaults (RM-806, B21-10).
+     */
+    public function test_the_ranking_is_the_published_builds_and_none_is_none(): void
+    {
+        $fixture = $this->searchFixture('ui-ranking');
+        $version = $fixture->version('v-ranked');
+        $page = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>T</title></head>'
+            .'<body><main><h1 id="t">Title</h1><p>Body.</p></main></body></html>';
+
+        $fixture->publish($version, ['html/index.html' => $page]);
+        $fixture->searchConfig($version, ['ranking' => ['api/*' => -1]]);
+        $fixture->channels(default: $version, stable: $version, latest: $version);
+        $admin = $this->administrator($fixture->organisation->id);
+
+        $ranked = $this->props($this->actingAs($admin)->get($this->url($fixture)));
+        $this->assertTrue($ranked['ranking']['declared']);
+
+        $fixture->publish($version, ['html/index.html' => $page]);
+
+        $after = $this->props($this->actingAs($admin)->get($this->url($fixture)));
+        $this->assertFalse($after['ranking']['declared'], 'the old build\'s rules were shown for a build that declares none');
+    }
+
+    /**
      * 🛑 No engine key reaches the page.
      *
      * §8.12.21: "search-engine tenant tokens MUST NEVER reach a browser

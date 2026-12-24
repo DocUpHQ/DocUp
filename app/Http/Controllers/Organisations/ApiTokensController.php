@@ -15,6 +15,7 @@ use App\Http\Controllers\Organisations\Concerns\ManagesOwnTokens;
 use App\Http\Responses\OneTimeSecrets;
 use App\Models\ApiToken;
 use App\Models\Project;
+use App\Projects\ProjectListing;
 use App\Projects\RefusalWording;
 use App\Support\Uuid;
 use Illuminate\Http\RedirectResponse;
@@ -66,9 +67,7 @@ final class ApiTokensController
             ->orderByDesc('id')
             ->get();
 
-        $projects = Project::query()->orderBy('name')->get()
-            ->filter(static fn (Project $p): bool => $user->can(Capability::ProjectView->value, $p))
-            ->values();
+        $projects = collect(ProjectListing::viewable($user, Project::query()->orderBy('name')->get()));
 
         $names = $projects->mapWithKeys(static fn (Project $p): array => [(string) $p->uuid => (string) $p->name]);
 

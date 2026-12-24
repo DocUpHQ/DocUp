@@ -111,7 +111,8 @@ final class BreakGlassController extends Controller
 
         if ($request->expectsJson()) {
             return response()->json([
-                'grant' => bin2hex($grant->id),
+                // The form the close route binds; hex was refused there, so a JSON client could not close the window (RM-806, B20-8).
+                'grant' => (string) $grant->uuid,
                 'expires_at' => $grant->expires_at->toIso8601String(),
                 'window_minutes' => BreakGlass::WINDOW_MINUTES,
             ], 201);

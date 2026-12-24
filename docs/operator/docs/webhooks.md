@@ -43,7 +43,9 @@ curl -X POST https://docup.example.com/api/v3/webhook-endpoints \
 
 The response carries the signing secret, once. `GET /api/v3/webhook-endpoints`
 lists your endpoints, and every event you can subscribe to, with a line about
-each.
+each. To change an endpoint, send `PATCH /api/v3/webhook-endpoints/$ENDPOINT`
+with the fields to change. A field you leave out keeps its value, and
+`"label": null` removes the label.
 
 Four rules apply to every endpoint:
 

@@ -14,6 +14,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Models\WebhookDelivery;
 use App\Models\WebhookEndpoint;
+use App\Projects\ProjectListing;
 use App\Projects\RefusalWording;
 use App\Support\Uuid;
 use App\Webhooks\Outgoing\EndpointRefused;
@@ -246,10 +247,8 @@ final class WebhooksController
     {
         $visible = [];
 
-        foreach (Project::query()->orderBy('name')->get() as $project) {
-            if ($user->can(Capability::ProjectView->value, $project)) {
-                $visible[(string) $project->uuid] = (string) $project->name;
-            }
+        foreach (ProjectListing::viewable($user, Project::query()->orderBy('name')->get()) as $project) {
+            $visible[(string) $project->uuid] = (string) $project->name;
         }
 
         return $visible;

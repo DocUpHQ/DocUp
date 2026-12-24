@@ -63,14 +63,10 @@ final class ProjectController
         // 🛑 And only the projects this person may see listed (RM-615).
         $projects = ProjectListing::for($request->user(), $organisation);
 
-        // §12.1: the gate is the only call site. Decided once per project,
-        // here, so the list and each row's link cannot disagree.
+        // §12.1: decided once for the list, here, so the list and each row's
+        // link cannot disagree.
         $user = $request->user();
-        $viewable = $projects
-            ->filter(fn (Project $project): bool => $user?->can(Capability::ProjectView->value, $project) === true)
-            ->map(fn (Project $project): string => $project->id)
-            ->values()
-            ->all();
+        $viewable = array_map(static fn (Project $project): string => $project->id, ProjectListing::viewable($user, $projects));
 
         // One query for every default version's name, not one per row.
         /** @var array<string, string> $defaults */

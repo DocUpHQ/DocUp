@@ -39,9 +39,11 @@ final class RecentBuilds
             ->get(['builds.*', 'project_versions.slug as version_slug']);
 
         $rows = [];
+        $all = array_values($builds->all());
+        $progresses = $all === [] ? [] : BuildProgress::ofEach($all);
 
-        foreach ($builds as $build) {
-            $progress = BuildProgress::of($build);
+        foreach ($all as $i => $build) {
+            $progress = $progresses[$i];
             // A joined column, so the model has no cast for it: typed here rather than trusted.
             $versionSlug = $build->getAttribute('version_slug');
 

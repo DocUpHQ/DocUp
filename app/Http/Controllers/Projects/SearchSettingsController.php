@@ -19,6 +19,7 @@ use App\Search\SearchDriver;
 use App\Search\SearchEngine;
 use App\Search\SearchGenerations;
 use App\Search\SearchRanking;
+use App\Support\Uuid;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -152,7 +153,7 @@ final class SearchSettingsController
              * declared none — because "my 404 page is in the results" and "my
              * 404 page is not in the results" are both questions this answers.
              */
-            'ranking' => $this->ranking($project),
+            'ranking' => $this->ranking($project, $published),
             // §9.5.2: the page's copy comes from the message file (RM-71).
             't' => __('dashboard.search_settings'),
         ]);
@@ -235,18 +236,34 @@ final class SearchSettingsController
     }
 
     /**
-     * The `search:` configuration of the project's indexed builds.
+     * The `search:` configuration of the build that is indexed: the one
+     * published on the default channel, or failing that the stable and then
+     * the latest.
+     *
+     * 🛑 That build's, and a null as "declares none". The newest build that
+     * declared one was shown instead, so a project that removed its
+     * `search:` section saw the old rules for good while the index used the
+     * defaults; and a failed build or a preview could stand in for the live
+     * one (RM-806, B21-10).
      *
      * @return array{ranking: list<array{pattern: string, rank: int}>, ignore: list<string>, declared: bool}
      */
-    private function ranking(Project $project): array
+    private function ranking(Project $project, PublishedBuild $published): array
     {
-        $raw = DB::table('builds as b')
-            ->join('project_versions as v', 'v.id', '=', 'b.project_version_id')
-            ->where('v.project_id', $project->id)
-            ->whereNotNull('b.search_config')
-            ->orderByDesc('b.id')
-            ->value('b.search_config');
+        $raw = null;
+
+        foreach ([$project->default_version_id, $project->resolved_stable_version_id, $project->resolved_latest_version_id] as $versionId) {
+            $manifestId = is_string($versionId) && $versionId !== ''
+                ? ProjectVersion::query()->whereKey($versionId)->value('published_manifest_id')
+                : null;
+            $buildId = $published->idFor(is_string($manifestId) ? $manifestId : null);
+
+            if ($buildId !== null) {
+                $raw = DB::table('builds')->where('id', Uuid::toBytes($buildId))->value('search_config');
+
+                break;
+            }
+        }
 
         if (! is_string($raw) || $raw === '') {
             return [...SearchRanking::none()->describe(), 'declared' => false];

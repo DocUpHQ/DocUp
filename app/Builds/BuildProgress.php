@@ -53,17 +53,52 @@ final readonly class BuildProgress implements \JsonSerializable
      */
     public static function of(Build $build, ?Dispatcher $dispatcher = null): self
     {
-        $median = self::medianDuration($build);
-        $running = (int) DB::table('builds')->where('state', 'running')->count();
+        return self::ofEach([$build], $dispatcher)[0];
+    }
 
-        if ($build->state !== 'queued') {
-            return new self(null, $running, null, $median);
+    /**
+     * {@see self::of()} for a page of builds.
+     *
+     * The running count and the admission order are read once for the page,
+     * and the median once for each version. Asked row by row, a page of 25
+     * counted the running builds 25 times and worked out the whole order,
+     * up to 1,000 queued rows, once for every queued build (RM-806, B21-14).
+     *
+     * @param  non-empty-list<Build>  $builds
+     * @param  Dispatcher|null  $dispatcher  null for the configured one
+     * @return non-empty-list<self> in the order given
+     */
+    public static function ofEach(array $builds, ?Dispatcher $dispatcher = null): array
+    {
+        $running = (int) DB::table('builds')->where('state', 'running')->count();
+        $order = null;
+        $medians = [];
+        $progress = [];
+
+        foreach ($builds as $build) {
+            $versionId = (string) $build->project_version_id;
+
+            if (! array_key_exists($versionId, $medians)) {
+                $medians[$versionId] = self::medianDuration($build);
+            }
+
+            if ($build->state !== 'queued') {
+                $progress[] = new self(null, $running, null, $medians[$versionId]);
+
+                continue;
+            }
+
+            $order ??= array_flip(($dispatcher ?? Dispatcher::fromConfig())->order());
+            $progress[] = self::placed($order[bin2hex($build->id)] ?? null, $running, $medians[$versionId]);
         }
 
-        $order = ($dispatcher ?? Dispatcher::fromConfig())->order();
-        $index = array_search(bin2hex($build->id), $order, true);
+        return $progress;
+    }
 
-        if ($index === false) {
+    /** A queued build at its index in the admission order, or unplaced when it is not in it. */
+    private static function placed(?int $index, int $running, ?int $median): self
+    {
+        if ($index === null) {
             return new self(null, $running, null, $median);
         }
 

@@ -16,7 +16,7 @@ use App\Http\Controllers\Organisations\Concerns\ManagesOrganisationDomains;
 use App\Models\Domain;
 use App\Models\DomainMount;
 use App\Models\Project;
-use App\Models\User;
+use App\Projects\ProjectListing;
 use App\Projects\RefusalWording;
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
@@ -62,8 +62,23 @@ final class OrganisationDomainsController
         $manage = $actor->can(Capability::OrganisationDomainManage->value, $organisation->id) === true;
 
         $rows = [];
+        $domains = Domain::query()->with('mounts.project')->orderBy('host')->get();
 
-        foreach (Domain::query()->with('mounts.project')->orderBy('host')->get() as $domain) {
+        // §12.1 for every mounted project at once, not once per mount (RM-806, B20-12).
+        $mounted = [];
+
+        foreach ($domains as $domain) {
+            foreach ($domain->mounts as $mount) {
+                /** @var DomainMount $mount */
+                if ($mount->project instanceof Project) {
+                    $mounted[$mount->project->id] = $mount->project;
+                }
+            }
+        }
+
+        $viewable = array_fill_keys(array_map(static fn (Project $project): string => $project->id, ProjectListing::viewable($actor, $mounted)), true);
+
+        foreach ($domains as $domain) {
             /*
              * 🛑 The state as a reader meets it, as on the project's page
              * (ProjectAddresses, RM-319). A project's own subdomain stays
@@ -79,7 +94,7 @@ final class OrganisationDomainsController
                 'host' => $domain->host,
                 'kind' => $domain->kind,
                 'state' => $serving && $domain->state === 'pending' ? 'active' : $domain->state,
-                'projects' => self::projectsFor($actor, $domain),
+                'projects' => self::projectsFor($viewable, $domain),
                 /*
                  * The records only for somebody who can act on them, but in
                  * every state (RM-343): a proved domain is re-checked daily
@@ -169,9 +184,10 @@ final class OrganisationDomainsController
      * 🛑 A project the person may not open is left out rather than named:
      * its name is not theirs to learn from a list of hostnames (§8.2.2).
      *
+     * @param  array<string, true>  $viewable  the raw ids of the projects this person may view
      * @return list<array{slug: string, name: string}>
      */
-    private static function projectsFor(User $actor, Domain $domain): array
+    private static function projectsFor(array $viewable, Domain $domain): array
     {
         $projects = [];
 
@@ -179,7 +195,7 @@ final class OrganisationDomainsController
             /** @var DomainMount $mount */
             $project = $mount->project;
 
-            if ($project instanceof Project && ! isset($projects[$project->slug]) && $actor->can(Capability::ProjectView->value, $project) === true) {
+            if ($project instanceof Project && ! isset($projects[$project->slug]) && isset($viewable[$project->id])) {
                 $projects[$project->slug] = ['slug' => (string) $project->slug, 'name' => (string) $project->name];
             }
         }

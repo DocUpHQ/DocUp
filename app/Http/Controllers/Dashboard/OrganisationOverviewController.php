@@ -8,7 +8,6 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Dashboard;
 
 use App\Auth\AccessLevel;
-use App\Auth\Capability;
 use App\Models\Build;
 use App\Models\Organisation;
 use App\Models\Project;
@@ -94,10 +93,23 @@ final class OrganisationOverviewController
     {
         $rows = [];
 
+        /*
+         * 🛑 §12.1, decided before the limit rather than after it. The newest
+         * 24 builds were read and then filtered, so somebody whose one
+         * project is quiet in a busy organisation saw no builds at all while
+         * the figures above counted them (RM-806, B20-11).
+         */
+        $viewable = array_map(static fn (Project $project): string => $project->id, ProjectListing::viewable($user, Project::query()->get()));
+
+        if ($viewable === []) {
+            return [];
+        }
+
         $candidates = Build::query()
             ->with('projectVersion.project')
+            ->whereIn('project_version_id', ProjectVersion::query()->whereIn('project_id', $viewable)->select('id'))
             ->orderByDesc('created_at')
-            ->limit(self::RECENT * 3)
+            ->limit(self::RECENT)
             ->get();
 
         foreach ($candidates as $build) {
@@ -105,11 +117,6 @@ final class OrganisationOverviewController
             $project = $version?->project;
 
             if (! $version instanceof ProjectVersion || ! $project instanceof Project) {
-                continue;
-            }
-
-            // §12.1: the gate is the only call site.
-            if ($user->can(Capability::ProjectView->value, $project) !== true) {
                 continue;
             }
 

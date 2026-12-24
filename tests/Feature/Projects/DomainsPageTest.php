@@ -189,6 +189,24 @@ final class DomainsPageTest extends TestCase
         $this->assertSame(1, $this->mounts());
     }
 
+    /**
+     * 🛑 At the project's domain limit the hostname is refused and not kept.
+     * The domain was added and committed before the mount was refused, so
+     * the organisation held a pending domain and a ledger entry for a
+     * hostname the page said it had refused (RM-806, B21-17).
+     */
+    public function test_a_hostname_refused_at_the_domain_limit_is_not_claimed(): void
+    {
+        $this->actingAs($this->personWith(Role::OrgAdmin, null));
+        config(['artifacts.quotas.domains_per_project' => $this->mounts()]);
+
+        $this->post($this->url(), ['host' => 'one-too-many.example.test'])
+            ->assertSessionHasErrors(['host' => RefusalWording::domain(DomainRejection::QuotaExceeded->identifier())]);
+
+        $this->assertSame(0, DB::table('domains')->where('host', 'one-too-many.example.test')->count(), 'the refused hostname was kept');
+        $this->assertSame(0, DB::table('domain_events')->where('host', 'one-too-many.example.test')->count(), 'the ledger says the refused hostname was claimed');
+    }
+
     /** Asking for a hostname the project already has is refused, and adds no second address. */
     public function test_the_same_hostname_twice_is_refused(): void
     {
