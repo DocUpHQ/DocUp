@@ -232,13 +232,13 @@ final class MembersPageTest extends TestCase
 
         // The page the form returns to shows the link; the next one does not.
         $this->actingAs($this->admin)->get($this->url())->assertInertia(
-            fn (AssertableInertia $p): AssertableInertia => $p->where('issued.url', $issued['url']),
+            fn (AssertableInertia $p): AssertableInertia => $p->hasFlash('issued.url', $issued['url'])->missing('issued'),
         );
         $page = $this->actingAs($this->admin)->get($this->url())->assertOk();
         $this->assertStringNotContainsString($code, (string) $page->getContent());
         $page->assertInertia(fn (AssertableInertia $p): AssertableInertia => $p
             ->where('invitations.0.email', 'new@example.test')
-            ->where('issued', null));
+            ->missingFlash('issued'));
 
         $this->actingAs($this->admin)->from($this->url())
             ->delete($this->url('/invitations/'.$stored->uuid))

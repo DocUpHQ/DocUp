@@ -1612,11 +1612,13 @@ requirements:
     level: 2
     disposition: test
     claim: >-
-      `no-store` on every private response and on every reader endpoint, and
-      the absence of it on a public document is asserted too - a blanket
-      `no-store` would be correct for privacy and would also make a
-      documentation host unusable, so both directions are tested.
+      `no-store` on every private response, on every reader endpoint and on
+      every signed-in dashboard page (RM-694), and the absence of it on a
+      public document is asserted too - a blanket `no-store` would be correct
+      for privacy and would also make a documentation host unusable, so both
+      directions are tested.
     tests:
+      - tests/Feature/Dashboard/SignInAndOutTest.php::test_signed_in_pages_are_not_kept_and_signing_out_clears_their_history
       - tests/Feature/Readers/ReaderEndpointTest.php::test_the_jwks_is_public_and_short_cached
       - tests/Feature/Serving/DocumentServingTest.php::test_a_non_public_project_is_private_on_both_axes
       - tests/Feature/Serving/DocumentServingTest.php::test_a_public_document_is_publicly_cacheable_with_tags
@@ -1625,11 +1627,16 @@ requirements:
     level: 2
     disposition: test
     claim: >-
-      The only thing in browser storage is the session cookie, and the cookie
-      table is asserted row by row: every cookie the factory makes obeys it,
-      the grant cookie expires within ten minutes, and the state cookie cannot
+      The only things in browser storage are the session cookie and the
+      dashboard's page history, which is encrypted with a key held in
+      sessionStorage that signing out clears; a secret shown once travels as
+      flash data, which is kept out of that history (RM-694). The cookie table
+      is asserted row by row: every cookie the factory makes obeys it, the
+      grant cookie expires within ten minutes, and the state cookie cannot
       smuggle an origin.
     tests:
+      - tests/Feature/Dashboard/SignInAndOutTest.php::test_signed_in_pages_are_not_kept_and_signing_out_clears_their_history
+      - tests/Feature/Organisations/ApiTokensPageTest.php::test_a_new_token_shows_its_secret_once_and_stores_only_its_hash
       - tests/Unit/Readers/HandoffSafetyTest.php::test_every_cookie_the_factory_makes_obeys_the_table
       - tests/Unit/Readers/HandoffSafetyTest.php::test_the_grant_cookie_expires_within_ten_minutes
       - tests/Unit/Readers/HandoffSafetyTest.php::test_the_state_cookie_cannot_smuggle_an_origin

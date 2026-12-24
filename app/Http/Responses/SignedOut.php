@@ -53,6 +53,9 @@ final class SignedOut
     {
         $request->session()->flash(self::REASON, $reason);
 
+        // §8.13.6 (RM-694): the history this session's pages left is unreadable once it ends.
+        Inertia::clearHistory();
+
         if ($request->headers->has('X-Inertia')) {
             return Inertia::location(route('login'));
         }

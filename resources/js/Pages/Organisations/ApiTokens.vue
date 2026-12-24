@@ -14,7 +14,7 @@
     token stops working at once, and that cannot be undone.
 -->
 <script setup>
-import { Head, router, useForm } from '@inertiajs/vue3'
+import { Head, router, useForm, usePage } from '@inertiajs/vue3'
 import { CircleCheck, CircleX, Clock, RefreshCw } from '@lucide/vue'
 import { computed } from 'vue'
 import ConfirmButton from '@/Components/ConfirmButton.vue'
@@ -40,13 +40,15 @@ const props = defineProps({
   projects: { type: Array, required: true },
   latest: { type: String, required: true },
   may: { type: Object, required: true },
-  issued: { type: Object, default: null },
   status: { type: String, default: null },
   // Inertia's shared validation errors; `token` is a refusal from the server.
   errors: { type: Object, default: () => ({}) },
   // §9.5.2: every string on the page, from lang/<locale>/dashboard.php.
   t: { type: Object, required: true },
 })
+
+// 🛑 RM-694 (§8.13.6): from flash data, which Inertia keeps out of history, so Back never shows it again.
+const issued = computed(() => usePage().flash?.issued ?? null)
 
 /* A token's state as a tone and an icon, beside its name and never instead of it. */
 const STATES = {

@@ -135,6 +135,25 @@ final class SignInAndOutTest extends TestCase
             ->where('t.signed_out.choice', 'You have signed out.'));
     }
 
+    /**
+     * 🛑 RM-694 (§8.13.6): a secret a page showed once does not come back from
+     * the browser after the session ends. Signed-in pages are never stored,
+     * their history is encrypted, and signing out has the browser forget the
+     * key to it.
+     */
+    public function test_signed_in_pages_are_not_kept_and_signing_out_clears_their_history(): void
+    {
+        $page = $this->actingAs(User::factory()->create())->get('/dashboard')->assertOk();
+
+        $this->assertStringContainsString('no-store', (string) $page->headers->get('Cache-Control'), '🛑 the back/forward cache may restore a signed-in page');
+        $this->assertTrue($page->viewData('page')['encryptHistory'] ?? false, '🛑 the page history is kept in the clear');
+
+        $this->post('/logout', [], $this->inertia())->assertStatus(409);
+        $signIn = $this->get('/login')->assertOk();
+
+        $this->assertTrue($signIn->viewData('page')['clearHistory'] ?? false, '🛑 the signed-out browser keeps the key to the old history');
+    }
+
     public function test_signing_out_without_inertia_redirects_to_the_sign_in_page(): void
     {
         $this->actingAs(User::factory()->create())->post('/logout')->assertRedirect(route('login'));

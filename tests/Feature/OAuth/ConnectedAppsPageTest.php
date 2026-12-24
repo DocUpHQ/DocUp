@@ -77,7 +77,7 @@ final class ConnectedAppsPageTest extends TestCase
             ->has('connections', 1)
             ->has('clients', 0)
             ->where('policy.grant_days_max', 90)
-            ->where('registered', null));
+            ->missingFlash('registered'));
         /** @var array{approvals: list<array{id: string}>, connections: list<array{id: string}>} $props */
         $props = $page->viewData('page')['props'];
 
@@ -88,8 +88,8 @@ final class ConnectedAppsPageTest extends TestCase
         $this->assertSame(5, (int) DB::table('organisations')->where('id', $this->organisation->id)->value('agent_grant_days'));
 
         $this->from($base)->post($base.'/clients', ['name' => 'Build bot', 'redirect_uris' => self::REDIRECT."\n", 'confidential' => true])->assertRedirect($base);
-        $this->get($base)->assertInertia(fn (AssertableInertia $inertia) => $inertia->where('registered.name', 'Build bot')->has('clients', 1));
-        $this->get($base)->assertInertia(fn (AssertableInertia $inertia) => $inertia->where('registered', null));
+        $this->get($base)->assertInertia(fn (AssertableInertia $inertia) => $inertia->hasFlash('registered.name', 'Build bot')->missing('registered')->has('clients', 1));
+        $this->get($base)->assertInertia(fn (AssertableInertia $inertia) => $inertia->missingFlash('registered'));
         $this->from($base)->post($base.'/clients', ['name' => 'Bad', 'redirect_uris' => 'javascript:alert(1)', 'confidential' => false])->assertSessionHasErrors('redirect_uris');
 
         $this->delete($base.'/connections/'.$props['connections'][0]['id'])->assertRedirect();

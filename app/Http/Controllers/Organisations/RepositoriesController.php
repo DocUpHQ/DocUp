@@ -10,6 +10,7 @@ namespace App\Http\Controllers\Organisations;
 use App\Builds\Sandbox\SandboxPolicy;
 use App\Http\Controllers\Organisations\Concerns\AuthorisesRepositories;
 use App\Http\Controllers\Organisations\Concerns\ShowsWebhookSetup;
+use App\Http\Responses\OneTimeSecrets;
 use App\Models\Repository;
 use App\Models\RepositoryCredential;
 use App\Source\Hosting\HostingRefused;
@@ -58,7 +59,7 @@ final class RepositoriesController
         $accounts = RepositoryCredential::query()->orderBy('display_name')->get();
         $account = $accounts->first(static fn (RepositoryCredential $a): bool => $a->uuid === $request->query('account'));
 
-        return Inertia::render('Organisations/Repositories', [
+        return OneTimeSecrets::on(Inertia::render('Organisations/Repositories', [
             'organisation' => ['slug' => $organisation->slug, 'name' => $organisation->name],
             'accounts' => $accounts->map(static fn (RepositoryCredential $a): array => [
                 'id' => $a->uuid,
@@ -80,13 +81,12 @@ final class RepositoriesController
                 'fixed_host' => $p === Provider::BitbucketCloud,
             ], array_filter(Provider::cases(), static fn (Provider $p): bool => $p !== Provider::Generic)),
             'browse' => $account === null ? null : $this->browse($account, $request),
-            'webhook' => $request->session()->get('repositories.webhook'),
             // §8.1.7: a repository connected here is never built while this is false.
             'builds_enabled' => SandboxPolicy::fromConfig()->buildsEnabled,
             'status' => $request->session()->get('status'),
             // §9.5.2: the page's copy comes from the message file (RM-71).
             't' => __('dashboard.repositories'),
-        ]);
+        ]), ['webhook' => $request->session()->get('repositories.webhook')]);
     }
 
     /** Connect a repository, and set up its webhook where the account permits. */

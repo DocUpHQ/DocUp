@@ -100,7 +100,7 @@ final class ApiTokensPageTest extends TestCase
                     return true;
                 })
                 ->where('may', ['revoke' => true])
-                ->where('issued', null)
+                ->missingFlash('issued')
                 ->where('t.title', __('dashboard.tokens.title')),
         );
     }
@@ -134,23 +134,23 @@ final class ApiTokensPageTest extends TestCase
 
         $secret = null;
         $this->actingAs($admin)->get($this->url())->assertInertia(
-            function (AssertableInertia $page) use (&$secret, $token): AssertableInertia {
-                return $page
-                    ->where('issued.name', 'release pipeline')
-                    ->where('issued.secret', function (string $value) use (&$secret, $token): bool {
-                        $secret = $value;
+            function (AssertableInertia $page) use (&$secret): AssertableInertia {
+                $secret = $page->toArray()['flash']['issued']['secret'] ?? null;
 
-                        return hash_equals($token->token_hash, SecretToken::hash($value));
-                    })
+                // 🛑 RM-694 (§8.13.6): flash data, which Inertia keeps out of history; never a prop.
+                return $page
+                    ->hasFlash('issued.name', 'release pipeline')
+                    ->missing('issued')
                     ->where('tokens.0.project', 'Guide');
             },
         );
 
         $this->assertIsString($secret);
+        $this->assertTrue(hash_equals($token->token_hash, SecretToken::hash($secret)), 'the flashed secret is not the token\'s');
         $this->assertSame(0, DB::table('api_tokens')->where('token_hash', $secret)->count(), 'the plaintext is stored');
 
         $this->actingAs($admin)->get($this->url())->assertInertia(
-            fn (AssertableInertia $page): AssertableInertia => $page->where('issued', null),
+            fn (AssertableInertia $page): AssertableInertia => $page->missingFlash('issued'),
         );
     }
 

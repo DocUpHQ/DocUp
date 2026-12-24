@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Dashboard;
 
 use App\Auth\Capability;
+use App\Http\Responses\OneTimeSecrets;
 use App\Mcp\AgentAccess;
 use App\Mcp\AgentAccessView;
 use App\Models\Organisation;
@@ -56,7 +57,7 @@ final class OrganisationAgentsController
     {
         $organisation = $this->authorised($request);
 
-        return Inertia::render('Organisations/Agents', [
+        return OneTimeSecrets::on(Inertia::render('Organisations/Agents', [
             'organisation' => ['slug' => $organisation->slug, 'name' => $organisation->name],
             'access' => $this->view->organisation($organisation, $request->getSchemeAndHttpHost()),
             // §8.24.11 and §8.24.13: which applications, who decided, and what is connected now.
@@ -70,13 +71,11 @@ final class OrganisationAgentsController
             'approvals' => $this->approvals->all($organisation),
             'clients' => $this->clients->all($organisation),
             'connections' => $this->agents->ofOrganisation($organisation),
-            // 🛑 A new client's secret, on this response and no later one.
-            'registered' => $request->session()->get('agents_client'),
             'status' => $request->session()->get('agents_status'),
             'saved' => $request->session()->get('agents_saved') === true,
             // §9.5.2: every string on the page, from the message file (RM-71).
             't' => __('dashboard.organisation_agents'),
-        ]);
+        ]), ['registered' => $request->session()->get('agents_client')]);
     }
 
     /** Set the organisation's agent access, audited. */

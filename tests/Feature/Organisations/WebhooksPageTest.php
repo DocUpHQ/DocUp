@@ -132,9 +132,10 @@ final class WebhooksPageTest extends TestCase
         $secret = '';
         $this->actingAs($this->admin)->get($this->url('/'.$endpoint->uuid))->assertInertia(
             function (AssertableInertia $p) use (&$secret): AssertableInertia {
-                $secret = (string) $p->toArray()['props']['secret'];
+                $secret = (string) ($p->toArray()['flash']['secret'] ?? '');
 
-                return $p->where('endpoint.url', 'https://receiver.test/docup')->where('endpoint.label', 'Release bot');
+                // RM-694 (§8.13.6): flash data, which Inertia keeps out of history; never a prop.
+                return $p->missing('secret')->where('endpoint.url', 'https://receiver.test/docup')->where('endpoint.label', 'Release bot');
             },
         );
         $this->assertGreaterThan(20, strlen($secret));

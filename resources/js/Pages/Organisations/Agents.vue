@@ -13,8 +13,8 @@
     (App\Mcp\AgentAccess, the same service API v3 and the CLI call).
 -->
 <script setup>
-import { Head, Link, router } from '@inertiajs/vue3'
-import { ref } from 'vue'
+import { Head, Link, router, usePage } from '@inertiajs/vue3'
+import { computed, ref } from 'vue'
 import PageBody from '@/Components/PageBody.vue'
 import PageHeader from '@/Components/PageHeader.vue'
 import PageNotice from '@/Components/PageNotice.vue'
@@ -35,12 +35,14 @@ const props = defineProps({
   approvals: { type: Array, required: true },
   clients: { type: Array, required: true },
   connections: { type: Array, required: true },
-  registered: { type: Object, default: null },
   status: { type: String, default: null },
   saved: { type: Boolean, default: false },
   // §9.5.2: every string on the page, from lang/<locale>/dashboard.php.
   t: { type: Object, required: true },
 })
+
+// 🛑 RM-694 (§8.13.6): from flash data, which Inertia keeps out of history, so Back never shows it again.
+const registered = computed(() => usePage().flash?.registered ?? null)
 
 const choice = ref(props.access.agent_access)
 

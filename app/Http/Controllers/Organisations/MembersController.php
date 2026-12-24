@@ -12,6 +12,7 @@ use App\Auth\Role;
 use App\Auth\RoleGrants;
 use App\Auth\Scope;
 use App\Http\Controllers\Organisations\Concerns\ManagesMembers;
+use App\Http\Responses\OneTimeSecrets;
 use App\Models\Invitation;
 use App\Models\Project;
 use App\Models\RoleAssignment;
@@ -90,7 +91,7 @@ final class MembersController
 
         usort($people, static fn (array $a, array $b): int => strcasecmp($a['name'], $b['name']));
 
-        return Inertia::render('Organisations/Members', [
+        return OneTimeSecrets::on(Inertia::render('Organisations/Members', [
             'organisation' => ['slug' => $organisationSlug],
             'people' => $people,
             'invitations' => $invite ? self::invitations($projects->all()) : [],
@@ -101,11 +102,9 @@ final class MembersController
             'projects' => $projects->map(static fn (Project $p): array => ['id' => (string) $p->uuid, 'name' => (string) $p->name])->values()->all(),
             'me' => (string) $actor->uuid,
             'may' => ['assign' => $assign, 'invite' => $invite],
-            // The acceptance link, once, straight after it was issued (§8.2.4).
-            'issued' => $request->session()->get('members.issued'),
             'status' => $request->session()->get('status'),
             't' => __('dashboard.members', ['organisation' => $organisation->name]),
-        ]);
+        ]), ['issued' => $request->session()->get('members.issued')]);
     }
 
     /**
