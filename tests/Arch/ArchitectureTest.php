@@ -5131,8 +5131,14 @@ final class ArchitectureTest extends TestCase
         foreach ($this->sourceFiles() as $file) {
             $relative = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file);
 
-            // The subsystem itself, which is where sending is supposed to be.
-            if (str_contains($relative, 'app'.DIRECTORY_SEPARATOR.'Notifications')) {
+            /*
+             * The dispatcher itself, which is where sending is supposed to be.
+             * 🛑 Only that file, not the whole namespace: two notification
+             * classes kept the static `dispatch()` this test was written to
+             * remove, unused and ready to mail past every unsubscribe (RM-800,
+             * B33-23).
+             */
+            if ($relative === 'app'.DIRECTORY_SEPARATOR.'Notifications'.DIRECTORY_SEPARATOR.'Notifications.php') {
                 continue;
             }
 

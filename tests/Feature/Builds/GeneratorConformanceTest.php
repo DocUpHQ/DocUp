@@ -200,6 +200,23 @@ final class GeneratorConformanceTest extends TestCase
             ],
             ['intro/', 'reference/'],
         ];
+
+        // RM-719: `self`, a section's `index`, a source suffix and `:glob:`, each as Sphinx writes it.
+        yield 'sphinx html, every toctree form' => [
+            'sphinx',
+            [
+                '.docup.yaml' => "version: 2\ntoolchain: sphinx\nsphinx:\n"
+                    ."  builder: html\n  configuration: docs/conf.py\n",
+                'docs/conf.py' => "project = 'Fixture'\nextensions = []\nexclude_patterns = ['_build']\n",
+                'docs/index.rst' => "Fixture\n=======\n\n.. toctree::\n   :glob:\n\n"
+                    ."   self\n   guide/index\n   install.rst\n   api/*\n",
+                'docs/guide/index.rst' => "Guide\n=====\n\nA section.\n",
+                'docs/install.rst' => "Install\n=======\n\nA page.\n",
+                'docs/api/alpha.rst' => "Alpha\n=====\n\nA page.\n",
+                'docs/api/beta.rst' => "Beta\n====\n\nA page.\n",
+            ],
+            ['api/alpha.html', 'api/beta.html', 'guide/index.html', 'index.html', 'install.html'],
+        ];
     }
 
     /**

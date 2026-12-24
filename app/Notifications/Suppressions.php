@@ -9,6 +9,7 @@ namespace App\Notifications;
 
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Audit\AuditPayloads;
 use App\Auth\OrganisationContext;
 use App\Models\NotificationSuppression;
 use App\Support\Uuid;
@@ -104,12 +105,13 @@ final class Suppressions
                  * and the audit chain is insert-only — an address written here
                  * outlives the suppression row that an erasure would delete.
                  * `address_digest` is the join key an incident responder needs
-                 * without the mailbox itself.
+                 * without the mailbox itself, keyed so that it cannot be
+                 * matched by guessing (RM-800, B07-14).
                  */
                 payload: [
                     'reason' => $reason->value,
                     'event' => $event?->value,
-                    'address_digest' => hash('sha256', $address),
+                    'address_digest' => AuditPayloads::addressDigest($address),
                     'expires' => $reason->expires(),
                 ],
             );
@@ -160,7 +162,7 @@ final class Suppressions
                     subjectType: 'notification_suppression',
                     payload: [
                         'event' => $event?->value,
-                        'address_digest' => hash('sha256', $address),
+                        'address_digest' => AuditPayloads::addressDigest($address),
                         'removed' => $removed,
                     ],
                 );
@@ -236,7 +238,7 @@ final class Suppressions
                     action: 'notification.bounce_cleared',
                     actorType: ActorType::System,
                     subjectType: 'notification_suppression',
-                    payload: ['address_digest' => hash('sha256', $address), 'removed' => $removed],
+                    payload: ['address_digest' => AuditPayloads::addressDigest($address), 'removed' => $removed],
                 );
             }
 

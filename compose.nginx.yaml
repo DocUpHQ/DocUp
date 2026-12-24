@@ -80,6 +80,8 @@ services:
       DB_DATABASE: ${DB_DATABASE:-docup}
       DB_USERNAME: ${DB_USERNAME:-docup}
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
+      # RM-714: see compose.yaml.
+      MYSQL_ATTR_SSL_CA: ${MYSQL_ATTR_SSL_CA:-}
       REDIS_HOST: cache
       CACHE_STORE: redis
       SESSION_DRIVER: database

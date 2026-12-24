@@ -468,8 +468,9 @@ final readonly class ColourValue implements TokenValue
      * shifts hue. For the contrast gate that is acceptable and conservative in
      * the direction that matters: clamping moves a channel toward 0 or 1, so an
      * out-of-gamut colour is measured as more extreme in luminance than the
-     * display will actually show. The gate therefore judges such a colour at
-     * least as favourably as the reader sees it, never more favourably. Proper
+     * display will actually show. 🛑 So the gate can judge such a colour MORE
+     * favourably than a wide-gamut screen shows it, which the manual says
+     * (RM-800, B30-15 corrected the opposite claim here). Proper
      * chroma reduction would make the gate's numbers depend on a gamut-mapping
      * algorithm nobody reviewed.
      *

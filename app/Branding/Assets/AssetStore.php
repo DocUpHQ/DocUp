@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Branding\Assets;
 
+use App\Branding\WholeFiles;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Storage;
 
@@ -43,11 +44,8 @@ final readonly class AssetStore
      */
     public function put(string $hash, string $extension, string $bytes): string
     {
-        $path = self::path($hash, $extension);
-
-        if (! $this->disk->exists($path)) {
-            $this->disk->put($path, $bytes);
-        }
+        // 🛑 Whole files only: a short one from a failed write is written again (RM-800, B29-16).
+        WholeFiles::ensure($this->disk, self::path($hash, $extension), $bytes);
 
         return $hash;
     }

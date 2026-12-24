@@ -45,7 +45,7 @@ use App\Branding\TokenRejection;
  */
 final class SlotMarkdown
 {
-    /** Placeholders a slot may name: `{project}`, `{reader}`, and so on. */
+    /** Placeholders a slot may name: `{project}`, `{action_url}`, and so on. No slot names its recipient. */
     private const PLACEHOLDER = '/\{([a-z][a-z0-9_]{0,30})\}/';
 
     /**

@@ -148,6 +148,8 @@ restore-a-file
 
 Name pages without their extension. `:hidden:` keeps the list out of the page and leaves it in the menu.
 
+On DocUp, the reader menu is built from the toctrees in the home page only, so put the top level of the menu there. `self`, `:glob:`, a section's `index` page and a name with its extension all work. With the `singlehtml` builder there are no separate pages, so DocUp builds no menu.
+
 ## Document code from its own comments
 
 For a Python package, `sphinx.ext.autodoc` writes reference pages from docstrings. The build imports the package, so its requirements have to be installed where the site is built. Read the result as a reader would: a docstring written for a colleague is rarely enough for a user.

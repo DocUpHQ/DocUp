@@ -107,12 +107,20 @@ told, and having none means silence. A list of "off" entries could not say "only
 this one" without listing every event that exists, so an event added in a later
 release would start emailing people who had turned everything off.
 
+When two of your subscriptions match one event, the more specific one decides,
+once for each channel. One naming the event and a project beats one naming the
+event, which beats one naming a project, which beats one for everything. So
+"everything weekly, but this project's failed builds at once" sends the failure
+at once and leaves it out of the weekly digest.
+
 ## Daily and weekly digests
 
 `immediate` sends as the event happens. `daily` and `weekly` keep the events and
 send one summary. An event is due when its interval has passed since it was
 kept, not at a fixed hour, so the scheduler checks every hour what is owed. You
-do not need to add anything to cron.
+do not need to add anything to cron. Each line of a digest names what the
+events were about, such as `3 × A build of a tracked version failed: docs v2,
+handbook latest.`, up to five, then how many more.
 
 To send the digests that are due yourself:
 

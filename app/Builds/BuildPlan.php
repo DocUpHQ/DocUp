@@ -54,8 +54,12 @@ final readonly class BuildPlan
      *
      * **9** (RM-791): every Python install method is pip, and the chrome
      * injector is at version 4 (RM-790), which this had not followed.
+     *
+     * **10** (RM-719): the Sphinx nav fragment reads `self`, a section's
+     * `index`, source suffixes and `:glob:` as Sphinx does, and writes none
+     * for `singlehtml`.
      */
-    public const PIPELINE_VERSION = 9;
+    public const PIPELINE_VERSION = 10;
 
     /**
      * @param  string  $versionId  raw 16 bytes

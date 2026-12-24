@@ -24,6 +24,9 @@ use Illuminate\Notifications\Notification;
  */
 final class DigestNotification extends Notification
 {
+    /** How many subjects one line names before it counts the rest. */
+    private const int NAMED_LIMIT = 5;
+
     /**
      * @param  list<NotificationDigestItem>  $items  already filtered to one recipient
      */
@@ -49,10 +52,18 @@ final class DigestNotification extends Notification
          * published contract and the wording is not, so a wording fix reaches
          * the digest of an event that already happened.
          */
+        $subjects = [];
+
         foreach ($this->items as $item) {
             $key = $item->event->describe();
 
             $counts[$key] = ($counts[$key] ?? 0) + 1;
+
+            $subject = self::subjectOf($item);
+
+            if ($subject !== null) {
+                $subjects[$key][$subject] = true;
+            }
         }
 
         $message = (new MailMessage)
@@ -70,10 +81,56 @@ final class DigestNotification extends Notification
             ));
 
         foreach ($counts as $description => $count) {
-            $message->line($count.' × '.$description);
+            $named = self::named(array_keys($subjects[$description] ?? []));
+            $message->line($count.' × '.($named === '' ? $description : rtrim($description, '.').$named.'.'));
         }
 
         return $message->line('Each of these is in the dashboard, under the project it names.');
+    }
+
+    /**
+     * What one item is about, from the identifiers it stored: the project,
+     * with its version, or the domain. §8.22.5: slugs and hostnames, which the
+     * immediate mail names too, never content.
+     *
+     * 🛑 The digest said "3 × A build failed" and named nothing, while its last
+     * line sent the reader to "the project it names" (RM-800, B33-20).
+     */
+    private static function subjectOf(NotificationDigestItem $item): ?string
+    {
+        $payload = $item->payload;
+        $project = is_string($payload['project'] ?? null) && $payload['project'] !== '' ? $payload['project'] : null;
+        $version = is_string($payload['version'] ?? null) && $payload['version'] !== '' ? $payload['version'] : null;
+
+        if ($project !== null) {
+            return $version === null ? $project : $project.' '.$version;
+        }
+
+        foreach (['domain', 'host'] as $key) {
+            if (is_string($payload[$key] ?? null) && $payload[$key] !== '') {
+                return $payload[$key];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * `: a, b and c`, at most five, then `and N more`.
+     *
+     * @param  list<string>  $subjects
+     */
+    private static function named(array $subjects): string
+    {
+        if ($subjects === []) {
+            return '';
+        }
+
+        sort($subjects);
+        $shown = array_slice($subjects, 0, self::NAMED_LIMIT);
+        $more = count($subjects) - count($shown);
+
+        return ': '.implode(', ', $shown).($more > 0 ? sprintf(' and %d more', $more) : '');
     }
 
     /** @return array<string, mixed> */

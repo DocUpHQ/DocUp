@@ -676,11 +676,13 @@ requirements:
       (`EdgeEndpointsTest`).
 
       🛑 What this does NOT cover: an installation that splits the stack across
-      hosts without turning on TLS per hop. That configuration is supported,
-      and the operator documentation says in plain words that it is the one
-      case where these hops must be encrypted - which is why the doctor check
-      exists rather than a configuration flag that could be left at its
-      default.
+      hosts without turning on TLS per hop. That configuration is untested,
+      and the operator guide's "More than one host" table says in plain words
+      that these links must then be encrypted, how for the database, and that
+      Valkey and the search engine need a tunnel the operator provides - which
+      is why the doctor check exists rather than a configuration flag that
+      could be left at its default. Both compose files pass
+      `MYSQL_ATTR_SSL_CA` to the application (RM-714).
     accepted_on: '2026-12-09'
     accepted_in: 8a7a9db
 

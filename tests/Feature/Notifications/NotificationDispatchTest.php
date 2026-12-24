@@ -286,6 +286,50 @@ final class NotificationDispatchTest extends TestCase
     }
 
     /**
+     * 🛑 Overlapping subscriptions: the most specific row wins, once. A
+     * weekly row for every event and an immediate row for this project's
+     * build failures sent the failure at once and again in the digest
+     * (RM-800, B33-24).
+     */
+    public function test_the_most_specific_subscription_decides_and_nothing_is_sent_twice(): void
+    {
+        $subscriptions = app(Subscriptions::class);
+        $subscriptions->set(
+            userId: $this->projectOwner->id,
+            organisationId: $this->organisation->id,
+            event: null,
+            channel: NotificationChannel::Mail,
+            digest: DigestCadence::Weekly,
+        );
+        $subscriptions->set(
+            userId: $this->projectOwner->id,
+            organisationId: $this->organisation->id,
+            event: NotificationEvent::BuildFailed,
+            channel: NotificationChannel::Mail,
+            digest: DigestCadence::Immediate,
+            projectId: $this->project->id,
+        );
+
+        $recipients = app(Notifications::class)->recipientsFor(
+            NotificationEvent::BuildFailed,
+            $this->organisation->id,
+            $this->project->id,
+        );
+
+        $mine = array_values(array_filter($recipients, fn (array $pair): bool => $pair[0]->id === $this->projectOwner->id));
+
+        $this->assertCount(1, $mine, 'one person, one channel, one subscription');
+        $this->assertSame(DigestCadence::Immediate, $mine[0][1]->digest);
+
+        // And another event still goes weekly, by the wildcard.
+        $other = array_filter(
+            app(Notifications::class)->recipientsFor(NotificationEvent::BuildRecovered, $this->organisation->id, $this->project->id),
+            fn (array $pair): bool => $pair[0]->id === $this->projectOwner->id,
+        );
+        $this->assertSame([DigestCadence::Weekly], array_map(static fn (array $pair): DigestCadence => $pair[1]->digest, array_values($other)));
+    }
+
+    /**
      * 🛑 The suppression gate is asked BEFORE the cadence gate.
      *
      * The other order queues a digest item for an address that has already
