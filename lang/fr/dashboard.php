@@ -15,6 +15,10 @@ return [
         'ending_title' => 'Vous allez bientôt être déconnecté',
         'ending' => 'Une session se termine :hours heures après la connexion, et la vôtre se termine dans environ :minutes min. Enregistrez votre travail maintenant. Vous déconnecter puis vous reconnecter ouvre une nouvelle session.',
         'close' => 'Fermer',
+        // RM-697 : la limite d’inactivité est passée et le serveur n’a pas pu dire si la session est terminée.
+        'unreachable_title' => 'DocUp est injoignable',
+        'unreachable' => 'Votre session est peut-être terminée, et DocUp est injoignable pour le vérifier. Rien n’a été perdu sur cette page. DocUp réessaiera dans quelques secondes.',
+        'retry' => 'Réessayer',
     ],
 
     /*

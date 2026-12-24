@@ -36,8 +36,9 @@ describe('SessionWarning', () => {
 
   beforeEach(() => {
     vi.useFakeTimers()
-    reload.mockClear()
+    reload.mockReset()
     visit.mockClear()
+    window.localStorage.clear()
     signedIn(null)
     modalDialogs()
   })
@@ -58,6 +59,9 @@ describe('SessionWarning', () => {
           close: 'Close',
           ending_title: 'Ending soon',
           ending: ':minutes min left',
+          unreachable_title: 'Cannot reach DocUp',
+          unreachable: 'Nothing was lost.',
+          retry: 'Try again',
         },
       },
     }
@@ -93,16 +97,47 @@ describe('SessionWarning', () => {
     expect(dialog().open).toBe(true)
   })
 
-  // RM-344: not a message over a page whose session has gone, whose next
-  // click would fail; the sign-in page, which the server tells why.
-  it('goes to the sign-in page when the session has ended', async () => {
+  // RM-344, RM-697: at the limit the server is asked. An ended session
+  // answers with the sign-in page; a live one keeps the page, and what was
+  // typed in it, where it is.
+  it('asks the server at the idle limit, and stays when the session is alive', async () => {
     page = await mount(SessionWarning)
     await pass(899)
-    expect(visit).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
     await pass(1)
-    expect(visit).toHaveBeenCalledExactlyOnceWith('/login')
-    await pass(5)
-    expect(visit, 'once, not on every tick').toHaveBeenCalledOnce()
+    expect(reload).toHaveBeenCalledOnce()
+    expect(reload.mock.calls[0][0]).toMatchObject({ only: ['session'] })
+    expect(visit, 'never sent to /login unasked').not.toHaveBeenCalled()
+
+    restart()
+    await nextTick()
+    expect(dialog().open, 'a live session closes the warning').toBe(false)
+  })
+
+  it('says so when the server cannot be reached, and asks again', async () => {
+    reload.mockImplementation((options) => {
+      options.onNetworkError?.()
+      options.onFinish?.()
+    })
+    page = await mount(SessionWarning)
+    await pass(900)
+    expect(reload).toHaveBeenCalledOnce()
+    expect(dialog().textContent).toContain('Cannot reach DocUp')
+    expect(visit).not.toHaveBeenCalled()
+    await pass(10)
+    expect(reload, 'asked again after a pause').toHaveBeenCalledTimes(2)
+  })
+
+  // RM-697: work in one tab keeps every tab's warning away.
+  it('counts from the last request any tab made', async () => {
+    page = await mount(SessionWarning)
+    await pass(700)
+    window.localStorage.setItem('docup.session.last-request', String(Date.now()))
+    await pass(200)
+    expect(dialog().open, 'another tab had just made a request').toBeFalsy()
+    expect(reload).not.toHaveBeenCalled()
+    await pass(580)
+    expect(dialog().open).toBe(true)
   })
 
   // §9.5.1 (WCAG 2.2.1, RM-281): the 12-hour limit, which no key press moves.
@@ -125,9 +160,10 @@ describe('SessionWarning', () => {
     restart()
     await pass(599)
     expect(dialog().open, 'said once').toBe(false)
-    expect(visit).not.toHaveBeenCalled()
+    expect(reload).not.toHaveBeenCalled()
     await pass(1)
-    expect(visit).toHaveBeenCalledExactlyOnceWith('/login')
+    expect(reload).toHaveBeenCalledOnce()
+    expect(reload.mock.calls[0][0]).toMatchObject({ only: ['session'] })
   })
 
   it('counts from the server’s figure, and keeps counting when a request brings no new one', async () => {
