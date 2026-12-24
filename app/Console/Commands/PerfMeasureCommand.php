@@ -374,7 +374,11 @@ final class PerfMeasureCommand extends Command
         $cold = [];
 
         foreach (array_slice($mounts, 0, min(count($mounts), 200)) as [$mount, $version]) {
-            $cold[] = $this->timeOneDecision($timed, $stopwatch, $mount, $version);
+            $sample = $this->timeOneDecision($timed, $stopwatch, $mount, $version);
+
+            if ($sample !== null) {
+                $cold[] = $sample;
+            }
         }
 
         for ($i = 0; $i < $warmup; $i++) {
@@ -389,8 +393,22 @@ final class PerfMeasureCommand extends Command
             [$mount, $version] = $mounts[random_int(0, count($mounts) - 1)];
 
             $began = hrtime(true);
-            $samples[] = $this->timeOneDecision($timed, $stopwatch, $mount, $version);
+            $sample = $this->timeOneDecision($timed, $stopwatch, $mount, $version);
             $wide[] = (hrtime(true) - $began) / 1e9;
+
+            /*
+             * 🛑 A decision the gate did not time voids the row. It was
+             * counted as 0 seconds, so a gate that stopped recording the span
+             * met its budget at a p95 of 0 ms, and the gate this command
+             * exists to hold could not fail (RM-802, B25-18).
+             */
+            if ($sample === null) {
+                $samples = [];
+
+                break;
+            }
+
+            $samples[] = $sample;
         }
 
         $summary = $this->summarise($samples, self::BUDGETS['authorisation'], $cold);
@@ -404,21 +422,36 @@ final class PerfMeasureCommand extends Command
     /**
      * One decision, timed by the gate itself over §15.1's span.
      *
-     * @return float seconds, as the shipped instrumentation would record them
+     * @return float|null seconds, as the shipped instrumentation would record
+     *                    them, or null when the gate recorded no span
      */
     private function timeOneDecision(
         ReaderGate $gate,
         Stopwatch $stopwatch,
         SnapshotMount $mount,
         SnapshotVersion $version,
-    ): float {
+    ): ?float {
         // A public primary component, so the fifth conjunct is evaluated as it
         // is on a real page rather than skipped.
         $gate->authorise($mount, $version, 'en', '/index.html', AccessSurface::Proxy, ComponentCeiling::of(AccessLevel::Public));
 
         $spans = $stopwatch->flush();
 
-        return (float) ($spans[Sli::Authorisation->value] ?? 0.0);
+        return self::authorisationSpan($spans);
+    }
+
+    /**
+     * The authorisation span among a stopwatch's spans, or null when the gate
+     * recorded none — never 0, which would read as a decision that took no
+     * time (RM-802, B25-18).
+     *
+     * @param  array<string, float>  $spans  {@see Stopwatch::flush()}'s result
+     */
+    public static function authorisationSpan(array $spans): ?float
+    {
+        $span = $spans[Sli::Authorisation->value] ?? null;
+
+        return $span === null ? null : (float) $span;
     }
 
     /**

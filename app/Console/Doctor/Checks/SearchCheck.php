@@ -110,6 +110,8 @@ final class SearchCheck implements DoctorCheck
         $stale = DB::table('projects')
             ->whereColumn('search_policy_generation', '<', 'policy_generation')
             ->where('search_generation', '>', 0)
+            // A deleted project serves nothing, and docup:search-index never reaches it (RM-802, B26-18).
+            ->whereNull('deleted_at')
             ->count();
 
         if ($stale > 0) {

@@ -10,6 +10,7 @@ namespace App\Console\Doctor\Checks;
 use App\Console\Doctor\DoctorCheck;
 use App\Console\Doctor\DoctorReport;
 use Illuminate\Support\Facades\Mail;
+use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
 
 /**
  * 🛑 SPEC 8.18.5: doctor MUST test mail delivery, because a self-hoster with
@@ -33,12 +34,28 @@ final class MailCheck implements DoctorCheck
             return;
         }
 
+        /*
+         * 🛑 Connect and sign in; never send. It mailed doctor@localhost on
+         * every run and every view of the health page: a relay that refuses
+         * a localhost recipient failed a working installation, and one that
+         * took it bounced a message to the From address each time (RM-802,
+         * B26-16). An SMTP relay is reached and signed in to, which is what
+         * fails when mail cannot leave; an API transport sends nothing until
+         * there is something to send.
+         */
         try {
-            Mail::raw('DocUp doctor connectivity check.', static function ($message): void {
-                $message->to('doctor@localhost')->subject('DocUp doctor');
-            });
+            $transport = Mail::mailer($mailer)->getSymfonyTransport();
 
-            $report->pass('Mail delivery', "sent a test message via [{$mailer}]", 'SPEC 8.18.5');
+            if ($transport instanceof SmtpTransport) {
+                $transport->start();
+                $transport->stop();
+
+                $report->pass('Mail delivery', "connected to the [{$mailer}] relay and signed in", 'SPEC 8.18.5');
+
+                return;
+            }
+
+            $report->pass('Mail delivery', "the [{$mailer}] mailer is configured; no test message is sent", 'SPEC 8.18.5');
         } catch (\Throwable $e) {
             $report->fail('Mail delivery', $e->getMessage(), 'SPEC 8.18.5');
         }

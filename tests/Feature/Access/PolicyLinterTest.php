@@ -746,6 +746,45 @@ final class PolicyLinterTest extends TestCase
     }
 
     /**
+     * 🛑 A rule that both changed and broke is audited once. It was in both
+     * the changed and the faulty list, so its findings went into the
+     * permanent chain twice (RM-802, B26-15).
+     */
+    public function test_a_rule_that_changed_and_broke_is_audited_once(): void
+    {
+        $doomed = $this->bind('Short-lived IdP');
+
+        $this->policies->addRule(
+            project: $this->project,
+            label: 'contractors read v1',
+            allow: true,
+            requirement: ['leaf' => AccessLeaf::Binding->value, 'binding_id' => Uuid::toText($doomed)],
+            versionSlugs: ['v1'],
+            actorId: $this->owner->id,
+        );
+
+        $options = ['--project' => Uuid::toText($this->project->id), '--quiet-alerts' => true];
+        Artisan::call('docup:policy:lint', $options);
+
+        DB::table('auth_provider_bindings')->where('id', $doomed)->delete();
+        Cache::flush();
+
+        $action = PolicyFinding::BindingMissing->auditAction();
+        $before = DB::table('audit_events')->where('action', $action)->count();
+
+        $this->assertSame(1, Artisan::call('docup:policy:lint', $options), 'a broken rule is a fault');
+
+        $this->assertSame(1, DB::table('audit_events')->where('action', $action)->count() - $before);
+    }
+
+    /** 🛑 A --project that names no project fails, not "no changes" (RM-802, B26-13). */
+    public function test_a_project_that_does_not_exist_fails_the_lint(): void
+    {
+        $this->assertSame(1, Artisan::call('docup:policy:lint', ['--project' => Uuid::toText(Uuid::v7())]));
+        $this->assertSame(1, Artisan::call('docup:policy:lint', ['--project' => 'a-slug-not-a-uuid']));
+    }
+
+    /**
      * 🛑 RM-488: through the product a rule is only ever added or deleted,
      * so those are the edits that widen access, and they alert. Only the
      * first night is quiet.

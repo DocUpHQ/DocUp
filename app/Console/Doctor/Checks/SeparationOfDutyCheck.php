@@ -31,7 +31,7 @@ final class SeparationOfDutyCheck implements DoctorCheck
                 'Separation of duty',
                 'nobody holds installation_security_admin, so installation identity providers and the '
                     .'audit export have no holder. Grant it with docup:roles:assign <email> '
-                    .'installation_security_admin.',
+                    .'installation_security_admin --as=<your email>.',
                 'SPEC 8.13.2',
             );
 
@@ -46,8 +46,9 @@ final class SeparationOfDutyCheck implements DoctorCheck
                 ($combined === 1 ? 'one person holds' : $combined.' people hold')
                     .' both installation_owner and installation_security_admin. Expected on a '
                     .'single-operator installation; otherwise grant installation_security_admin to '
-                    .'someone else with docup:roles:assign and remove it from the owner with '
-                    .'docup:roles:revoke.',
+                    .'someone else with docup:roles:assign <email> installation_security_admin --as=<your email> '
+                    .'and remove it from the owner with docup:roles:revoke <email> installation_security_admin '
+                    .'--as=<your email>.',
                 'SPEC 8.13.2',
             );
 

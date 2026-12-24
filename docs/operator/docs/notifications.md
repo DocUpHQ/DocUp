@@ -207,9 +207,14 @@ subscribing again.
 
 - **With the shipped `log` mailer**, it **warns** that no email leaves the
   server.
-- **With an SMTP server it cannot reach**, it **fails**, because silently
-  failing to send the notification that matters most is exactly what the check
-  is for.
+- **With an SMTP server it cannot reach or sign in to**, it **fails**, because
+  silently failing to send the notification that matters most is exactly what
+  the check is for.
+
+The check connects and signs in; it does not send a message. A relay that
+refuses an unusual recipient cannot fail a working installation, and the
+health page does not send mail each time it is opened. To prove a message
+arrives, send yourself an invitation.
 
 [Configuration reference](configuration.md#email) shows the mail settings.
 

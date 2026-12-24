@@ -47,9 +47,16 @@ final class ProbeTlsCommand extends Command
         // The installation's own zones have no domain row to sweep (§8.10.10).
         $warned = is_string($host) && $host !== '' ? 0 : $wildcards->warn($wildcards->served());
 
-        $probes = is_string($host) && $host !== ''
-            ? $this->one($prober, $host)
-            : $prober->run();
+        $named = is_string($host) && $host !== '';
+        $probes = $named ? $this->one($prober, $host) : $prober->run();
+
+        /*
+         * 🛑 A named host is a question about that host: no row, or a failed
+         * handshake, exits 1. A monitor with a mistyped --host was green for
+         * ever (RM-802, B26-13). The scheduled sweep, which names none, keeps
+         * the exit-0 rule below.
+         */
+        $namedFailed = $named && ($probes === [] || ! $probes[0]->ok());
 
         if ($this->option('json') === true) {
             $this->line((string) json_encode([
@@ -64,7 +71,7 @@ final class ProbeTlsCommand extends Command
                 'wildcard_warnings' => $warned,
             ], JSON_THROW_ON_ERROR));
 
-            return self::SUCCESS;
+            return $namedFailed ? self::FAILURE : self::SUCCESS;
         }
 
         if ($warned > 0) {
@@ -104,7 +111,7 @@ final class ProbeTlsCommand extends Command
             $this->warnAside($failed.' of '.count($probes).' domains failed their handshake; see certificate_issuance_attempts');
         }
 
-        return self::SUCCESS;
+        return $namedFailed ? self::FAILURE : self::SUCCESS;
     }
 
     /** @return list<TlsProbe> */

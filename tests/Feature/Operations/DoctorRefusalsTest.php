@@ -78,8 +78,15 @@ final class DoctorRefusalsTest extends TestCase
         config(['hashing.argon.memory' => 1024]);
         $this->assertSame('fail', $this->row('Password hashing')['status'], "Laravel's default");
 
-        config(['hashing.argon.memory' => 19456]);
+        config(['hashing.argon.memory' => 19456, 'hashing.argon.time' => 2, 'hashing.argon.threads' => 1]);
         $this->assertSame('pass', $this->row('Password hashing')['status'], 'the floor itself passes');
+
+        // 🛑 RM-802 (B60-0): the time cost and the threads have a floor too.
+        config(['hashing.argon.time' => 1]);
+        $this->assertSame('fail', $this->row('Password hashing')['status'], 't=1 passed');
+
+        config(['hashing.argon.time' => 2, 'hashing.argon.threads' => 0]);
+        $this->assertSame('fail', $this->row('Password hashing')['status'], 'p=0 passed');
     }
 
     /**

@@ -183,7 +183,14 @@ final class NotificationDigestCommand extends Command
     }
 
     /**
-     * Take ownership of these items, or none of them.
+     * Take ownership of those of these items nobody else has, and return them.
+     *
+     * 🛑 Locked, then claimed, in one transaction. The claim was a bare
+     * UPDATE that returned nothing when it took fewer rows than it was given:
+     * a second run that read one more item than the first claimed that item,
+     * returned nothing, and the item was marked sent and never mailed
+     * (RM-802, B25-10). The rows still unclaimed are locked first, so the
+     * update takes exactly those; if it does not, nothing is claimed.
      *
      * @param  list<NotificationDigestItem>  $items
      * @return list<NotificationDigestItem>
@@ -192,11 +199,36 @@ final class NotificationDigestCommand extends Command
     {
         $ids = array_map(static fn (NotificationDigestItem $item): string => $item->id, $items);
 
-        $claimed = DB::table('notification_digest_items')
-            ->whereIn('id', $ids)
-            ->whereNull('sent_at')
-            ->update(['sent_at' => now(), 'updated_at' => now()]);
+        try {
+            return DB::transaction(static function () use ($items, $ids): array {
+                /** @var list<string> $free */
+                $free = DB::table('notification_digest_items')
+                    ->whereIn('id', $ids)
+                    ->whereNull('sent_at')
+                    ->lockForUpdate()
+                    ->pluck('id')
+                    ->all();
 
-        return $claimed === count($ids) ? $items : [];
+                if ($free === []) {
+                    return [];
+                }
+
+                $claimed = DB::table('notification_digest_items')
+                    ->whereIn('id', $free)
+                    ->whereNull('sent_at')
+                    ->update(['sent_at' => now(), 'updated_at' => now()]);
+
+                if ($claimed !== count($free)) {
+                    throw new \UnexpectedValueException('digest items were claimed elsewhere');
+                }
+
+                return array_values(array_filter(
+                    $items,
+                    static fn (NotificationDigestItem $item): bool => in_array($item->id, $free, true),
+                ));
+            });
+        } catch (\UnexpectedValueException) {
+            return [];
+        }
     }
 }

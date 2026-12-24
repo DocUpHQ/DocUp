@@ -40,6 +40,13 @@ final class PolicyShowCommand extends Command
         $policy = $policies->policyRow($project);
 
         if ($policy === null) {
+            // Under --json, an object that says so, not a sentence (RM-802, B26-13).
+            if ($this->option('json')) {
+                $this->emitJson(['policy' => null, 'rules' => []]);
+
+                return self::SUCCESS;
+            }
+
             $this->warnAside($project->slug.' has no reader policy, so its visibility alone decides access');
 
             return self::SUCCESS;
