@@ -157,6 +157,25 @@ final readonly class ReaderThrottle
     }
 
     /**
+     * Give back the reservation {@see self::permits()} made, for an attempt
+     * that never reached a comparison.
+     *
+     * 🛑 For a fault of the service, such as a directory that is down. Kept
+     * as a failure, an outage held every reader who tried during it, and a
+     * correct password was refused for fifteen minutes after it ended
+     * (RM-807, B05-15). Unlike {@see self::succeed()} it clears nothing the
+     * reader had already failed, and it does not make the client known.
+     */
+    public function release(string $credentialKey, ?string $address): void
+    {
+        RateLimiter::decrement($this->credentialKey($credentialKey), self::CREDENTIAL_WINDOW);
+
+        if ($address !== null) {
+            RateLimiter::decrement($this->clientKey($credentialKey, $address), self::CLIENT_WINDOW);
+        }
+    }
+
+    /**
      * Clear both limiters after a success.
      *
      * 🛑 So a reader who mistyped twice and then succeeded does not carry two

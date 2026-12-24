@@ -493,6 +493,22 @@ final class CachePolicy
     }
 
     /**
+     * 🛑 §9.3.2: a serving answer no cache may keep. Chiefly one about what
+     * one reader may read, from `/_/composition` and `/_/x/` alike, refusals
+     * included; also a redirect whose target moves and a missing asset's 503.
+     *
+     * The full private set, not `no-store` alone. Behind a CDN rule that
+     * overrides the origin's `Cache-Control`, `Vary: Cookie` and
+     * `CDN-Cache-Control` are what still keep one member's component list or
+     * symbol inventory from the next anonymous caller, and these two
+     * endpoints sent neither (RM-807, B21-12).
+     */
+    public static function forReaderData(): CacheDirectives
+    {
+        return CacheDirectives::private();
+    }
+
+    /**
      * 🛑 §8.11.8's 429, and the one case where the limiter's own response must
      * **not** inherit the cacheability of what it replaced.
      *

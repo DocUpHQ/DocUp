@@ -24,6 +24,7 @@ use App\Serving\RouteKind;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
+use App\Serving\TransportSecurity;
 use App\Versions\PageExistence;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -147,16 +148,24 @@ final readonly class AnalyticsBeaconController
             return $this->answer(null, 400);
         }
 
-        $snapshot = $this->snapshots->load((string) $request->getHost());
-
-        if (! $snapshot->servable || $snapshot->domainId === null || $snapshot->mounts === []) {
-            return $this->answer(null);
-        }
-
+        /*
+         * 🛑 The path's shape is judged before the host is resolved, as the
+         * event's is. Judged after, an unknown host answered 204 and a
+         * private project's host 400, so one malformed beacon per guess
+         * listed the installation's private project names (RM-807, B21-0).
+         */
         $path = $this->pathFrom($request);
 
         if ($path === null) {
             return $this->answer(null, 400);
+        }
+
+        $snapshot = $this->snapshots->load((string) $request->getHost());
+
+        TransportSecurity::remember($request, $snapshot); // §8.10.19, applied on the way out (RM-807, B22-11)
+
+        if (! $snapshot->servable || $snapshot->domainId === null || $snapshot->mounts === []) {
+            return $this->answer(null);
         }
 
         $route = $this->resolver->resolveRoute($snapshot, $path);

@@ -19,12 +19,14 @@ use App\Models\Build;
 use App\Operations\StoredFormats;
 use App\Readers\EstablishedReader;
 use App\Readers\ReaderResolver;
+use App\Serving\CachePolicy;
 use App\Serving\ManifestReader;
 use App\Serving\PublicExistence;
 use App\Serving\RoutingSnapshot;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
+use App\Serving\TransportSecurity;
 use App\Support\Uuid;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -88,20 +90,17 @@ use Symfony\Component\HttpFoundation\Response;
 final class CompositionController
 {
     /**
-     * A ceiling on how many versions one response examines.
+     * A ceiling on how many versions one response examines, across all the
+     * host's mounts.
      *
      * A project with four hundred versions would otherwise produce a
      * megabyte of JSON built from four hundred manifest reads, on an
      * endpoint nothing rate-limits yet. Newest first, so the bound truncates
-     * the archive rather than the present.
+     * the archive rather than the present, and shared between the mounts in
+     * turn, so one project's archive cannot crowd another project out of the
+     * answer. A document that left versions out says so in `truncated`.
      */
     private const MAX_VERSIONS = 100;
-
-    /**
-     * §7.3: nothing under `/_/` is publicly cacheable, and §9.3.2: this answer
-     * depends on the reader, so no shared cache may hold it.
-     */
-    private const NO_STORE = 'private, no-store';
 
     /**
      * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
@@ -130,16 +129,16 @@ final class CompositionController
     public function __invoke(Request $request, string $docupHostLabel): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());
+        TransportSecurity::remember($request, $snapshot); // §8.10.19, applied on the way out (RM-807, B22-11)
 
         if (! $snapshot->servable || $snapshot->mounts === []) {
             return $this->notFound();
         }
 
         $readers = [];
-        $described = [];
-        $examined = 0;
+        $queues = [];
 
-        foreach ($snapshot->mounts as $mount) {
+        foreach ($snapshot->mounts as $index => $mount) {
             $project = $mount->project;
 
             /*
@@ -159,20 +158,35 @@ final class CompositionController
                 return DegradedResponse::for((string) $reader->degradedBinding);
             }
 
-            $versions = $this->versionsOf($mount);
-            $this->manifests->prepare(array_map(static fn (SnapshotVersion $version): ?string => $version->publishedManifestId, array_slice($versions, 0, self::MAX_VERSIONS)));
+            $queues[$index] = $this->versionsOf($mount);
+        }
 
-            foreach ($versions as $version) {
-                if ($examined === self::MAX_VERSIONS) {
-                    break 2;
+        /*
+         * 🛑 The bound is shared between the mounts, a version from each in
+         * turn. It was spent mount by mount, so 120 versions on the first
+         * left a second project out of the answer altogether, and nothing
+         * said so: an auditor read "not served here" from an incomplete
+         * record (RM-807, B21-11).
+         */
+        $chosen = [];
+        $left = array_sum(array_map('count', $queues));
+
+        for ($depth = 0; count($chosen) < self::MAX_VERSIONS && count($chosen) < $left; $depth++) {
+            foreach ($queues as $index => $versions) {
+                if (isset($versions[$depth]) && count($chosen) < self::MAX_VERSIONS) {
+                    $chosen[] = [$snapshot->mounts[$index], $versions[$depth]];
                 }
+            }
+        }
 
-                $examined++;
-                $entry = $this->describe($mount, $version, $reader->context);
+        $this->manifests->prepare(array_map(static fn (array $pair): ?string => $pair[1]->publishedManifestId, $chosen));
+        $described = [];
 
-                if ($entry !== null) {
-                    $described[] = $entry;
-                }
+        foreach ($chosen as [$mount, $version]) {
+            $entry = $this->describe($mount, $version, $readers[$mount->project->id]->context);
+
+            if ($entry !== null) {
+                $described[] = $entry;
             }
         }
 
@@ -180,7 +194,7 @@ final class CompositionController
             return $this->nothingToDescribe($snapshot, $readers);
         }
 
-        return $this->document($described);
+        return $this->document($described, truncated: count($chosen) < $left);
     }
 
     /**
@@ -385,13 +399,14 @@ final class CompositionController
 
     /**
      * @param  list<array<string, mixed>>  $versions
+     * @param  bool  $truncated  whether versions were left out at the bound, {@see self::MAX_VERSIONS}
      */
-    private function document(array $versions): JsonResponse
+    private function document(array $versions, bool $truncated = false): JsonResponse
     {
         return response()->json(
-            ['schema' => 'docup.composition/1', 'versions' => $versions],
+            ['schema' => 'docup.composition/1', 'versions' => $versions, 'truncated' => $truncated],
             200,
-            ['Cache-Control' => self::NO_STORE, 'X-Content-Type-Options' => 'nosniff'],
+            [...CachePolicy::forReaderData()->headers(), 'X-Content-Type-Options' => 'nosniff'],
         );
     }
 
@@ -445,7 +460,7 @@ final class CompositionController
     private function refused(AccessDecision $decision): Response
     {
         return response('', $decision->status, [
-            'Cache-Control' => self::NO_STORE,
+            ...CachePolicy::forReaderData()->headers(),
             'X-Content-Type-Options' => 'nosniff',
             RejectNonCanonicalPath::RESOLVER_HEADER => 'access.'.$decision->reason->value,
             ...ReaderGate::headers($decision),
@@ -455,7 +470,7 @@ final class CompositionController
     private function notFound(): JsonResponse
     {
         return response()->json(['error' => 'not_found'], 404, [
-            'Cache-Control' => self::NO_STORE,
+            ...CachePolicy::forReaderData()->headers(),
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }

@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Auth\Capability;
+use App\Auth\Providers\Ldap\LdapAuthenticator;
+use App\Auth\Providers\Ldap\ReaderDirectory;
 use App\Auth\RoleResolver;
 use App\Models\Project;
 use App\Models\User;
@@ -36,6 +38,9 @@ final class AuthServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(RoleResolver::class);
+
+        // The reader sign-in form's directory; a test stands another in (RM-807, B05-15).
+        $this->app->bind(ReaderDirectory::class, LdapAuthenticator::class);
     }
 
     /** Register every §12.2 capability as a gate ability of the same name. */

@@ -56,12 +56,11 @@ final class RequireRecentAuthentication
      * required before modifying sensitive attributes" - and answering it means
      * reading §8.13.5's list rather than this one.
      *
-     * The two added entries are latent today: no dashboard route mutates a
-     * domain or a share grant yet, and the API is token-authenticated, where
-     * re-authentication is not a thing a caller can do. They are here anyway,
-     * because the day that route lands the window is already right - and
-     * `SessionSecurityTest` now enumerates the six AREAS, so a fifth area
-     * added to §8.13.5 fails a test instead of being noticed two phases later.
+     * The dashboard's domain pages and component grants are guarded by these
+     * entries. The API is token-authenticated, where re-authentication is not
+     * a thing a caller can do, so it is not. `SessionSecurityTest` enumerates
+     * the six AREAS, so a fifth area added to §8.13.5 fails a test instead of
+     * being noticed two phases later.
      */
     private const SENSITIVE = [
         'installation.idp.manage',      // authentication providers

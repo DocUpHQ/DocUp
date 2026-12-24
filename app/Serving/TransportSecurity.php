@@ -15,14 +15,23 @@ use Symfony\Component\HttpFoundation\Response;
  * gives (RM-205 P38-F2).
  *
  * A policy can be validated, stored and reported by `doctor` as working while
- * no response carries it. One method for both documentation
- * controllers, so a page, a 404, a redirect and a mount-root `sitemap.xml`
- * from one host cannot disagree: a browser that met the policy only on 200s
- * would still make its first request for a missing page over plain HTTP.
+ * no response carries it. One class for every documentation answer, so a
+ * page, a 404, a redirect, a download, a search and a 429 from one host
+ * cannot disagree: a browser that met the policy only on 200s would still
+ * make its first request for a missing page over plain HTTP. The document
+ * groups' `ApplyTransportSecurity` middleware sets it on
+ * whatever answer a request ends in (RM-807, B22-11).
  */
 final class TransportSecurity
 {
     public const string HEADER = 'Strict-Transport-Security';
+
+    /**
+     * The request attribute holding the host's policy as a controller found
+     * it, `''` for none, so the `ApplyTransportSecurity` middleware
+     * need not load the snapshot again.
+     */
+    public const string POLICY = 'docup.transport_security';
 
     /**
      * Set the host's policy on a secure response; leave anything else alone.
@@ -35,10 +44,21 @@ final class TransportSecurity
      */
     public static function apply(Request $request, RoutingSnapshot $snapshot, Response $response): Response
     {
+        self::remember($request, $snapshot);
+
         if ($snapshot->transportSecurity !== null && $request->isSecure()) {
             $response->headers->set(self::HEADER, $snapshot->transportSecurity);
         }
 
         return $response;
+    }
+
+    /**
+     * Note the host's policy on the request, for the document group's
+     * middleware to set on whatever answer the request ends in.
+     */
+    public static function remember(Request $request, RoutingSnapshot $snapshot): void
+    {
+        $request->attributes->set(self::POLICY, $snapshot->transportSecurity ?? '');
     }
 }

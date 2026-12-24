@@ -17,6 +17,7 @@ use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Readers\ReaderResolver;
 use App\Serving\ArtifactHandoff;
 use App\Serving\CachePolicy;
+use App\Serving\EntityTags;
 use App\Serving\ManifestReader;
 use App\Serving\OfflineFormat;
 use App\Serving\PublicExistence;
@@ -24,6 +25,7 @@ use App\Serving\RejectionReason;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotProject;
 use App\Serving\SnapshotVersion;
+use App\Serving\TransportSecurity;
 use App\Support\Uuid;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -94,6 +96,7 @@ final class DownloadController extends Controller
         string $format,
     ): Response {
         $snapshot = $this->snapshots->load((string) $request->getHost());
+        TransportSecurity::remember($request, $snapshot); // §8.10.19, applied on the way out (RM-807, B22-11)
 
         if (! $snapshot->servable) {
             return $this->absent();
@@ -260,7 +263,7 @@ final class DownloadController extends Controller
             ),
         );
 
-        if ($this->matchesEtag($request, $etag)) {
+        if (EntityTags::matches($request, $etag)) {
             return response('', 304, $directives->headers() + [
                 'ETag' => $etag,
                 RejectNonCanonicalPath::RESOLVER_HEADER => 'download.not_modified',
@@ -378,28 +381,6 @@ final class DownloadController extends Controller
         return null;
     }
 
-    /** RFC 9110 weak comparison, as {@see DocumentController} does it. */
-    private function matchesEtag(Request $request, string $etag): bool
-    {
-        $header = $request->headers->get('If-None-Match');
-
-        if ($header === null || $header === '') {
-            return false;
-        }
-
-        if (trim($header) === '*') {
-            return true;
-        }
-
-        foreach (explode(',', $header) as $candidate) {
-            if (ltrim(trim($candidate), 'W/') === $etag) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     /**
      * 🛑 The one absence this endpoint gives before a reader has been admitted
      * (§8.12.23, RM-390).
@@ -436,7 +417,7 @@ final class DownloadController extends Controller
          * tells an anonymous reader which versions exist.
          */
         return response('', $decision === null ? 404 : $decision->status, [
-            'Cache-Control' => 'no-store',
+            ...CachePolicy::forReaderData()->headers(),
             'X-Content-Type-Options' => 'nosniff',
             RejectNonCanonicalPath::RESOLVER_HEADER => $rule,
             'X-DocUp-Refusal' => $reason->value,

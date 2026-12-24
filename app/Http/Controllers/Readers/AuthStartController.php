@@ -16,6 +16,7 @@ use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Readers\SignInMethods;
 use App\Serving\RoutingSnapshotLoader;
+use App\Serving\TransportSecurity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -59,6 +60,7 @@ final readonly class AuthStartController
     public function __invoke(Request $request): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());
+        TransportSecurity::remember($request, $snapshot); // §8.10.19, applied on the way out (RM-807, B22-11)
 
         /*
          * 🛑 §8.9.3's hard 404 applies here too. An unknown or unservable host

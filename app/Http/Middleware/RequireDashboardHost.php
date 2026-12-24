@@ -45,8 +45,9 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * this installation answers on.
  *
  * 🛑 §8.1.10's health endpoints are exempt, by route NAME as in
- * {@see DashboardMaintenance}. They live in `routes/web.php` and so inside this
- * group, and an orchestrator probes them on whatever address it has: the
+ * {@see DashboardMaintenance}. They live in `routes/probes.php`, which
+ * bootstrap/app.php gives this middleware by name, and an orchestrator probes
+ * them on whatever address it has: the
  * compose healthcheck asks `http://localhost/_/health`. Refusing that host
  * would mark a healthy container unhealthy and have it restarted. They answer
  * with liveness and nothing else, which is what makes the exemption safe.

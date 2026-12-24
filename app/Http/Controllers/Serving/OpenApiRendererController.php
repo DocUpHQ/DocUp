@@ -42,7 +42,7 @@ final readonly class OpenApiRendererController
         $path = is_string($renderer) && is_string($file) ? OpenApiRenderers::file($renderer, $file) : null;
 
         if ($path === null) {
-            return new Response('', 404, ['Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff']);
+            return new Response('', 404, [...CachePolicy::forReaderData()->headers(), 'X-Content-Type-Options' => 'nosniff']);
         }
 
         return new BinaryFileResponse($path, 200, [

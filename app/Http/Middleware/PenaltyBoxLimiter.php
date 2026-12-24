@@ -126,12 +126,16 @@ final readonly class PenaltyBoxLimiter
         }
 
         /*
-         * 🛑 Recorded even when the response is already a refusal, and that is
-         * what makes it a penalty box rather than a rate limiter: a source that
-         * keeps hammering keeps the counter climbing, so the progression in
-         * {@see PenaltyBox::penalise()} continues to double. A limiter that
-         * stopped counting once it started refusing would release the source
-         * after the first penalty however hard it pushed.
+         * 🛑 A 404 is recorded even when the source is already held, and that
+         * is what makes it a penalty box rather than a rate limiter: a source
+         * that keeps hammering keeps its penalty running, and the next one,
+         * in {@see PenaltyBox::penalise()}, is twice as long.
+         *
+         * A held search is the exception, refused above before it is
+         * recorded, so its `Retry-After` counts down and the penalty lapses
+         * when it says (`SearchEndpointTest`'s countdown test). This comment
+         * said a refused search was counted too, and it was not (RM-807,
+         * B22-13).
          */
         /*
          * Read BEFORE the record, and that is not a reordering for its own

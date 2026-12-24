@@ -23,6 +23,7 @@ use App\Readers\Containment;
 use App\Readers\Grants\Grant;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderSessions;
+use App\Serving\DocumentationPolicy;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -399,6 +400,8 @@ final class DerivedSurfaceContainmentTest extends TestCase
         $response = $this->read('/sitemap.xml');
 
         $this->assertSame('generated.build_shipped', $response->headers->get(RejectNonCanonicalPath::RESOLVER_HEADER));
+        // 🛑 §8.14.15's CSP, as on every file of the build (RM-807, B22-7).
+        $this->assertStringContainsString('frame-ancestors', (string) $response->headers->get(DocumentationPolicy::HEADER));
         $this->assertStringEndsWith(
             '/'.Uuid::toText((string) $build->getRawOriginal('id')).'/html/sitemap.xml',
             (string) $response->headers->get('X-Accel-Redirect'),

@@ -15,6 +15,7 @@ use App\Seo\GeneratedStore;
 use App\Seo\RobotsTxt;
 use App\Serving\ArtifactHandoff;
 use App\Serving\CachePolicy;
+use App\Serving\DocumentationPolicy;
 use App\Serving\ManifestReader;
 use App\Serving\PublicExistence;
 use App\Serving\RoutingSnapshot;
@@ -156,6 +157,8 @@ final class GeneratedFileController
                 'Content-Type' => self::contentTypeOf($file),
                 RejectNonCanonicalPath::RESOLVER_HEADER => 'generated.build_shipped',
                 'X-Content-Type-Options' => 'nosniff',
+                // 🛑 §8.14.15's CSP, as on every file of the build (RM-807, B22-7).
+                DocumentationPolicy::HEADER => DocumentationPolicy::for($mount->project->frameAncestors),
                 ...$this->noindex($mount),
                 ...CachePolicy::forAbsence(
                     projectIsPublic: $mount->project->visibility === 'public',

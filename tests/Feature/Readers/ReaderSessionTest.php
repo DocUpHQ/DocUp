@@ -738,6 +738,28 @@ final class ReaderSessionTest extends TestCase
     }
 
     /**
+     * 🛑 Signing out ends the session on a host served under a path, with no
+     * `return`. The session was looked up through the mount `return`
+     * matched, and `/` matches none there, so the cookie was cleared and the
+     * handle went on reading for anyone who had copied it (RM-807, B21-8).
+     */
+    public function test_signing_out_on_a_prefixed_host_ends_the_session(): void
+    {
+        $this->actingAs($this->member);
+        $prefixed = 'prefixed-'.bin2hex(random_bytes(3)).'.example';
+        $this->customDomain($prefixed, $this->alpha, 'manual');
+        Cache::flush();
+
+        $cookies = self::cookiesOf(TestResponse::fromBaseResponse($this->completeHandoff($prefixed, '/manual/en/latest/')));
+        $handle = [ReaderCookies::SESSION => $cookies[ReaderCookies::SESSION]];
+        $this->assertSame(200, $this->getExactly("https://{$prefixed}/manual/en/latest/", $handle)->getStatusCode(), 'the control: the handle reads');
+
+        $this->postExactly("https://{$prefixed}/_/auth/logout", $handle)->assertRedirect('/');
+
+        $this->assertChallenged($this->getExactly("https://{$prefixed}/manual/en/latest/", $handle));
+    }
+
+    /**
      * 🛑 "A return URL supplied as a request parameter is ignored in favour of
      * the domain row."
      *

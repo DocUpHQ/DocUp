@@ -16,11 +16,13 @@ use App\Auth\Providers\DegradedResponse;
 use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Readers\ReaderResolver;
 use App\Serving\ArtifactHandoff;
+use App\Serving\CachePolicy;
 use App\Serving\ManifestReader;
 use App\Serving\PublicExistence;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
+use App\Serving\TransportSecurity;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -66,12 +68,6 @@ final class CrossReferenceController
     private const DIRECT_PATHS = ['objects.inv', '_xref.json'];
 
     /**
-     * Every response from this controller, and see {@see self::redirect()}
-     * for why even the 302 carries it.
-     */
-    private const NO_STORE = 'no-store';
-
-    /**
      * @param  RoutingSnapshotLoader  $snapshots  the host's routing snapshot, the serving path's
      *                                            one database read (§8.9.1)
      * @param  ManifestReader  $manifests  a version's manifest, and the files it lists
@@ -99,6 +95,7 @@ final class CrossReferenceController
         string $path = '',
     ): Response {
         $snapshot = $this->snapshots->load((string) $request->getHost());
+        TransportSecurity::remember($request, $snapshot); // §8.10.19, applied on the way out (RM-807, B22-11)
 
         if (! $snapshot->servable || $snapshot->mounts === []) {
             return $this->notFound();
@@ -272,7 +269,7 @@ final class CrossReferenceController
         return response()->json(
             ['schema' => 'docup.xref-map/1', 'components' => $visible],
             200,
-            ['Cache-Control' => self::NO_STORE, 'X-Content-Type-Options' => 'nosniff'],
+            [...CachePolicy::forReaderData()->headers(), 'X-Content-Type-Options' => 'nosniff'],
         );
     }
 
@@ -297,7 +294,7 @@ final class CrossReferenceController
         }
 
         return response('', $decision->status, [
-            'Cache-Control' => self::NO_STORE,
+            ...CachePolicy::forReaderData()->headers(),
             'X-Content-Type-Options' => 'nosniff',
             RejectNonCanonicalPath::RESOLVER_HEADER => 'access.'.$decision->reason->value,
             ...ReaderGate::headers($decision),
@@ -338,7 +335,7 @@ final class CrossReferenceController
                  * bytes and does not care.
                  */
                 'Content-Type' => 'application/octet-stream',
-                'Cache-Control' => self::NO_STORE,
+                ...CachePolicy::forReaderData()->headers(),
                 'X-Content-Type-Options' => 'nosniff',
                 'ETag' => '"'.substr($file['sha256'], 0, 32).'"',
             ],
@@ -378,7 +375,7 @@ final class CrossReferenceController
              * it. §8.7.16's cacheability would need §7.3 to carve this namespace
              * out explicitly, around the authorisation decision.
              */
-            'Cache-Control' => self::NO_STORE,
+            ...CachePolicy::forReaderData()->headers(),
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }
@@ -386,7 +383,7 @@ final class CrossReferenceController
     private function notFound(): Response
     {
         return response('', 404, [
-            'Cache-Control' => self::NO_STORE,
+            ...CachePolicy::forReaderData()->headers(),
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }

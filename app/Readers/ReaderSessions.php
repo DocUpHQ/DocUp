@@ -203,6 +203,22 @@ final readonly class ReaderSessions
     }
 
     /**
+     * The live session a handle names on a domain, on whichever project.
+     *
+     * For sign-out only. The handle is the secret, so it can end no session
+     * but its own, and the project a return path happens to name must not
+     * decide whether it ends: on a host mounted under a path, a sign-out
+     * with no return matched no mount, and the session outlived the cleared
+     * cookie by up to 24 hours (RM-807, B21-8).
+     *
+     * @param  string  $domainId  raw 16 bytes
+     */
+    public function resolveOnDomain(string $handle, string $domainId, ?int $now = null): ?SessionRecord
+    {
+        return $this->lookup('handle_hash', $handle, null, $domainId, $now);
+    }
+
+    /**
      * 🛑 Which binding vouched for this session's reader, or null.
      *
      * Null for a dashboard member's session, because no binding vouched for
@@ -907,7 +923,7 @@ final readonly class ReaderSessions
     private function lookup(
         string $column,
         string $presented,
-        string $projectId,
+        ?string $projectId,
         string $domainId,
         ?int $now,
     ): ?SessionRecord {
@@ -915,7 +931,8 @@ final readonly class ReaderSessions
 
         $candidates = DB::table('docs_sessions')
             ->where($column.'_prefix', SecretToken::prefix($presented))
-            ->where('project_id', $projectId)
+            // Null only for resolveOnDomain(): a sign-out ends the handle's own session.
+            ->when($projectId !== null, static fn ($query) => $query->where('project_id', $projectId))
             ->where('domain_id', $domainId)
             ->whereNull('revoked_at')
             ->limit(8)

@@ -88,6 +88,7 @@ final class MarkdownController
     public function __invoke(Request $request): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());
+        TransportSecurity::remember($request, $snapshot); // §8.10.19, applied on the way out (RM-807, B22-11)
 
         // §8.10.19's HSTS on every response from this host, as the page gets.
         return TransportSecurity::apply($request, $snapshot, $this->serve($request, $snapshot));
@@ -147,7 +148,7 @@ final class MarkdownController
             // §8.9.7's slash form, under this prefix.
             return response('', 302, [
                 'Location' => HeaderValue::of(MarkdownAddress::for(rtrim($page, '/').'/')),
-                'Cache-Control' => 'private, no-store',
+                ...CachePolicy::forReaderData()->headers(),
                 RejectNonCanonicalPath::RESOLVER_HEADER => 'file.directory_redirect',
             ]);
         }

@@ -14,6 +14,8 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Serving\ArtifactHandoff;
+use App\Serving\PenaltyBox;
+use App\Support\LimiterAddress;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -147,6 +149,33 @@ final class TransportSecurityTest extends TestCase
         $robots = $this->getExactly("https://{$this->host}/robots.txt");
 
         $this->assertSame(['max-age=31536000'], $robots->headers->all(strtolower(self::HEADER)));
+    }
+
+    /**
+     * 🛑 Every other answer from the host too: a download, a search, the
+     * limiter's 429. Only the page and generated-file controllers set it,
+     * so a reader whose first request was one of these did not learn the
+     * policy (RM-807, B22-11). And none of them over plain HTTP.
+     */
+    public function test_a_download_a_search_and_a_429_carry_it_and_plain_http_does_not(): void
+    {
+        $this->policy(31_536_000);
+
+        foreach (['/_/downloads/en/latest/pdf', '/_/search?q=guide', '/_/addons?path=%2Fen%2Flatest%2F'] as $path) {
+            $this->assertSame(['max-age=31536000'], $this->getExactly("https://{$this->host}{$path}")->headers->all(strtolower(self::HEADER)), $path);
+            $this->assertFalse($this->getExactly("http://{$this->host}{$path}")->headers->has(self::HEADER), $path.' over HTTP');
+        }
+
+        $source = '198.51.100.'.random_int(1, 254);
+
+        for ($i = 0; $i <= PenaltyBox::FREE_PER_MINUTE; $i++) {
+            app(PenaltyBox::class)->record(LimiterAddress::of($source));
+        }
+
+        $held = TestResponse::fromBaseResponse($this->app->handle(Request::create("https://{$this->host}/_/search?q=guide", 'GET', server: ['REMOTE_ADDR' => $source])));
+
+        $held->assertStatus(429);
+        $this->assertSame(['max-age=31536000'], $held->headers->all(strtolower(self::HEADER)), 'the 429');
     }
 
     /** RFC 6797 §7.2: never over plain HTTP, where anyone on the path could forge it. */

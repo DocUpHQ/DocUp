@@ -19,12 +19,14 @@ use App\Http\Middleware\RejectNonCanonicalPath;
 use App\Models\Build;
 use App\Models\Component;
 use App\Readers\ReaderResolver;
+use App\Serving\CachePolicy;
 use App\Serving\ManifestReader;
 use App\Serving\PublicExistence;
 use App\Serving\RoutingSnapshot;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
+use App\Serving\TransportSecurity;
 use App\Support\Uuid;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -97,6 +99,7 @@ final class ProvenanceController
     public function show(Request $request, string $docupHostLabel, string $build): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());
+        TransportSecurity::remember($request, $snapshot); // §8.10.19, applied on the way out (RM-807, B22-11)
 
         if (! $snapshot->servable || $snapshot->mounts === []) {
             return $this->notFound();
@@ -189,7 +192,7 @@ final class ProvenanceController
 
         return response($document, 200, [
             'Content-Type' => 'application/json',
-            'Cache-Control' => 'private, no-store',
+            ...CachePolicy::forReaderData()->headers(),
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }
@@ -294,7 +297,7 @@ final class ProvenanceController
         }
 
         return response('', $decision->status, [
-            'Cache-Control' => 'private, no-store',
+            ...CachePolicy::forReaderData()->headers(),
             'X-Content-Type-Options' => 'nosniff',
             RejectNonCanonicalPath::RESOLVER_HEADER => 'access.'.$decision->reason->value,
             ...ReaderGate::headers($decision),
@@ -305,7 +308,7 @@ final class ProvenanceController
     private function notFound(): JsonResponse
     {
         return response()->json(['error' => 'not_found'], 404, [
-            'Cache-Control' => 'private, no-store',
+            ...CachePolicy::forReaderData()->headers(),
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }

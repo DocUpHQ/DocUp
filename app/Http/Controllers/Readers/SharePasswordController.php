@@ -14,6 +14,7 @@ use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Serving\ReaderPages;
 use App\Serving\RoutingSnapshotLoader;
+use App\Serving\TransportSecurity;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -59,6 +60,8 @@ final readonly class SharePasswordController
         $password = ReaderInput::string($request->input('password'));
 
         $snapshot = $this->snapshots->load((string) $request->getHost());
+
+        TransportSecurity::remember($request, $snapshot); // §8.10.19, applied on the way out (RM-807, B22-11)
         $match = $snapshot->servable ? $snapshot->matchFor($returnPath) : null;
 
         if ($secret === null || $match === null) {

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Serving;
 
 use App\Access\ReaderGate;
+use App\Analytics\AnalyticsContract;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Http\Middleware\AssignRequestId;
@@ -655,7 +656,48 @@ final class ExistenceOracleTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 A path that is not one is refused before the host is looked at, on
+     * the addons and analytics endpoints as on search. Judged after, the
+     * unknown host answered 404 or 204 and a private project's host 400
+     * (RM-807, B21-0).
+     */
+    public function test_a_malformed_path_answers_an_unknown_host_and_a_private_one_alike(): void
+    {
+        foreach (['//x', str_repeat('a', 2049)] as $path) {
+            $absent = $this->addons($this->unknownHost, $path);
+            $denied = $this->addons($this->privateHost, $path);
+
+            $this->assertSame(400, $absent->getStatusCode(), 'the addons [malformed] control');
+            $this->assertSame($absent->getStatusCode(), $denied->getStatusCode(), 'the addons [malformed] oracle');
+            $this->assertSame($absent->headers->get('X-DocUp-Notice'), $denied->headers->get('X-DocUp-Notice'));
+        }
+
+        foreach ([null, '//x', '/'.str_repeat('a', 2049)] as $path) {
+            $absent = $this->beacon($this->unknownHost, $path);
+            $denied = $this->beacon($this->privateHost, $path);
+
+            $this->assertSame(400, $absent->getStatusCode(), 'the beacon [malformed] control');
+            $this->assertSame($absent->getStatusCode(), $denied->getStatusCode(), 'the beacon [malformed] oracle');
+        }
+    }
+
     // --------------------------------------------------------------- helpers
+
+    /**
+     * An anonymous page-view beacon from the document's own origin (§8.17.1).
+     *
+     * @return TestResponse<Response>
+     */
+    private function beacon(string $host, ?string $path): TestResponse
+    {
+        $this->context->forget();
+        $body = [AnalyticsContract::EVENT => AnalyticsContract::EVENT_VIEW, ...($path === null ? [] : [AnalyticsContract::PATH_PARAMETER => $path])];
+        $request = Request::create('http://'.$host.AnalyticsContract::PATH, 'POST', $body);
+        $request->headers->set(AnalyticsContract::FETCH_SITE, AnalyticsContract::FETCH_SITE_OWN_ORIGIN);
+
+        return TestResponse::fromBaseResponse($this->app->handle($request));
+    }
 
     /**
      * The whole comparison, in one place so no test can do half of it.

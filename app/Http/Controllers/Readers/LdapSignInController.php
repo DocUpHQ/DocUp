@@ -14,6 +14,7 @@ use App\Auth\Providers\Ldap\LdapAudit;
 use App\Auth\Providers\Ldap\LdapAuthenticator;
 use App\Auth\Providers\Ldap\LdapRefused;
 use App\Auth\Providers\Ldap\LdapRejection;
+use App\Auth\Providers\Ldap\ReaderDirectory;
 use App\Auth\Providers\ReaderThrottle;
 use App\Branding\CredentialPageBranding;
 use App\Models\Domain;
@@ -102,7 +103,7 @@ final readonly class LdapSignInController
      *                                            one database read (§8.9.1)
      * @param  SignInMethods  $methods  which of the project's sign-in methods serves a page
      * @param  OrganisationContext  $context  reads across organisations
-     * @param  LdapAuthenticator  $authenticator  the LDAP sign-in (§8.12.18)
+     * @param  ReaderDirectory  $authenticator  the LDAP sign-in (§8.12.18), {@see LdapAuthenticator}
      * @param  ReaderHandoff  $handoff  §8.12.10's handoff between the dashboard and a documentation
      *                                  origin
      * @param  ReaderThrottle  $throttle  counts failed attempts per credential and address
@@ -111,7 +112,7 @@ final readonly class LdapSignInController
         private RoutingSnapshotLoader $snapshots,
         private SignInMethods $methods,
         private OrganisationContext $context,
-        private LdapAuthenticator $authenticator,
+        private ReaderDirectory $authenticator,
         private ReaderHandoff $handoff,
         private ReaderThrottle $throttle,
     ) {}
@@ -255,8 +256,20 @@ final readonly class LdapSignInController
         try {
             $identity = $this->authenticator->authenticate($binding, $username, $password);
         } catch (LdapRefused $refused) {
-            $this->throttle->fail($credentialKey, $request->ip());
-            $this->throttle->failAddress($binding->id, $request->ip());
+            /*
+             * 🛑 Only a refusal of the reader's credentials counts against
+             * them. A directory outage counted as a wrong password, so after
+             * ten minutes down a reader who had tried five times was refused
+             * their correct password for fifteen more (RM-807, B05-15). Its
+             * reservation is given back instead.
+             */
+            if ($refused->rejection->isOperatorFault()) {
+                $this->throttle->release($credentialKey, $request->ip());
+            } else {
+                $this->throttle->fail($credentialKey, $request->ip());
+                $this->throttle->failAddress($binding->id, $request->ip());
+            }
+
             LdapAudit::refused($refused, $binding);
 
             return $this->refuse($request);

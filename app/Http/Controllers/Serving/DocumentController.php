@@ -41,6 +41,7 @@ use App\Serving\CachePolicy;
 use App\Serving\CanonicalLocations;
 use App\Serving\CanonicalPath;
 use App\Serving\DocumentationPolicy;
+use App\Serving\EntityTags;
 use App\Serving\FileKind;
 use App\Serving\FileOutcome;
 use App\Serving\Hreflang;
@@ -254,12 +255,9 @@ final class DocumentController
 
         /*
          * 🛑 §12.3's one decision, at §8.11.1's position in the order: after
-         * version resolution, before the forced redirect pass.
-         *
-         * The component ceiling is **not** supplied yet — §8.7.7 requires it to
-         * be "re-evaluated on every request after mount matching", and the
-         * mount has not matched. It is re-checked below, once it has, and that
-         * second call is the requirement rather than a belt-and-braces repeat.
+         * version resolution, before the forced redirect pass. It is one call,
+         * with §8.7.7's component ceiling supplied to it below; there is no
+         * second check further down to rely on.
          *
          * 🛑 **`$route->remainder`, not `$relative`**, and the two are
          * different coordinate spaces rather than the same one spelled twice.
@@ -641,7 +639,7 @@ final class DocumentController
             surface: AccessSurface::Proxy,
         );
 
-        if ($this->matchesEtag($request, $etag)) {
+        if (EntityTags::matches($request, $etag)) {
             /*
              * 🛑 The documentation policy and `nosniff` on the 304 as well. A
              * cache updates the headers it holds from a 304 (RFC 9111
@@ -1041,44 +1039,6 @@ final class DocumentController
     }
 
     /**
-     * Whether `If-None-Match` matches, per RFC 9110's weak comparison rules.
-     *
-     * 🛑 Compared against the whole header rather than parsed loosely: a client
-     * may send several ETags, and `*` means "any representation". Getting this
-     * wrong in the permissive direction serves a 304 for content the reader does
-     * not have — a blank page they cannot refresh away.
-     */
-    private function matchesEtag(Request $request, string $etag): bool
-    {
-        $header = $request->headers->get('If-None-Match');
-
-        if (! is_string($header) || $header === '') {
-            return false;
-        }
-
-        if (trim($header) === '*') {
-            return true;
-        }
-
-        foreach (explode(',', $header) as $candidate) {
-            $candidate = trim($candidate);
-
-            // A weak validator is `W/"..."`. Our ETags are strong, so a weak
-            // one from a client is compared on its opaque part.
-            if (str_starts_with($candidate, 'W/')) {
-                $candidate = substr($candidate, 2);
-            }
-
-            if ($candidate === $etag) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /** §8.9.7's 302. Never cached: the target depends on a pointer that moves. */
-    /**
      * 🛑 §10.5's `mode='redirect'`: §8.11.1's host canonicalisation, a 301 to
      * the project's canonical mount with the path and query kept (RM-120
      * B-81).
@@ -1122,6 +1082,7 @@ final class DocumentController
         );
     }
 
+    /** §8.9.7's 302, or a 301 given. Never cached: the target depends on a pointer that moves. */
     private function redirect(string $to, string $rule, int $status = 302): Response
     {
         return response('', $status, [
@@ -1136,8 +1097,7 @@ final class DocumentController
              * lived — and §9.3's DDoS runbook names the uncached-302 pattern,
              * so this is a deliberate trade recorded in both directions.
              */
-            'Cache-Control' => 'private, no-store',
-            'CDN-Cache-Control' => 'private, no-store',
+            ...CachePolicy::forReaderData()->headers(),
         ]);
     }
 
@@ -1456,7 +1416,7 @@ final class DocumentController
          * fresh install — costs one boolean read and returns before anything
          * touches the database.
          *
-         * 🛑 Here and NOT in {@see self::deny()}. A refusal under §12 is not a
+         * 🛑 Here and NOT in {@see self::refuseAccess()}. A refusal under §12 is not a
          * broken link: the path exists, the reader may not see it, and
          * recording it would fill the operator's broken-link list with their
          * own private pages. The two methods look alike and mean opposite
@@ -1534,10 +1494,12 @@ final class DocumentController
          */
         $page = $buildPage instanceof \Closure ? $buildPage() : null;
 
-        if (is_string($page)) {
+        if (is_string($page) && $mount !== null) {
             return $this->handoff->respondNotFound($page, [
                 ...$headers,
                 'Content-Type' => 'text/html; charset=utf-8',
+                // 🛑 §8.14.15's CSP, as its index.html carries: the page is the project's own, chrome and scripts included (RM-807, B22-7).
+                DocumentationPolicy::HEADER => DocumentationPolicy::for($mount->project->frameAncestors),
             ]);
         }
 
@@ -1595,8 +1557,7 @@ final class DocumentController
             RejectNonCanonicalPath::RESOLVER_HEADER => $rule.':'.RejectionReason::FileNotFound->value,
             self::NOTICE_HEADER => $notice->header(),
             'Content-Type' => 'text/html; charset=utf-8',
-            'Cache-Control' => 'private, no-store',
-            'CDN-Cache-Control' => 'private, no-store',
+            ...CachePolicy::forReaderData()->headers(),
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }
