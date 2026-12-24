@@ -136,4 +136,4 @@ curl --fail-with-body -sS -X PATCH "$DOCUP_URL/api/v3/projects/handbook/versions
 
 A `422` lists each problem under `errors.layout`; nothing is stored. The menu changes at the version's next publish. The token needs `project.update`.
 
-The API describes itself: `GET /api/v3/openapi.json` on the dashboard's hostname lists every request and response.
+The API describes itself in part: `GET /api/v3/openapi.json` on the dashboard's hostname lists every path, the capability each needs, and each response. It does not yet describe request bodies or query parameters, so take those from these pages.

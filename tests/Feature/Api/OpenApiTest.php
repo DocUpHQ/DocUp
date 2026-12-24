@@ -316,6 +316,37 @@ final class OpenApiTest extends TestCase
         $this->assertSame('/openapi.json', OpenApi::pathOf($route));
     }
 
+    /**
+     * 🛑 RM-629 (§8.19.1): no guide says the document describes more than it
+     * does. It has paths, capabilities and responses, and no request bodies or
+     * query parameters, while three guides told integrators and agents it
+     * described "every request and response". Once bodies are declared, the
+     * guides may say so again, and this test stops objecting.
+     */
+    public function test_no_guide_claims_the_document_describes_what_it_does_not(): void
+    {
+        $declaresBodies = false;
+
+        foreach (OpenApi::document()['paths'] ?? [] as $operations) {
+            foreach ((array) $operations as $operation) {
+                $declaresBodies = $declaresBodies || (is_array($operation) && isset($operation['requestBody']));
+            }
+        }
+
+        $claims = [];
+
+        foreach ([base_path('README.md'), ...(glob(base_path('docs/operator/docs/*.md')) ?: []), ...(glob(base_path('agents/*.md')) ?: [])] as $file) {
+            $text = (string) preg_replace('/\s+/', ' ', (string) file_get_contents($file));
+
+            if (preg_match('/openapi\.json[^.]{0,80}?(?:describes|lists) (?:every|each) (?:request|field)/i', $text) === 1) {
+                $claims[] = basename($file);
+            }
+        }
+
+        // Once the document declares request bodies, a guide may say it describes them.
+        $this->assertSame([], $declaresBodies ? [] : $claims, 'these guides say the OpenAPI document describes requests it does not');
+    }
+
     // ------------------------------------------------------------- live walk
 
     /**
