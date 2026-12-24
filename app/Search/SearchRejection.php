@@ -48,8 +48,8 @@ enum SearchRejection: string
     case StructuredIndexUnusable = 'search.structured_index_unusable';
 
     /**
-     * Every place for a search on the default engine stayed taken for the
-     * whole wait ({@see SearchPlaces}, RM-413).
+     * Every place for a search on the default engine was taken, so the
+     * search was refused at once, with no wait ({@see SearchPlaces}, RM-413).
      *
      * Its own identifier rather than `EngineRefused`, because the answer to
      * it is different: the engine is well and the caller should come back in

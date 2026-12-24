@@ -169,6 +169,26 @@ final class SectionExtractorTest extends TestCase
     }
 
     /**
+     * 🛑 Sphinx's sidebar directive is the author's text and is indexed;
+     * mdBook's sidebar is navigation and is not. Both carry the class
+     * `sidebar`, and both were thrown away (RM-796, B28-14).
+     */
+    public function test_a_sidebar_inside_the_content_is_kept(): void
+    {
+        $sections = $this->extract(
+            '<nav id="sidebar" class="sidebar"><a href="/x">Chapter list</a></nav>'
+            .'<div role="main"><h1 id="t">Title</h1><p>Real prose.</p>'
+            .'<aside class="sidebar"><p class="sidebar-title">Before you start</p><p>Install sidebarword first.</p></aside>'
+            .'</div>'
+        );
+
+        $content = implode(' ', array_map(static fn ($section): string => $section->content, $sections));
+
+        $this->assertStringContainsString('sidebarword', $content, 'the author\'s sidebar text was thrown away');
+        $this->assertStringNotContainsString('Chapter list', $content, 'the navigation sidebar was indexed');
+    }
+
+    /**
      * 🛑 The permalink glyph, which ends up in the **title** if it survives —
      * and the stored title is what a result list shows a reader.
      */

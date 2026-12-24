@@ -127,7 +127,23 @@ final readonly class SearchRetention
                  * "counts as a reference", and the GROUP BY below would then
                  * see a NULL for a build that IS referenced.
                  */
-                ->selectRaw('b.build_id, b.generation, SUM(CASE WHEN s.id IS NOT NULL AND s.generation = p.search_generation THEN 1 ELSE 0 END) AS live_refs')
+                /*
+                 * 🛑 Not what an indexing pass is still doing (RM-796, B27-4).
+                 * A pass writes a build's generation, closes it, and only then
+                 * swaps the project to scope rows one generation up; a sweep
+                 * in between deleted the sections and bookkeeping of every
+                 * build the pass had finished, and the swap then pointed at
+                 * nothing. So a generation still being written, for a day; a
+                 * live one closed in the last six hours; and a reference from
+                 * any scope generation at or above the project's own, which
+                 * is where the pass is writing, all keep it. A generation
+                 * read and found empty is kept too: it is the record that
+                 * the build needs no second read (RM-795, B28-17).
+                 */
+                ->where(static fn ($writing) => $writing->where('b.state', '!=', 'writing')->orWhere('b.updated_at', '<', now()->subDay()))
+                ->where(static fn ($fresh) => $fresh->where('b.state', '!=', 'live')->orWhereNull('b.indexed_at')->orWhere('b.indexed_at', '<', now()->subHours(6)))
+                ->where(static fn ($empty) => $empty->where('b.state', '!=', 'superseded')->orWhere('b.section_count', '>', 0)->orWhereNull('b.indexed_at'))
+                ->selectRaw('b.build_id, b.generation, SUM(CASE WHEN s.id IS NOT NULL AND s.generation >= p.search_generation THEN 1 ELSE 0 END) AS live_refs')
                 ->groupBy('b.build_id', 'b.generation')
                 ->havingRaw('live_refs = 0')
                 ->orderBy('b.build_id')

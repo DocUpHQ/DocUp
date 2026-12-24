@@ -298,6 +298,43 @@ final class EngineContractTest extends TestCase
     }
 
     /**
+     * 🛑 Where a path rule can withhold a hit, a search asks the engine once,
+     * whether or not anything is withheld. A second query ran only when a hit
+     * had been withheld, so timing `limit=1` told an anonymous reader whether
+     * a phrase sat on a protected page (RM-796, B27-11).
+     */
+    public function test_a_withheld_hit_costs_no_second_query(): void
+    {
+        $this->guardInternal();
+
+        $this->index([
+            'html/guide/index.html' => $this->page('Guide', 'g', 'The guide mentions phiterm.'),
+            'html/internal/runbook/index.html' => $this->page('Runbook', 'r', 'Acquisition of example ltd, and phiterm.'),
+        ]);
+
+        $engineQueries = function (string $term): int {
+            $count = 0;
+            DB::listen(static function ($query) use (&$count): void {
+                if (str_contains(strtolower($query->sql), 'from search_documents d') && str_contains(strtolower($query->sql), 'match')) {
+                    $count++;
+                }
+            });
+            app(SearchQuery::class)->forMount($term, $this->fixture->mount('/'), limit: 1);
+
+            return $count;
+        };
+
+        $protected = $engineQueries('"acquisition of example ltd"');
+        $absent = $engineQueries('"acquisition of nobody ltd"');
+
+        if (app(SearchEngine::class)->driver() === SearchDriver::MysqlFulltext) {
+            $this->assertSame(1, $protected, 'a withheld hit made the engine search again');
+        }
+
+        $this->assertSame($absent, $protected, 'a withheld hit is visible in how many searches it costs');
+    }
+
+    /**
      * 🛑 §8.16.3's boost, as an **ordering**.
      *
      * A term in a section's own heading outranks the same term in a body. Both

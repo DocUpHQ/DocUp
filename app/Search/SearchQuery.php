@@ -250,8 +250,18 @@ final readonly class SearchQuery
          * optional one's outage is survivable, and that promise is kept here or
          * nowhere.
          */
+        /*
+         * 🛑 Where a path rule may withhold hits, the wider set is asked for
+         * the first time, and there is no second query. A second query ran
+         * only when a hit had been withheld, so an anonymous reader could time
+         * an exact phrase against `limit=1` and learn whether it sat on a
+         * protected page (RM-796, B27-11). The engine's cost is the match set,
+         * not the limit.
+         */
+        $first = $scope->pathRules ? max($limit, self::REFILL_LIMIT) : $limit;
+
         try {
-            $hits = $this->hits($query, $scope, $limit);
+            $hits = $this->hits($query, $scope, $first);
         } catch (SearchRefused $refused) {
             return new SearchOutcome(
                 [],
@@ -275,7 +285,7 @@ final readonly class SearchQuery
          * A refusal on the second fetch keeps the first answer, which was
          * already decided and is still correct, only shorter.
          */
-        if (count($readable) < $limit && count($readable) < max(count($candidates), count($hits)) && count($hits) >= $limit) {
+        if (! $scope->pathRules && count($readable) < $limit && count($readable) < max(count($candidates), count($hits)) && count($hits) >= $limit) {
             try {
                 $wider = $this->hits($query, $scope, self::REFILL_LIMIT);
                 $candidates = $this->urls->candidates($wider, $scope);

@@ -74,8 +74,9 @@ final readonly class SectionExtractor
      *
      * `ChromeInjector::VERSION` exists for the same reason. The number
      * is stored on every document, so an
-     * operator can see which rows predate a change and
-     * `docup:search-index --force` can be told to re-extract only those.
+     * operator can see which rows predate a change. A pass re-extracts a
+     * build whose rows predate it; `docup:search-index --force` re-reads
+     * every build, whatever wrote it (RM-796, B28-18).
      *
      * 2 (§8.24.9, P50): knowledge Markdown beside the search text, and
      * invisible code points removed from both. Every build is re-extracted on
@@ -97,9 +98,10 @@ final readonly class SectionExtractor
      * it is a generated API reference or a `singlehtml` build, and those are
      * **skipped with a reason** rather than allowed to decide the budget.
      *
-     * Skipping loses search for that page. That is the honest trade and
-     * {@see ExtractionReport} surfaces it per build so an operator sees which
-     * page rather than wondering why it is unfindable.
+     * Skipping loses search for that page. That is the honest trade, and
+     * only a count of skipped pages is kept, in `BuildIndexReport::$skipped`
+     * and `search_build_index.skipped_count`; nothing names the page (RM-796,
+     * B28-18: this named an `ExtractionReport` that does not exist).
      */
     public const int MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
 
@@ -455,6 +457,17 @@ final readonly class SectionExtractor
 
         foreach (self::NAVIGATION_HOOKS as $hook) {
             foreach ($root->querySelectorAll('.'.$hook) as $node) {
+                /*
+                 * 🛑 mdBook's `sidebar` is its navigation; Sphinx's sidebar
+                 * directive is an `aside.sidebar` inside the page's content,
+                 * written by the author. Removed with the navigation, that text
+                 * could never be found (RM-796, B28-14). A sidebar that is not
+                 * a `nav` and sits inside the main content is kept.
+                 */
+                if ($hook === 'sidebar' && $node->localName !== 'nav' && $node->closest('[role="main"], main, article, div.body') instanceof Element) {
+                    continue;
+                }
+
                 $doomed[] = $node;
             }
 

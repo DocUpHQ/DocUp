@@ -29,7 +29,8 @@ namespace App\Search;
  * is a MUST. So every route here is allowed to decline, and declining falls
  * back to §8.16.3's HTML extraction, which is bounded per file by construction.
  * A build whose structured index is unusable is still fully searchable; it is
- * searchable the other way, and {@see ExtractionReport} says which.
+ * searchable the other way, and the build's `extracted_from` in
+ * `search_build_index` says which.
  *
  * 🛑 Both readers treat their input as **hostile**. A `search_index.json` is a
  * file inside a build artifact, which §14's threat model makes

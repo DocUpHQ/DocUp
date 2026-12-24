@@ -138,6 +138,9 @@ final class SearchRetentionTest extends TestCase
 
         app(Indexer::class)->indexProject($fixture->project);
 
+        // Past the grace a freshly closed generation has (RM-796, B27-4).
+        $this->travel(7)->hours();
+
         $orphans = app(SearchRetention::class)->orphanedGenerations();
 
         $this->assertSame(
@@ -171,6 +174,45 @@ final class SearchRetentionTest extends TestCase
     }
 
     /**
+     * 🛑 A sweep during an indexing pass leaves the pass's work alone. It
+     * deleted a generation still being written, and every build the pass had
+     * finished but not yet swapped in, whose only scope row is one project
+     * generation up; the swap then pointed at deleted documents (RM-796,
+     * B27-4).
+     */
+    public function test_a_sweep_leaves_an_indexing_pass_alone(): void
+    {
+        $fixture = $this->searchFixture('ret-w');
+        $version = $fixture->version('v1');
+        $fixture->publish($version, ['html/index.html' => $this->page('password')]);
+        $fixture->channels(default: $version, stable: $version, latest: $version);
+        app(Indexer::class)->indexProject($fixture->project);
+        $build = Uuid::toBytes($fixture->buildIdOf($version));
+
+        $this->travel(7)->hours();
+
+        // The pass has written the next project generation's scope row and not yet swapped.
+        $current = (int) DB::table('projects')->where('id', $fixture->project->id)->value('search_generation');
+        DB::table('search_mount_scopes')->where('build_id', $build)->update(['generation' => $current + 1]);
+
+        // And another build is mid-write, with no scope row at all.
+        $writing = Uuid::v7();
+        DB::table('search_build_index')->insert([
+            'id' => Uuid::v7(), 'build_id' => $writing, 'generation' => 1, 'extractor_version' => 1, 'extracted_from' => 'html', 'state' => 'writing',
+            'section_count' => 0, 'document_count' => 0, 'skipped_count' => 0, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $orphans = array_column(app(SearchRetention::class)->orphanedGenerations(), 0);
+
+        $this->assertNotContains(Uuid::toText($build), $orphans, 'a build the pass has finished but not swapped in was swept');
+        $this->assertNotContains(Uuid::toText($writing), $orphans, 'a generation still being written was swept');
+
+        // A day on, a generation still "writing" is a dead pass's, and goes.
+        $this->travel(25)->hours();
+        $this->assertContains(Uuid::toText($writing), array_column(app(SearchRetention::class)->orphanedGenerations(), 0));
+    }
+
+    /**
      * 🛑 `--report` reads the figures and deletes nothing. The command swept
      * on every run, so a monitor that polled it to watch the index deleted
      * as it watched (RM-795, B27-16).
@@ -192,6 +234,8 @@ final class SearchRetentionTest extends TestCase
         $report->assertSuccessful()->run();
 
         $this->assertGreaterThan(0, DB::table('search_documents')->where('build_id', Uuid::toBytes($firstBuild))->count(), 'the report deleted');
+
+        $this->travel(7)->hours();
 
         /** @var PendingCommand $sweep */
         $sweep = $this->artisan('docup:search-retention', ['--json' => true]);

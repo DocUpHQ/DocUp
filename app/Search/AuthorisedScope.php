@@ -51,6 +51,11 @@ final readonly class AuthorisedScope
     public function __construct(
         public array $facts,
         public bool $gateClosed = false,
+        /**
+         * Whether a project in scope has a rule written for paths, so a hit
+         * may be withheld after the engine has found it (RM-796, B27-11).
+         */
+        public bool $pathRules = false,
     ) {}
 
     /** Nothing to search. */
