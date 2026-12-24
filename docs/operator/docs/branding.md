@@ -165,10 +165,17 @@ sharing your readers' data without their agreement. And a font file is handed
 to the operating system's font engine, which makes it the riskiest thing CSS
 fetches.
 
-To offer a font to the whole installation, add it to `font_catalogue` in
-`config/branding.php`, and put its files where your edge serves them. Add the
-name and the files together: a name whose files are missing gives every reader
-a fallback font, with no warning.
+An uploaded WOFF2 file works everywhere DocUp draws: the dashboard, the
+sign-in pages, and the reader chrome on documentation pages, which loads the
+file from the documentation host itself.
+
+To offer a font to the whole installation, add its name to `font_catalogue` in
+`config/branding.php`. DocUp writes no `@font-face` rule for a catalogue name:
+the name only selects a font the reader's page already has. So the font must
+be installed on your readers' machines, as it often is on a managed fleet, or
+be loaded by the documentation's own stylesheet. If neither is true, readers
+get the next font in the list, with no warning. To ship a font file to every
+reader, upload it instead.
 
 ## The contrast check
 

@@ -109,6 +109,7 @@ final readonly class ThemeDelivery
             contentHash: $hash,
             assets: $this->assetsOf($theme),
             chrome: $this->chromeOf($theme),
+            fonts: (new StylesheetCompiler($fonts))->fonts($theme),
         );
     }
 
