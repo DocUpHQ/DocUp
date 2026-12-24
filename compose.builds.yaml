@@ -115,7 +115,12 @@ services:
       # portable way to give one here (ADR 0011 and `Workspace` record the
       # two that were measured and refused), so the runner polls the tree
       # while the build runs and kills a container that passes the cap.
-      - ${DOCUP_WORKSPACE_ROOT:-/var/lib/docup/workspaces}:/var/lib/docup/workspaces
+      #
+      # 🛑 RM-723: the same path on BOTH sides, and the runner is told it. With
+      # a host path of its own the runner still named /var/lib/docup/workspaces
+      # to `docker run`, which the daemon resolved on the host, where nothing
+      # was, so every build failed at its first container.
+      - ${DOCUP_WORKSPACE_ROOT:-/var/lib/docup/workspaces}:${DOCUP_WORKSPACE_ROOT:-/var/lib/docup/workspaces}
 
     # 🛑 SPEC 11.2's `runner` zone, and the absence is the point: this
     # service is on NEITHER `data` NOR `app`. It cannot reach MySQL, it
@@ -175,6 +180,7 @@ services:
       DOCUP_PROXY_PORT:
       DOCUP_SANDBOX_NETWORK:
       DOCUP_SELF_TEST_URL:
+      DOCUP_WORKSPACE_ROOT:
 
   # --- the egress proxy (SPEC 8.5.9, SPEC 11.2 'egress' zone) -------------
   #
@@ -214,6 +220,11 @@ services:
     # editing the allowlist edits the file and restarts this service.
     volumes:
       - ./deploy/egress-allowlist.conf:/etc/docup/egress-allowlist.conf:ro
+
+    # RM-723: the port the runner and the warden send builds to, so a changed
+    # one is the port squid listens on too.
+    environment:
+      DOCUP_PROXY_PORT:
 
     # 🛑 The proxy is reachable by code the installation did not write, so it
     # gets the same hardening as a build container. It needs no capabilities
@@ -265,6 +276,7 @@ networks:
     # Named explicitly because the runner has to pass this name to
     # `docker run --network` for every build container it starts, and
     # compose's default name is <project>_<network> - which changes when an
-    # operator renames their project. `config/builds.php` carries the same
-    # default and `docup:doctor` reports a mismatch.
-    name: docup_sandboxes
+    # operator renames their project. 🛑 Named from the same setting the
+    # runner reads (RM-723), so the two cannot differ: a fixed name here and
+    # DOCUP_SANDBOX_NETWORK in .env sent builds to a network nothing made.
+    name: ${DOCUP_SANDBOX_NETWORK:-docup_sandboxes}

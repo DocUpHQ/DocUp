@@ -483,7 +483,19 @@ services:
     security_opt:
       - no-new-privileges:true
     read_only: true
-    command: ["valkey-server", "--save", "60", "1", "--appendonly", "no"]
+    # 🛑 RM-723: a password when the application is given one. Every process
+    # sent AUTH with REDIS_PASSWORD to a Valkey that had none, which Valkey
+    # answers with an error, so the cache and every rate limiter failed. The
+    # shipped value is `null`, which means none.
+    command:
+      - sh
+      - -c
+      - >-
+        if [ -n "$$REDIS_PASSWORD" ] && [ "$$REDIS_PASSWORD" != null ];
+        then exec valkey-server --save 60 1 --appendonly no --requirepass "$$REDIS_PASSWORD";
+        else exec valkey-server --save 60 1 --appendonly no; fi
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-null}
     volumes:
       - cache:/data
     healthcheck:
