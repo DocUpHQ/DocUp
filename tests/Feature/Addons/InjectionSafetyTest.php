@@ -9,6 +9,7 @@ namespace Tests\Feature\Addons;
 
 use App\Addons\ChromeHealth;
 use App\Addons\ChromeReingest;
+use App\Addons\ReingestRefused;
 use App\Artifacts\ChromeInjector;
 use App\Artifacts\InjectionOutcome;
 use App\Artifacts\Publisher;
@@ -20,10 +21,12 @@ use App\Models\ProjectVersion;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
@@ -487,6 +490,50 @@ final class InjectionSafetyTest extends TestCase
 
         Cache::flush();
         $this->assertSame([], $reingest->stale());
+    }
+
+    /**
+     * 🛑 RM-657 (§8.8.5, §8.15.4): a version pinned by a rollback, or whose
+     * primary mount selects a pinned build, cannot move onto a re-ingested
+     * build. The job said "published", counted it done, and stored another
+     * full copy on every run. Now it stores nothing and says why.
+     */
+    public function test_a_version_that_cannot_move_is_refused_with_its_reason_and_costs_nothing(): void
+    {
+        $this->publish(['html/index.html' => self::page()]);
+        $oldBuildId = $this->buildId();
+        DB::table('builds')->where('id', Uuid::toBytes($oldBuildId))->update(['injector_version' => ChromeInjector::VERSION - 1]);
+        Cache::flush();
+
+        /** @var ChromeReingest $reingest */
+        $reingest = app(ChromeReingest::class);
+        $builds = DB::table('builds')->count();
+
+        DB::table('project_versions')->where('id', $this->version->id)->update(['pinned' => true, 'pinned_reason' => 'rolled back']);
+        $this->assertSame('pinned', $this->refusalOf($reingest), '🛑 a pinned version was reported as re-ingested');
+
+        DB::table('project_versions')->where('id', $this->version->id)->update(['pinned' => false, 'pinned_reason' => null]);
+        DB::table('component_mounts')->where('project_version_id', $this->version->id)->where('is_primary', true)
+            ->update(['selector_kind' => 'pinned_build', 'selector_value' => $oldBuildId]);
+        $this->assertSame('not_selected', $this->refusalOf($reingest), '🛑 a promoted release was reported as re-ingested');
+
+        $this->assertSame($builds, DB::table('builds')->count(), 'a refused re-ingest stored a copy against the quota');
+        $this->assertSame($oldBuildId, $this->buildId());
+
+        $output = new BufferedOutput;
+        $this->assertSame(1, Artisan::call('docup:reingest-chrome', ['--publish' => true], $output), 'a version left on the old injector needs a person');
+        $this->assertStringContainsString('not done (not_selected)', $output->fetch());
+    }
+
+    private function refusalOf(ChromeReingest $reingest): string
+    {
+        try {
+            $reingest->reingest(ProjectVersion::withoutGlobalScopes()->findOrFail($this->version->id), $this->fixtures);
+        } catch (ReingestRefused $refused) {
+            return $refused->reason;
+        }
+
+        return 'moved';
     }
 
     /** §8.15.3's build warning, on the build the API serves. */

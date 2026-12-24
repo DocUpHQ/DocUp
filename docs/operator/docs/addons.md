@@ -193,6 +193,18 @@ build**, so it needs no repository: that matters for uploaded versions, and for
 repositories that have since moved. A rebuild would also pick up changes in the
 repository that nobody asked for.
 
+Some versions cannot move onto a re-applied build, and the command lists each
+as `not done`, with the reason, and exits with status 1:
+
+| Reason | Why | What to do |
+|---|---|---|
+| `pinned` | A rollback pinned the version, which stops every automatic publish. | Unpin it, or publish its build again yourself. |
+| `not_selected` | Its main component is set to a branch, tag, commit or particular build, as a promoted release is. A re-applied build matches none of those. | Rebuild the version, or change what the component selects. |
+| `awaiting_approval` | The version publishes by hand. | Approve the new build. |
+
+Nothing is stored for a `pinned` or `not_selected` version, so running the
+command again costs no space.
+
 🛑 Each version gets a new build and is published again, so **every page in it
 gets a new ETag**, and every reader's cache and every CDN entry for that project
 is invalidated at once. On a large installation, do it in batches, at a time you

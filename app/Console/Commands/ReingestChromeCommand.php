@@ -9,6 +9,7 @@ namespace App\Console\Commands;
 
 use App\Addons\ChromeHealth;
 use App\Addons\ChromeReingest;
+use App\Addons\ReingestRefused;
 use App\Artifacts\ChromeInjector;
 use App\Auth\OrganisationContext;
 use App\Console\Concerns\ResolvesCliSubjects;
@@ -119,11 +120,21 @@ final class ReingestChromeCommand extends Command
          */
         $work = sys_get_temp_dir();
         $done = 0;
+        $notDone = 0;
         $failed = 0;
 
         foreach ($stale as $version) {
             try {
                 $newBuild = $reingest->reingest($version, $work);
+            } catch (ReingestRefused $refused) {
+                // RM-657: not done, with what a person has to do, rather than "published".
+                $notDone++;
+                $this->components->twoColumnDetail(
+                    $this->describe($version),
+                    '<fg=yellow>not done ('.$refused->reason.'): '.$refused->getMessage().'</>',
+                );
+
+                continue;
             } catch (\Throwable $exception) {
                 /*
                  * 🛑 One version's failure does not stop the run, and it is
@@ -154,9 +165,10 @@ final class ReingestChromeCommand extends Command
             $this->components->twoColumnDetail($this->describe($version), 'published '.$newBuild);
         }
 
-        $this->components->info('Re-ingested '.$done.' version(s); '.$failed.' failed.');
+        $this->components->info('Re-ingested '.$done.' version(s); '.$notDone.' not done; '.$failed.' failed.');
 
-        return $failed === 0 ? self::SUCCESS : self::FAILURE;
+        // A version left on the old injector needs a person, so the run says so in its status too.
+        return $failed === 0 && $notDone === 0 ? self::SUCCESS : self::FAILURE;
     }
 
     /**
