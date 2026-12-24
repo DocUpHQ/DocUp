@@ -1532,7 +1532,7 @@ requirements:
       a URL before its expiry; the share link's revocation and the binding's
       password change are the remedies.
     accepted_on: '2026-12-24'
-    accepted_in: 0000000
+    accepted_in: 32d486e
 
   - req: V14.2.2
     level: 2
