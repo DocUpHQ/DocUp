@@ -31,7 +31,6 @@ use App\Console\Commands\ErrorReportingTestCommand;
 use App\Console\Commands\GeneratedFilesCommand;
 use App\Console\Commands\PerfAgentClientCommand;
 use App\Console\Commands\PolicyShowCommand;
-use App\Console\Commands\ProbeTlsCommand;
 use App\Console\Commands\PruneWebhookDeliveriesCommand;
 use App\Console\Commands\ReaderMaintenanceCommand;
 use App\Console\Commands\RenderDocsCommand;
@@ -218,7 +217,6 @@ final class AuditCoverageTest extends TestCase
         DevelopmentServicesCommand::class => 'looks for two development tools and keeps what it found (§8.1.3); an observation, not a change anyone made',
         ContainmentCommand::class => "runs §8.12.22's containment self-test and keeps its verdict; a check, not a change",
         GeneratedFilesCommand::class => 'rebuilds robots.txt, sitemap.xml and the llms files from what is published (§8.11.6); the publishes were audited',
-        ProbeTlsCommand::class => 'records what a TLS handshake observed: expiry, issuer, error (§8.10.17); an observation, not a change anyone made',
         RenderDocsCommand::class => "renders the generated blocks of DocUp's own documentation into the repository; nothing in the database changes",
         SearchIndexCommand::class => 'rebuilds the search index from published versions (§8.16); the publishes were audited',
 

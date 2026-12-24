@@ -11,6 +11,8 @@ use App\Auth\OrganisationContext;
 use App\Egress\TlsHandshake;
 use App\Models\CertificateIssuanceAttempt;
 use App\Models\Domain;
+use App\Notifications\NotificationEvent;
+use App\Notifications\Notifications;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -38,6 +40,9 @@ use Illuminate\Support\Collection;
  */
 final readonly class TlsProber
 {
+    /** The attempts-table reason for a grant the prober found did not lead to a certificate. */
+    public const string ISSUANCE_FAILED = 'issuance_failed';
+
     /**
      * @param  TlsHandshake  $handshake  connects to the host as a client would
      * @param  Carbon|null  $now  a fixed clock for tests; null reads the clock
@@ -88,9 +93,13 @@ final readonly class TlsProber
 
         if (! $probe->ok()) {
             $this->record($domain, 'handshake_failed', (string) $probe->error);
+            $this->issuanceFailed($domain);
 
             return $probe;
         }
+
+        // RM-607: a serving certificate is the success the breaker waits for.
+        app(IssuanceBreaker::class)->succeed($domain);
 
         /*
          * A trusted certificate inside the renewal window is a renewal that
@@ -172,6 +181,56 @@ final readonly class TlsProber
          * appearance of it.
          */
         return TlsProbe::failed($host, $result['error'] ?? 'the peer presented no readable certificate');
+    }
+
+    /**
+     * 🛑 RM-607 (§8.10.11, §8.18.1): a host that fails after a grant is an
+     * issuance that failed. The breaker opens and the organisation's owners
+     * are told, as the command does for its own failures. Nothing did for
+     * the proxy's, so a CAA record that forbade the authority had the
+     * endpoint say yes every minute, and the runbook's
+     * `issuance_blocked_until` stayed empty.
+     *
+     * Once per grant: a grant newer than the last time this opened the
+     * breaker. Every probe of a host that stays broken would otherwise push
+     * the backoff out again and send the same message again.
+     */
+    private function issuanceFailed(Domain $domain): void
+    {
+        $granted = CertificateIssuanceAttempt::query()
+            ->where('host', $domain->host)
+            ->where('outcome', 'permitted')
+            ->latest('attempted_at')
+            ->first();
+
+        if ($granted === null) {
+            return;
+        }
+
+        $opened = CertificateIssuanceAttempt::query()
+            ->where('host', $domain->host)
+            ->where('reason', self::ISSUANCE_FAILED)
+            ->where('attempted_at', '>=', $granted->attempted_at)
+            ->exists();
+
+        if ($opened) {
+            return;
+        }
+
+        app(IssuanceBreaker::class)->fail($domain);
+        $this->record($domain, self::ISSUANCE_FAILED, 'the proxy was permitted to issue and the host still serves no certificate');
+        IssuancePermission::forgetVerdict($domain->host);
+
+        app(Notifications::class)->dispatch(
+            event: NotificationEvent::CertificateIssuanceFailing,
+            organisationId: $domain->organisation_id,
+            data: [
+                'host' => $domain->host,
+                // A stable identifier: the handshake's own error is the remote server's text.
+                'failure_identifier' => 'tls.no_certificate_served',
+                'count' => $domain->issuance_failures,
+            ],
+        );
     }
 
     private function record(Domain $domain, string $reason, string $detail): void

@@ -14,6 +14,7 @@ use App\Models\Domain;
 use App\Models\Organisation;
 use App\Support\Uuid;
 use App\Tls\Csr;
+use App\Tls\IssuanceBreaker;
 use App\Tls\TlsProber;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
@@ -98,6 +99,38 @@ final class TlsProberTest extends TestCase
         $this->assertSame('failed', $attempt->outcome);
         $this->assertSame('handshake_failed', $attempt->reason);
         $this->assertSame('edge', $attempt->source, 'the proxy issued it, or failed to');
+    }
+
+    /**
+     * 🛑 RM-607 (§8.10.11): a host that fails after a grant opens the breaker,
+     * once per grant, and a serving certificate closes it. The proxy's own
+     * failures left the breaker shut, so the endpoint said yes every minute.
+     */
+    public function test_a_failure_after_a_grant_opens_the_breaker_once_and_a_success_closes_it(): void
+    {
+        $domain = $this->activeDomain('caa.'.$this->uniqueApex());
+        $failing = new TlsProber($this->handshakeThatFails('tls: no certificate available'));
+
+        $failing->probe($domain);
+        $this->assertSame(0, $this->refreshed($domain)->issuance_failures, 'no grant, so no issuance failed');
+
+        CertificateIssuanceAttempt::query()->create([
+            'host' => $domain->host, 'registered_domain' => 'x', 'source' => 'edge',
+            'outcome' => 'permitted', 'attempted_at' => Carbon::now()->subMinute(),
+        ]);
+
+        $failing->probe($this->refreshed($domain));
+        $fresh = $this->refreshed($domain);
+        $this->assertSame(1, $fresh->issuance_failures, '🛑 a failure after a grant did not open the breaker');
+        $this->assertFalse((new IssuanceBreaker)->closed($fresh));
+
+        $failing->probe($fresh);
+        $this->assertSame(1, $this->refreshed($domain)->issuance_failures, 'one grant is one failure, however often it is probed');
+
+        (new TlsProber($this->handshakeServing($domain->host, days: 60)))->probe($this->refreshed($domain));
+        $healed = $this->refreshed($domain);
+        $this->assertSame(0, $healed->issuance_failures);
+        $this->assertNull($healed->issuance_blocked_until, 'a serving certificate closes the breaker');
     }
 
     /** A healthy host records expiry and issuer and writes no failure. */

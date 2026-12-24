@@ -72,6 +72,13 @@ final readonly class IssuancePermission
     public const int GLOBAL_PER_MINUTE = 120;
 
     /**
+     * RM-607: a grant takes a budget token only if the host had none in this
+     * long. The proxy asks again while it retries a failing order, and the
+     * CA's "new certificates" bucket counts a certificate, not each try.
+     */
+    public const int GRANT_COUNTS_ONCE_PER_DAYS = 7;
+
+    /**
      * @param  PermittedHosts  $permitted  the hosts this installation serves
      * @param  IssuanceBudgets  $budgets  each registered domain's issuance budget
      * @param  IssuanceBreaker  $breaker  a domain in backoff after failures
@@ -150,7 +157,13 @@ final readonly class IssuancePermission
         Cache::put($this->key($host), $verdict->value, self::CACHE_SECONDS);
 
         if ($verdict->permits()) {
-            $this->record($host);
+            $verdict = $this->spend($host);
+
+            if ($verdict->permits()) {
+                $this->record($host);
+            } else {
+                Cache::put($this->key($host), $verdict->value, self::CACHE_SECONDS);
+            }
         }
 
         return $verdict;
@@ -233,7 +246,8 @@ final readonly class IssuancePermission
             return PermissionVerdict::InBackoff;
         }
 
-        if (! $this->budgets->permits(RegisteredDomain::fromConfig($host))) {
+        // RM-607: a host granted this week is retrying its certificate, not ordering a new one.
+        if (! $this->recentlyGranted($host) && ! $this->budgets->permits(RegisteredDomain::fromConfig($host))) {
             return PermissionVerdict::BudgetExhausted;
         }
 
@@ -326,6 +340,38 @@ final readonly class IssuancePermission
         );
 
         return $cached;
+    }
+
+    /**
+     * 🛑 RM-607 (§8.10.13): an on-demand grant spends the budget, as the
+     * command's issuance does. Nothing else did, so the bucket stayed full
+     * through a bulk move of sixty hostnames and the CA's own limit was the
+     * one that stopped it. Spent before the proxy orders, for the reason the
+     * command gives: the CA's bucket counts orders, not successes.
+     */
+    private function spend(string $host): PermissionVerdict
+    {
+        if ($this->recentlyGranted($host)) {
+            return PermissionVerdict::Permitted;
+        }
+
+        try {
+            $this->budgets->consume(RegisteredDomain::fromConfig($host));
+        } catch (CertificateRefused) {
+            return PermissionVerdict::BudgetExhausted;
+        }
+
+        return PermissionVerdict::Permitted;
+    }
+
+    /** Whether this host was granted within {@see self::GRANT_COUNTS_ONCE_PER_DAYS}. */
+    private function recentlyGranted(string $host): bool
+    {
+        return CertificateIssuanceAttempt::query()
+            ->where('host', $host)
+            ->where('outcome', 'permitted')
+            ->where('attempted_at', '>=', now()->subDays(self::GRANT_COUNTS_ONCE_PER_DAYS))
+            ->exists();
     }
 
     /**
