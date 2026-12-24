@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Collections;
 
+use App\Access\ReaderPolicies;
 use App\Addons\BannerKind;
 use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
@@ -15,10 +16,11 @@ use App\Collections\CollectionIndex;
 use App\Collections\CollectionRefused;
 use App\Collections\CollectionRejection;
 use App\Collections\Collections;
-use App\Collections\Flyout;
 use App\Collections\MountExposure;
 use App\Composition\Components;
 use App\Composition\Mounts;
+use App\Domains\DomainRefused;
+use App\Domains\DomainRejection;
 use App\Http\Controllers\Serving\DocumentController;
 use App\Models\Build;
 use App\Models\Collection;
@@ -28,10 +30,6 @@ use App\Models\DomainMount;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
-use App\Serving\Resolver;
-use App\Serving\RoutingSnapshotLoader;
-use App\Serving\SnapshotMount;
-use App\Serving\SnapshotVersion;
 use App\Support\Invalidation;
 use App\Support\Uuid;
 use App\Versions\SlugReservations;
@@ -208,99 +206,123 @@ final class CollectionServingTest extends TestCase
     }
 
     /**
-     * 🛑 "one flyout" — the same collection from every URL in it.
+     * 🛑 "one flyout": the same collection from every URL in it, through the
+     * real `/_/addons` payload (RM-495).
      *
      * This is the difference from Read the Docs that §8.2.5 is for. There, a
      * subproject is a project and its flyout is its own, so a reader three
      * clicks into it has no way back. Here the member's flyout names the
-     * collection, the parent and the sibling.
+     * collection, the parent and the sibling. The test called a flyout class
+     * the payload never used, so the criterion passed while readers saw no
+     * collection at all.
      */
     public function test_every_url_in_the_collection_yields_the_same_flyout(): void
     {
         $this->twoMembers();
         $this->publishEverything();
 
-        $flyout = app(Flyout::class);
-        $admitAll = static fn (): bool => true;
+        $current = [];
 
-        $fromParent = $flyout->for(...[...$this->resolveFor("http://{$this->host}/en/v1/"), $admitAll]);
-        $fromMember = $flyout->for(...[...$this->resolveFor("http://{$this->host}/projects/api/en/v1/"), $admitAll]);
-        $fromJapanese = $flyout->for(...[...$this->resolveFor("http://{$this->host}/ja/v1/"), $admitAll]);
+        foreach (['/en/v1/' => '', '/projects/api/en/v1/' => 'api', '/ja/v1/' => ''] as $path => $here) {
+            $collection = $this->addons($path)['flyout']['collection'] ?? null;
 
-        foreach ([$fromParent, $fromMember, $fromJapanese] as $view) {
-            $this->assertSame('platform-docs', $view->collectionSlug);
+            $this->assertIsArray($collection, $path.' carries no collection');
+            $this->assertSame('platform-docs', $collection['slug']);
+            $this->assertSame('Platform documentation', $collection['name']);
             $this->assertSame(
                 ['', 'api', 'sdk'],
-                array_column($view->members, 'alias'),
+                array_column($collection['members'], 'alias'),
                 'the parent and both members, in presentation order',
             );
+            $this->assertSame([true, false, false], array_column($collection['members'], 'parent'));
+            $this->assertSame(
+                ['https://'.$this->host.'/', 'https://'.$this->host.'/projects/api/', 'https://'.$this->host.'/projects/sdk/'],
+                array_column($collection['members'], 'href'),
+            );
+
+            $current[$path] = array_values(array_filter(
+                $collection['members'],
+                static fn (array $member): bool => $member['current'] === true,
+            ));
+            $this->assertCount(1, $current[$path], $path.' marks one member as the one being read');
+            $this->assertSame($here, $current[$path][0]['alias'], $path);
         }
-
-        // 🛑 And the language switcher is the translation group's, available
-        // from the member as well — one project's languages, one switcher.
-        $this->assertSame(['en', 'ja'], array_column($fromParent->languages, 'language'));
-
-        /*
-         * 🛑 Each language points at the **same documentation**, not at
-         * whatever version of that language sorted first. A switcher that
-         * sent a reader on `/en/v1/` to another version of `/ja/` would look
-         * like a language switch and be a version change, and the reader has
-         * no way to tell.
-         */
-        $this->assertSame(
-            [
-                'https://'.$this->host.'/en/v1/',
-                'https://'.$this->host.'/ja/v1/',
-            ],
-            array_column($fromParent->languages, 'href'),
-        );
     }
 
     /**
-     * 🛑 A version the caller does not admit is named in neither list. The
-     * language list asked nobody, so a private translation was offered to
-     * every reader (RM-797, B09-13).
+     * 🛑 A member whose reader policy refuses an anonymous reader is absent,
+     * although its project and mount are public. The stored columns alone
+     * listed it (RM-495), and §8.2.7 requires the absence to look like
+     * non-existence, so nothing about it is in the payload.
+     *
+     * The refusing state is written as rows. Through ReaderPolicies it is
+     * refused, because it would put a second privacy level on the shared
+     * hostname (§8.10.20); the read side has to hold for rows stored before
+     * that refusal, as the index tests below say.
      */
-    public function test_the_flyout_names_no_version_the_caller_does_not_admit(): void
+    public function test_a_member_whose_policy_refuses_anonymous_readers_is_absent_from_the_flyout(): void
     {
-        $this->twoMembers();
+        [, $sdk] = $this->twoMembers();
         $this->publishEverything();
 
-        $view = app(Flyout::class)->for(...[
-            ...$this->resolveFor("http://{$this->host}/en/v1/"),
-            static fn (SnapshotVersion $version): bool => $version->language !== 'ja',
+        /*
+         * A policy with no rules: default deny, so no anonymous reader is let
+         * in. ReaderPolicies::createFor() refuses it on this hostname.
+         */
+        try {
+            app(ReaderPolicies::class)->createFor($sdk);
+            $this->fail('🛑 §8.10.20: a refusing policy put a second privacy level on the shared hostname');
+        } catch (DomainRefused $refused) {
+            $this->assertSame(DomainRejection::SharedOriginExposureMismatch, $refused->rejection);
+        }
+
+        DB::table('reader_policies')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $sdk->organisation_id,
+            'project_id' => $sdk->id,
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
+        Invalidation::bumpAuthz(projectId: (string) $sdk->id, cause: 'test', organisationId: (string) $sdk->organisation_id);
+        Cache::flush();
 
-        $this->assertSame(['en'], array_column($view->languages, 'language'), 'a refused language was offered');
+        $members = $this->addons('/en/v1/')['flyout']['collection']['members'] ?? null;
 
-        $none = app(Flyout::class)->for(...[
-            ...$this->resolveFor("http://{$this->host}/en/v1/"),
-            static fn (): bool => false,
-        ]);
-
-        $this->assertSame([], $none->languages);
-        $this->assertSame([], $none->versions, 'a refused version was offered');
+        $this->assertIsArray($members);
+        $this->assertSame(['', 'api'], array_column($members, 'alias'));
+        $this->assertStringNotContainsString($sdk->name, (string) json_encode($members));
     }
 
-    /** 🛑 And the switcher follows the group rather than the version list. */
-    public function test_the_language_switcher_prefers_the_default_version_s_group(): void
+    /**
+     * 🛑 The link opens the member's default version, so that version is
+     * what is decided. A public project whose default version is private
+     * would send every reader to a refusal.
+     */
+    public function test_a_member_whose_default_version_is_private_is_absent_from_the_flyout(): void
     {
-        // An older Japanese version that is NOT part of `v1`'s group, and
-        // which sorts ahead of it by insertion order.
-        $stray = $this->version($this->parent, 'v0', 'ja');
-        $this->publish($stray, ['html/index.html']);
-
+        [$api] = $this->twoMembers();
         $this->publishEverything();
 
-        [, $version] = $this->resolveFor("http://{$this->host}/en/v1/");
-        $flyout = app(Flyout::class)->for(...[...$this->resolveFor("http://{$this->host}/en/v1/"), static fn (): bool => true]);
+        ProjectVersion::query()->whereKey($api->default_version_id)->update(['visibility' => AccessLevel::Members->value]);
+        Cache::flush();
 
-        $this->assertSame('v1', $version->slug);
-        $this->assertSame(
-            'https://'.$this->host.'/ja/v1/',
-            $flyout->languages[1]['href'],
-            'the switcher took the stray v0 instead of the translation of v1',
-        );
+        $members = $this->addons('/en/v1/')['flyout']['collection']['members'] ?? null;
+
+        $this->assertIsArray($members);
+        $this->assertSame(['', 'sdk'], array_column($members, 'alias'));
+    }
+
+    /** A project in no collection carries none: the key is there, and empty. */
+    public function test_a_project_in_no_collection_carries_no_collection(): void
+    {
+        $this->publishEverything();
+        Collection::query()->whereKey($this->collection->id)->update(['parent_project_id' => null]);
+        Cache::flush();
+
+        $payload = $this->addons('/en/v1/');
+
+        $this->assertArrayHasKey('collection', $payload['flyout']);
+        $this->assertNull($payload['flyout']['collection']);
     }
 
     /**
@@ -786,6 +808,7 @@ final class CollectionServingTest extends TestCase
     public function test_a_private_member_is_absent_from_the_index(): void
     {
         [$api] = $this->twoMembers();
+        $this->publishEverything();
 
         $private = $this->project('internal-'.bin2hex(random_bytes(3)), AccessLevel::Public);
         $this->collections->attach($this->collection, $private, 'internal');
@@ -841,6 +864,12 @@ final class CollectionServingTest extends TestCase
         }
 
         $this->collections->attach($this->collection, $member, 'api');
+        $this->publishEverything();
+
+        // A published default version, so the mount is the only reason it is absent.
+        $version = $this->version($member, 'v1', 'en');
+        $member->forceFill(['default_version_id' => $version->id])->save();
+        $this->publish($version, ['html/index.html']);
 
         DomainMount::query()->where('project_id', $member->id)->update(['mount_exposure' => 'members']);
 
@@ -1108,28 +1137,6 @@ final class CollectionServingTest extends TestCase
         return $build;
     }
 
-    /**
-     * The mount and version a URL resolves to, for a flyout assertion.
-     *
-     * Through the real loader and the real resolver: a flyout built from
-     * hand-made snapshot objects would prove the assembler works and nothing
-     * about whether a member's URL reaches it.
-     *
-     * @return array{0: SnapshotMount, 1: SnapshotVersion}
-     */
-    private function resolveFor(string $url): array
-    {
-        $request = Request::create($url, 'GET');
-
-        $snapshot = app(RoutingSnapshotLoader::class)->load((string) $request->getHost());
-        $route = app(Resolver::class)->resolveRoute($snapshot, (string) $request->getPathInfo());
-
-        $this->assertNotNull($route->mount, $url.' did not resolve to a mount');
-        $this->assertNotNull($route->version, $url.' did not resolve to a version');
-
-        return [$route->mount, $route->version];
-    }
-
     private function giveADefaultSubdomain(Project $project, string $host): string
     {
         $domainId = Uuid::v7();
@@ -1199,6 +1206,23 @@ final class CollectionServingTest extends TestCase
         $apex = config('docup.origins.docs');
 
         return is_string($apex) && $apex !== '' ? $apex : 'docup-docs.test';
+    }
+
+    /**
+     * The `/_/addons` payload for a path on the collection's host.
+     *
+     * @return array<string, mixed>
+     */
+    private function addons(string $path): array
+    {
+        $response = $this->getExactly('http://'.$this->host.'/_/addons?path='.urlencode($path));
+
+        $response->assertOk();
+
+        /** @var array<string, mixed> $decoded */
+        $decoded = json_decode((string) $response->getContent(), true, 64, JSON_THROW_ON_ERROR);
+
+        return $decoded;
     }
 
     /** @return TestResponse<Response> */

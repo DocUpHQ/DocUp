@@ -792,13 +792,19 @@ function setAnnouncement(container, markup) {
  *   documentation, which is worse than the menu not working.
  */
 class VersionSwitcher {
-    constructor(payload) {
-        this.versions = payload?.flyout?.versions ?? []
-        this.current = this.versions.find((version) => version.current)
+    /**
+     * @param {object} payload the addons payload
+     * @param {{id: string, option: string, name: string, marker: string, items: Array<{label: string, href: string, current: boolean, note: string|null}>}} [list]
+     *        what to choose from; the project's versions unless another list is given,
+     *        which is how §8.2.5's collection members share this control's keyboard rules
+     */
+    constructor(payload, list = VersionSwitcher.versionsOf(payload)) {
+        this.versions = list.items
+        this.current = this.versions.find((item) => item.current)
         this.open = false
         this.index = -1
 
-        const label = this.current ? this.current.slug : t(payload, 'version')
+        const label = this.current ? this.current.label : list.name
 
         this.button = el(
             'button',
@@ -806,38 +812,28 @@ class VersionSwitcher {
                 type: 'button',
                 'aria-expanded': 'false',
                 'aria-haspopup': 'listbox',
-                'aria-controls': 'docup-versions',
+                'aria-controls': list.id,
                 // "latest" on its own does not say what the button changes.
-                ...(this.current ? { 'aria-label': `${t(payload, 'version')}: ${label}` } : {}),
-                'data-docup-switcher': '',
+                ...(this.current ? { 'aria-label': `${list.name}: ${label}` } : {}),
+                [list.marker]: '',
             },
             label,
         )
 
-        this.list = el('ul', { id: 'docup-versions', role: 'listbox', 'aria-label': t(payload, 'version'), class: 'listbox', hidden: true })
-        this.options = this.versions.map((version, position) => {
+        this.list = el('ul', { id: list.id, role: 'listbox', 'aria-label': list.name, class: 'listbox', hidden: true })
+        this.options = this.versions.map((item, position) => {
             const option = el('li', {
                 role: 'option',
-                id: 'docup-version-' + position,
+                id: list.option + position,
                 class: 'option',
-                'aria-selected': version.current ? 'true' : 'false',
-                'data-href': version.href,
+                'aria-selected': item.current ? 'true' : 'false',
+                'data-href': item.href,
             })
 
-            option.appendChild(el('span', {}, version.slug))
+            option.appendChild(el('span', {}, item.label))
 
-            /*
-             * 🛑 §8.6.11: "when a reader switches version and the page is
-             * absent, the flyout MUST say so from the per-build file manifest
-             * rather than delivering a bare 404." Said in the option itself,
-             * because a reader deciding where to go needs it before the click
-             * and not after.
-             */
-            if (!version.page_exists) {
-                // In the documentation's language, as every chrome string is (§9.5.3; RM-786, B40-12).
-                option.appendChild(el('span', { class: 'note' }, t(payload, 'version_page_absent')))
-            } else if (version.channel) {
-                option.appendChild(el('span', { class: 'note' }, version.channel))
+            if (item.note) {
+                option.appendChild(el('span', { class: 'note' }, item.note))
             }
 
             option.addEventListener('click', () => this.choose(position))
@@ -879,6 +875,65 @@ class VersionSwitcher {
 
             this.pressedInside = false
         })
+    }
+
+    /** The project's versions, as the switcher lists them. */
+    static versionsOf(payload) {
+        const versions = payload?.flyout?.versions ?? []
+        /*
+         * A translation is a version with the same slug (§8.6.12), so a list
+         * holding `v1` in English and in Japanese named both `v1`. The
+         * language is added only when there is more than one to tell apart.
+         */
+        const languages = new Set(versions.map((version) => version.language))
+
+        return {
+            id: 'docup-versions',
+            option: 'docup-version-',
+            name: t(payload, 'version'),
+            marker: 'data-docup-switcher',
+            items: versions.map((version) => ({
+                label: languages.size > 1 ? `${version.slug} (${version.language})` : version.slug,
+                href: version.href,
+                current: version.current === true,
+                /*
+                 * 🛑 §8.6.11: "when a reader switches version and the page is
+                 * absent, the flyout MUST say so from the per-build file manifest
+                 * rather than delivering a bare 404." Said in the option itself,
+                 * because a reader deciding where to go needs it before the click
+                 * and not after. In the documentation's language, as every chrome
+                 * string is (§9.5.3; RM-786, B40-12).
+                 */
+                note: !version.page_exists ? t(payload, 'version_page_absent') : version.channel || null,
+            })),
+        }
+    }
+
+    /**
+     * §8.2.5's collection: its parent and members, or null when the project is
+     * in none or no other member is listed. Each member was decided for an
+     * anonymous reader on the server (RM-495), so the list is not filtered here.
+     */
+    static collectionOf(payload) {
+        const collection = payload?.flyout?.collection
+        const members = collection?.members ?? []
+
+        if (members.length < 2) {
+            return null
+        }
+
+        return {
+            id: 'docup-collection',
+            option: 'docup-collection-',
+            name: String(collection.name ?? t(payload, 'collection')),
+            marker: 'data-docup-collection',
+            items: members.map((member) => ({
+                label: String(member.name),
+                href: member.href,
+                current: member.current === true,
+                note: null,
+            })),
+        }
     }
 
     get node() {
@@ -2016,7 +2071,15 @@ function render(host, payload) {
 
     searchButton.addEventListener('click', () => search.show(searchButton))
 
-    bar.append(searchButton, switcher.node)
+    bar.append(searchButton)
+
+    const collection = VersionSwitcher.collectionOf(payload)
+
+    if (collection) {
+        bar.appendChild(new VersionSwitcher(payload, collection).node)
+    }
+
+    bar.appendChild(switcher.node)
 
     for (const download of payload?.downloads ?? []) {
         bar.appendChild(el('a', { class: 'option', href: download.href }, String(download.format)))
@@ -2109,6 +2172,7 @@ const STRINGS = {
     action_page_untranslated: 'Read it in another language',
     action_default: 'Go there',
     version_page_absent: 'page not in this version',
+    collection: 'Projects',
     api_viewer_unavailable: 'The API reference viewer is not available. The document above describes every operation.',
     api_document_unavailable: 'The API document could not be loaded.',
     api_try_it_out: 'Try it out sends requests from your browser to :origins. Whether they succeed is up to that API\'s own CORS settings. Anything you type stays in this page.',
