@@ -1585,6 +1585,7 @@ return [
             'domain_shared_origin_exposure_mismatch' => 'That domain already serves a project with different readers. Two projects share a domain only when the same people can read both.',
             'domain_shared_origin_disabled' => 'This installation runs in single-origin mode, where a domain serves one project.',
             'domain_path_prefix_taken' => 'A project is already served at that address.',
+            'domain_path_prefix_malformed' => 'That path cannot be served. Write it without a slash at either end, such as docs or docs/api, and do not start it with _ or .well-known.',
             'domain_quota_exceeded' => 'This organisation already has as many domains as this installation allows.',
             'other' => 'DocUp refused this: :code',
         ],

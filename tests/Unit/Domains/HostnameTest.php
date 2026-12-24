@@ -163,6 +163,36 @@ final class HostnameTest extends TestCase
 
         // 🛑 And the mixture, which is the case the exemption exists for.
         $this->assertSame('xn--lckxb533yncb.jp', Hostname::normalise("\u{65E5}\u{672C}\u{30AB}\u{30BF}.jp"));
+
+        // 🛑 Hiragana with katakana and no Han, as in すしバー: refused as a
+        // mixture until RM-798 (B68-4).
+        $this->assertStringStartsWith('xn--', Hostname::normalise("\u{3059}\u{3057}\u{30D0}\u{30FC}.jp"));
+    }
+
+    /**
+     * 🛑 A label with a character that draws nothing is refused, in either
+     * spelling. A zero-width joiner has no ASCII double, so it let a
+     * look-alike through as `xn--80ak6aa92e818j` (RM-798, B17-13).
+     *
+     * @param  string  $host  a hostname whose first label holds an invisible joiner
+     */
+    #[DataProvider('invisibleCharacters')]
+    public function test_a_label_with_an_invisible_character_is_refused(string $host, DomainRejection $reason): void
+    {
+        $this->assertSame('reject-at-save', AbuseCorpus::expect('host-009'));
+
+        $this->assertRefused($host, $reason);
+    }
+
+    /** @return array<string, array{string, DomainRejection}> */
+    public static function invisibleCharacters(): array
+    {
+        return [
+            'a Cyrillic look-alike and a joiner' => ["\u{0430}\u{0440}\u{0440}\u{04CF}\u{0435}\u{200D}.com", DomainRejection::HostConfusable],
+            'docs and a joiner' => ["docs\u{200D}.example", DomainRejection::HostConfusable],
+            'the look-alike, pre-encoded' => ['xn--80ak6aa92e818j.com', DomainRejection::HostMalformed],
+            'docs and a joiner, pre-encoded' => ['xn--docs-876a.example', DomainRejection::HostMalformed],
+        ];
     }
 
     /** The shape rules: labels, lengths, characters. */

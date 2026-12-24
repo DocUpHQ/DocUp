@@ -12,6 +12,8 @@ use App\Auth\TenancyPosture;
 use App\Concerns\HasUuidKey;
 use App\Credentials\SealedSecret;
 use App\Tls\CertificateSourceKind;
+use App\Tls\CertificateStore;
+use App\Tls\IssuedCertificate;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -93,6 +95,21 @@ final class Certificate extends Model
             $this->wrapped_key,
             $this->ciphertext,
         );
+    }
+
+    /**
+     * The leaf's SHA-256 fingerprint, as an operator's own tools show it, or
+     * null when the chain does not parse.
+     *
+     * 🛑 Read from the chain, not from `fingerprint`. A row stored before
+     * RM-798 holds the old, wrong value there, and must keep it: its sealed
+     * key's associated data is bound to it ({@see CertificateStore::aad()}),
+     * so rewriting it would lock the key. Such a row is replaced at its next
+     * renewal.
+     */
+    public function sha256Fingerprint(): ?string
+    {
+        return IssuedCertificate::fingerprintOf($this->chain_pem);
     }
 
     /** Whether the certificate is its host's current one, neither superseded nor revoked. */

@@ -4332,6 +4332,14 @@
       "note": "B-41 (review of 2026-12-10), RM-117. Hostname checked mixed scripts only, so a single-script look-alike passed normalisation; ICU's whole-script check has been a no-op since ICU 58. Expected: a label whose every non-ASCII character is UTS 39-confusable with an ASCII letter or digit is refused as domain.host_confusable, in either spelling; a label with one character that has no ASCII double stands."
     },
     {
+      "id": "host-009",
+      "category": "host",
+      "defends": "8.10.7",
+      "input": "a look-alike hostname label with an invisible character added: аррӏе or docs followed by U+200D (zero width joiner), typed or pre-encoded as xn--80ak6aa92e818j or xn--docs-876a",
+      "expect": "reject-at-save",
+      "note": "B17-13 (review of 2026-12-22), RM-798. The joiner has no ASCII double, so the confusable check took it as a character that told the label apart, and the label was stored as punycode. Expected: a label holding a default-ignorable character is refused as domain.host_confusable, in either spelling, and a typed xn-- label that does not decode under CONTEXTJ is refused as domain.host_malformed."
+    },
+    {
       "id": "composition-017",
       "category": "composition",
       "defends": "8.12.21",

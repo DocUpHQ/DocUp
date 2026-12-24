@@ -71,7 +71,7 @@ final readonly class WildcardExpiry
             $served[] = new ServedCertificate(
                 zone: $zone,
                 notAfter: $read ? Carbon::createFromTimestampUTC((int) $validTo) : $stored?->not_after,
-                fingerprint: $read ? $printed : $stored?->fingerprint,
+                fingerprint: $read ? $printed : ($stored?->sha256Fingerprint() ?? $stored?->fingerprint),
                 error: $error,
             );
         }

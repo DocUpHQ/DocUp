@@ -122,6 +122,11 @@ that parent's `_docup-challenge` record every day too. If it is missing for more
 than seven days, DocUp withdraws the claim: each domain beneath it must then
 be proved by its own record, and another organisation may claim the parent.
 
+DocUp refuses a parent domain inside or around one another organisation has
+proved, as `domain.parent_claimed`. With `example.com` proved by one
+organisation, another cannot claim `eng.example.com`, and the other way
+round. Two such claims would each block the other's hostnames for good.
+
 ### Hostnames DocUp refuses
 
 DocUp refuses a hostname that an address bar would show as a different name,
@@ -134,9 +139,13 @@ as `domain.host_confusable`:
   like an ASCII letter or digit, as Unicode's confusables data (UTS 39) defines
   them.
 
+- **A character that draws nothing**, such as a zero-width joiner, anywhere
+  in a label.
+
 A label with even one character that has no ASCII look-alike is accepted, so
 Russian, Greek, German, Korean, Hebrew and Japanese names work as they should.
-The `xn--` spelling of a name gets the same answer as the name itself.
+Japanese may mix kanji, hiragana and katakana in one label. The `xn--`
+spelling of a name gets the same answer as the name itself.
 
 ### Keep browsers on HTTPS
 
@@ -277,7 +286,9 @@ docker compose exec app php artisan docup:tls:certificate docs.example.com --sou
 ```
 
 The chain and the key can be one file. DocUp stores only the certificates from
-the chain file, and the key sealed. An import works while ACME is failing for
+the chain file, and the key sealed. The command prints the certificate's
+SHA-256 fingerprint, the same value `openssl x509 -noout -fingerprint -sha256`
+shows, in lower case without colons. An import works while ACME is failing for
 the host, and a failed import does not hold up ACME. When the domain is
 removed, its certificate goes out of service with it, and DocUp hands the edge
 a certificate only for a host it serves.

@@ -102,6 +102,18 @@ final class DomainController
     {
         $resolved = $this->locate(Domain::class, $domain);
 
+        /*
+         * 🛑 Not a project's default address, nor a preview host: 404, as the
+         * dashboard lists neither. A clean-up script deleting every pending
+         * domain released each project's default address, which nothing can
+         * create again, and tombstoned the name for 90 days (RM-798, B17-16).
+         * Here, not in release(), because deleting a project releases its
+         * default address through release() on purpose.
+         */
+        if ($resolved->isInstallationOwned()) {
+            throw $this->notFound();
+        }
+
         $tombstone = $this->domains->release($resolved, $this->actor($request));
 
         return new JsonResponse([

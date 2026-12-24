@@ -17,7 +17,8 @@ use App\Serving\RoutingSnapshotLoader;
 use App\Support\Origins;
 
 /**
- * §8.10.2's first mount: `<project>.<DOCUP_DOCS_APEX>`, canonical, unproven.
+ * §8.10.2's first mount: `<project>.<DOCUP_DOCS_APEX>`, canonical, and proven
+ * by the installation's ownership of the apex (RM-798).
  *
  * > §8.10.2/2: "The **first** domain mount created for a project — normally its
  * > default subdomain — MUST be created with `mode='canonical'`, so §8.10.3's
@@ -27,7 +28,7 @@ use App\Support\Origins;
  * 🛑 **This is the row's writer.** {@see Domains::mount()} makes the first
  * mount canonical correctly, {@see HostMatcher} offers the
  * single-label candidate correctly, and {@see RoutingSnapshotLoader}
- * serves a `default_subdomain` while still `pending` correctly — because its
+ * serves a `default_subdomain` without a proof of its own — because its
  * proof is ownership of the apex. Without a caller joining them up, a project
  * has no `domains` row, no mount, and therefore **no URL at all**: the loader
  * matches candidates against rows in `domains`, and a host with no row
@@ -73,7 +74,10 @@ final readonly class DefaultSubdomain
      * project called `docs` would both hold `docs.<apex>` pending, both would
      * be servable (an installation-owned apex needs no proof), and §8.9.3's
      * resolution would hand the first row found to whichever arrived. So the
-     * second one is not created, and the caller reports it.
+     * second one is not created, and the caller reports it. The read below
+     * finds a holder that has committed; the unique index on the proven host
+     * catches one that has not, because a default subdomain is stored proven
+     * (RM-798, B17-14).
      *
      * @throws DomainRefused when the apex itself is reserved or claimed
      */
@@ -112,7 +116,25 @@ final readonly class DefaultSubdomain
             }
         }
 
-        $domain = $holders[0] ?? $this->domains->add($project->organisation_id, $host, 'default_subdomain', $actorId);
+        if ($holders === []) {
+            try {
+                $domain = $this->domains->add($project->organisation_id, $host, 'default_subdomain', $actorId);
+            } catch (DomainRefused $refused) {
+                /*
+                 * 🛑 Another organisation proved the host between the read
+                 * above and this insert: the unique index on the proven
+                 * host refused the second row. Reported as already held,
+                 * like a holder found by the read (RM-798, B17-14).
+                 */
+                if ($refused->rejection === DomainRejection::HostClaimed) {
+                    return null;
+                }
+
+                throw $refused;
+            }
+        } else {
+            $domain = $holders[0];
+        }
 
         return $this->domains->mount($domain, $project, actorId: $actorId);
     }

@@ -507,6 +507,50 @@ final class CustomDomainTest extends TestCase
     }
 
     /**
+     * 🛑 A parent claim nested in another organisation's proven claim is
+     * refused, in either order, and at proof as well as at claim. Both were
+     * proven, and each then refused the other's hosts beneath the inner one
+     * for good (RM-798, B17-17).
+     */
+    public function test_a_parent_claim_nested_in_another_organisations_is_refused_in_either_order(): void
+    {
+        $other = $this->otherOrganisation();
+        $outerApex = 'corp-'.bin2hex(random_bytes(3)).'.example';
+
+        $outer = $this->domains->claimParent($this->organisation->id, $outerApex);
+        $this->domains->proveParent($outer, $this->verifierSeeing(['_docup-challenge.'.$outerApex => [$outer->token]]));
+
+        $this->assertParentClaimRefused(fn () => $this->domains->claimParent($other->id, 'eng.'.$outerApex), 'inside');
+
+        // The other order: the inner claim was proven first.
+        $innerApex = 'eng.group-'.bin2hex(random_bytes(3)).'.example';
+        $inner = $this->domains->claimParent($other->id, $innerApex);
+        $this->domains->proveParent($inner, $this->verifierSeeing(['_docup-challenge.'.$innerApex => [$inner->token]]));
+
+        $this->assertParentClaimRefused(fn () => $this->domains->claimParent($this->organisation->id, substr($innerApex, 4)), 'around');
+
+        // And at proof: a claim made before the other organisation's proof.
+        $laterApex = 'late-'.bin2hex(random_bytes(3)).'.example';
+        $early = $this->domains->claimParent($this->organisation->id, $laterApex);
+        $nested = $this->domains->claimParent($other->id, 'eng.'.$laterApex);
+        $this->domains->proveParent($nested, $this->verifierSeeing(['_docup-challenge.eng.'.$laterApex => [$nested->token]]));
+
+        $this->assertParentClaimRefused(fn () => $this->domains->proveParent($early, $this->verifierSeeing([
+            '_docup-challenge.'.$laterApex => [$early->token],
+        ])), 'at proof');
+    }
+
+    private function assertParentClaimRefused(\Closure $attempt, string $case): void
+    {
+        try {
+            $attempt();
+            $this->fail('a nested parent claim was accepted: '.$case);
+        } catch (DomainRefused $refused) {
+            $this->assertSame(DomainRejection::ParentClaimed, $refused->rejection, $case);
+        }
+    }
+
+    /**
      * 🛑 RM-592 (§8.10.4): a parent claim is re-checked, and one whose record
      * has been gone for longer than a domain's grace is revoked, so its hosts
      * must prove themselves and another organisation may claim the apex. It

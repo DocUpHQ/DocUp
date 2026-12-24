@@ -118,6 +118,51 @@ final class CertificateSourcesTest extends TestCase
      * only its certificates in `chain_pem`. The key was sealed properly, and a
      * second copy sat in clear in the row and every backup of it.
      */
+    /**
+     * 🛑 The stored fingerprint is the certificate's SHA-256 fingerprint, as
+     * `openssl x509 -fingerprint -sha256` prints it. It hashed a PEM export
+     * with OpenSSL's text dump in front, which matched nothing an operator
+     * could compare it with (RM-798, B18-20).
+     */
+    public function test_the_stored_fingerprint_is_the_certificates_sha256_fingerprint(): void
+    {
+        $host = 'docs.'.$this->uniqueApex();
+        [$chain, $key] = $this->selfSigned($host);
+        $expected = openssl_x509_fingerprint($chain, 'sha256');
+
+        $source = new UploadedCertificateSource($chain, $key);
+        $stored = (new CertificateStore(app(EnvelopeCipher::class)))
+            ->store($host, $source->issue($host), $source->kind(), $this->domain($host));
+
+        $this->assertSame($expected, $stored->fingerprint);
+        $this->assertSame($expected, $stored->sha256Fingerprint());
+        $this->assertMatchesRegularExpression('/\A[0-9a-f]{64}\z/', $stored->fingerprint);
+    }
+
+    /**
+     * 🛑 A hostname over 64 characters is requested with no common name and
+     * its whole name as the alternative name. The common name was cut in
+     * the middle of a label, naming another host, so the authority refused
+     * to finalise (RM-798, B18-21).
+     */
+    public function test_a_long_hostname_is_requested_without_a_common_name(): void
+    {
+        $host = str_repeat('a', 30).'.'.str_repeat('b', 30).'.'.$this->uniqueApex();
+        $this->assertGreaterThan(64, strlen($host));
+
+        $der = Csr::der($host, Csr::key());
+        $pem = "-----BEGIN CERTIFICATE REQUEST-----\n".chunk_split(base64_encode($der), 64, "\n")."-----END CERTIFICATE REQUEST-----\n";
+
+        $subject = openssl_csr_get_subject($pem, false);
+        $this->assertIsArray($subject);
+        $this->assertArrayNotHasKey('commonName', $subject, 'a cut common name names a different host');
+        $this->assertStringContainsString($host, $der, 'the alternative name carries the whole hostname');
+
+        $short = 'docs.'.$this->uniqueApex();
+        $shortSubject = openssl_csr_get_subject("-----BEGIN CERTIFICATE REQUEST-----\n".chunk_split(base64_encode(Csr::der($short, Csr::key())), 64, "\n")."-----END CERTIFICATE REQUEST-----\n", false);
+        $this->assertSame(['commonName' => $short], $shortSubject);
+    }
+
     public function test_a_combined_file_keeps_no_key_beside_the_chain(): void
     {
         $host = 'combined.'.$this->uniqueApex();

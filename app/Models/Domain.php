@@ -108,6 +108,17 @@ final class Domain extends Model
     }
 
     /**
+     * Whether something other than the organisation owns this hostname's
+     * lifecycle: a project's default subdomain, made with the project, or a
+     * preview host, made by the pull-request machinery (§8.10.2, §8.20.1).
+     * The organisation may not release or prove either by hand.
+     */
+    public function isInstallationOwned(): bool
+    {
+        return in_array($this->kind, ['default_subdomain', 'preview'], true);
+    }
+
+    /**
      * 🛑 §8.10.6: "Suspended and unverified hosts MUST be neither served nor
      * certified."
      *

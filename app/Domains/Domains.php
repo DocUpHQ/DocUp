@@ -23,6 +23,7 @@ use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Retention\Retention;
 use App\Retention\RetentionClass;
+use App\Serving\CanonicalPath;
 use App\Serving\HostMatcher;
 use App\Support\Invalidation;
 use App\Support\Uuid;
@@ -90,16 +91,34 @@ final readonly class Domains
 
         $domain = new Domain;
 
+        /*
+         * 🛑 A default subdomain is stored proven, as a preview host is: its
+         * proof is the installation's ownership of the apex. Proven, it holds
+         * `claimed_host`, so the unique index lets one organisation have it.
+         * Stored pending, two organisations creating a project called `docs`
+         * at the same moment each read no holder and each inserted a row,
+         * and serving took whichever came first (RM-798, B17-14).
+         */
+        $proven = $kind === 'default_subdomain'
+            ? ['state' => 'active', 'verification_method' => 'parent_claim', 'verified_at' => now()]
+            : ['state' => 'pending'];
+
         // §8.22.4: the row and the ledger row that audits it commit together.
-        DB::transaction(function () use ($domain, $organisationId, $normalised, $kind, $actorId): void {
+        DB::transaction(function () use ($domain, $organisationId, $normalised, $kind, $actorId, $proven): void {
             $domain->forceFill([
                 'id' => Uuid::v7(),
                 'organisation_id' => $organisationId,
                 'host' => $normalised,
                 'kind' => $kind === 'custom' && Hostname::looksLikeApex($normalised) ? 'apex' : $kind,
-                'state' => 'pending',
                 'verification_token' => Challenge::token(),
-            ])->save();
+                ...$proven,
+            ]);
+
+            try {
+                $domain->save();
+            } catch (UniqueConstraintViolationException) {
+                throw DomainRefused::of(DomainRejection::HostClaimed, $normalised);
+            }
 
             $this->ledger->record($organisationId, $domain->id, $normalised, 'claimed', ['kind' => $domain->kind], $actorId);
 
@@ -318,6 +337,7 @@ final readonly class Domains
         $normalised = Hostname::normalise($apex);
 
         $this->assertNotReserved($normalised);
+        $this->assertApexClaimable($organisationId, $normalised);
 
         $claim = new DomainClaim;
 
@@ -348,6 +368,10 @@ final readonly class Domains
         if (! $verifier->checkClaim($claim)) {
             throw DomainRefused::of(DomainRejection::ProofMissing, Challenge::txtName($claim->apex));
         }
+
+        // Asked again at proof: another organisation may have proved a
+        // nested apex since this claim was made.
+        $this->assertApexClaimable($claim->organisation_id, $claim->apex);
 
         // §8.22.4: the proof and its audit event commit together.
         DB::transaction(static function () use ($claim, $actorId): void {
@@ -406,6 +430,33 @@ final readonly class Domains
     }
 
     /**
+     * 🛑 §7.3: refuse a path prefix that no request could match.
+     *
+     * The matcher compares a request path, with its leading slash taken off,
+     * segment by segment against the stored prefix. `/api` and `api/` never
+     * equal `api`, so they were stored and every request below them was a
+     * 404; if the mount was the project's first, its canonical address was
+     * dead too. A first segment of `_` or `.well-known` is refused by the
+     * resolver before any mount is looked at (RM-798, B17-15).
+     *
+     * @throws DomainRefused
+     */
+    private static function assertPathPrefixRoutable(string $pathPrefix): void
+    {
+        if ($pathPrefix === '') {
+            return;
+        }
+
+        $firstSegment = explode('/', $pathPrefix)[0];
+
+        if (str_starts_with($pathPrefix, '/') || str_ends_with($pathPrefix, '/')
+            || CanonicalPath::reject('/'.$pathPrefix) !== null
+            || in_array($firstSegment, ['_', '.well-known'], true)) {
+            throw DomainRefused::of(DomainRejection::PathPrefixMalformed, 'not a routable path prefix: '.$pathPrefix);
+        }
+    }
+
+    /**
      * Mount a project on a proven domain (§8.10.2, §8.10.3).
      *
      * 🛑 §8.10.2: the first mount of a project is canonical, every later one
@@ -459,6 +510,8 @@ final readonly class Domains
                 "{$domain->host} is a preview host; previews are mounted by the pull-request machinery",
             );
         }
+
+        self::assertPathPrefixRoutable($pathPrefix);
 
         $this->assertDomainSlotAvailable($domain, $project);
 
@@ -1020,6 +1073,37 @@ final readonly class Domains
                 throw DomainRefused::of(DomainRejection::Tombstoned, $host);
             }
         });
+    }
+
+    /**
+     * 🛑 §8.10.4: a parent claim neither inside nor around another
+     * organisation's proven claim.
+     *
+     * The unique index compares whole names, so `corp.com` for one
+     * organisation and `eng.corp.com` for another were both proven. Each
+     * then refused the other's hosts beneath `eng.corp.com`, and as claims
+     * cannot be withdrawn that part of the domain stayed unusable. So the
+     * host rules apply to the apex (a claim above it, a proven host, a
+     * tombstone), and a claim below it held by another organisation refuses
+     * it too: the nesting is refused in either order (RM-798, B17-17).
+     *
+     * @param  string  $organisationId  raw 16 bytes
+     *
+     * @throws DomainRefused
+     */
+    private function assertApexClaimable(string $organisationId, string $apex): void
+    {
+        $this->assertClaimable($organisationId, $apex);
+
+        $nested = $this->acrossTenants(static fn (): ?DomainClaim => DomainClaim::query()
+            ->whereNotNull('active_apex')
+            ->where('active_apex', 'like', '%.'.addcslashes($apex, '%_\\'))
+            ->where('organisation_id', '!=', $organisationId)
+            ->first());
+
+        if ($nested instanceof DomainClaim) {
+            throw DomainRefused::of(DomainRejection::ParentClaimed, $nested->apex);
+        }
     }
 
     /** The unexpired tombstone on a host, if any. */

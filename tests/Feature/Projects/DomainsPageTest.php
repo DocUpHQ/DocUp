@@ -104,10 +104,11 @@ final class DomainsPageTest extends TestCase
     }
 
     /**
-     * RM-319: a project's own subdomain is served from the moment it exists,
-     * though its row stays `pending`: its proof is the installation's apex.
-     * The page says what a reader meets, live, and offers no DNS record for
-     * it, by the edge's own rule (`RoutingSnapshotLoader::canServe()`).
+     * RM-319: a project's own subdomain is served from the moment it exists:
+     * its proof is the installation's apex, and since RM-798 the row is
+     * stored proven. The page says what a reader meets, live, and offers no
+     * DNS record for it, by the edge's own rule
+     * (`RoutingSnapshotLoader::canServe()`).
      */
     public function test_the_projects_own_subdomain_is_shown_live_with_no_record_to_publish(): void
     {
@@ -115,7 +116,8 @@ final class DomainsPageTest extends TestCase
 
         $row = DB::table('domains')->where('organisation_id', $this->organisation->id)->where('kind', 'default_subdomain')->first();
         $this->assertNotNull($row);
-        $this->assertSame('pending', $row->state, 'the stored row is still pending, which is the case this covers');
+        $this->assertSame('active', $row->state, 'a default subdomain is stored proven (RM-798)');
+        $this->assertNotNull($row->verified_at);
 
         $this->actingAs($this->personWith(Role::OrgAdmin, null));
 

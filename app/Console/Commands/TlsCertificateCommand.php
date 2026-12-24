@@ -269,7 +269,7 @@ final class TlsCertificateCommand extends Command
             $stored->host.' now serves the '.$stored->source->value.' certificate from '.
             $stored->issuer.', valid until '.$stored->not_after->toDateTimeString().'.',
         );
-        $this->components->twoColumnDetail('Fingerprint', $stored->fingerprint);
+        $this->components->twoColumnDetail('Fingerprint (SHA-256)', $stored->sha256Fingerprint() ?? $stored->fingerprint);
         $this->components->twoColumnDetail('Served from', 'the database, at handshake time (§8.10.14)');
     }
 
