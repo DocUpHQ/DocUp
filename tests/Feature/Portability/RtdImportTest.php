@@ -25,6 +25,8 @@ use App\Portability\ImportOptions;
 use App\Portability\ImportReport;
 use App\Portability\RtdArchiveSource;
 use App\Portability\RtdImporter;
+use App\Portability\RtdProject;
+use App\Portability\RtdSource;
 use App\Redirects\RedirectEngine;
 use App\Redirects\RedirectKind;
 use App\Redirects\Redirects;
@@ -635,6 +637,73 @@ final class RtdImportTest extends TestCase
         ]);
 
         return $user;
+    }
+
+    /**
+     * 🛑 RM-673 (§8.22.1, §8.22.4): nothing is read from Read the Docs inside
+     * the import's transaction. Read as it wrote, an import held the
+     * organisation's audit chain locked for the minutes its paced requests
+     * took, and every other audited change there timed out waiting.
+     */
+    public function test_every_read_happens_before_the_import_transaction_opens(): void
+    {
+        $levels = [];
+        $archive = new RtdArchiveSource(__DIR__.'/../../Fixtures/rtd');
+        $watched = new class($archive, $levels) implements RtdSource
+        {
+            /** @param  list<int>  $levels */
+            public function __construct(private readonly RtdSource $inner, private array &$levels) {}
+
+            public function project(string $slug): RtdProject
+            {
+                return $this->seen($this->inner->project($slug));
+            }
+
+            public function versions(string $slug): array
+            {
+                return $this->seen($this->inner->versions($slug));
+            }
+
+            public function redirects(string $slug): ?array
+            {
+                return $this->seen($this->inner->redirects($slug));
+            }
+
+            public function subprojects(string $slug): array
+            {
+                return $this->seen($this->inner->subprojects($slug));
+            }
+
+            public function translations(string $slug): array
+            {
+                return $this->seen($this->inner->translations($slug));
+            }
+
+            public function describe(): string
+            {
+                return $this->inner->describe();
+            }
+
+            /**
+             * @template T
+             *
+             * @param  T  $answer
+             * @return T
+             */
+            private function seen(mixed $answer): mixed
+            {
+                $this->levels[] = DB::transactionLevel();
+
+                return $answer;
+            }
+        };
+
+        $before = DB::transactionLevel();
+        $this->importer->import($this->organisation, 'acme-sdk', $watched, new ImportOptions(dryRun: false));
+
+        $this->assertNotSame([], $levels, 'the source was never read, so this proves nothing');
+        $this->assertSame([$before], array_values(array_unique($levels)), '🛑 the import read Read the Docs inside its own transaction');
+        $this->assertNotNull(Project::query()->where('slug', 'acme-sdk')->first(), 'and the import still happened');
     }
 
     private function import(): ImportReport

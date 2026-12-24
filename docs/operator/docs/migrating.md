@@ -27,6 +27,10 @@ so that its addresses keep working.
 Without a token, the import still works for a public project. It reads at 5
 requests a minute instead of 60, and reports that the redirects are missing.
 
+A large project can take several minutes to read. DocUp reads everything
+first, and writes only when it has all of it, so the rest of the installation
+carries on as normal while the import reads.
+
 ### Run the import
 
 Run the importer without `--commit` first. That is a dry run: it reads
