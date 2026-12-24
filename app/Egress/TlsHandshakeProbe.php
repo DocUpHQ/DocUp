@@ -44,11 +44,17 @@ final readonly class TlsHandshakeProbe implements TlsHandshake
      *                                      operator's configuration and never from a
      *                                      tenant, and an installation on a private
      *                                      network has no other address to ask.
+     * @param  list<string>  $ingressAddresses  the operator's declared ingress addresses
+     *                                          (`DOCUP_INGRESS_ADDRESSES`, §8.10.17): a host
+     *                                          that resolves only to these is the
+     *                                          installation's own edge, even on a private
+     *                                          address
      */
     public function __construct(
         private AddressGuard $guard,
         private int $timeoutSeconds = 5,
         private bool $permitPrivateAddress = false,
+        private array $ingressAddresses = [],
     ) {}
 
     /**
@@ -59,6 +65,23 @@ final readonly class TlsHandshakeProbe implements TlsHandshake
     public function probe(string $host, int $port = 443): array
     {
         $inspection = $this->guard->inspect($host, permitPrivateAddress: $this->permitPrivateAddress);
+
+        /*
+         * 🛑 RM-612: on a private network every healthy domain resolves to the
+         * edge's private address, and the prober refused them all, reporting
+         * each as failing. A host whose every address is one the operator
+         * declared as this installation's ingress is probed after all. A
+         * tenant cannot use that to reach anything else: an address outside
+         * the declared list still refuses, and the second inspection keeps
+         * refusing loopback and link-local whatever the list says.
+         */
+        if ($inspection->rejection !== null && $this->onlyIngress($inspection->addresses)) {
+            $again = $this->guard->inspect($host, permitPrivateAddress: true);
+
+            if ($again->rejection === null && $this->onlyIngress($again->addresses)) {
+                $inspection = $again;
+            }
+        }
 
         if ($inspection->rejection !== null) {
             return ['trusted' => false, 'error' => $inspection->rejection->value, 'certificate' => null];
@@ -77,6 +100,37 @@ final readonly class TlsHandshakeProbe implements TlsHandshake
         [, , $certificate] = $this->connect($host, $address, $port, verify: false);
 
         return ['trusted' => $trusted, 'error' => $error, 'certificate' => $this->parse($certificate)];
+    }
+
+    /**
+     * Whether every address is one of the declared ingress addresses.
+     *
+     * @param  list<string>  $addresses
+     */
+    private function onlyIngress(array $addresses): bool
+    {
+        if ($addresses === [] || $this->ingressAddresses === []) {
+            return false;
+        }
+
+        $declared = array_map(self::normalise(...), $this->ingressAddresses);
+
+        foreach ($addresses as $address) {
+            if (! in_array(self::normalise($address), $declared, true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** One printable form per address, so `::1` and `0:0::1` compare equal. */
+    private static function normalise(string $address): string
+    {
+        $packed = @inet_pton($address);
+        $printable = $packed === false ? false : inet_ntop($packed);
+
+        return $printable === false ? $address : $printable;
     }
 
     /**

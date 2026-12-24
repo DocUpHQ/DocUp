@@ -38,4 +38,26 @@ final class TlsHandshakeProbeTest extends TestCase
         $this->assertStringStartsNotWith('egress.', (string) $asked['error']);
         $this->assertNull($asked['certificate']);
     }
+
+    /**
+     * 🛑 RM-612 (§8.10.17): on a private network a healthy domain resolves to
+     * the edge's private address. One the operator declared as ingress is
+     * probed; another private address, or a mix, is still refused.
+     */
+    public function test_a_declared_ingress_address_is_probed_and_no_other_private_one_is(): void
+    {
+        $dns = (new FakeDnsResolver)
+            ->stable('docs.example.test', ['10.0.0.5'])
+            ->stable('other.example.test', ['10.0.0.6'])
+            ->stable('mixed.example.test', ['10.0.0.5', '10.0.0.6'])
+            ->stable('loop.example.test', ['127.0.0.1']);
+        $probe = new TlsHandshakeProbe(new AddressGuard($dns, new IpAddressClassifier), timeoutSeconds: 1, ingressAddresses: ['10.0.0.5', '127.0.0.1']);
+
+        $edge = $probe->probe('docs.example.test');
+        $this->assertStringStartsNotWith('egress.', (string) $edge['error'], '🛑 the edge\'s own address was refused, so every healthy domain reads as failing');
+
+        $this->assertSame(EgressRejection::PrivateAddressDenied->value, $probe->probe('other.example.test')['error']);
+        $this->assertSame(EgressRejection::PrivateAddressDenied->value, $probe->probe('mixed.example.test')['error']);
+        $this->assertStringStartsWith('egress.', (string) $probe->probe('loop.example.test')['error'], '🛑 a declared list never waives loopback');
+    }
 }
