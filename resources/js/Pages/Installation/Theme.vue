@@ -20,7 +20,9 @@ defineProps({
 </script>
 
 <template>
-  <Head :title="`${t.title} — ${t.installation_subject}`" />
+  <Head>
+    <title>{{ `${t.title} — ${t.installation_subject}` }}</title>
+  </Head>
 
   <ThemeEditor
     :subject="t.installation_subject"

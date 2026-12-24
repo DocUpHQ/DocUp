@@ -21,7 +21,9 @@ defineProps({
 </script>
 
 <template>
-  <Head :title="`${t.title} — ${organisation.name}`" />
+  <Head>
+    <title>{{ `${t.title} — ${organisation.name}` }}</title>
+  </Head>
 
   <ThemeEditor
     :subject="organisation.name"

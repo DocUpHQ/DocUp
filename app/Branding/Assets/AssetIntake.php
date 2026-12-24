@@ -306,6 +306,22 @@ final readonly class AssetIntake
         }
     }
 
+    /**
+     * The largest of the kinds' byte caps, in kilobytes, for a validator's
+     * `max:` rule.
+     *
+     * A ceiling on any upload before its kind is known, so a request that
+     * names no kind or a wrong one still cannot hand the controller more
+     * than the largest asset DocUp accepts. The kind's own cap, which may be
+     * smaller, is {@see self::assertWithinCap()}'s.
+     */
+    public static function largestCapKilobytes(): int
+    {
+        $largest = max(array_map(self::maxBytesFor(...), AssetKind::cases()));
+
+        return (int) ceil($largest / 1024);
+    }
+
     private static function maxBytesFor(AssetKind $kind): int
     {
         $configured = config('branding.assets.max_bytes.'.$kind->value);

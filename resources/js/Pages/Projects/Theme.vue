@@ -25,7 +25,9 @@ defineProps({
 </script>
 
 <template>
-  <Head :title="`${t.title} — ${project.name}`" />
+  <Head>
+    <title>{{ `${t.title} — ${project.name}` }}</title>
+  </Head>
 
   <ProjectFrame :nav="nav" />
 
