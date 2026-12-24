@@ -60,6 +60,10 @@ x-app-environment: &app-environment
   DB_DATABASE: ${DB_DATABASE:-docup}
   DB_USERNAME: ${DB_USERNAME:-docup}
   DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is not set; see .env.example}
+  # RM-714: the CA that verifies a database on another host. Read by
+  # config/database.php and never passed before, so setting it in .env changed
+  # nothing. Empty means no TLS, which is right while the database is here.
+  MYSQL_ATTR_SSL_CA: ${MYSQL_ATTR_SSL_CA:-}
   REDIS_HOST: cache
   # One cache for every process. The worker used to read `.env` for this and
   # got the database's, so what one process forgot the other still served.

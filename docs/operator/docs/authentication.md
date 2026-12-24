@@ -185,7 +185,11 @@ each one up.
 - **No SMS or telephone one-time passwords.** SIM swapping lets an attacker
   take them over.
 - **No adaptive or risk-based sign-in.** No device fingerprinting and no
-  "impossible travel" scoring.
+  "impossible travel" scoring. With local accounts and no identity provider,
+  turning on two-step sign-in for everyone is the whole of DocUp's
+  protection against a stolen password. For device checks, location rules or
+  continuous verification, sign people in through your identity provider with
+  OIDC or SAML, and set them up there.
 - **No password expiry.** Deliberately, as the password rules explain.
 
 This page is also the documentation that ASVS 5.0.0 V6.1 asks for: the limits
