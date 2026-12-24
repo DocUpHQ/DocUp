@@ -29,8 +29,10 @@ use Symfony\Component\HttpFoundation\Response;
  * write access to a documentation site.
  *
  * §8.13.3 defines a permission epoch for exactly this problem. For a token,
- * re-resolving the holder's roles on each request is the live check, and it
- * is cheap because {@see RoleResolver} is memoised per request.
+ * re-resolving the holder's roles on each request is the live check. It costs
+ * one role query per request; {@see RoleResolver} keeps nothing between calls,
+ * so a list asks {@see RoleResolver::allowedAmong()} once rather than the gate
+ * once per row (RM-806, B20-12).
  */
 final class RequireTokenCapability
 {

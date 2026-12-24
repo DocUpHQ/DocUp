@@ -22,8 +22,10 @@ use App\Projects\ProjectAddresses;
 use App\Projects\ProjectNavigation;
 use App\Projects\RefusalWording;
 use App\Support\Uuid;
+use App\Tls\PermittedHosts;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -121,13 +123,26 @@ final class DomainsController
         try {
             $host = Hostname::normalise((string) $validated['host']);
 
-            $domain = Domain::query()->where('host', $host)->first()
-                ?? $this->domains->add($project->organisation_id, $host, 'custom', $actor->id);
+            /*
+             * 🛑 One transaction, so a refused mount undoes the domain it
+             * added. At the project's domain limit the hostname was refused
+             * on the page and still held, pending, with a ledger entry saying
+             * it was claimed (RM-806, B21-17).
+             */
+            $domain = DB::transaction(function () use ($host, $project, $actor): Domain {
+                $domain = Domain::query()->where('host', $host)->first()
+                    ?? $this->domains->add($project->organisation_id, $host, 'custom', $actor->id);
 
-            $this->domains->mount(domain: $domain, project: $project, actorId: $actor->id);
+                $this->domains->mount(domain: $domain, project: $project, actorId: $actor->id);
+
+                return $domain;
+            });
         } catch (DomainRefused|PolicyRefused $refused) {
             throw ValidationException::withMessages(['host' => RefusalWording::domain($refused->identifier())]);
         }
+
+        // Again after the commit: the services invalidated before it, and a handshake in between cached the old set.
+        PermittedHosts::invalidate();
 
         return back()->with('status', (string) __(
             $domain->state === 'pending' ? 'dashboard.domains.added_pending' : 'dashboard.domains.added',

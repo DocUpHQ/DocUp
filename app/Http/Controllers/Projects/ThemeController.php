@@ -51,6 +51,9 @@ final class ThemeController
 {
     use ResolvesThemeSubjects;
 
+    /** How many revisions the page lists, newest first, besides the live one. */
+    public const int REVISIONS_SHOWN = 25;
+
     /**
      * The screen, with a preview when `?preview=<revision>` names one.
      *
@@ -61,14 +64,25 @@ final class ThemeController
         $this->authorise($request, $project);
 
         $revisions = $this->revisionsFor($project);
-        $all = $revisions->revisionsAt(CascadeLevel::Project, $project->id);
 
-        $live = null;
+        /*
+         * 🛑 The live revision and the newest few, with only what the table
+         * shows. Every save makes a revision and none is removed, so sending
+         * them all, tokens and chrome included, made the page slower with
+         * every save (RM-806, B21-15).
+         */
+        $atProject = static fn () => ThemeRevision::query()
+            ->where('scope_type', CascadeLevel::Project->value)
+            ->where('scope_id', $project->id);
+        $live = $atProject()->where('state', 'published')->orderByDesc('revision_number')->first();
+        $listed = $atProject()
+            ->orderByDesc('revision_number')
+            ->limit(self::REVISIONS_SHOWN)
+            ->get(['id', 'revision_number', 'state', 'contrast_verdict', 'contrast_override', 'created_at'])
+            ->all();
 
-        foreach ($all as $revision) {
-            if ($revision->state === 'published') {
-                $live = $revision;
-            }
+        if ($live instanceof ThemeRevision && ! in_array($live->revision_number, array_map(static fn (ThemeRevision $revision): int => $revision->revision_number, $listed), true)) {
+            $listed[] = $live;
         }
 
         $versions = ProjectVersion::query()
@@ -84,10 +98,14 @@ final class ThemeController
                 'slug' => $project->slug,
                 'name' => $project->name,
             ],
-            'revisions' => array_map(
-                static fn (ThemeRevision $revision): array => Presenter::themeRevision($revision),
-                array_reverse($all),
-            ),
+            'revisions' => array_map(static fn (ThemeRevision $revision): array => [
+                'id' => Uuid::toText($revision->id),
+                'revision_number' => $revision->revision_number,
+                'state' => $revision->state,
+                'contrast_verdict' => $revision->contrast_verdict,
+                'contrast_override' => $revision->contrast_override,
+            ], $listed),
+            'revisions_total' => $atProject()->count(),
             // The editor starts from what is live, so a small change is a small edit.
             'live_tokens' => (object) ($live->tokens ?? []),
             'token_names' => array_keys(TokenRegistry::all()),

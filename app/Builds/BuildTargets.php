@@ -65,6 +65,54 @@ final class BuildTargets
         return self::buildable($version) !== [];
     }
 
+    /**
+     * {@see self::hasAny()} for several versions, in two queries rather than
+     * two for each (RM-806, B21-14).
+     *
+     * @param  list<ProjectVersion>  $versions
+     * @return array<string, true> by raw id, the versions with something to build
+     */
+    public static function versionsWithAny(array $versions): array
+    {
+        if ($versions === []) {
+            return [];
+        }
+
+        $previews = [];
+
+        foreach ($versions as $version) {
+            if ($version->kind === 'preview') {
+                $previews[$version->id] = true;
+            }
+        }
+
+        $mounts = ComponentMount::query()
+            ->whereIn('project_version_id', array_map(static fn (ProjectVersion $version): string => $version->id, $versions))
+            ->get(['project_version_id', 'component_id', 'selector_kind']);
+
+        $sourced = array_fill_keys(ComponentSource::query()
+            ->whereIn('component_id', $mounts->pluck('component_id')->unique()->values()->all())
+            ->where('state', 'active')
+            ->pluck('component_id')
+            ->filter(static fn (mixed $id): bool => is_string($id))
+            ->all(), true);
+
+        $with = [];
+
+        foreach ($mounts as $mount) {
+            // As buildable(): a preview's pinned build is carried over from its base, with nothing to build.
+            if (isset($previews[$mount->project_version_id]) && $mount->selector_kind === SelectorKind::PinnedBuild->value) {
+                continue;
+            }
+
+            if (isset($sourced[$mount->component_id])) {
+                $with[$mount->project_version_id] = true;
+            }
+        }
+
+        return $with;
+    }
+
     /** @return list<string> */
     private static function buildable(ProjectVersion $version): array
     {

@@ -778,6 +778,37 @@ final class OutgoingWebhookTest extends TestCase
         $this->context->forget();
     }
 
+    /**
+     * 🛑 A label sent as null clears it, and one left out is kept. Null was
+     * read as "not sent", so the 200 carried the old label and no request
+     * could remove one (RM-806, B20-10).
+     */
+    public function test_a_null_label_clears_it_and_an_absent_one_keeps_it(): void
+    {
+        [, , $token] = $this->tenant(withToken: true);
+
+        $id = (string) $this->withToken($token)
+            ->postJson('/api/v3/webhook-endpoints', [
+                'url' => self::URL,
+                'events' => [NotificationEvent::BuildFailed->value],
+                'label' => 'Chat',
+            ])
+            ->assertCreated()
+            ->json('data.id');
+
+        $this->withToken($token)
+            ->patchJson('/api/v3/webhook-endpoints/'.$id, ['events' => [NotificationEvent::BuildFailed->value]])
+            ->assertOk()
+            ->assertJsonPath('data.label', 'Chat');
+
+        $this->withToken($token)
+            ->patchJson('/api/v3/webhook-endpoints/'.$id, ['label' => null])
+            ->assertOk()
+            ->assertJsonPath('data.label', null);
+
+        $this->withToken($token)->getJson('/api/v3/webhook-endpoints/'.$id)->assertJsonPath('data.label', null);
+    }
+
     public function test_the_api_never_returns_the_secret_after_the_mint(): void
     {
         [$organisation, , $token] = $this->tenant(withToken: true);

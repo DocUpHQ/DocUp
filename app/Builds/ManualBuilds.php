@@ -57,6 +57,18 @@ final readonly class ManualBuilds
     }
 
     /**
+     * {@see self::refusal()} for several versions at once: the raw ids of
+     * those a build can start for.
+     *
+     * @param  list<ProjectVersion>  $versions
+     * @return array<string, true>
+     */
+    public function buildableAmong(array $versions): array
+    {
+        return config('builds.enabled') === true ? BuildTargets::versionsWithAny($versions) : [];
+    }
+
+    /**
      * Ask for a build of every component the version builds.
      *
      * @param  'manual'|'api'  $trigger  `manual` from the dashboard, `api` from a token

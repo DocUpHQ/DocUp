@@ -990,7 +990,8 @@ final readonly class Bindings
     {
         // §8.22.4 (RM-521): the change and its audit event commit together, or neither does.
         DB::transaction(function () use ($bindingId, $secrets, $actorId): void {
-            $type = DB::table('auth_provider_bindings')->where('id', $bindingId)->value('type');
+            $row = DB::table('auth_provider_bindings')->where('id', $bindingId)->first(['type', 'organisation_id']);
+            $type = $row?->type;
             $secrets = self::secretsFor(is_string($type) ? $type : '', $secrets);
 
             $sealed = $this->cipher->seal($secrets, self::aad($bindingId));
@@ -1033,6 +1034,8 @@ final readonly class Bindings
             Audit::record(
                 action: 'authz.binding.secrets_set',
                 actorType: $actorId === null ? ActorType::System : ActorType::User,
+                // 🛑 The organisation's chain, which its auditor reads; the installation's hid a password change from them (RM-806, B20-9).
+                organisationId: self::organisationOf($row?->organisation_id),
                 actorId: $actorId,
                 subjectType: 'auth_provider_binding',
                 subjectId: $bindingId,
@@ -1044,6 +1047,12 @@ final readonly class Bindings
                 payload: ['keys' => implode(',', array_keys($secrets))],
             );
         });
+    }
+
+    /** The binding's organisation as the audit chain keys it, or null for the installation. */
+    private static function organisationOf(mixed $organisationId): ?string
+    {
+        return is_string($organisationId) && $organisationId !== '' ? $organisationId : null;
     }
 
     /** A state change the state machine did not authorise, for the two automatic ones. */
@@ -1084,6 +1093,8 @@ final readonly class Bindings
             Audit::record(
                 action: 'authz.binding.state_changed',
                 actorType: ActorType::System,
+                // On the organisation's chain, as above (RM-806, B04-10, B07-11).
+                organisationId: self::organisationOf(DB::table('auth_provider_bindings')->where('id', $bindingId)->value('organisation_id')),
                 subjectType: 'auth_provider_binding',
                 subjectId: $bindingId,
                 payload: ['to' => $next->value, 'cause' => $cause],

@@ -30,6 +30,7 @@ const props = defineProps({
   project: { type: Object, required: true },
   nav: { type: Object, required: true },
   revisions: { type: Array, default: () => [] },
+  revisions_total: { type: Number, default: 0 },
   live_tokens: { type: Object, default: () => ({}) },
   token_names: { type: Array, default: () => [] },
   versions: { type: Array, default: () => [] },
@@ -259,6 +260,13 @@ const previewColour = (name) => props.preview?.branding?.theme?.tokens?.[name]?.
             </tr>
           </tbody>
         </Table>
+        <p
+          v-if="revisions_total > revisions.length"
+          class="text-muted-foreground px-5 pb-4 text-sm"
+          data-testid="theme-revisions-limited"
+        >
+          {{ t.revisions_limited.replace(':total', revisions_total) }}
+        </p>
       </PagePanel>
     </div>
 

@@ -62,6 +62,35 @@ final readonly class HeldChanges
     }
 
     /**
+     * {@see self::waiting()} for several versions, in one query.
+     *
+     * @param  list<ProjectVersion>  $versions
+     * @return array<string, DriftEvent> by raw version id, only for a version with a change waiting
+     */
+    public function waitingFor(array $versions): array
+    {
+        if ($versions === []) {
+            return [];
+        }
+
+        $waiting = [];
+
+        $events = DriftEvent::query()
+            ->whereIn('project_version_id', array_map(static fn (ProjectVersion $version): string => $version->id, $versions))
+            ->where('state', 'pending')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+
+        // Newest first, so the first seen for a version is the one waiting() would return.
+        foreach ($events as $event) {
+            $waiting[$event->project_version_id] ??= $event;
+        }
+
+        return $waiting;
+    }
+
+    /**
      * Approve the newest held change and publish it.
      *
      * @param  string|null  $actorId  raw 16 bytes

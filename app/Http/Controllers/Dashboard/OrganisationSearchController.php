@@ -7,12 +7,12 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Dashboard;
 
-use App\Auth\Capability;
 use App\Models\Build;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
+use App\Projects\ProjectListing;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -76,14 +76,12 @@ final class OrganisationSearchController
      */
     private function search(User $user, string $query, string $base): array
     {
-        // §12.1: the gate is the only call site, asked once per project.
-        /** @var array<string, Project> $viewable */
-        $viewable = Project::query()
-            ->orderBy('slug')
-            ->get()
-            ->filter(static fn (Project $project): bool => $user->can(Capability::ProjectView->value, $project) === true)
-            ->keyBy(static fn (Project $project): string => $project->id)
-            ->all();
+        // §12.1, decided for every project in one read of the person's roles.
+        $viewable = [];
+
+        foreach (ProjectListing::viewable($user, Project::query()->orderBy('slug')->get()) as $project) {
+            $viewable[$project->id] = $project;
+        }
 
         if ($viewable === []) {
             return ['projects' => [], 'versions' => [], 'builds' => [], 'more' => false];

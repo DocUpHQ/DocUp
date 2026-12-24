@@ -17,6 +17,7 @@ use App\Models\Invitation;
 use App\Models\Project;
 use App\Models\RoleAssignment;
 use App\Models\User;
+use App\Projects\ProjectListing;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -49,8 +50,7 @@ final class MembersController
         $assign = $actor->can(Capability::OrganisationRoleAssign->value, $organisation->id) === true;
         $invite = $actor->can(Capability::OrganisationMemberInvite->value, $organisation->id) === true;
 
-        $projects = Project::query()->orderBy('name')->get()
-            ->filter(static fn (Project $project): bool => $actor->can(Capability::ProjectView->value, $project) === true)
+        $projects = collect(ProjectListing::viewable($actor, Project::query()->orderBy('name')->get()))
             ->keyBy(static fn (Project $project): string => $project->id);
 
         $assignments = $this->grants->inOrganisation($organisation->id);

@@ -99,6 +99,44 @@ final class VersionsPageTest extends TestCase
     }
 
     /**
+     * 🛑 The held changes and the buildable versions are read for the whole
+     * list: the same queries for 2 versions as for 30. Row by row, 300
+     * versions cost about 900 queries (RM-806, B21-14).
+     */
+    public function test_the_list_costs_the_same_queries_for_2_versions_and_30(): void
+    {
+        config(['builds.enabled' => true]);
+        $this->actingAs($this->personWith(Role::OrgAdmin, null));
+
+        $count = function (): int {
+            $queries = 0;
+            DB::listen(static function ($query) use (&$queries): void {
+                foreach (['`drift_events`', '`component_mounts`', '`component_sources`'] as $table) {
+                    if (str_contains((string) $query->sql, $table)) {
+                        $queries++;
+                    }
+                }
+            });
+            $this->get($this->url())->assertOk();
+
+            return $queries;
+        };
+
+        $few = $count();
+        $this->assertGreaterThan(0, $few, 'the page asked nothing, so this proves nothing');
+
+        app(OrganisationContext::class)->for($this->organisation->id);
+
+        for ($i = 0; $i < 28; $i++) {
+            $this->version($this->project, 'v2.'.$i, 'release');
+        }
+
+        app(OrganisationContext::class)->forget();
+
+        $this->assertSame($few, $count());
+    }
+
+    /**
      * 🛑 §8.2.2, §12.2: somebody who may only read the project is shown the
      * list, offered nothing, and answered 404 by every route that changes it.
      */

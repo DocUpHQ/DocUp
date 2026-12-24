@@ -1143,6 +1143,7 @@ return [
         'publish' => 'Publier cette révision',
         'revisions' => 'Révisions',
         'no_revisions' => 'Aucune révision pour le moment. Le projet hérite du thème de son organisation.',
+        'revisions_limited' => 'Les révisions les plus récentes et celle en ligne, sur :total.',
         'revisions_caption' => 'Révisions du thème, de la plus récente à la plus ancienne',
         'col_revision' => 'Révision',
         'col_state' => 'État',

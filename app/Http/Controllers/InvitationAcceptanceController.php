@@ -11,9 +11,11 @@ use App\Auth\Exceptions\InvitationRejected;
 use App\Auth\Invitations;
 use App\Auth\OrganisationContext;
 use App\Auth\PasswordPolicy;
+use App\Auth\Scope;
 use App\Branding\CredentialPageBranding;
 use App\Models\Invitation;
 use App\Models\Organisation;
+use App\Models\Project;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -73,7 +75,7 @@ final class InvitationAcceptanceController
             't' => __('auth.invitation'),
             'code' => $code,
             'organisation' => $organisation instanceof Organisation ? $organisation->name : '',
-            'role' => $invitation->role->value,
+            'role' => $this->roleName($invitation),
             'email' => $invitation->email,
             'signedInAs' => $request->user()?->email,
             'hasAccount' => User::query()->where('email', $invitation->email)->exists(),
@@ -84,6 +86,30 @@ final class InvitationAcceptanceController
         $response->headers->set('Referrer-Policy', 'no-referrer');
 
         return $response;
+    }
+
+    /**
+     * The role in words, with its project when it is held on one.
+     *
+     * 🛑 Not the code. A person new to DocUp read "invited to Acme as
+     * project_writer", and a project role did not say which project
+     * (RM-806, B38-11).
+     */
+    private function roleName(Invitation $invitation): string
+    {
+        $role = (string) __('dashboard.members.roles.'.$invitation->role->value);
+
+        if ($invitation->scope_type !== Scope::Project || $invitation->scope_id === null) {
+            return $role;
+        }
+
+        $project = $this->context->acrossAllOrganisations(
+            static fn (): ?Project => Project::query()->whereKey($invitation->scope_id)->first(),
+        );
+
+        return $project instanceof Project
+            ? (string) __('dashboard.members.on_project', ['role' => $role, 'project' => $project->name])
+            : $role;
     }
 
     /**

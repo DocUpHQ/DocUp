@@ -285,6 +285,25 @@ final class BreakGlassTest extends TestCase
             1,
             DB::table('break_glass_grants')->where('user_id', $this->owner->id)->whereNull('closed_at')->count(),
         );
+
+        /*
+         * 🛑 And the identifier it answers closes it. It was hex, which the
+         * close route does not bind, so a JSON client got a 404 and the
+         * window stayed open its full fifteen minutes (RM-806, B20-8).
+         */
+        $grant = $opened->json('grant');
+        $this->assertIsString($grant);
+
+        $this->actingAs($this->owner)
+            ->withSession($this->signedInSession())
+            ->deleteJson(route('organisations.break-glass.destroy', ['organisation' => $this->organisation->slug, 'grant' => $grant]))
+            ->assertOk();
+
+        $this->assertSame(
+            0,
+            DB::table('break_glass_grants')->where('user_id', $this->owner->id)->whereNull('closed_at')->count(),
+            'the grant the open answered did not close the window',
+        );
     }
 
     /**

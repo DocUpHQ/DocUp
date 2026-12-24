@@ -316,6 +316,13 @@ final class AccessScreenTest extends TestCase
             DB::table('audit_events')->where('action', 'authz.binding.secrets_set')->where('subject_id', Uuid::toBytes($id))->latest('id')->value('payload->keys'),
             'the change is audited by key, never by value',
         );
+
+        // 🛑 On the organisation's chain, which its auditor reads (RM-806, B20-9).
+        $this->assertSame(
+            $this->organisation->id,
+            DB::table('audit_events')->where('action', 'authz.binding.secrets_set')->where('subject_id', Uuid::toBytes($id))->latest('id')->value('organisation_id'),
+            'the password change was filed on the installation\'s chain',
+        );
     }
 
     /** Only a password binding has a password to change. */

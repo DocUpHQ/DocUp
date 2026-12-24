@@ -177,8 +177,14 @@ final class WebhookEndpointController
             endpoint: $resolved,
             url: isset($validated['url']) ? (string) $validated['url'] : null,
             events: $events,
-            label: isset($validated['label']) && is_string($validated['label'])
-                ? $validated['label']
+            /*
+             * 🛑 A label sent as null clears it, which is what the validation
+             * already allowed. Null was read as "not sent", so the 200 carried
+             * the old label and a label could not be removed at all (RM-806,
+             * B20-10).
+             */
+            label: array_key_exists('label', $validated)
+                ? (is_string($validated['label']) ? $validated['label'] : '')
                 : null,
             state: isset($validated['state']) ? (string) $validated['state'] : null,
             actorId: $this->actor($request),

@@ -148,6 +148,7 @@ final readonly class Endpoints
      * secret and a deliberate act at the far end.
      *
      * @param  list<string>|null  $events
+     * @param  string|null  $label  the new label; '' clears it, null leaves it unchanged
      *
      * @throws EndpointRefused
      */
@@ -174,8 +175,9 @@ final readonly class Endpoints
                 $changes['events'] = $this->assertEventsUsable($events);
             }
 
+            // An empty label clears it; null leaves it as it is (RM-806, B20-10).
             if ($label !== null) {
-                $changes['label'] = $label;
+                $changes['label'] = $label === '' ? null : $label;
             }
 
             if ($state !== null) {

@@ -29,6 +29,15 @@ use Illuminate\Support\ServiceProvider;
  */
 final class AuthServiceProvider extends ServiceProvider
 {
+    /**
+     * One RoleResolver, so the roles a list primes are the ones its gate
+     * reads ({@see RoleResolver::allowedAmong()}).
+     */
+    public function register(): void
+    {
+        $this->app->singleton(RoleResolver::class);
+    }
+
     /** Register every §12.2 capability as a gate ability of the same name. */
     public function boot(): void
     {

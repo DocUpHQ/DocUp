@@ -149,6 +149,32 @@ final class BuildsPageTest extends TestCase
     }
 
     /**
+     * 🛑 The running count is read once for the page, not once per row: a
+     * page of 25 counted the running builds 25 times (RM-806, B21-14).
+     */
+    public function test_a_full_page_counts_the_running_builds_once(): void
+    {
+        for ($i = 0; $i < BuildsController::PER_PAGE; $i++) {
+            $this->build($i === 0 ? 'queued' : 'published', minutesAgo: $i + 1);
+        }
+
+        $this->actingAs($this->personWith(Role::ProjectReader, $this->project));
+
+        $counts = 0;
+        DB::listen(static function ($query) use (&$counts): void {
+            if (str_contains((string) $query->sql, 'where `state` = ?') && str_contains((string) $query->sql, 'count(*)') && in_array('running', $query->bindings, true)) {
+                $counts++;
+            }
+        });
+
+        $this->get($this->url())->assertOk()->assertInertia(
+            static fn (AssertableInertia $inertia): AssertableInertia => $inertia->has('builds', BuildsController::PER_PAGE),
+        );
+
+        $this->assertSame(1, $counts);
+    }
+
+    /**
      * 🛑 A request refused while it was planned, such as a deleted branch,
      * made no build, so its reason was on no page. The first page now lists
      * recent ones with the catalogue's sentence (RM-791, B13-20). A request

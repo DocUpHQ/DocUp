@@ -67,9 +67,12 @@ final class BuildsController
             ->simplePaginate(self::PER_PAGE, ['builds.*', 'project_versions.slug as version_slug']);
 
         $rows = [];
+        /** @var list<Build> $builds */
+        $builds = array_values($page->items());
+        $progresses = $builds === [] ? [] : BuildProgress::ofEach($builds);
 
-        foreach ($page->items() as $build) {
-            $rows[] = $this->row($build, $organisationSlug, $project);
+        foreach ($builds as $i => $build) {
+            $rows[] = $this->row($build, $organisationSlug, $project, $progresses[$i]);
         }
 
         return Inertia::render('Projects/Builds', [
@@ -146,7 +149,7 @@ final class BuildsController
             'nav' => ProjectNavigation::for($actor, $organisationSlug, $project, 'builds'),
             'project' => ['uuid' => $project->uuid, 'slug' => $project->slug, 'name' => $project->name],
             'build' => [
-                ...$this->row($model, $organisationSlug, $project),
+                ...$this->row($model, $organisationSlug, $project, BuildProgress::of($model)),
                 'kind' => (string) $model->getAttribute('kind'),
                 'commit' => $model->commit_sha,
                 'exit_code' => $model->exit_code,
@@ -181,10 +184,9 @@ final class BuildsController
      *
      * @return array{id: string, href: string, version: string, state: string, queued_at: string|null, started_at: string|null, finished_at: string|null, queue_position: int|null, running: int, estimated_wait_seconds: int|null}
      */
-    private function row(Build $build, string $organisationSlug, Project $project): array
+    private function row(Build $build, string $organisationSlug, Project $project, BuildProgress $progress): array
     {
-        // §8.5.23's queue position, from the object the API serialises.
-        $progress = BuildProgress::of($build);
+        // §8.5.23's queue position comes in $progress, the object the API serialises.
         $versionSlug = $build->getAttribute('version_slug');
         $id = bin2hex($build->id);
 

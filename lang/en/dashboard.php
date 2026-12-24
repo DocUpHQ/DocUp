@@ -1160,6 +1160,8 @@ return [
         'publish' => 'Publish this revision',
         'revisions' => 'Revisions',
         'no_revisions' => 'No revision yet. The project inherits its organisation\'s theme.',
+        // RM-806 (B21-15): the list holds the newest revisions and the live one.
+        'revisions_limited' => 'The newest revisions and the live one, of :total.',
         'revisions_caption' => 'Theme revisions, newest first',
         'col_revision' => 'Revision',
         'col_state' => 'State',
