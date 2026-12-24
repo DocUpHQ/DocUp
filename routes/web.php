@@ -126,12 +126,10 @@ use Inertia\Inertia;
 |
 | 🛑 For ANONYMOUS visitors, which is the whole of the branch below. An
 | anonymous visitor used to be bounced straight to `/login`, which told them
-| nothing about what the installation is or publishes. A signed-in user keeps
-| the behaviour they have: `config/fortify.php` records that there is no
-| dashboard surface yet and that the login page is the honest landing until
-| there is, and answering a signed-in user with the public index would be a
-| regression dressed up as a feature. This line changes when that surface
-| arrives, not before.
+| nothing about what the installation is or publishes. A signed-in user goes
+| to `dashboard.start` instead, the landing page signing in leads to (RM-24,
+| RM-329): answering them with the public index would hide their own
+| organisations behind the one view of DocUp that is not theirs.
 |
 | 🛑 The index copy served here is `private`, `noindex` and carries a canonical
 | link to the documentation apex. The controller works that out from the
@@ -200,7 +198,7 @@ Route::middleware('auth')
             ->middleware('stepup:'.Capability::InstallationOrganisationCreate->value)
             ->name('dashboard.installation.organisations.store');
         Route::get('health', HealthController::class)
-            ->middleware('throttle:30,1')
+            ->middleware('throttle:installation_health')
             ->name('dashboard.installation.health');
         // §8.24.13: MCP for the whole installation, and the clients it refuses.
         Route::get('mcp', [McpController::class, 'show'])->name('dashboard.installation.mcp');
@@ -219,10 +217,10 @@ Route::middleware('auth')
 | the cheapest one to hammer.
 */
 Route::get('invitations/{code}', [InvitationAcceptanceController::class, 'show'])
-    ->middleware('throttle:30,1')
+    ->middleware('throttle:invitation_show')
     ->name('invitations.show');
 Route::post('invitations/{code}', [InvitationAcceptanceController::class, 'store'])
-    ->middleware('throttle:10,1')
+    ->middleware('throttle:invitation_accept')
     ->name('invitations.accept');
 
 /*
@@ -834,12 +832,11 @@ Route::middleware(['auth', 'tenant'])
          * hourly activations. A GET would make it reachable from a link, which
          * is the one shape this button must never have.
          *
-         * 🛑 `stepup` with no capability name, which {@see \App\Http\Middleware\RequireRecentAuthentication::windowFor()}
-         * resolves to the ROUTINE fifteen minutes — so the five-minute
-         * window §8.12.20 actually needs is enforced by {@see \App\Access\BreakGlass}
-         * reading the session stamp itself. The middleware is here for the
-         * redirect to the confirmation page, which is UX the service cannot
-         * provide; it is not the control.
+         * 🛑 `stepup:5`, which {@see \App\Http\Middleware\RequireRecentAuthentication::windowFor()}
+         * reads as five minutes, the window §8.12.20 needs. The control is
+         * still {@see \App\Access\BreakGlass}, which reads the session stamp
+         * itself; the middleware is here for the redirect to the confirmation
+         * page, which is UX the service cannot provide.
          */
         Route::post('projects/{project}/break-glass', [BreakGlassController::class, 'store'])
             ->middleware('stepup:5')

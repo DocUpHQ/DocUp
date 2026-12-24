@@ -112,6 +112,30 @@ final class EdgeEndpointsTest extends TestCase
         $response->assertStatus(404);
     }
 
+    /**
+     * 🛑 Nor does a forwarded request from loopback reach them. A proxy that
+     * shares the application's loopback forwards every stranger's request
+     * from 127.0.0.1, and the private keys answered them (RM-808, B22-5).
+     * The edge's own calls carry no forwarding header, so they still do.
+     */
+    public function test_a_request_a_proxy_forwarded_from_loopback_is_refused(): void
+    {
+        foreach (['X-Forwarded-For' => '203.0.113.7', 'X-Forwarded-Proto' => 'https', 'Forwarded' => 'for=203.0.113.7'] as $header => $value) {
+            foreach (['/_/edge/certificate?server_name=x.example', '/_/edge/tls-permission?domain=x.example', '/.well-known/docup-epochs'] as $path) {
+                $this->context->forget();
+                $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])
+                    ->withHeaders([$header => $value])
+                    ->get($path)
+                    ->assertStatus(404);
+                $this->flushHeaders();
+            }
+        }
+
+        // The control: the same call with no forwarding header is answered, and so is nginx's blanked one.
+        $this->assertNotSame(404, $this->fromLoopback('/.well-known/docup-epochs')->getStatusCode());
+        $this->assertNotSame(404, $this->withHeaders(['X-Forwarded-Host' => ''])->fromLoopback('/.well-known/docup-epochs')->getStatusCode());
+    }
+
     /** The permission endpoint answers 200 or 403 and never a body. */
     public function test_the_permission_endpoint_answers_with_a_status_and_nothing_else(): void
     {

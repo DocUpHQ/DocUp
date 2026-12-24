@@ -69,4 +69,21 @@ final class InvitationPageTest extends TestCase
             ->assertOk()
             ->assertInertia(static fn (AssertableInertia $page) => $page->where('role', 'Member'));
     }
+
+    /**
+     * 🛑 Opening an invitation does not spend the attempts to accept one.
+     * The two routes shared one counter per address, so colleagues behind
+     * one office address used up each other's acceptances (RM-808, B24-7).
+     */
+    public function test_thirty_views_from_one_address_leave_the_acceptance_free(): void
+    {
+        $this->withServerVariables(['REMOTE_ADDR' => '10.'.random_int(1, 254).'.'.random_int(1, 254).'.'.random_int(1, 254)]);
+        $code = 'not-a-real-invitation-'.bin2hex(random_bytes(8));
+
+        for ($view = 1; $view <= 30; $view++) {
+            $this->assertNotSame(429, $this->get('/invitations/'.$code)->getStatusCode(), 'view '.$view.' was refused');
+        }
+
+        $this->assertNotSame(429, $this->post('/invitations/'.$code, ['name' => 'New', 'password' => 'x'])->getStatusCode(), 'the acceptance was refused by the views\' counter');
+    }
 }

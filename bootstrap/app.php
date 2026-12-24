@@ -135,7 +135,7 @@ return Application::configure(basePath: dirname(__DIR__))
          * the boundary in the repository rather than in the overlay.
          */
         channels: __DIR__.'/../routes/channels.php',
-        health: '/up',
+        // No `health:`: it is ignored when `using:` is given, as here (routes/probes.php, RM-808 B24-10).
     )
     /*
      * Listeners are registered by hand in AppServiceProvider, each beside the

@@ -46,7 +46,7 @@ final class OnlyFromLoopback
     {
         $ip = (string) $request->ip();
 
-        if (! self::isLoopback($ip)) {
+        if (! self::isLoopback($ip) || self::wasForwarded($request)) {
             /*
              * A bare response rather than `abort(404)`, which renders
              * Laravel's HTML error page. These are machine endpoints on the
@@ -58,6 +58,29 @@ final class OnlyFromLoopback
         }
 
         return $next($request);
+    }
+
+    /**
+     * Whether a proxy passed the request on, by any of the headers one adds.
+     *
+     * 🛑 Loopback is not enough on its own. A TLS terminator or tunnel that
+     * shares the application's network namespace forwards every stranger's
+     * request from 127.0.0.1, and then the certificate store, the hostname
+     * list and the epoch feed answered the internet (RM-808, B22-5). The
+     * edge's own calls to these routes carry none of these headers: Caddy's
+     * `ask` and `get_certificate` go straight to the application, and
+     * FrankenPHP and nginx's FastCGI add none. nginx blanks
+     * `X-Forwarded-Host` on every request, so only a value counts.
+     */
+    public static function wasForwarded(Request $request): bool
+    {
+        foreach (['X-Forwarded-For', 'X-Forwarded-Proto', 'X-Forwarded-Host', 'Forwarded'] as $header) {
+            if (trim((string) $request->headers->get($header)) !== '') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** Whether an address is loopback: 127.0.0.0/8, ::1, or 127.0.0.0/8 mapped into IPv6. */

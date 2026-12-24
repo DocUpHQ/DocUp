@@ -259,6 +259,22 @@ final class SearchEndpointTest extends TestCase
     // ------------------------------------------------------------------- 3
 
     /**
+     * 🛑 A query that is not UTF-8 is answered, not a 500. `q=%FF`, or an old
+     * Latin-1 link such as `q=caf%E9`, reached the JSON encoder raw on every
+     * documentation host (RM-808, B22-9).
+     */
+    public function test_a_query_that_is_not_utf8_is_answered_with_valid_json(): void
+    {
+        foreach (["\xFF", "caf\xE9"] as $query) {
+            $response = $this->search($query);
+
+            $response->assertOk();
+            $this->assertIsArray(json_decode((string) $response->getContent(), true, 512, JSON_THROW_ON_ERROR));
+            $this->assertTrue(mb_check_encoding((string) $response->json('query'), 'UTF-8'));
+        }
+    }
+
+    /**
      * 🛑 "A `<script>` query round-trips escaped."
      *
      * Asserted on the **bytes**, which is the only form of this assertion that

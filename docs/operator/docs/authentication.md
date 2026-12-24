@@ -74,6 +74,8 @@ rules](assurance.md#multi-factor-authentication) describes the requirement.
 | Failed sign-ins to one account | 20 an hour, from everywhere together | The username. An address that has signed in to the account in the last 30 days is never held back by it. |
 | Two-step codes | 5 per minute | The sign-in in progress, which exists only between a correct password and a correct code |
 | Passkey attempts | 10 per minute | The credential and the IP address |
+| Your current password, when you change your password or e-mail address | 6 per minute | The account |
+| API requests with a missing or wrong token | 30 per minute, set with `DOCUP_LIMIT_API_REFUSED` | The IP address |
 
 **Why both the username and the address.** Counted by address alone, an office
 behind one address locks itself out when someone mistypes their password five

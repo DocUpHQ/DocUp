@@ -625,6 +625,25 @@ final class TokenApiTest extends TestCase
         $this->assertSame(0, $this->tokensNamed('Nowhere'));
     }
 
+    /**
+     * Using a token moves `last_used_at` and leaves `updated_at`, which says
+     * when the token was last changed. Every request rewrote it (RM-808,
+     * B22-12).
+     */
+    public function test_using_a_token_leaves_updated_at_alone(): void
+    {
+        [$token, $plaintext] = $this->mintFor([Capability::OrganisationView]);
+        $this->travel(5)->minutes();
+
+        $this->withToken($plaintext)->getJson('/api/v3/organisation')->assertOk();
+
+        $row = DB::table('api_tokens')->where('id', $token->id)->first(['updated_at', 'last_used_at']);
+        $this->assertNotNull($row);
+        $this->assertSame((string) $token->updated_at?->format('Y-m-d H:i:s'), substr((string) $row->updated_at, 0, 19), 'using the token rewrote updated_at');
+        $this->assertNotNull($row->last_used_at);
+        $this->assertGreaterThan((string) $row->updated_at, (string) $row->last_used_at);
+    }
+
     /** How many live rows carry a name, spanning the tenant the request left behind. */
     private function tokensNamed(string $name): int
     {

@@ -19,6 +19,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\HttpFoundation\Response;
@@ -230,6 +231,41 @@ final class MaintenanceModeTest extends TestCase
         $response->assertStatus(503);
         $response->assertJsonPath('error', 'maintenance');
         $response->assertJsonPath('retry_after', 120);
+
+        // 🛑 The build routes too, which kept reading tables mid-migration (RM-808, B22-8).
+        $this->getJson('/api/v3/builds/'.Uuid::toText(Uuid::v7()).'/log')->assertStatus(503)->assertJsonPath('error', 'maintenance');
+    }
+
+    /**
+     * 🛑 Every bearer-token `api/v3` route runs the same four first: proxy
+     * trust, §8.14.16's headers, §8.9.5's host check and this maintenance
+     * switch. The build routes ran only the first (RM-808, B22-8). The
+     * session API in routes/web.php has the `web` group's own classes for
+     * the same four, so it is not walked here.
+     */
+    public function test_every_api_route_runs_the_same_front(): void
+    {
+        $missing = [];
+        $walked = 0;
+
+        foreach (Route::getRoutes()->getRoutes() as $route) {
+            $middleware = $route->gatherMiddleware();
+
+            if (! str_starts_with($route->uri(), 'api/v3') || array_intersect(['api.token', 'api.token:optional'], $middleware) === []) {
+                continue;
+            }
+
+            $walked++;
+
+            foreach (['docup.trust_proxies', 'docup.security_headers', 'docup.dashboard_host', 'docup.maintenance'] as $required) {
+                if (! in_array($required, $middleware, true)) {
+                    $missing[] = $route->uri().' lacks '.$required;
+                }
+            }
+        }
+
+        $this->assertSame([], $missing);
+        $this->assertGreaterThan(100, $walked, 'the walk found the token API');
     }
 
     /**

@@ -288,6 +288,13 @@ final readonly class SearchController
             return '';
         }
 
+        /*
+         * 🛑 Made valid UTF-8 before it is measured or echoed. `q=%FF`, or an
+         * old Latin-1 link such as `q=caf%E9`, reached the JSON encoder raw
+         * and was answered 500 on every documentation host (RM-808, B22-9).
+         */
+        $raw = mb_scrub($raw, 'UTF-8');
+
         return mb_strlen($raw) > QueryParser::MAX_QUERY_LENGTH
             ? mb_substr($raw, 0, QueryParser::MAX_QUERY_LENGTH)
             : $raw;

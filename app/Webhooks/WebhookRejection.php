@@ -33,6 +33,9 @@ enum WebhookRejection: string
      * and a bad-signature 401 together enumerate which integration ids
      * exist, and the id is in the URL where anyone can try one.
      */
+    /** The one body every refusal before authenticity answers with ({@see self::isBeforeAuthenticity()}). */
+    public const string UNAUTHORISED = 'webhook.unauthorised';
+
     case UnknownIntegration = 'webhook.unknown_integration';
     case IntegrationDisabled = 'webhook.integration_disabled';
 
@@ -85,6 +88,30 @@ enum WebhookRejection: string
         return match ($this) {
             self::UnsupportedEvent, self::RefNotTracked => 202,
             default => 401,
+        };
+    }
+
+    /**
+     * Whether this was decided before the sender proved it holds the
+     * integration's secret.
+     *
+     * 🛑 Every such refusal answers one body, {@see self::UNAUTHORISED}. An
+     * unknown integration answered `unknown_integration` and a real one
+     * `signature_missing`, so the body said which ids are live (RM-808,
+     * B16-11). The reason is kept in the audit entry; once the signature has
+     * verified, the sender is the integration's own and is told it.
+     */
+    public function isBeforeAuthenticity(): bool
+    {
+        return match ($this) {
+            self::UnknownIntegration,
+            self::IntegrationDisabled,
+            self::SignatureMissing,
+            self::SignatureMalformed,
+            self::SignatureInvalid,
+            self::TimestampMissing,
+            self::TimestampOutsideWindow => true,
+            default => false,
         };
     }
 
