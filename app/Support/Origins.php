@@ -35,8 +35,10 @@ final class Origins
      * silently permit the shared-origin shape this class exists to prevent. The
      * list therefore errs toward finding MORE separation-relevant labels.
      *
-     * `docup:doctor` reports when a configured host's suffix is not covered here,
-     * so the gap is surfaced rather than assumed away.
+     * 🛑 A wrong refusal is not "reported" by anything else: it happens at boot,
+     * before `docup:doctor` can run (RM-669). So the refusal itself says when
+     * the shared value looks like a country's public suffix this list lacks,
+     * and names `DOCUP_PUBLIC_SUFFIXES`, which adds one ({@see self::DECLARABLE_SUFFIX}).
      *
      * @var list<string>
      */
@@ -51,6 +53,41 @@ final class Origins
         'github.io', 'gitlab.io', 'pages.dev', 'workers.dev', 'netlify.app',
         'vercel.app', 'readthedocs.io', 'readthedocs.build',
     ];
+
+    /**
+     * 🛑 The only shape of `DOCUP_PUBLIC_SUFFIXES` entry the origin check
+     * honours: a generic second label under a two-letter country code,
+     * `com.pl`, `co.kr`. Honouring any entry would make the setting a quieter
+     * DOCUP_UNSAFE_SINGLE_ORIGIN: declaring `acme.com` would make
+     * `app.acme.com` and `docs.acme.com` two registrable domains here while
+     * every browser still shares cookies between them.
+     */
+    public const string DECLARABLE_SUFFIX = '/^(ac|biz|co|com|edu|firm|gen|go|gob|gov|ind|info|ltd|mil|ne|net|nom|or|org|plc|web)\.[a-z]{2}$/';
+
+    /**
+     * The multi-label suffixes in force: the list above, and those of the
+     * operator's `DOCUP_PUBLIC_SUFFIXES` (config/tls.php, shared with the
+     * issuance budget) that have {@see self::DECLARABLE_SUFFIX}'s shape. Any
+     * other entry is left to the budget and ignored here, so it cannot split
+     * one registrable domain in two.
+     *
+     * @return list<string>
+     */
+    public static function suffixes(): array
+    {
+        $declared = config('tls.public_suffixes');
+        $countries = [];
+
+        foreach (is_array($declared) ? $declared : [] as $suffix) {
+            $suffix = is_string($suffix) ? strtolower(trim($suffix)) : '';
+
+            if (preg_match(self::DECLARABLE_SUFFIX, $suffix) === 1) {
+                $countries[] = $suffix;
+            }
+        }
+
+        return [...self::MULTI_LABEL_SUFFIXES, ...$countries];
+    }
 
     /**
      * The registrable domain (eTLD+1) for a host.
@@ -75,7 +112,7 @@ final class Origins
 
         $lastTwo = implode('.', array_slice($labels, -2));
 
-        if (in_array($lastTwo, self::MULTI_LABEL_SUFFIXES, true) && $count >= 3) {
+        if (in_array($lastTwo, self::suffixes(), true) && $count >= 3) {
             return implode('.', array_slice($labels, -3));
         }
 
@@ -219,16 +256,29 @@ final class Origins
         }
 
         if (self::shareRegistrableDomain($app, $docs)) {
+            $shared = self::registrable($app);
+
+            // RM-669: a value that is itself a country's public suffix is DocUp's gap, not the operator's.
+            $unknownSuffix = preg_match(self::DECLARABLE_SUFFIX, $shared) === 1
+                ? sprintf(
+                    ' "%1$s" looks like a public suffix DocUp does not know. If it is one, so that your two '
+                    .'hosts are under different domains you registered, declare it with '
+                    .'DOCUP_PUBLIC_SUFFIXES=%1$s.',
+                    $shared,
+                )
+                : '';
+
             throw new \RuntimeException(sprintf(
                 'The dashboard (%s) and documentation (%s) origins share the registrable '
                 .'domain "%s". Built documentation is attacker-controlled JavaScript, so a '
-                .'shared registrable domain lets it reach the dashboard session (SPEC 8.1.4). '
+                .'shared registrable domain lets it reach the dashboard session (SPEC 8.1.4).%s '
                 .'Use two distinct registrable domains, or set '
                 .'DOCUP_UNSAFE_SINGLE_ORIGIN=true to accept the degraded public-only mode '
                 .'(SPEC 8.1.5).',
                 self::normalise($app),
                 self::normalise($docs),
-                self::registrable($app),
+                $shared,
+                $unknownSuffix,
             ));
         }
 
