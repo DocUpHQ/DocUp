@@ -10,6 +10,7 @@ namespace App\Addons;
 use App\Models\Build;
 use App\Models\ProjectVersion;
 use App\Serving\ManifestReader;
+use App\Serving\Resolver;
 use App\Support\Uuid;
 
 /**
@@ -36,6 +37,11 @@ use App\Support\Uuid;
  * builds and the primary is the one whose HTML is the version's own. The same
  * rule {@see AddonsPayload} applies to §8.15.11's offline formats, for the same
  * reason.
+ *
+ * 🛑 **Except for the chrome** (RM-658, §8.15.4): every mounted build carries
+ * the injected tags on its own pages, so the chrome's mode and staleness are
+ * each build's. {@see self::idAt()} is the build serving one path, and
+ * {@see self::allFor()} every build a version mounts.
  */
 final readonly class PublishedBuild
 {
@@ -61,6 +67,53 @@ final readonly class PublishedBuild
         }
 
         return null;
+    }
+
+    /**
+     * The build serving one path of a version, chosen as the resolver chooses
+     * the mount; the primary's when no mount serves it.
+     *
+     * @param  string|null  $manifestId  raw 16 bytes
+     * @param  string  $remainder  the path below the version root
+     */
+    public function idAt(?string $manifestId, string $remainder): ?string
+    {
+        if ($manifestId === null) {
+            return null;
+        }
+
+        $match = app(Resolver::class)->resolveMount($this->manifests->mounts($manifestId), $remainder);
+
+        return $match !== null && $match->buildId !== null ? $match->buildId : $this->idFor($manifestId);
+    }
+
+    /**
+     * Every build a version's published manifest mounts, primary first.
+     *
+     * @return list<Build>
+     */
+    public function allFor(ProjectVersion $version): array
+    {
+        $manifestId = $version->published_manifest_id;
+
+        if ($manifestId === null) {
+            return [];
+        }
+
+        $mounts = $this->manifests->mounts($manifestId);
+        usort($mounts, static fn (array $a, array $b): int => (int) $b['is_primary'] <=> (int) $a['is_primary']);
+        $ids = array_values(array_unique(array_filter(array_map(static fn (array $mount): ?string => $mount['build_id'], $mounts))));
+        $builds = [];
+
+        foreach ($ids as $id) {
+            $build = Build::withoutGlobalScopes()->whereKey(Uuid::tryToBytes($id) ?? str_repeat("\xff", 16))->first();
+
+            if ($build instanceof Build) {
+                $builds[] = $build;
+            }
+        }
+
+        return $builds;
     }
 
     /**

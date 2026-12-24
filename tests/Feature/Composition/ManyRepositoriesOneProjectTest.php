@@ -7,6 +7,11 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Composition;
 
+use App\Addons\ChromeHealth;
+use App\Addons\ChromeReingest;
+use App\Addons\PublishedBuild;
+use App\Addons\ReingestRefused;
+use App\Artifacts\ChromeInjector;
 use App\Artifacts\Publisher;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
@@ -606,6 +611,45 @@ final class ManyRepositoriesOneProjectTest extends TestCase
      *
      * @return array{version: ProjectVersion, components: array<string, Component>, repositories: array<string, Repository>}
      */
+    /**
+     * 🛑 RM-658 (§8.15.4, §8.15.7): the chrome's mode, warning and staleness
+     * are each mounted build's. Read from the primary alone, a reference
+     * mounted at `reference/` that could not be injected left the project
+     * reporting `injected` with no warning, its pages told the chrome to stay
+     * away from a build that was not theirs, and a stale reference was never
+     * found.
+     */
+    public function test_the_chrome_reads_every_mounted_build_not_the_primary_alone(): void
+    {
+        $site = $this->threeRepositorySite();
+        $version = $site['version']->fresh() ?? $site['version'];
+        $reference = $this->latestBuildOf($site['components']['reference']);
+        $handbook = $this->latestBuildOf($site['components']['handbook']);
+        $published = app(PublishedBuild::class);
+
+        $this->assertSame(Uuid::toText($reference->id), $published->idAt($version->published_manifest_id, 'reference/api.html'), '🛑 a page under reference/ was given the primary build');
+        $this->assertSame(Uuid::toText($handbook->id), $published->idAt($version->published_manifest_id, 'welcome.html'));
+
+        DB::table('builds')->where('id', $reference->id)->update(['chrome_mode_applied' => 'api_only', 'injector_version' => ChromeInjector::VERSION - 1]);
+        $project = Project::query()->whereKey($version->project_id)->firstOrFail();
+        $project->forceFill(['chrome_mode' => 'injected'])->save();
+
+        $health = app(ChromeHealth::class)->forProject($project);
+        $this->assertSame('api_only', $health['mode_applied'], '🛑 the project reported injected while a mounted build was not');
+        $this->assertSame(1, $health['stale_builds']);
+
+        $reingest = app(ChromeReingest::class);
+        $this->assertContains($version->id, array_map(static fn (ProjectVersion $stale): string => $stale->id, $reingest->stale()), '🛑 a stale mounted build was never found');
+
+        try {
+            $reingest->reingest($version, sys_get_temp_dir());
+            $this->fail('🛑 a re-ingest of the primary was reported for a version whose reference is stale');
+        } catch (ReingestRefused $refused) {
+            $this->assertSame('not_primary', $refused->reason);
+        }
+    }
+
+    /** @return array{version: ProjectVersion, components: array<string, Component>, repositories: array<string, Repository>} */
     private function threeRepositorySite(): array
     {
         $repositories = [
