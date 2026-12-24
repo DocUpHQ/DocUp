@@ -23,7 +23,7 @@ use App\Support\Refusal;
 final class ReingestRefused extends \RuntimeException implements Refusal
 {
     /**
-     * @param  'pinned'|'not_selected'|'awaiting_approval'|'awaiting_component'|'lost_race'  $reason
+     * @param  'pinned'|'not_selected'|'not_primary'|'awaiting_approval'|'awaiting_component'|'lost_race'  $reason
      */
     public function __construct(public readonly string $reason, string $message)
     {

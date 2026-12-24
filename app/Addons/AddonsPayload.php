@@ -146,7 +146,8 @@ final readonly class AddonsPayload
              * is a thing the runtime should be able to notice rather than
              * render stale chrome over.
              */
-            'build' => $this->buildIdOf($manifestId),
+            // RM-658: the build serving this path, which on a composed version may not be the primary's.
+            'build' => $this->published->idAt($manifestId, $context->route->remainder),
             'injector_version' => ChromeInjector::VERSION,
 
             'project' => [
@@ -292,7 +293,11 @@ final readonly class AddonsPayload
             return $mode;
         }
 
-        $build = $this->buildOf($context->version?->publishedManifestId);
+        // RM-658: the build serving this path; a page under another mount fell back or not by its own build.
+        $buildId = $this->published->idAt($context->version?->publishedManifestId, $context->route->remainder);
+        $build = $buildId === null ? null : Build::withoutGlobalScopes()
+            ->whereKey(Uuid::tryToBytes($buildId) ?? str_repeat("\xff", 16))
+            ->first();
 
         return $build->chrome_mode_applied ?? 'injected';
     }
@@ -723,32 +728,5 @@ final readonly class AddonsPayload
         }
 
         return $formats;
-    }
-
-    /**
-     * The primary build's id as text, or null.
-     *
-     * 🛑 Through {@see PublishedBuild}, which is the one place that answers
-     * "which build does this version publish". See that class for why the
-     * obvious query — the newest `builds` row — is wrong, and for why a
-     * rollback makes it wrong in the direction that matters.
-     */
-    private function buildIdOf(?string $manifestId): ?string
-    {
-        return $this->published->idFor($manifestId);
-    }
-
-    /** The primary build row, for `chrome_mode_applied`. */
-    private function buildOf(?string $manifestId): ?Build
-    {
-        $buildId = $this->buildIdOf($manifestId);
-
-        if ($buildId === null) {
-            return null;
-        }
-
-        return Build::withoutGlobalScopes()
-            ->whereKey(Uuid::tryToBytes($buildId) ?? str_repeat("\xff", 16))
-            ->first();
     }
 }

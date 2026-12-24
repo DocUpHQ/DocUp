@@ -180,9 +180,10 @@ final readonly class ChromeReingest
     /**
      * What a person has to do, by refusal (RM-657).
      *
-     * @var array<'pinned'|'not_selected'|'awaiting_approval'|'awaiting_component'|'lost_race', string>
+     * @var array<'pinned'|'not_selected'|'not_primary'|'awaiting_approval'|'awaiting_component'|'lost_race', string>
      */
     private const array REMEDIES = [
+        'not_primary' => 'a component mounted beside the main one carries the old chrome, and only its own build can replace it: rebuild the version',
         'pinned' => 'pinned by a rollback: unpin it, or publish its build again deliberately',
         'not_selected' => 'its primary mount selects by ref, commit or a pinned build, so it keeps the old build: change the selector, or rebuild it',
         'awaiting_approval' => 'its publishing is manual: approve the new build',
@@ -214,17 +215,38 @@ final readonly class ChromeReingest
         if (is_string($selector) && $selector !== 'latest_success') {
             throw new ReingestRefused('not_selected', self::REMEDIES['not_selected']);
         }
+
+        /*
+         * 🛑 RM-658: a re-ingest republishes the primary build only. A stale
+         * build under another mount would stay stale, and the version would
+         * be found again on every run, so it is refused before anything is
+         * stored.
+         */
+        $primary = $this->published->forVersion($version);
+
+        foreach ($this->published->allFor($version) as $build) {
+            if ($build->id !== $primary?->id && self::stamped($build)) {
+                throw new ReingestRefused('not_primary', self::REMEDIES['not_primary']);
+            }
+        }
     }
 
     /** Whether this version's published build predates the current injector. */
     private function isStale(ProjectVersion $version): bool
     {
-        $build = $this->published->forVersion($version);
-
-        if (! $build instanceof Build) {
-            return false;
+        // RM-658: any mounted build, not the primary's alone.
+        foreach ($this->published->allFor($version) as $build) {
+            if (self::stamped($build)) {
+                return true;
+            }
         }
 
+        return false;
+    }
+
+    /** Whether one build was injected by an older injector. */
+    private static function stamped(Build $build): bool
+    {
         /*
          * Null means the build produced no HTML at all, which is never stale:
          * there is nothing in it carrying §8.15.1's tags. Ingest writes the

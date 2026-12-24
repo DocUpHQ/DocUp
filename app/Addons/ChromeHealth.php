@@ -66,7 +66,7 @@ final readonly class ChromeHealth
      *     documents: int,
      *     injected: int,
      *     percentage: float,
-     *     warning: array{files: list<string>, outcomes: array<string, int>}|null
+     *     warning: array{files: list<string>, outcomes: array<string, int>, advice: array<string, string>}|null
      * }
      */
     public function forBuild(Build $build): array
@@ -110,7 +110,7 @@ final readonly class ChromeHealth
      *     mode: string,
      *     mode_applied: string,
      *     stale_builds: int,
-     *     warning: array{versions: array<string, array{files: list<string>, outcomes: array<string, int>}>}|null
+     *     warning: array{versions: array<string, array{files: list<string>, outcomes: array<string, int>, advice: array<string, string>}>}|null
      * }
      */
     public function forProject(Project $project): array
@@ -128,33 +128,9 @@ final readonly class ChromeHealth
             $applied = (string) $project->chrome_mode;
 
             foreach ($versions as $version) {
-                $build = $this->published->forVersion($version);
-
-                if (! $build instanceof Build) {
-                    continue;
-                }
-
-                $report = $this->forBuild($build);
-
-                if ($report['stale']) {
-                    $stale++;
-                }
-
-                /*
-                 * 🛑 The APPLIED mode is the worst case across published
-                 * versions, not the project's column. §8.15.4 falls back per
-                 * build, and a project where one version fell back to
-                 * `api_only` is a project whose readers see chrome on some
-                 * versions and not others — which is exactly the thing an
-                 * operator needs told, and exactly what a per-build view
-                 * scattered across versions does not say.
-                 */
-                if ($project->chrome_mode === 'injected' && $report['mode_applied'] === 'api_only') {
-                    $applied = 'api_only';
-                }
-
-                if ($report['warning'] !== null) {
-                    $byVersion[$version->language.'/'.$version->slug] = $report['warning'];
+                // RM-658: every mounted build, since each carries the chrome on its own pages.
+                foreach ($this->published->allFor($version) as $build) {
+                    $this->fold($this->forBuild($build), $version, $project, $byVersion, $stale, $applied);
                 }
             }
 
@@ -165,6 +141,46 @@ final readonly class ChromeHealth
                 'warning' => $byVersion === [] ? null : ['versions' => $byVersion],
             ];
         });
+    }
+
+    /**
+     * One build's report, folded into its project's.
+     *
+     * @param  array{injector_version: int|null, current_injector_version: int, stale: bool, mode_applied: string|null, documents: int, injected: int, percentage: float, warning: array{files: list<string>, outcomes: array<string, int>, advice: array<string, string>}|null}  $report
+     * @param  array<string, array{files: list<string>, outcomes: array<string, int>, advice: array<string, string>}>  $byVersion
+     */
+    private function fold(array $report, ProjectVersion $version, Project $project, array &$byVersion, int &$stale, string &$applied): void
+    {
+
+        if ($report['stale']) {
+            $stale++;
+        }
+
+        /*
+         * 🛑 The APPLIED mode is the worst case across published
+         * versions, not the project's column. §8.15.4 falls back per
+         * build, and a project where one version fell back to
+         * `api_only` is a project whose readers see chrome on some
+         * versions and not others — which is exactly the thing an
+         * operator needs told, and exactly what a per-build view
+         * scattered across versions does not say.
+         */
+        if ($project->chrome_mode === 'injected' && $report['mode_applied'] === 'api_only') {
+            $applied = 'api_only';
+        }
+
+        if ($report['warning'] !== null) {
+            $key = $version->language.'/'.$version->slug;
+            $held = $byVersion[$key] ?? ['files' => [], 'outcomes' => [], 'advice' => []];
+
+            foreach ($report['warning']['outcomes'] as $outcome => $count) {
+                $held['outcomes'][$outcome] = ($held['outcomes'][$outcome] ?? 0) + $count;
+            }
+
+            $held['files'] = [...$held['files'], ...$report['warning']['files']];
+            $held['advice'] = [...$held['advice'], ...$report['warning']['advice']];
+            $byVersion[$key] = $held;
+        }
     }
 
     /**

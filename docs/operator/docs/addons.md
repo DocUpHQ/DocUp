@@ -201,9 +201,15 @@ as `not done`, with the reason, and exits with status 1:
 | `pinned` | A rollback pinned the version, which stops every automatic publish. | Unpin it, or publish its build again yourself. |
 | `not_selected` | Its main component is set to a branch, tag, commit or particular build, as a promoted release is. A re-applied build matches none of those. | Rebuild the version, or change what the component selects. |
 | `awaiting_approval` | The version publishes by hand. | Approve the new build. |
+| `not_primary` | A component mounted beside the main one, such as an API reference under `/api/`, carries the old chrome. Only that component's own build can replace it. | Rebuild the version. |
 
-Nothing is stored for a `pinned` or `not_selected` version, so running the
-command again costs no space.
+Nothing is stored for a `pinned`, `not_selected` or `not_primary` version, so
+running the command again costs no space.
+
+On a version made of several components, each component's pages carry the
+chrome from that component's own build. The project page warns when any of
+them could not take it, and the chrome on each page follows the build that
+serves it.
 
 🛑 Each version gets a new build and is published again, so **every page in it
 gets a new ETag**, and every reader's cache and every CDN entry for that project
