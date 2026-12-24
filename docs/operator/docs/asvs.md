@@ -58,11 +58,11 @@ own words instead, so you can check it.
 | V11 Cryptography | 14 | 13 | 0 | 0 | 1 |
 | V12 Secure Communication | 9 | 8 | 1 | 0 | 0 |
 | V13 Configuration | 14 | 11 | 3 | 0 | 0 |
-| V14 Data Protection | 9 | 9 | 0 | 0 | 0 |
+| V14 Data Protection | 9 | 8 | 1 | 0 | 0 |
 | V15 Secure Coding and Architecture | 17 | 17 | 0 | 0 | 0 |
 | V16 Security Logging and Error Handling | 17 | 15 | 2 | 0 | 0 |
 | V17 WebRTC | 7 | 0 | 0 | 0 | 7 |
-| **Total** | **269** | **213** | **11** | **7** | **38** |
+| **Total** | **269** | **212** | **12** | **7** | **38** |
 
 ## V1 Encoding and Sanitization
 
@@ -660,7 +660,7 @@ The `__Host-` prefix on every reader cookie, the handoff grant included: the cus
 
 **Tested** · Level 2
 
-🛑 Session material is `HttpOnly` and is transferred only in `Set-Cookie` - never in a body, never in a URL. The one cookie a script can read is the dashboard's `XSRF-TOKEN`, by design: a script has to copy it into a request header, and it authenticates nobody. An architecture test asserts no security token is placed in a URL at all, and no reader cookie is framework-encrypted, which keeps the one code path that mints them the only one that can.
+🛑 Session material is `HttpOnly` and is transferred only in `Set-Cookie` - never in a body, never in a URL. (Other credentials do travel in URLs, each limited: V14.2.1 names them.) The one cookie a script can read is the dashboard's `XSRF-TOKEN`, by design: a script has to copy it into a request header, and it authenticates nobody. An architecture test asserts no security token is placed in a URL at all, and no reader cookie is framework-encrypted, which keeps the one code path that mints them the only one that can.
 
 <details><summary>Evidence (4)</summary>
 
@@ -3069,17 +3069,13 @@ Each protection level carries its requirements: whether it is encrypted at rest,
 
 ### V14.2.1
 
-**Tested** · Level 1
+**Compensating control** · Level 1
 
-🛑 No token travels in a URL. The cross-domain handoff was the one place it would have been natural - a reader arriving at a custom domain needs proof from the application origin - and it is a short-lived single-use grant in a cookie instead, consumable exactly once.
+Session material and API tokens never travel in a URL; the reader grant is a cookie. 🛑 Five credentials do, by design (RM-711): a share link's secret (`?docup_share=`), a shared password a script sends (`docup_password`, also accepted in a body), the handoff code on the sign-in callback, an invitation code and a password-reset token in the path.
 
-<details><summary>Evidence (3)</summary>
+**The control instead.** Each is limited so that a copy in a log, a history or a Referer is worth little. A share link has a required expiry, can be revoked, and is exchanged on first use for a session cookie with a redirect that strips it from the address. The handoff code is single-use, expires in 30 seconds and is bound to a verifier the browser holds (PKCE). An invitation code is stored hashed, expires and is consumed on acceptance; a reset token expires in 60 minutes and is single-use. A shared password in a query string is accepted for scripts, and readers in a browser use the sign-in page instead. The edge's access log records no query string, and its error log keeps only critical lines. An architecture test holds the list: any other credential parameter placed in a URL fails it. The residual risk is a share link or a scripted password captured from a URL before its expiry; the share link's revocation and the binding's password change are the remedies.
 
-- `tests/Feature/Readers/GrantTest.php::test_a_grant_is_refused_on_another_domain`
-- `tests/Arch/CryptographyArchitectureTest.php::test_no_security_token_is_placed_in_a_url`
-- `tests/Feature/Access/ReaderAuthorisationTest.php::test_no_reader_subject_reaches_the_decision_log_in_the_clear`
-
-</details>
+*Accepted 2026-12-24 in 32d486e.*
 
 ### V14.2.2
 

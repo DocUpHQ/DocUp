@@ -202,8 +202,30 @@ final class CryptographyArchitectureTest extends TestCase
          * somebody switches off.
          */
         $patterns = [
-            '/[?&](token|secret|grant|api_key|apikey|password)=/i',
+            '/[?&](token|secret|grant|api_key|apikey|password|docup_share|docup_password)=/i',
         ];
+
+        /*
+         * 🛑 RM-711 (V14.2.1): the credentials that travel in a URL by design,
+         * named, and the only files that may name their parameters. Another
+         * file reaching for one would be another URL-borne credential.
+         */
+        $allowed = [
+            'app/Auth/Providers/ReaderCredentials.php',
+            'app/Http/Middleware/ConvertShareLink.php',
+            'app/Console/Commands/ShareLinkIssueCommand.php',
+            'app/Http/Controllers/Projects/AccessShareLinkController.php',
+            'app/Readers/ReaderResolver.php',
+        ];
+
+        foreach ($this->phpSources() as $path => $source) {
+            $relative = (string) $path;
+            $code = $this->withoutCommentsOrStrings($source, keepStrings: true);
+
+            if (preg_match('/\b(?:SHARE_PARAMETER|PASSWORD_PARAMETER)\b|ConvertShareLink::PARAMETER/', $code) === 1) {
+                $this->assertContains($relative, $allowed, $relative.' names a URL-borne credential parameter, which V14.2.1 does not list');
+            }
+        }
 
         foreach ($this->phpSources() as $path => $source) {
             $code = $this->withoutCommentsOrStrings($source, keepStrings: true);
