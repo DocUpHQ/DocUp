@@ -88,6 +88,9 @@ final readonly class VersionOperations
      *
      * @param  string  $kind  `channel` or `release`; §8.20.1's `preview` is refused
      * @param  string|null  $actorId  raw 16 bytes, or null when the system did it
+     * @param  string|null  $id  raw 16 bytes: an id the import preserves (§8.21.3); null mints one
+     * @param  string|null  $publishMode  `auto` or `manual`, carried by an import (RM-678); null,
+     *                                    or anything else, takes the kind's default (§8.8.7)
      *
      * @throws VersionRefused
      */
@@ -99,6 +102,8 @@ final readonly class VersionOperations
         bool $active = true,
         bool $listed = true,
         ?string $actorId = null,
+        ?string $id = null,
+        ?string $publishMode = null,
     ): ProjectVersion {
         if (! in_array($kind, ['channel', 'release'], true)) {
             throw VersionRefused::of(VersionRejection::KindNotCreatable, $kind);
@@ -127,11 +132,14 @@ final readonly class VersionOperations
             throw VersionRefused::of(VersionRejection::QuotaExceeded, 'versions per project: '.$quotas->versionLimit());
         }
 
-        return DB::transaction(function () use ($project, $normalised, $kind, $language, $active, $listed, $actorId): ProjectVersion {
+        $publishMode = in_array($publishMode, ['auto', 'manual'], true) ? $publishMode : ProjectVersion::defaultPublishModeFor($kind);
+
+        return DB::transaction(function () use ($project, $normalised, $kind, $language, $active, $listed, $actorId, $id, $publishMode): ProjectVersion {
             $version = new ProjectVersion;
 
             $version->forceFill([
-                'id' => Uuid::v7(),
+                // RM-675 (§8.21.3): a preserved id is the row's from birth; see Projects::create().
+                'id' => $id ?? Uuid::v7(),
                 'organisation_id' => $project->organisation_id,
                 'project_id' => $project->id,
                 'slug' => $normalised,
@@ -147,7 +155,7 @@ final readonly class VersionOperations
                  * one that bypasses §8.2.10's kill switch being the single
                  * switch. Widening a version is its own call.
                  */
-                'publish_mode' => ProjectVersion::defaultPublishModeFor($kind),
+                'publish_mode' => $publishMode,
             ])->save();
 
             Audit::record(
