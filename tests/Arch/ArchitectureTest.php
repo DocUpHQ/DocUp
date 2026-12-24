@@ -1670,6 +1670,36 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
+     * 🛑 §9.3.1 (RM-713): XML is parsed in three files and no more. SAML's
+     * SafeXml and the SVG logo sanitiser read untrusted bytes, and each is
+     * restrictive by construction; AsvsEvidence reads the operator's own test
+     * report. The self-assessment once said SAML's was the only parser while
+     * the SVG one held the DTD bypass RM-307 fixed: a fourth parser added
+     * without the same care is the one this catches.
+     */
+    public function test_xml_is_parsed_in_three_files_and_no_more(): void
+    {
+        $allowed = [
+            'app/Auth/Providers/Saml/SafeXml.php',
+            'app/Branding/Assets/SvgSanitiser.php',
+            'app/Operations/AsvsEvidence.php',
+        ];
+        $parsers = '/->loadXML\(|simplexml_load_|new\s+\\?XMLReader\b|XMLReader::|xml_parser_create|XMLDocument::/';
+        $found = [];
+
+        foreach ($this->sourceFiles() as $file) {
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', str_replace(base_path().DIRECTORY_SEPARATOR, '', $file));
+
+            if (preg_match($parsers, $this->code($file)) === 1) {
+                $found[] = $relative;
+            }
+        }
+
+        sort($found);
+        $this->assertSame($allowed, $found, '🛑 XML is parsed outside the three files the self-assessment names');
+    }
+
+    /**
      * 🛑 SPEC 8.3.9: "The system MUST route every outbound request derived
      * from user-supplied configuration ... through **one**
      * `HardenedEgressClient` ... One class, sole call site,

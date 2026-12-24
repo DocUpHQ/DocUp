@@ -624,14 +624,22 @@ requirements:
     level: 2
     disposition: test
     claim: >-
-      Every outbound request goes through one hardened client that will not
-      downgrade, and `docup:doctor` reports whether the database link is
-      actually encrypted - read from the session's own cipher rather than from
-      a configuration file.
+      Every outbound request leaves through `App\Egress`, and an architecture
+      test holds it there (RM-713). It has three clients: the hardened client,
+      for every destination a tenant or an operator names, and two transports
+      that each reach one configured origin and nothing else - Sentry's, for
+      the operator's DSN, and Meilisearch's, for the configured engine - and
+      follow no redirect. None downgrades. `docup:doctor` reports whether the
+      database link is actually encrypted, read from the session's own cipher
+      rather than from a configuration file.
     tests:
+      - tests/Arch/ArchitectureTest.php::test_only_the_egress_namespace_makes_outbound_requests
+      - tests/Feature/Egress/EgressConfigurationTest.php::test_the_default_options_are_the_safe_ones
+      - tests/Feature/Egress/MeilisearchTransportTest.php::test_a_request_the_transport_will_not_make_is_refused_before_it_leaves
+      - tests/Feature/Egress/MeilisearchTransportTest.php::test_a_redirect_is_never_followed
       - tests/Feature/Operations/DatabaseTransportTest.php::test_an_unencrypted_link_is_reported
       - tests/Feature/Operations/DatabaseTransportTest.php::test_the_check_reads_the_session_cipher_rather_than_the_configuration
-      - tests/Feature/Egress/EgressConfigurationTest.php::test_the_default_options_are_the_safe_ones
+
 
   - req: V12.3.2
     level: 2
@@ -1484,15 +1492,19 @@ requirements:
     level: 2
     disposition: test
     claim: >-
-      🛑 The internal endpoints - the TLS permission and certificate calls, the
-      containment self-test and the metrics endpoint - are unreachable from
-      anywhere but the local hop, and a forwarded header does not make a caller
-      local. The metrics endpoint additionally requires its own token and
-      `docup:doctor` reports it when it has none.
+      🛑 The TLS permission and certificate calls answer only the local hop,
+      and a forwarded header does not make a caller local. The metrics
+      endpoint is different, and said so (RM-713): it answers wherever the
+      dashboard does, never on a documentation host, does not exist until a
+      token is configured, and honours only that bearer token; `docup:doctor`
+      reports when it has none.
     tests:
       - tests/Feature/Tls/EdgeEndpointsTest.php::test_the_internal_endpoints_are_unreachable_from_anywhere_else
       - tests/Feature/Tls/EdgeEndpointsTest.php::test_a_forwarded_header_does_not_make_a_caller_local
+      - tests/Feature/Metrics/MetricsEndpointTest.php::test_it_is_absent_until_a_token_is_configured
       - tests/Feature/Metrics/MetricsEndpointTest.php::test_only_the_configured_bearer_token_is_honoured
+      - tests/Feature/Metrics/MetricsEndpointTest.php::test_a_documentation_host_never_serves_the_exposition
+
 
   # =========================================================================
   # V14 - Data Protection (L1 and L2)
@@ -1705,15 +1717,18 @@ requirements:
     level: 1
     disposition: test
     claim: >-
-      🛑 Nothing client-side decides anything. The serving path has no
-      JavaScript in it at all - documentation bytes never traverse PHP and
-      nothing rewrites them - and the one decision that could have been
-      delegated to a client, whether a reader may read a page, is a
-      server-side function with a single call site.
+      🛑 Nothing client-side decides anything. The reader chrome on
+      documentation pages draws its menus, search and banners from a payload
+      the server has already cut to what this reader may read; the
+      documentation's bytes never traverse PHP and nothing rewrites them on
+      the serving path, the chrome tags having been added once, at publish;
+      and whether a reader may read a page is a server-side function with a
+      single call site (RM-713).
     tests:
       - tests/Arch/ArchitectureTest.php::test_only_the_access_namespace_decides_reader_access
       - tests/Feature/Access/ReaderAuthorisationTest.php::test_a_private_version_200s_for_a_member_through_the_gate
       - tests/Feature/Serving/CanonicalPathTest.php::test_a_hostile_path_is_refused_with_the_status_the_corpus_commits_to
+
 
   - req: V2.2.3
     level: 2
@@ -1900,29 +1915,44 @@ requirements:
 
   - req: V4.4.1
     level: 1
-    disposition: test
+    disposition: compensating
     claim: >-
-      🛑 There is one WebSocket surface - the build-log stream - and the core
-      compose file contains no WebSocket service at all: it is an optional
+      There is one WebSocket surface, the build-log stream, and DocUp does not
+      terminate TLS for it (RM-713).
+    control: >-
+      The core compose file contains no WebSocket service: it is an optional
       overlay, off by default, and broadcasting defaults to null. When it is
-      turned on it is behind the same edge as everything else, where the HTTPS
-      redirect and the mandatory TLS of V12.2.1 apply.
+      turned on it listens on the loopback interface only
+      (`127.0.0.1:8082`), and neither of DocUp's edges proxies it, so a
+      browser can reach it only through a reverse proxy the operator puts in
+      front, which is where TLS is terminated. The overlay says so beside the
+      port.
+
+      🛑 What this does NOT cover: an operator who publishes that port on
+      another interface serves build logs in the clear. The earlier claim that
+      the socket is behind DocUp's own edge was wrong.
+    accepted_on: '2026-12-24'
+    accepted_in: 191362f
     tests:
       - tests/Feature/Builds/BuildLogBroadcastTest.php::test_the_core_compose_file_contains_no_websocket_service
       - tests/Feature/Builds/BuildLogBroadcastTest.php::test_broadcasting_defaults_to_null
       - tests/Feature/Builds/BuildLogBroadcastTest.php::test_the_optional_overlay_exists_and_declares_the_service
+
 
   - req: V4.4.2
     level: 2
     disposition: test
     claim: >-
       The channel is private and named for the build, and its authorisation
-      callback is registered rather than assumed - so a connection is
-      authorised against the same access decision a page request is, by
-      origin and by identity both.
+      callback is registered rather than assumed, so a connection is
+      authorised by identity against the same access decision a page request
+      is: only somebody who may view the project may listen. No origin check
+      is claimed (RM-713).
     tests:
       - tests/Feature/Builds/BuildLogBroadcastTest.php::test_the_channel_is_private_and_named_for_the_build
       - tests/Feature/Builds/BuildLogBroadcastTest.php::test_the_channel_authorisation_is_registered
+      - tests/Feature/Builds/BuildLogBroadcastTest.php::test_only_somebody_who_may_view_the_project_may_listen
+
 
   - req: V4.4.3
     level: 2
@@ -2184,16 +2214,22 @@ requirements:
     level: 2
     disposition: test
     claim: >-
-      🛑 The only JavaScript DocUp ships is the dashboard, and it never
-      receives documentation content: nothing rewrites documentation on the
-      serving path, so there is no path by which project-controlled data
-      reaches a client-side object graph. The branding token registry is the
-      one place project data becomes client-side CSS, and no token admits raw
-      markup or script.
+      🛑 DocUp ships two scripts (RM-713): the dashboard, which never receives
+      documentation content, and the reader chrome (`/_/addons/docup.js`),
+      which runs on documentation pages, in a closed shadow root, and takes
+      its data from DocUp's own addons endpoint, never from the page. Project
+      data reaches it in two forms: branding tokens, none of which admits raw
+      markup or script, and an announcement DocUp renders on the server to
+      five inline elements with escaped text, which the chrome filters to the
+      same five again after parsing. The chrome's own tests run in the JS
+      suite (`tests/Js`).
     tests:
       - tests/Arch/BrandingArchitectureTest.php::test_no_token_type_admits_raw_markup_or_script
       - tests/Arch/BrandingArchitectureTest.php::test_the_registry_holds_forty_five_tokens
+      - tests/Unit/Branding/ChromeAndEmailTest.php::test_the_announcement_keeps_the_five_elements_it_admits
+      - tests/Unit/Branding/ChromeAndEmailTest.php::test_escaped_markup_stays_text
       - tests/Feature/Seo/GeneratedArtifactsTest.php::test_llms_txt_escapes_a_hostile_title
+
 
   - req: V15.3.7
     level: 2
@@ -2366,15 +2402,22 @@ requirements:
     level: 2
     disposition: test
     claim: >-
-      Every user-supplied pattern is quoted before it reaches a regular
-      expression, and the redirect rules are the case that matters: a rule's
-      pattern is matched within a cap and a chain inside the cap is followed
-      server-side rather than expanded, so a catastrophic pattern cannot be
-      saved in the first place.
+      A search term never becomes a regular expression: it is matched as
+      literal text, and a glob by a linear walk. A redirect rule of kind
+      `regex` is the one place a user's
+      own pattern is compiled, by design (RM-713): RegexGuard refuses one
+      prone to catastrophic backtracking, one too long and one that does not
+      compile, before it is saved; it runs within a match budget; a chain of
+      rules inside the hop cap is followed server-side; and the kind can be
+      switched off for the whole installation with `DOCUP_REDIRECT_REGEX`.
     tests:
+      - tests/Unit/Redirects/RegexGuardTest.php::test_catastrophic_backtracking_is_refused_by_the_linter
+      - tests/Unit/Redirects/RegexGuardTest.php::test_an_overlong_pattern_is_refused
+      - tests/Unit/Redirects/RegexGuardTest.php::test_an_uncompilable_pattern_is_refused
       - tests/Feature/Redirects/RedirectRuleTest.php::test_a_chain_inside_the_cap_is_followed_server_side
       - tests/Feature/Redirects/RedirectRuleTest.php::test_a_three_rule_cycle_is_rejected
       - tests/Feature/Search/EngineContractTest.php::test_an_operator_like_query_degrades_to_terms
+
 
   - req: V1.3.1
     level: 1
@@ -2527,12 +2570,14 @@ requirements:
     disposition: not_applicable
     claim: PHP is memory-safe; there is no pointer arithmetic to get wrong.
     reason: >-
-      Strings and arrays are managed by the runtime and there is no FFI, no
-      `pack`-based struct parsing of untrusted bytes in application code, and
-      no C extension of DocUp's own. What DocUp does do - read an archive's
-      bytes - is bounded by caps checked WHILE reading rather than after, so
-      the failure mode an overflow would produce in another language is a
-      refusal here (V5.2.3).
+      Strings and arrays are managed by the runtime, and there is no FFI and
+      no C extension of DocUp's own. The one place application code reads a
+      binary structure from untrusted bytes is the tar reader, which takes
+      each header's fields with `unpack()` and checks every size against the
+      bytes present and the caps before using it, WHILE reading rather than
+      after (RM-713). So the failure an overflow would cause in another
+      language is a refusal here (V5.2.3).
+
 
   - req: V1.4.2
     level: 2
@@ -2562,17 +2607,27 @@ requirements:
     level: 1
     disposition: test
     claim: >-
-      🛑 The SAML parser is the product's only XML parser and it is
-      restrictive by construction: an entity reference is refused while
-      ordinary escapes are not, a document with too many elements is refused,
-      an oversized response is refused, and a comment inside a value is
-      refused - the last being the one that breaks signature verification in
-      other implementations.
+      🛑 Untrusted XML is parsed in two places, each restrictive by
+      construction (RM-713). SAML's SafeXml builds no parser for a document
+      with a DOCTYPE, refuses an entity reference while ordinary escapes pass,
+      and refuses too many elements, an oversized response and a comment
+      inside a value - the last being the one that breaks signature
+      verification in other implementations. SvgSanitiser, for an uploaded
+      SVG logo, refuses a DOCTYPE (RM-307), parses with LIBXML_NONET and
+      copies only allowlisted elements and attributes into a fresh document.
+      The third parser, AsvsEvidence, reads the JUnit report of the
+      operator's own test run. An architecture test holds XML parsing to
+      those three files.
     tests:
+      - tests/Feature/Saml/SafeXmlTest.php::test_no_parser_is_constructed_for_a_doctype
       - tests/Feature/Saml/SafeXmlTest.php::test_an_entity_reference_is_refused_but_escapes_are_not
       - tests/Feature/Saml/SafeXmlTest.php::test_a_comment_inside_a_value_is_refused
       - tests/Feature/Saml/SafeXmlTest.php::test_a_document_with_too_many_elements_is_refused
       - tests/Feature/Saml/SafeXmlTest.php::test_an_oversized_response_is_refused
+      - tests/Feature/Branding/ExitCriteriaTest.php::test_an_svg_with_script_is_sanitised_and_served_from_the_asset_host
+      - tests/Feature/Branding/BrandingCorpusTest.php::test_every_case_produces_its_expected_outcome
+      - tests/Arch/ArchitectureTest.php::test_xml_is_parsed_in_three_files_and_no_more
+
 
   - req: V1.5.2
     level: 2
@@ -2615,14 +2670,19 @@ requirements:
     level: 1
     disposition: test
     claim: >-
-      The dashboard is Vue with text interpolation; nothing calls `innerHTML`
-      on a value from the server. On the serving side the question does not
-      arise at all, because nothing on the serving path reads or rewrites a
-      file - the bytes a project built are the bytes a reader gets.
+      The dashboard is Vue with text interpolation, and the places that set
+      HTML are named (RM-713): the two-factor enrolment's QR code, an SVG the
+      server renders from the secret, and the reader chrome's announcement,
+      which DocUp renders on the server to five inline elements with escaped
+      text and the chrome filters to the same five again after parsing. On
+      the serving side nothing reads or rewrites a file - the bytes a project
+      built are the bytes a reader gets.
     tests:
       - tests/Arch/ArchitectureTest.php::test_nothing_on_the_serving_path_reads_a_file
       - tests/Arch/BrandingArchitectureTest.php::test_no_token_type_admits_raw_markup_or_script
       - tests/Feature/Addons/InjectionSafetyTest.php::test_non_html_is_never_touched
+      - tests/Unit/Branding/ChromeAndEmailTest.php::test_escaped_markup_stays_text
+
 
   - req: V3.3.1
     level: 1
