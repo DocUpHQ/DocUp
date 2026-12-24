@@ -585,6 +585,9 @@ was read as `(bool) config(...)`; Laravel's `env()` casts `true` and `false` but
 operator writing the plainest available spelling of "off" turned **on** the one hatch
 that permits unescaped HTML in installation chrome (§8.14.3) — silently, with no banner,
 no audit event and no `doctor` finding, because the hatch believed itself closed.
+That flag was withdrawn in RM-660 with the raw head HTML it opened, which no page
+rendered; the defect belongs to every flag, so the case is now held on
+`DOCUP_DANGEROUSLY_ALLOW_UNLISTED_AUTH_TYPES`.
 `data_protection-002` is the same defect pointing the other way: two other readers
 compared with `=== true`, which the string `1` is not, so the commonest affirmative in
 any `.env` file read as closed. That one failed safe, which is exactly why nothing

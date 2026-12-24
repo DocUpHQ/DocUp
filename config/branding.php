@@ -47,7 +47,7 @@ return [
     */
     'assets' => [
 
-        /* Bytes accepted from the client, per kind. */
+        /* Bytes accepted from the client, per kind; never more than 2 MB (AssetIntake::UPLOAD_CEILING_KILOBYTES). */
         'max_bytes' => [
             'logo' => 512 * 1024,
             'favicon' => 256 * 1024,

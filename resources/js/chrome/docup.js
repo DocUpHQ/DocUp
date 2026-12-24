@@ -1664,9 +1664,8 @@ function rewriteCrossReferences(map) {
  * arrives from the operator's own configuration through the payload, and a
  * string from configuration passed to `eval` or `new Function` would be an
  * operator-supplied code path on every documentation page — which is what
- * §8.14's whole posture exists to prevent, and is a worse version of the
- * `DOCUP_ALLOW_RAW_HTML_BRANDING` escape hatch §20.4 at least makes an operator
- * opt into.
+ * §8.14's whole posture exists to prevent. DocUp has no raw-HTML branding
+ * at all (§8.14.8, as amended by RM-660).
  */
 function hasAnalyticsConsent(analytics) {
     const consent = analytics?.consent

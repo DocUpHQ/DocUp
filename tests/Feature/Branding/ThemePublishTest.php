@@ -12,6 +12,7 @@ use App\Auth\OrganisationContext;
 use App\Branding\Assets\AssetIntake;
 use App\Branding\Assets\AssetKind;
 use App\Branding\CascadeLevel;
+use App\Branding\Chrome\ChromeContent;
 use App\Branding\ContrastVerdict;
 use App\Branding\ResolvedTheme;
 use App\Branding\ThemeDelivery;
@@ -438,56 +439,40 @@ final class ThemePublishTest extends TestCase
     }
 
     /**
-     * 🛑 And at installation scope it is still refused while
-     * `DOCUP_ALLOW_RAW_HTML_BRANDING` is unset — §20.4's flag defaults closed.
+     * 🛑 And at installation scope too (§8.14.8 as amended, RM-660). It was
+     * accepted there behind `DOCUP_ALLOW_RAW_HTML_BRANDING`, stored, and
+     * rendered by nothing, so the field and the flag were withdrawn.
      */
-    public function test_raw_head_html_is_refused_at_installation_scope_without_the_flag(): void
+    public function test_raw_head_html_is_refused_at_installation_scope(): void
     {
-        config()->set('docup.unsafe.allow_raw_html_branding', false);
-
         try {
             ThemeRevisions::make()->draft(
                 level: CascadeLevel::Installation,
                 scopeId: null,
                 organisationId: null,
                 tokens: [],
-                chrome: ['head_html' => '<script>console.log(1)</script>'],
+                chrome: ['head_html' => '<meta name="operator" content="acme">'],
             );
-            $this->fail('raw HTML was accepted with the flag unset');
+            $this->fail('raw HTML was accepted at installation scope');
         } catch (TokenRefused $refused) {
             $this->assertSame(TokenRejection::TenantScriptRefused, $refused->rejection);
-            $this->assertStringContainsString('DOCUP_ALLOW_RAW_HTML_BRANDING', $refused->getMessage());
+            $this->assertSame('chrome.head_html', $refused->path);
         }
     }
 
-    /** With the flag set, installation scope may carry it — and only that scope. */
-    public function test_raw_head_html_is_admitted_at_installation_scope_behind_the_flag(): void
+    /**
+     * A revision stored while the field was accepted still resolves: the
+     * stored head HTML is dropped on read, as nothing ever rendered it.
+     */
+    public function test_stored_head_html_is_dropped_on_read(): void
     {
-        config()->set('docup.unsafe.allow_raw_html_branding', true);
+        $chrome = ChromeContent::fromStorage([
+            'head_html' => '<meta name="operator" content="acme">',
+            'not_found' => ['heading' => 'Gone', 'body' => 'Not here.'],
+        ], CascadeLevel::Installation);
 
-        $revision = ThemeRevisions::make()->draft(
-            level: CascadeLevel::Installation,
-            scopeId: null,
-            organisationId: null,
-            tokens: [],
-            chrome: ['head_html' => '<meta name="operator" content="acme">'],
-        );
-
-        $this->assertSame('<meta name="operator" content="acme">', $revision->chrome['head_html']);
-
-        /* Still refused one rung down, flag or no flag. */
-        try {
-            $this->revisions()->draft(
-                level: CascadeLevel::Project,
-                scopeId: (string) $this->project->id,
-                organisationId: (string) $this->organisation->id,
-                tokens: [],
-                chrome: ['head_html' => '<meta name="tenant" content="acme">'],
-            );
-            $this->fail('the flag widened raw HTML to project scope');
-        } catch (TokenRefused $refused) {
-            $this->assertSame(TokenRejection::TenantScriptRefused, $refused->rejection);
-        }
+        $this->assertArrayNotHasKey('head_html', $chrome->toStorage());
+        $this->assertSame('Gone', $chrome->toStorage()['not_found']['heading'] ?? null);
     }
 
     // ------------------------------------------------------------- the fixtures

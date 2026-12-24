@@ -306,11 +306,23 @@ final readonly class AssetIntake
         }
     }
 
+    /**
+     * 🛑 The most any theme upload may be, in kilobytes, whatever its kind.
+     *
+     * Every upload route's validator says `max:2048` as a literal, so the
+     * limit is visible where the request is read (RM-660, SonarCloud S5693),
+     * and a request naming no kind or a wrong one is still bounded. A kind's
+     * configured cap is clamped to it, so the two cannot disagree;
+     * `AssetPipelineTest` holds the literal and this constant together.
+     */
+    public const int UPLOAD_CEILING_KILOBYTES = 2048;
+
     private static function maxBytesFor(AssetKind $kind): int
     {
         $configured = config('branding.assets.max_bytes.'.$kind->value);
+        $bytes = is_numeric($configured) ? (int) $configured : 512 * 1024;
 
-        return is_numeric($configured) ? (int) $configured : 512 * 1024;
+        return min($bytes, self::UPLOAD_CEILING_KILOBYTES * 1024);
     }
 
     private static function maxEdgeFor(AssetKind $kind): int

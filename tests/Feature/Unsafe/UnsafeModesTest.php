@@ -21,11 +21,11 @@ use Tests\TestCase;
  * > audit event and `doctor` finding."
  *
  * 🛑 Each of those three is tested by WALKING THE REGISTRY, not by naming the
- * five flags. A test that lists them is a second registry: it passes while a
- * sixth hatch added later has no banner, no event and no finding, which is the
+ * flags. A test that lists them is a second registry: it passes while a
+ * new hatch added later has no banner, no event and no finding, which is the
  * exact failure §8.22.11's "one registry" exists to remove. The only test here
  * that spells the flags out is the one asserting the registry holds §20.4's
- * five and nothing else.
+ * four and nothing else.
  */
 final class UnsafeModesTest extends TestCase
 {
@@ -49,15 +49,17 @@ final class UnsafeModesTest extends TestCase
         parent::tearDown();
     }
 
-    /** The set is §20.4's, by name, in one place. */
-    public function test_the_registry_holds_the_five_flags_of_the_specification(): void
+    /**
+     * The set is §20.4's, by name, in one place. `DOCUP_ALLOW_RAW_HTML_BRANDING`
+     * was withdrawn with the raw head HTML it opened (§8.14.8, RM-660).
+     */
+    public function test_the_registry_holds_the_four_flags_of_the_specification(): void
     {
         $this->assertSame(
             [
                 'DOCUP_UNSAFE_SINGLE_ORIGIN',
                 'DOCUP_ACKNOWLEDGE_UNSANDBOXED',
                 'DOCUP_DANGEROUSLY_ALLOW_UNLISTED_AUTH_TYPES',
-                'DOCUP_ALLOW_RAW_HTML_BRANDING',
                 'DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES',
             ],
             array_map(
@@ -185,7 +187,7 @@ final class UnsafeModesTest extends TestCase
     /** Closing a mode is audited too, or the log would show only openings. */
     public function test_closing_a_mode_is_audited(): void
     {
-        $mode = UnsafeMode::AllowRawHtmlBranding;
+        $mode = UnsafeMode::AllowUnlistedAuthTypes;
 
         config()->set($mode->configKey(), true);
         $this->modes->announce();
@@ -200,8 +202,8 @@ final class UnsafeModesTest extends TestCase
     /**
      * A closed mode that has never been open is not audited.
      *
-     * Five `unsafe_mode.*.disabled` rows on a fresh install would say that
-     * nothing happened five times, and a log is read by grepping it.
+     * Four `unsafe_mode.*.disabled` rows on a fresh install would say that
+     * nothing happened four times, and a log is read by grepping it.
      */
     public function test_a_mode_that_was_never_open_is_not_audited(): void
     {
@@ -215,14 +217,15 @@ final class UnsafeModesTest extends TestCase
      * 🛑 THE fail-open this registry exists to close.
      *
      * `env('DOCUP_ALLOW_RAW_HTML_BRANDING', false)` with `=no` in the `.env`
-     * returns the STRING "no", because Laravel's `Env` casts `true`, `false`,
+     * returned the STRING "no", because Laravel's `Env` casts `true`, `false`,
      * `empty` and `null` and passes everything else through. `(bool) "no"` is
      * TRUE, so the most natural way an operator could write "off" opened a
-     * documented code-execution hatch in every page's head.
+     * documented code-execution hatch. That flag is withdrawn (RM-660); the
+     * defect belongs to every flag, so the case is held on another.
      */
     public function test_a_negative_string_closes_the_hatch(): void
     {
-        $mode = UnsafeMode::AllowRawHtmlBranding;
+        $mode = UnsafeMode::AllowUnlistedAuthTypes;
 
         foreach (['no', 'off', 'false', '0', 'disabled', '', 'NO'] as $value) {
             config()->set($mode->configKey(), $value);
@@ -235,7 +238,7 @@ final class UnsafeModesTest extends TestCase
     /** And the other half: an ordinary affirmative opens it. */
     public function test_an_affirmative_string_opens_the_hatch(): void
     {
-        $mode = UnsafeMode::AllowRawHtmlBranding;
+        $mode = UnsafeMode::AllowUnlistedAuthTypes;
 
         foreach (['1', 'true', 'yes', 'on', 'enabled', 'TRUE', ' true '] as $value) {
             config()->set($mode->configKey(), $value);
@@ -249,12 +252,12 @@ final class UnsafeModesTest extends TestCase
      * 🛑 A value that is neither is read as CLOSED and reported, not guessed.
      *
      * Closed is the safe direction and it is also not what the operator asked
-     * for, so silence would leave a misunderstanding about a code-execution
+     * for, so silence would leave a misunderstanding about a security
      * hatch sitting in the `.env` indefinitely. `doctor` fails on it.
      */
     public function test_an_unreadable_value_is_closed_and_fails_doctor(): void
     {
-        $mode = UnsafeMode::AllowRawHtmlBranding;
+        $mode = UnsafeMode::AllowUnlistedAuthTypes;
 
         config()->set($mode->configKey(), 'maybe');
 
@@ -291,7 +294,7 @@ final class UnsafeModesTest extends TestCase
         $this->assertStringContainsString('neither a yes', Artisan::output());
     }
 
-    /** All five, closed, is a single pass rather than five quiet rows. */
+    /** All four, closed, is a single pass rather than four quiet rows. */
     public function test_a_clean_installation_reports_one_pass(): void
     {
         $findings = $this->doctorFindings();
@@ -303,7 +306,7 @@ final class UnsafeModesTest extends TestCase
 
         $this->assertCount(1, $unsafe);
         $this->assertSame('pass', $unsafe[0]['status']);
-        $this->assertStringContainsString('all 5', $unsafe[0]['detail']);
+        $this->assertStringContainsString('all 4', $unsafe[0]['detail']);
     }
 
     /** @return list<array{status: string, check: string, detail: string, ref: string}> */

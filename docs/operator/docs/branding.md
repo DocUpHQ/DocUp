@@ -22,18 +22,29 @@ name that is not on the list, rather than ignoring it, so a misspelt
 
 ### Where a token can be set
 
-Tokens are set at four levels, and each overrides the one above it:
+You can set tokens at three levels, and each overrides the one above it:
 
-1. **The installation**: your defaults, for every organisation.
-2. **An organisation**: one organisation's own.
+1. **The installation**: your defaults, for every organisation. Sign-in pages
+   show this level and no other.
+2. **An organisation**: one organisation's own, for every project in it.
 3. **A project**: one project's own.
-4. **A domain mount**: one project served at one host and path. This is what
-   makes white-labelling possible: the same project at `docs.example.com` and at
-   `docs.acme.example` can look like two different products.
 
-A project **version** can set two tokens and nothing else: the default colour
-scheme and a banner. A version is content a build produced, and a theme is a
-decision someone made.
+| Level | Where you change it | Who can change it |
+|---|---|---|
+| Installation | **Installation** › **Theme** in the dashboard | An installation administrator |
+| Organisation | **Organisation** › **Theme**, or the API's `/api/v3/organisation/theme-revisions` | An organisation administrator |
+| Project | The project's **Theme** page, or `/api/v3/projects/{project}/theme-revisions` | A project administrator |
+
+The installation level has no API, because no API token may act for the whole
+installation.
+
+!!! note "Not available yet: a theme per domain or per version"
+
+    DocUp 1.0 has no way to give one domain mount its own theme, so one project
+    cannot look like two different products at two hosts. Nor can a version set
+    its own colour scheme or banner. The banners for an old version, the
+    development version and a pull-request build still appear, as
+    [Reader chrome](addons.md#the-banners) describes.
 
 ### Lock a token
 
@@ -49,6 +60,21 @@ You can lock a whole group by its heading, such as `Surfaces` or `Typography`.
 DocUp expands the group to the tokens it holds when you save. A later release
 that adds a token to the group does not widen a lock you already reviewed.
 
+Locks are set through the API, with the draft. For an organisation, using a
+token that holds `organisation.update`:
+
+```bash
+curl -X POST https://docs-admin.example.com/api/v3/organisation/theme-revisions \
+  -H "Authorization: Bearer $DOCUP_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"tokens": {"color.brand.primary": "#0b5cd5"}, "locks": ["color.brand.primary", "asset.logo"]}'
+```
+
+Then publish the revision the answer names, with
+`POST /api/v3/organisation/theme-revisions/{themeRevision}/publish`. A project
+that then tries to set a locked token is refused with `path_locked`. The
+**Theme** page keeps the live revision's locks when you change a colour there.
+
 ### Light and dark are one token
 
 A colour token holds two values, one for each colour scheme. They are set
@@ -56,9 +82,17 @@ together and inherited together. You cannot override the light value and
 inherit the dark one, because that gives a palette nobody designed and a dark
 scheme nobody checked.
 
-## Change a project's theme
+## Change a theme
 
-1. Open the project in the dashboard, and select **Theme**.
+The steps are the same at every level. Only where you start differs:
+
+- **The installation:** in the sidebar, under **Installation**, select **Theme**.
+- **An organisation:** in the sidebar, under **Organisation**, select **Theme**.
+- **A project:** open the project, and select **Theme**.
+
+Then:
+
+1. Open the theme page for the level you are changing.
 2. Under **Draft a revision**, enter **Tokens** as a JSON object of token names
    and values. A colour token takes one value, or a pair:
 
@@ -69,9 +103,10 @@ scheme nobody checked.
     }
     ```
 
-3. Choose the version to preview on, under **Preview on version**.
-4. Select **Save draft and preview**. The preview shows exactly what a reader of
-   that version would get, and the contrast of each pair.
+3. On a project's page, choose the version to preview on, under **Preview on
+   version**. The installation and organisation pages have no version to choose.
+4. Select **Save draft and preview**. The preview shows exactly what a reader
+   would get, and the contrast of each pair.
 5. When the preview is right, select **Publish this revision**. The dashboard
    shows **Revision 3 is live. Readers receive it on their next page load.**,
    with your revision's number.
@@ -80,6 +115,10 @@ The **Theme** page edits tokens only. A draft saved there keeps the live
 revision's navigation, footer, announcement, 404 text, e-mail wording and
 locks, so changing a colour does not remove them. To change those, write a
 revision through the API.
+
+Publishing an organisation's theme changes every project in it that has not set
+the same token, and publishing the installation's changes every organisation and
+every sign-in page.
 
 A draft changes nothing a reader sees until it is published. A preview applies
 your draft at its own level, with every other level as published, so it shows
@@ -100,13 +139,20 @@ distinct theme.
 
 ## Upload a logo, favicon, social card or font
 
-1. On the project's **Theme** page, under **Assets**, choose the **Kind** of
-   file, enter a **Label**, and choose the **File**.
+1. On a **Theme** page, under **Assets**, choose the **Kind** of file, enter a
+   **Label**, and choose the **File**. An asset uploaded on the installation's
+   page can be used by every theme; one uploaded on an organisation's page, by
+   that organisation and its projects; one uploaded on a project's page, by that
+   project only.
 2. Select **Upload**. The dashboard shows the value to use, which is the
    asset's id. The same id is listed beside the asset afterwards.
 3. Use that id as the value of the matching asset token, such as `asset.logo`,
    in a theme revision. A font goes in `font.body` or `font.heading` as
    `asset:<id>`.
+
+A logo can be up to 512 KB, a favicon 256 KB, a font 1 MB and a social card
+2 MB. You can lower these in `config/branding.php`, but no upload can be larger
+than 2 MB.
 
 DocUp handles each kind of upload differently:
 
@@ -261,9 +307,12 @@ that is the reason against. Your build's JavaScript stays on the documentation
 domain, where DocUp already treats it as hostile. A script in the chrome would
 share a page with the version menu and the reader's sign-in.
 
-Raw HTML in the page head is available for the whole installation only, behind
-`DOCUP_ALLOW_RAW_HTML_BRANDING`. That setting is documented as running code,
-because that is what it allows.
+Raw HTML in the page head is not available either, for the installation or for
+anything else. A theme revision that carries it is refused with
+`tenant_script_refused`. Earlier versions accepted it at installation
+scope behind `DOCUP_ALLOW_RAW_HTML_BRANDING`, but no page ever showed it, so the
+setting has been removed. If your `.env` still sets it, delete the line: DocUp
+now ignores it.
 
 ### Per-project custom CSS is not available
 
@@ -276,7 +325,9 @@ shown, so DocUp ships the token system alone.
 
 A sign-in page, for the dashboard or for a reader, shows **your installation's**
 branding and nothing of a tenant's: no project name, no organisation name and no
-tenant logo, whichever domain the reader came from.
+tenant logo, whichever domain the reader came from. Set it under
+**Installation** › **Theme**. Until you publish one, sign-in pages show DocUp's
+own theme.
 
 A tenant controls their own domain and their own theme. If a sign-in page used
 the tenant's theme, that tenant could put their logo and their wording on a
@@ -347,6 +398,10 @@ the defaults.
 | Custom CSS | Per-project CSS, if an installation could enable it. | Not built |
 
 ## The token table
+
+**Cascade level** is how deep a token can go. In DocUp 1.0 you can set a token at
+the installation, an organisation or a project; the mount and version levels are
+read but cannot be set yet.
 
 <!-- BEGIN GENERATED: token-table -->
 

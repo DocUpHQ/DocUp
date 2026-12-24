@@ -74,7 +74,6 @@ return [
         'single_origin' => env('DOCUP_UNSAFE_SINGLE_ORIGIN', false),
         'acknowledge_unsandboxed' => env('DOCUP_ACKNOWLEDGE_UNSANDBOXED', false),
         'allow_unlisted_auth_types' => env('DOCUP_DANGEROUSLY_ALLOW_UNLISTED_AUTH_TYPES', false),
-        'allow_raw_html_branding' => env('DOCUP_ALLOW_RAW_HTML_BRANDING', false),
         'allow_unverified_build_images' => env('DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES', false),
     ],
 

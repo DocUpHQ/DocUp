@@ -24,10 +24,10 @@ use App\Unsafe\UnsafeModes;
  * A warning rather than a failure: an open hatch is a decision somebody
  * made deliberately, and `doctor` exits non-zero on things that are
  * broken, not on postures. An UNREADABLE value is different and does
- * fail — `DOCUP_ALLOW_RAW_HTML_BRANDING=maybe` is read as closed, which is
+ * fail — `DOCUP_ACKNOWLEDGE_UNSANDBOXED=maybe` is read as closed, which is
  * the safe direction and is also not what the operator asked for, so
  * leaving it as a warning would let a misunderstanding about a
- * code-execution hatch sit in a yellow line forever.
+ * security hatch sit in a yellow line forever.
  */
 final class UnsafeModesCheck implements DoctorCheck
 {

@@ -37,6 +37,8 @@ return [
     'health' => 'État de santé',
     'mcp' => 'Accès des agents d’IA',
     'audit_export' => 'Export du journal d’audit',
+    'organisation_theme' => 'Thème',
+    'installation_theme' => 'Thème',
     'account_menu' => 'Menu du compte',
     'account' => 'Votre compte',
     'sign_out' => 'Se déconnecter',

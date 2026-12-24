@@ -1140,6 +1140,10 @@ return [
         'title' => 'Theme',
         'intro_before' => 'Branding for',
         'intro_after' => 'A draft changes nothing a reader sees until it is published, and the preview below is the exact branding a reader of the chosen version would receive.',
+        // RM-660: the organisation and installation rungs share the screen.
+        'intro_after_organisation' => 'Every project in it starts from this theme, and a token locked here cannot be changed by any of them. A draft changes nothing a reader sees until it is published.',
+        'intro_after_installation' => 'Every organisation and project starts from this theme, and the sign-in pages show it and nothing else. A draft changes nothing a reader sees until it is published.',
+        'installation_subject' => 'this installation',
         'draft' => 'Draft a revision',
         'tokens' => 'Tokens',
         'tokens_help' => 'A JSON object of token names and values. Colour tokens take a value or a `{"light": …, "dark": …}` pair.',
@@ -1160,6 +1164,8 @@ return [
         'publish' => 'Publish this revision',
         'revisions' => 'Revisions',
         'no_revisions' => 'No revision yet. The project inherits its organisation\'s theme.',
+        'no_revisions_organisation' => 'No revision yet. Every project here inherits the installation\'s theme.',
+        'no_revisions_installation' => 'No revision yet. Readers and sign-in pages see DocUp\'s own theme.',
         // RM-806 (B21-15): the list holds the newest revisions and the live one.
         'revisions_limited' => 'The newest revisions and the live one, of :total.',
         'revisions_caption' => 'Theme revisions, newest first',

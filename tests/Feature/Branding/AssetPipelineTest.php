@@ -163,6 +163,37 @@ final class AssetPipelineTest extends TestCase
     }
 
     /**
+     * 🛑 Every upload route's literal `max:` is the ceiling, and a kind's
+     * configured cap cannot rise above it (RM-660). The literal is there so
+     * the limit can be read where the request is; this keeps it honest.
+     */
+    public function test_the_upload_routes_state_the_ceiling_and_no_kind_exceeds_it(): void
+    {
+        foreach ([
+            'app/Http/Controllers/Concerns/ServesThemeScreen.php',
+            'app/Http/Controllers/Api/ThemeAssetController.php',
+            'app/Http/Controllers/Api/OrganisationThemeAssetController.php',
+        ] as $file) {
+            $this->assertStringContainsString(
+                "'max:".AssetIntake::UPLOAD_CEILING_KILOBYTES."'",
+                (string) file_get_contents(base_path($file)),
+                $file.' does not state the upload ceiling',
+            );
+        }
+
+        config()->set('branding.assets.max_bytes.social_card', 50 * 1024 * 1024);
+
+        try {
+            AssetIntake::assertWithinCap(AssetKind::SocialCard, AssetIntake::UPLOAD_CEILING_KILOBYTES * 1024 + 1);
+            $this->fail('a configured cap above the ceiling widened it');
+        } catch (TokenRefused $refused) {
+            $this->assertSame(TokenRejection::AssetTooLarge, $refused->rejection);
+        }
+
+        AssetIntake::assertWithinCap(AssetKind::SocialCard, AssetIntake::UPLOAD_CEILING_KILOBYTES * 1024);
+    }
+
+    /**
      * 🛑 The pixel cap, which is a different defence from the byte cap.
      *
      * A decompression bomb is small on disk: this fixture is a valid GIF header

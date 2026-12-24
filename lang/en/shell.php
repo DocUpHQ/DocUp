@@ -40,6 +40,8 @@ return [
     'health' => 'Health',
     'mcp' => 'AI agent access',
     'audit_export' => 'Audit export',
+    'organisation_theme' => 'Theme',
+    'installation_theme' => 'Theme',
     'account_menu' => 'Account menu',
     'account' => 'Your account',
     'sign_out' => 'Sign out',

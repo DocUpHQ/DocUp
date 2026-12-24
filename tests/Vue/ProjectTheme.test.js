@@ -87,3 +87,45 @@ describe('Projects/Theme', () => {
     expect(view.el.querySelector('[data-testid="save-draft"]').disabled).toBe(false)
   })
 })
+
+// RM-660: the same editor at the installation's rung, with its own words and no version choice.
+describe('Installation/Theme', () => {
+  let view
+
+  beforeAll(() => kitEnvironment())
+  beforeEach(() => {
+    resetInertia()
+    window.history.replaceState({}, '', '/installation/theme')
+  })
+  afterEach(() => {
+    view?.unmount()
+    document.body.innerHTML = ''
+  })
+
+  it('says what the installation rung does, offers no version, and posts to its own address', async () => {
+    const { default: InstallationTheme } =
+      await import('../../resources/js/Pages/Installation/Theme.vue')
+
+    view = await mount(InstallationTheme, {
+      t,
+      revisions: [],
+      live_tokens: {},
+      token_names: ['color.brand.primary'],
+      versions: [],
+      asset_kinds: ['logo'],
+    })
+
+    expect(view.el.textContent).toContain(t.intro_after_installation)
+    expect(view.el.textContent).toContain(t.no_revisions_installation)
+    expect(view.el.querySelector('#theme-version')).toBeNull()
+
+    view.el.querySelector('[data-testid="save-draft"]').click()
+    await settle()
+
+    expect(router.post).toHaveBeenCalledWith(
+      '/installation/theme',
+      expect.anything(),
+      expect.anything(),
+    )
+  })
+})

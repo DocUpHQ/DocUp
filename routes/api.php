@@ -55,6 +55,10 @@ use App\Http\Controllers\Api\NotificationSubscriptionController;
 use App\Http\Controllers\Api\OpenApiController;
 use App\Http\Controllers\Api\OrganisationBindingController;
 use App\Http\Controllers\Api\OrganisationController;
+use App\Http\Controllers\Api\OrganisationThemeAssetController;
+use App\Http\Controllers\Api\OrganisationThemeRevisionController;
+use App\Http\Controllers\Api\OrganisationThemeRevisionPreviewController;
+use App\Http\Controllers\Api\OrganisationThemeRevisionPublicationController;
 use App\Http\Controllers\Api\PolicySimulationController;
 use App\Http\Controllers\Api\ProjectAnalyticsController;
 use App\Http\Controllers\Api\ProjectBindingController;
@@ -557,6 +561,39 @@ Route::prefix('api/v3')
         Route::get('branding-tokens', [BrandingTokenController::class, 'index'])
             ->middleware('token.can:'.Capability::OrganisationView->value)
             ->name('api.v3.branding-tokens.index');
+
+        /*
+         * §8.19.1's theme revisions at organisation scope (RM-660): the theme
+         * and locks every project in the token's organisation inherits. Writes
+         * need `organisation.update`; reads `organisation.view`.
+         */
+        Route::get('organisation/theme-revisions', [OrganisationThemeRevisionController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.theme-revisions.index');
+
+        Route::post('organisation/theme-revisions', [OrganisationThemeRevisionController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.theme-revisions.store');
+
+        Route::get('organisation/theme-revisions/{themeRevision}', [OrganisationThemeRevisionController::class, 'show'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.theme-revisions.show');
+
+        Route::post('organisation/theme-revisions/{themeRevision}/publish', OrganisationThemeRevisionPublicationController::class)
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.theme-revisions.publish');
+
+        Route::get('organisation/theme-revisions/{themeRevision}/preview', OrganisationThemeRevisionPreviewController::class)
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.theme-revisions.preview');
+
+        Route::get('organisation/theme-assets', [OrganisationThemeAssetController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.theme-assets.index');
+
+        Route::post('organisation/theme-assets', [OrganisationThemeAssetController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.theme-assets.store');
 
         /*
          * §8.19.1's theme revisions, at project scope (RM-26).

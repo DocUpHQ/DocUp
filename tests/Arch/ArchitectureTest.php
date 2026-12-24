@@ -27,6 +27,7 @@ use App\Notifications\Notifications;
 use App\Projects\Projects;
 use App\Serving\CanonicalPath;
 use App\Source\SourceRejection;
+use App\Unsafe\UnsafeMode;
 use App\Versions\VersioningScheme;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Routing\Route;
@@ -481,7 +482,8 @@ final class ArchitectureTest extends TestCase
         $missing = [];
 
         foreach ($declared as $flag => $where) {
-            if (! str_contains($registry, $flag)) {
+            // A withdrawn flag is named, never read (UnsafeModesArchitectureTest checks that).
+            if (! str_contains($registry, $flag) && ! array_key_exists($flag, UnsafeMode::WITHDRAWN)) {
                 $missing[] = "{$flag} (in {$where})";
             }
         }

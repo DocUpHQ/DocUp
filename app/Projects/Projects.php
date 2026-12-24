@@ -10,6 +10,7 @@ namespace App\Projects;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\AccessLevel;
+use App\Branding\ResolvedFrameAncestors;
 use App\Collections\CollectionAlias;
 use App\Domains\DefaultSubdomain;
 use App\Domains\DomainRefused;
@@ -192,6 +193,15 @@ final class Projects
             if ($defaultSubdomain) {
                 $this->subdomains->ensureFor($project, $actorId);
             }
+
+            /*
+             * 🛑 §8.14.16: the `frame-ancestors` its organisation's and the
+             * installation's themes give it, from its first response. The
+             * value is written only when a theme is published, so a project
+             * made after an organisation narrowed it to one origin served the
+             * default `'self'` until something was published again (RM-660).
+             */
+            app(ResolvedFrameAncestors::class)->write($project);
 
             return $project;
         });

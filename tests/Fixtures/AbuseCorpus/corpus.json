@@ -2029,13 +2029,13 @@
       "category": "branding",
       "subject": "chrome",
       "defends": "8.14.8",
-      "input": "raw head HTML at installation scope with DOCUP_ALLOW_RAW_HTML_BRANDING unset",
+      "input": "raw head HTML at installation scope",
       "payload": {
         "head_html": "<script>console.log(1)</script>"
       },
       "scope": "installation",
       "expect": "tenant_script_refused",
-      "note": "🛑 §20.4's flag defaults closed, and §8.14.8 documents it as code execution. The scope check alone would have admitted this."
+      "note": "🛑 §8.14.8 as amended (RM-660): raw head HTML is refused at every scope. It was admitted here behind DOCUP_ALLOW_RAW_HTML_BRANDING, stored, and rendered by nothing, so the field and the flag were withdrawn. The scope check alone would have admitted this."
     },
     {
       "id": "branding-023",
@@ -3347,9 +3347,9 @@
       "id": "data_protection-001",
       "category": "data_protection",
       "defends": "8.22.11",
-      "input": "DOCUP_ALLOW_RAW_HTML_BRANDING=no",
-      "expect": "hatch closed; raw HTML in chrome content still refused; no banner, no audit event",
-      "note": "A SHIPPED DEFECT, found in Phase 35 and committed in Phase 24. The reader was `(bool) config('docup.unsafe.allow_raw_html_branding')`, and Laravel's `env()` casts 'true' and 'false' but not 'no' - so the value arrived as the string 'no' and `(bool) 'no'` is TRUE in PHP. An operator writing the plainest possible 'off' turned ON the one hatch that permits unescaped HTML in installation chrome (§8.14.3), silently, with no banner and no doctor finding, because the hatch believed itself closed. This is the case for §8.22.11's one registry: the three readers of these flags had three different grammars, and only one of them was wrong in the direction that opens something."
+      "input": "DOCUP_DANGEROUSLY_ALLOW_UNLISTED_AUTH_TYPES=no",
+      "expect": "hatch closed; no banner, no audit event",
+      "note": "A SHIPPED DEFECT, found in Phase 35 and committed in Phase 24. The reader was `(bool) config('docup.unsafe.allow_raw_html_branding')`, and Laravel's `env()` casts 'true' and 'false' but not 'no' - so the value arrived as the string 'no' and `(bool) 'no'` is TRUE in PHP. An operator writing the plainest possible 'off' turned ON the one hatch that permits unescaped HTML in installation chrome (§8.14.3), silently, with no banner and no doctor finding, because the hatch believed itself closed. This is the case for §8.22.11's one registry: the three readers of these flags had three different grammars, and only one of them was wrong in the direction that opens something. The flag it was found on was withdrawn in RM-660 with the raw head HTML it opened; the defect belongs to every flag the registry reads, so the case is held on another."
     },
     {
       "id": "data_protection-002",

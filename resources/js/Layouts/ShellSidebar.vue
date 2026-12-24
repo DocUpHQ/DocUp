@@ -23,6 +23,7 @@ import {
   Globe,
   KeyRound,
   LayoutGrid,
+  Palette,
   ScrollText,
   UserRound,
   Users,
@@ -123,6 +124,10 @@ const sections = computed(() => {
     if (can.agents) {
       organisation.push({ key: 'agents', href: `${base}/agents`, icon: Bot })
     }
+    // SPEC 8.14.1 (RM-660): the theme every project in the organisation inherits.
+    if (can.organisation_theme) {
+      organisation.push({ key: 'organisation_theme', href: `${base}/theme`, icon: Palette })
+    }
     if (can.audit) {
       organisation.push({ key: 'audit', href: `${base}/audit`, icon: ScrollText })
     }
@@ -144,6 +149,10 @@ const sections = computed(() => {
   // SPEC 8.24.13: MCP for the whole installation.
   if (can.mcp) {
     installation.push({ key: 'mcp', href: '/installation/mcp', icon: Bot })
+  }
+  // SPEC 8.14.12 (RM-660): the installation's theme, which sign-in pages show.
+  if (can.installation_theme) {
+    installation.push({ key: 'installation_theme', href: '/installation/theme', icon: Palette })
   }
   if (can.audit_export) {
     installation.push({

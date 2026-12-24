@@ -24,7 +24,7 @@ use Illuminate\Console\Command;
  *
  * It is NOT a gate. A set flag is a decision the operator has already made and
  * `doctor` is where the pass/fail lives, so this exits 0 with hatches open.
- * The one exception is an unreadable value — `DOCUP_ALLOW_RAW_HTML_BRANDING=no`
+ * The one exception is an unreadable value — `DOCUP_ACKNOWLEDGE_UNSANDBOXED=no`
  * is read as CLOSED, and `=maybe` is read as closed too, which is safe and is
  * also not what the operator asked for. That is a misconfiguration rather than
  * a posture, so it fails.

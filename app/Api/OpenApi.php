@@ -84,6 +84,7 @@ final class OpenApi
         'api.v3.organisation.bindings.probe' => 200,
         'api.v3.organisation.bindings.transition' => 200,
         'api.v3.projects.theme-revisions.publish' => 200,
+        'api.v3.organisation.theme-revisions.publish' => 200,
     ];
 
     /**

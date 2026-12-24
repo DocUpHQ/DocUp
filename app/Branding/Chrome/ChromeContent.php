@@ -11,7 +11,6 @@ use App\Branding\CascadeLevel;
 use App\Branding\TokenRefused;
 use App\Branding\TokenRejection;
 use App\Branding\Values\ShortTextValue;
-use App\Unsafe\UnsafeMode;
 
 /**
  * 🛑 §8.14.3: "Chrome content MUST be structured data — navigation links,
@@ -28,13 +27,14 @@ use App\Unsafe\UnsafeMode;
  * > chrome slot puts it in the same DOM as the version switcher and
  * > authentication state."
  *
- * `head_html` is **not** a branding token, and keeping it out of the registry
- * is deliberate: every one of the forty-five tokens is safe by construction,
- * and admitting one whose grammar is "anything" would make the registry's
- * guarantee a guarantee with an exception. It is a field here, refused outright
- * below installation scope, and refused at installation scope unless
- * `DOCUP_ALLOW_RAW_HTML_BRANDING` is set — which is already in §20.4's unsafe
- * registry and is documented as code execution.
+ * 🛑 **No raw HTML at any scope** (§8.14.8, amended by RM-660 under §1.1).
+ * Installation-scope raw head HTML was accepted behind
+ * `DOCUP_ALLOW_RAW_HTML_BRANDING`, stored, and rendered by nothing: no page
+ * read the field. A hatch documented as code execution that runs no code is
+ * an operator's false belief, so the field and the flag are withdrawn.
+ * `head_html` stays a known key so that a revision carrying it is refused with
+ * §8.14.8's reason rather than as an unknown key, and a stored one is dropped
+ * on read ({@see self::fromStorage()}).
  *
  * 🛑 **Tenant JavaScript at any scope below installation is permanently out of
  * scope** (§17, §8.14.8). There is no field for it here and no flag that
@@ -66,14 +66,13 @@ final readonly class ChromeContent
         public string $announcementTone,
         public array $homepage,
         public ?array $notFound,
-        public ?string $headHtml,
         public array $removed,
     ) {}
 
     /** Content that fills no slot. */
     public static function empty(): self
     {
-        return new self([], [], null, 'notice', [], null, null, []);
+        return new self([], [], null, 'notice', [], null, []);
     }
 
     /**
@@ -111,7 +110,7 @@ final readonly class ChromeContent
 
         $notFound = self::notFound($authored['not_found'] ?? null);
 
-        $headHtml = self::headHtml($authored['head_html'] ?? null, $level);
+        self::refuseHeadHtml($authored['head_html'] ?? null, $level);
 
         return new self(
             $navigation,
@@ -120,7 +119,6 @@ final readonly class ChromeContent
             $tone,
             $homepage,
             $notFound,
-            $headHtml,
             array_values(array_unique($removed)),
         );
     }
@@ -141,6 +139,13 @@ final readonly class ChromeContent
          * not run yet, and the allowlist may have narrowed since it was
          * written.
          */
+        /*
+         * A revision stored while installation scope still accepted raw head
+         * HTML (RM-660). Nothing ever rendered it, so dropping it changes no
+         * page, and refusing it here would break the cascade for every reader.
+         */
+        unset($stored['head_html']);
+
         return self::parse($stored, $level);
     }
 
@@ -169,10 +174,6 @@ final readonly class ChromeContent
             $stored['not_found'] = $this->notFound;
         }
 
-        if ($this->headHtml !== null) {
-            $stored['head_html'] = $this->headHtml;
-        }
-
         return $stored;
     }
 
@@ -185,12 +186,9 @@ final readonly class ChromeContent
     /**
      * The `chrome` half of §8.14.14's `api_only` payload.
      *
-     * 🛑 `head_html` is **absent**, and that is not an oversight. §8.14.8
-     * admits installation-scope raw head HTML behind an unsafe flag for
-     * DocUp's *own* pages; putting it in a payload would hand it to every
-     * `api_only` consumer to inject, and most of them would use `innerHTML`.
-     * A consumer who wants a script in their own head writes it themselves,
-     * in their own application, where it is their decision.
+     * 🛑 No raw HTML, at any scope (§8.14.8, RM-660). A consumer who wants a
+     * script in their own head writes it themselves, in their own
+     * application, where it is their decision.
      *
      * @return array{navigation: list<array{label: string, href: string}>, footer: list<array{label: string, links: list<array{label: string, href: string}>}>, announcement: array{markup: string, tone: string}|null, homepage: list<array<string, mixed>>, not_found: array{heading: string, body: string}|null}
      */
@@ -531,51 +529,27 @@ final readonly class ChromeContent
     }
 
     /**
-     * 🛑 §8.14.8's installation-only raw head HTML.
+     * 🛑 §8.14.8: raw head HTML is refused at every scope (RM-660).
      *
-     * Two gates, and both are refusals rather than silent drops — because an
-     * operator who put a tracking snippet in a project theme and saw it
-     * disappear would conclude DocUp was broken, and the honest answer is that
-     * DocUp will not do that.
+     * A refusal rather than a silent drop, because an operator who put a
+     * tracking snippet in a theme and saw it disappear would conclude DocUp
+     * was broken, and the honest answer is that DocUp will not do that.
      *
      * @throws TokenRefused
      */
-    private static function headHtml(mixed $authored, CascadeLevel $level): ?string
+    private static function refuseHeadHtml(mixed $authored, CascadeLevel $level): void
     {
         if ($authored === null || $authored === '') {
-            return null;
+            return;
         }
 
-        if ($level !== CascadeLevel::Installation) {
-            throw TokenRefused::of(
-                TokenRejection::TenantScriptRefused,
-                'chrome.head_html',
-                'raw HTML is refused at every scope below installation (§8.14.8); '
-                .'build JavaScript is contained in its own origin and a chrome slot is not',
-            );
-        }
-
-        // §8.22.11's registry is the sole reader, and `=== true` refused a
-        // perfectly ordinary `DOCUP_ALLOW_RAW_HTML_BRANDING=1`.
-        if (! UnsafeMode::AllowRawHtmlBranding->isOn()) {
-            throw TokenRefused::of(
-                TokenRejection::TenantScriptRefused,
-                'chrome.head_html',
-                'DOCUP_ALLOW_RAW_HTML_BRANDING is not set; §20.4 documents this flag as code execution',
-            );
-        }
-
-        if (! is_string($authored)) {
-            throw TokenRefused::of(TokenRejection::WrongType, 'chrome.head_html', 'a string');
-        }
-
-        /*
-         * 🛑 Stored verbatim, and that is what the flag is for. There is no
-         * sanitisation here and pretending otherwise would be worse than not
-         * having it: an operator who believed DocUp was filtering their head
-         * HTML would write something dangerous expecting to be stopped.
-         */
-        return $authored;
+        throw TokenRefused::of(
+            TokenRejection::TenantScriptRefused,
+            'chrome.head_html',
+            $level === CascadeLevel::Installation
+                ? 'raw HTML is not offered at any scope (§8.14.8); brand the installation with its design tokens'
+                : 'raw HTML is refused at every scope (§8.14.8); build JavaScript is contained in its own origin and a chrome slot is not',
+        );
     }
 
     private static function limit(string $key, int $fallback): int
