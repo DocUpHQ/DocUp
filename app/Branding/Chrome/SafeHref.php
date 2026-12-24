@@ -80,6 +80,20 @@ final class SafeHref
             );
         }
 
+        /*
+         * 🛑 A backslash, anywhere. A browser reads it as a slash in an http
+         * URL, so `/\evil.example/x` opens another origin while looking like
+         * a site path: the second spelling of the protocol-relative trap
+         * below (RM-799, B29-12).
+         */
+        if (str_contains($href, '\\')) {
+            throw TokenRefused::of(
+                TokenRejection::UnsafeLinkTarget,
+                $path,
+                'a backslash, which a browser reads as a slash; /\\host is another origin',
+            );
+        }
+
         if (str_starts_with($href, '//')) {
             throw TokenRefused::of(
                 TokenRejection::UnsafeLinkTarget,

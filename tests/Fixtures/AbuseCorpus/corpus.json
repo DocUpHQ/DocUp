@@ -4398,6 +4398,26 @@
       "builder": "doctype_utf7"
     },
     {
+      "id": "branding-043",
+      "category": "branding",
+      "subject": "svg",
+      "defends": "8.14.11",
+      "input": "an SVG whose fill attribute spells url( with a CSS escape: \\75 rl(https://evil.example/x.svg#p)",
+      "expect": "sanitised",
+      "note": "B29-15 (review of 2026-12-22), RM-799. SVG reads a presentation attribute as CSS, where \\75 is u, and the url( check read the string as written, so the external reference was copied into the stored logo. Expected: an attribute value holding a backslash is dropped.",
+      "builder": "escaped_url"
+    },
+    {
+      "id": "branding-044",
+      "category": "branding",
+      "subject": "chrome",
+      "defends": "8.14.3",
+      "input": "a navigation link that starts /\\, which a browser reads as //: /\\evil.example/guide",
+      "payload": {"navigation": [{"label": "Guide", "href": "/\\evil.example/guide"}]},
+      "expect": "unsafe_link_target",
+      "note": "B29-12 (review of 2026-12-22), RM-799. A browser treats a backslash as a slash in an http URL, so the link opened another origin while passing as a site path. Expected: a link target holding a backslash is refused, beside branding-018."
+    },
+    {
       "id": "mcp-001",
       "category": "mcp",
       "subject": "cookie-auth",

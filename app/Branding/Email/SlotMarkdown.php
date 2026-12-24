@@ -188,19 +188,22 @@ final class SlotMarkdown
         $escaped = str_replace("\n", "<br>\n", $escaped);
 
         /*
-         * Links first, so emphasis inside a link label works and a `*` in a
-         * URL is not read as emphasis.
+         * Links first, so emphasis inside a link label works. 🛑 The written
+         * `href` is held aside as a placeholder while emphasis runs, and put
+         * back afterwards: emphasis ran over the whole string, so
+         * `https://e.com/api/*list*` became an `href` with `<em>` in it, a
+         * dead link (RM-799, B30-9). A typed control character is refused
+         * above, so the NUL that marks a held link cannot be forged.
          */
+        $hrefs = [];
+
         $withLinks = preg_replace_callback(
             '/\[([^\]]{1,120})\]\(([^)\s]{1,2048})\)/',
-            static function (array $match) use ($path): string {
+            static function (array $match) use ($path, &$hrefs): string {
                 $href = self::linkTarget(html_entity_decode($match[2], ENT_QUOTES, 'UTF-8'), $path);
+                $hrefs[] = htmlspecialchars($href, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
-                return sprintf(
-                    '<a href="%s">%s</a>',
-                    htmlspecialchars($href, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-                    $match[1],
-                );
+                return sprintf('<a href="%s">%s</a>', "\0".(count($hrefs) - 1)."\0", $match[1]);
             },
             $escaped,
         );
@@ -219,8 +222,13 @@ final class SlotMarkdown
 
         /* Bold then italic, longest delimiter first. */
         $escaped = (string) preg_replace('/\*\*([^*]{1,200})\*\*/', '<strong>$1</strong>', $escaped);
+        $escaped = (string) preg_replace('/(?<![*\w])\*([^*]{1,200})\*(?![*\w])/', '<em>$1</em>', $escaped);
 
-        return (string) preg_replace('/(?<![*\w])\*([^*]{1,200})\*(?![*\w])/', '<em>$1</em>', $escaped);
+        return (string) preg_replace_callback(
+            '/\x00(\d+)\x00/',
+            static fn (array $held): string => $hrefs[(int) $held[1]] ?? '',
+            $escaped,
+        );
     }
 
     /**
@@ -293,6 +301,14 @@ final class SlotMarkdown
 
         if (preg_match('/^mailto:[^\s<>"\']{3,254}$/i', $href) === 1) {
             return $href;
+        }
+
+        /*
+         * 🛑 Not a site path: a mail client has no site to resolve `/guide`
+         * against, so the link pointed nowhere (RM-799, B30-9).
+         */
+        if (str_starts_with($href, '/')) {
+            throw TokenRefused::of(TokenRejection::UnsafeLinkTarget, $path, 'a link in an email needs a whole address: https://…');
         }
 
         /*

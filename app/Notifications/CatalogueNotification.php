@@ -19,6 +19,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\HtmlString;
 
 /**
@@ -164,11 +165,18 @@ final class CatalogueNotification extends Notification
         ));
 
         $installation = config('app.name');
+        $url = $this->data['url'] ?? null;
 
         return [$slots, [
             'installation' => is_string($installation) ? $installation : 'DocUp',
             'organisation' => $organisation?->name,
             'project' => $project?->name,
+            /*
+             * 🛑 The intro slot offers `{action_url}`, and nothing supplied
+             * it, so an intro that used it was dropped from every mail
+             * (RM-799, B30-8). It is the same address as the action button.
+             */
+            'action_url' => is_string($url) && $url !== '' ? $url : null,
         ]];
     }
 
@@ -217,7 +225,18 @@ final class CatalogueNotification extends Notification
 
         try {
             $html = $slots->render($slot, EmailVariables::escape($allowed));
-        } catch (TokenRefused) {
+        } catch (TokenRefused $refused) {
+            /*
+             * The mail still goes without the slot, but not silently: an
+             * operator whose intro vanished from every mail had no line to
+             * find (RM-799, B30-8).
+             */
+            Log::warning('An email slot was left out of a notification.', [
+                'slot' => $slot->value,
+                'event' => $this->event->value,
+                'reason' => $refused->rejection->value,
+            ]);
+
             return null;
         }
 
