@@ -36,13 +36,6 @@ export async function settle() {
 /** The links between a project's pages, as App\Projects\ProjectNavigation sends them. */
 export const projectNav = {
   label: 'Project settings',
-  // RM-751: the breadcrumb and the project header, which every project page draws.
-  trail: { label: 'Breadcrumb', projects: 'Projects', projects_href: '/o/acme/projects' },
-  project: {
-    name: 'Guide',
-    visibility: { level: 'members', label: 'Members' },
-    default_version: { label: 'Default version', slug: 'latest' },
-  },
   items: [
     { key: 'project', label: 'Guide', href: '/o/acme/projects/guide', current: false },
     { key: 'access', label: 'Access', href: '/o/acme/projects/guide/access', current: true },

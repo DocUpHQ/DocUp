@@ -180,6 +180,17 @@ const project = { id: 'p-1', slug: 'guide', name: 'Guide', visibility: 'public' 
 const branding = { name: 'DocUp', logo: null, colour: null }
 
 /** One representative render per page, by its path under resources/js/Pages. */
+// RM-751: the breadcrumb and the project header, which every project page draws.
+const fullProjectNav = {
+  ...projectNav,
+  trail: { label: 'Breadcrumb', projects: 'Projects', projects_href: '/o/acme/projects' },
+  project: {
+    name: 'Guide',
+    visibility: { level: 'members', label: 'Members' },
+    default_version: { label: 'Default version', slug: 'latest' },
+  },
+}
+
 const PAGES = {
   'Auth/AcceptInvitation': {
     branding,
@@ -407,7 +418,7 @@ const PAGES = {
     t: tShow,
     organisation,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     locked: [
       {
         component: 'c-1',
@@ -718,7 +729,7 @@ const PAGES = {
   'Projects/Build': {
     t,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     builds_href: '/o/acme/projects/guide/builds',
     build: {
       id: '01a28a2e44d47353a420898654d6616d',
@@ -751,7 +762,7 @@ const PAGES = {
   'Projects/Builds': {
     t,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     builds: [
       {
         id: '01a28a2e44d47353a420898654d6616d',
@@ -795,7 +806,7 @@ const PAGES = {
     t: tDomains,
     organisation,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     may: { manage: true },
     status: 'The domain was added.',
     addresses: [
@@ -836,7 +847,7 @@ const PAGES = {
     t,
     organisation,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     may: { update: true, publish: true, visibility: true },
     levels: ['public', 'authenticated', 'members', 'restricted'],
     upload_limit_megabytes: 1024,
@@ -876,7 +887,7 @@ const PAGES = {
     t,
     organisation,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     bindings: [
       {
         id: 'bd-1',
@@ -922,7 +933,7 @@ const PAGES = {
   'Projects/Analytics': {
     t,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     settings: {
       installation_enabled: true,
       analytics_enabled: true,
@@ -962,7 +973,7 @@ const PAGES = {
     t,
     organisation,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     hosts: [{ host: 'docs.example.test', state: 'active' }],
     identities: [{ uuid: 'i-1', label: 'reader@example.test' }],
     members: [{ uuid: 'm-1', label: 'Owner' }],
@@ -1123,7 +1134,7 @@ const PAGES = {
       exposure_choices: { inherit: 'As the organisation', exposed: 'Exposed', hidden: 'Hidden' },
     }),
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     crawlers: {
       reviewed: '2026-12-20',
       kinds: [
@@ -1161,7 +1172,7 @@ const PAGES = {
   'Projects/ApiReferences': {
     t,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     renderers: ['redoc', 'swagger_ui'],
     default_renderer: 'redoc',
     references: [
@@ -1181,7 +1192,7 @@ const PAGES = {
   'Projects/ReaderChrome': {
     t,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     settings: { version_order: ['latest', 'stable'] },
     chrome_modes: ['flyout', 'none'],
     comparators: ['semver', 'manual'],
@@ -1190,7 +1201,7 @@ const PAGES = {
   'Projects/SearchSettings': {
     t,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     limits: {
       driver_label: 'MySQL full-text',
       min_token_size: 3,
@@ -1222,7 +1233,7 @@ const PAGES = {
   'Projects/Theme': {
     t,
     project,
-    nav: projectNav,
+    nav: fullProjectNav,
     revisions: [
       {
         id: 'tr-1',
