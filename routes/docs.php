@@ -34,6 +34,7 @@ use App\Http\Controllers\Serving\OpenApiRendererController;
 use App\Http\Controllers\Serving\ProvenanceController;
 use App\Http\Controllers\Serving\SearchController;
 use App\Http\Controllers\Serving\TdmRepController;
+use App\Http\Middleware\ApplyTransportSecurity;
 use App\Http\Middleware\ConvertShareLink;
 use App\Http\Middleware\PenaltyBoxLimiter;
 use App\Http\Middleware\RecordServingMetrics;
@@ -279,6 +280,7 @@ foreach ($apexes as $index => $apex) {
         ->middleware([
             RejectNonCanonicalPath::class,
             TrustEdgeProxies::class,
+            ApplyTransportSecurity::class,
             RecordServingMetrics::class,
             PenaltyBoxLimiter::class,
             ConvertShareLink::class,
@@ -612,6 +614,7 @@ Route::domain('{docupCustomHost}')
     ->middleware([
         RejectNonCanonicalPath::class,
         TrustEdgeProxies::class,
+        ApplyTransportSecurity::class,
         RecordServingMetrics::class,
         PenaltyBoxLimiter::class,
         ConvertShareLink::class,

@@ -267,6 +267,8 @@ final class CompositionServingTest extends TestCase
 
         $response->assertOk();
         $response->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertPrivateEverywhere($response);
+        $this->assertPrivateEverywhere($this->getExactly("http://{$this->host}/_/x/no-such-component/objects.inv"));
         $this->assertSame(
             'application/octet-stream',
             $response->headers->get('Content-Type'),
@@ -383,6 +385,8 @@ final class CompositionServingTest extends TestCase
         $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
         $this->assertTrue($response->headers->hasCacheControlDirective('private'));
         $response->assertHeader('X-Content-Type-Options', 'nosniff');
+        // 🛑 And the two lines behind it, for a CDN that overrides Cache-Control (RM-807, B21-12).
+        $this->assertPrivateEverywhere($response);
 
         /** @var array{versions: list<array<string, mixed>>} $payload */
         $payload = $response->json();
@@ -597,52 +601,42 @@ final class CompositionServingTest extends TestCase
     }
 
     /**
-     * 🛑 The bound ends the walk, not only the list. Once a hundred versions
-     * are examined, no later mount is visited and no reader is established
-     * for it. Here a later mount's project has a binding out of service, so
-     * a walk that went on past the bound would answer 503.
+     * 🛑 The bound is shared between the mounts, and the document says when
+     * it left versions out. Spent mount by mount, 101 versions on the first
+     * left the second out of the answer with nothing to say so, and an
+     * auditor read "not served here" from an incomplete record (RM-807,
+     * B21-11).
      */
-    public function test_the_bound_ends_the_walk_before_a_later_mount(): void
+    public function test_the_bound_is_shared_between_mounts_and_says_what_it_left_out(): void
     {
         $this->composeTwoComponents();
 
-        $later = Project::query()->create([
-            'slug' => 'later-'.bin2hex(random_bytes(4)),
-            'name' => 'Later',
-            'visibility' => 'public',
-        ]);
+        foreach (range(2, 101) as $number) {
+            $this->addVersion('v'.$number);
+        }
 
         DB::table('domain_mounts')->insert([
             'id' => Uuid::v7(),
             'organisation_id' => $this->organisation->id,
             'domain_id' => $this->domainId,
-            'project_id' => $later->id,
-            'path_prefix' => 'later',
+            'project_id' => $this->project->id,
+            'path_prefix' => 'mirror',
             'mode' => 'serve',
             'mount_exposure' => 'inherit',
             'position' => 1,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
-
-        $binding = app(Bindings::class)->create(
-            scopeType: 'project',
-            scopeId: $later->id,
-            type: 'ip_allowlist',
-            name: 'Office network',
-            config: ['ranges' => ['198.51.100.0/24']],
-            organisationId: $this->organisation->id,
-        );
-        DB::table('auth_provider_bindings')->where('id', $binding)->update(['state' => BindingState::Degraded->value]);
         Cache::flush();
 
-        $this->getExactly("http://{$this->host}/_/composition")->assertStatus(503);
+        $response = $this->getExactly("http://{$this->host}/_/composition");
+        $response->assertOk();
 
-        foreach (range(2, 101) as $number) {
-            $this->addVersion('v'.$number);
-        }
+        /** @var list<array{mount: string}> $versions */
+        $versions = $response->json('versions');
 
-        $this->assertCount(100, $this->listedVersions(), '🛑 the walk went on past the bound');
+        $this->assertSame(['' => 50, 'mirror' => 50], array_count_values(array_column($versions, 'mount')), '🛑 one mount crowded the other out');
+        $this->assertTrue($response->json('truncated'), 'versions were left out and the document did not say so');
     }
 
     /**
@@ -672,6 +666,7 @@ final class CompositionServingTest extends TestCase
 
         $response = $this->getExactly("http://{$this->host}/_/composition");
         $response->assertOk();
+        $this->assertFalse($response->json('truncated'), 'nothing was left out');
 
         /** @var list<array{project: string, mount: string, version: string}> $versions */
         $versions = $response->json('versions');
@@ -1210,6 +1205,19 @@ final class CompositionServingTest extends TestCase
         ]);
 
         Cache::flush();
+    }
+
+    /**
+     * §9.3.2's private set: no-store, and `Vary: Cookie` and the CDN's own
+     * directive behind it.
+     *
+     * @param  TestResponse<Response>  $response
+     */
+    private function assertPrivateEverywhere(TestResponse $response): void
+    {
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        $this->assertSame('private, no-store', $response->headers->get('CDN-Cache-Control'));
+        $this->assertStringContainsString('Cookie', (string) $response->headers->get('Vary'));
     }
 
     /**

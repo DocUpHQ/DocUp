@@ -32,6 +32,7 @@ use App\Serving\CanonicalPath;
 use App\Serving\Resolver;
 use App\Serving\RoutingSnapshotLoader;
 use App\Serving\SnapshotMount;
+use App\Serving\TransportSecurity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -147,6 +148,7 @@ final readonly class SearchController
     public function __invoke(Request $request): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());
+        TransportSecurity::remember($request, $snapshot); // §8.10.19, applied on the way out (RM-807, B22-11)
 
         $path = $this->pathFrom($request);
 

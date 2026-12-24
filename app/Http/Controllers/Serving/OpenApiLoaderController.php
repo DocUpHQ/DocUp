@@ -36,7 +36,7 @@ final readonly class OpenApiLoaderController
         $script = $this->script();
 
         if ($script === null) {
-            return new Response('', 503, ['Cache-Control' => 'no-store']);
+            return new Response('', 503, CachePolicy::forReaderData()->headers());
         }
 
         [$bytes, $etag] = $script;

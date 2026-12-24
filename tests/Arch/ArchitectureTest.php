@@ -951,6 +951,30 @@ final class ArchitectureTest extends TestCase
         return $found;
     }
 
+    /**
+     * 🛑 §9.3.2: no serving controller writes `Cache-Control` by hand.
+     *
+     * Each answer's directives come from CachePolicy, so a private one also
+     * carries `Vary: Cookie` and `CDN-Cache-Control`. A hand-written
+     * `no-store` sent neither, and behind a CDN rule that overrides the
+     * origin's `Cache-Control` the composition and cross-reference answers
+     * could reach the next caller (RM-807, B21-12).
+     */
+    public function test_no_serving_controller_writes_cache_control_by_hand(): void
+    {
+        $offenders = [];
+
+        foreach (glob(app_path('Http/Controllers/Serving/*.php')) ?: [] as $file) {
+            $source = (string) file_get_contents($file);
+
+            if (preg_match('/[\'"]Cache-Control[\'"]\s*(?:=>|,)/', $source) === 1) {
+                $offenders[] = basename($file);
+            }
+        }
+
+        $this->assertSame([], $offenders, 'these serving controllers write Cache-Control by hand rather than through CachePolicy');
+    }
+
     /** The matcher above sees each spelling, and not a private one (RM-734). */
     public function test_the_public_directive_matcher_sees_every_spelling(): void
     {

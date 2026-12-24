@@ -71,7 +71,7 @@ use Illuminate\Contracts\Encryption\DecryptException;
  * which is how a group removed in the directory leaves the reader before they
  * next sign in.
  */
-final readonly class LdapAuthenticator
+final readonly class LdapAuthenticator implements ReaderDirectory
 {
     /**
      * 🛑 A DN that exists in no directory, used to spend the same bind a real

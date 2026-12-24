@@ -150,6 +150,11 @@ nothing on the host gets what a page would give them: a sign-in prompt or a
 404 page. Each version names its project and the path it is mounted at,
 because one host can serve more than one project.
 
+It lists at most 100 versions, newest first. When a host serves more than one
+project, each project's newest versions are listed in turn, so no project is
+left out. When versions were left out, the document says
+`"truncated": true`.
+
 ## Next steps
 
 - [Connect repositories](repositories.md): connect the repositories a

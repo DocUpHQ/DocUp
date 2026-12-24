@@ -20,6 +20,7 @@ use App\Readers\ReaderHandoffState;
 use App\Readers\ReaderRejection;
 use App\Readers\ReaderSessions;
 use App\Serving\RoutingSnapshotLoader;
+use App\Serving\TransportSecurity;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
@@ -96,6 +97,7 @@ final readonly class AuthCallbackController
     private function answer(Request $request): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());
+        TransportSecurity::remember($request, $snapshot); // §8.10.19, applied on the way out (RM-807, B22-11)
 
         if (! $snapshot->servable || $snapshot->domainId === null) {
             return ReaderRejection::notFound();

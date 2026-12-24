@@ -9,6 +9,7 @@ namespace App\Http\Controllers\Serving;
 
 use App\Artifacts\ChromeInjector;
 use App\Serving\CachePolicy;
+use App\Serving\EntityTags;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\Response;
@@ -78,7 +79,7 @@ final readonly class ChromeLoaderController
              * nothing in the logs explains.
              */
             return new Response('', 503, [
-                'Cache-Control' => 'no-store',
+                ...CachePolicy::forReaderData()->headers(),
                 DocumentController::NOTICE_HEADER => 'addons.loader_missing',
             ]);
         }
@@ -101,7 +102,7 @@ final readonly class ChromeLoaderController
             DocumentController::NOTICE_HEADER => 'addons.loader',
         ];
 
-        if ($this->matches($request, $etag)) {
+        if (EntityTags::matches($request, $etag)) {
             return new Response('', 304, $headers);
         }
 
@@ -143,34 +144,5 @@ final readonly class ChromeLoaderController
                 return [$bytes, '"'.hash('sha256', $bytes).'"'];
             },
         );
-    }
-
-    /**
-     * Whether the client already holds these bytes.
-     *
-     * Strong comparison, and `*` honoured — the same reading
-     * {@see DocumentController} applies, because getting it wrong in the
-     * permissive direction serves a 304 for a script the browser does not have,
-     * which is chrome that never loads and a reader who cannot refresh it away.
-     */
-    private function matches(Request $request, string $etag): bool
-    {
-        $header = $request->headers->get('If-None-Match');
-
-        if (! is_string($header) || $header === '') {
-            return false;
-        }
-
-        if (trim($header) === '*') {
-            return true;
-        }
-
-        foreach (explode(',', $header) as $candidate) {
-            if (trim($candidate) === $etag) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

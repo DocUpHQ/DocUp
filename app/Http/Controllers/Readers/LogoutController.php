@@ -13,6 +13,7 @@ use App\Readers\ReaderInput;
 use App\Readers\ReaderRejection;
 use App\Readers\ReaderSessions;
 use App\Serving\RoutingSnapshotLoader;
+use App\Serving\TransportSecurity;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -55,6 +56,7 @@ final readonly class LogoutController
     public function __invoke(Request $request): Response
     {
         $snapshot = $this->snapshots->load((string) $request->getHost());
+        TransportSecurity::remember($request, $snapshot); // §8.10.19, applied on the way out (RM-807, B22-11)
 
         if (! $snapshot->servable || $snapshot->domainId === null) {
             return ReaderRejection::notFound();
@@ -65,32 +67,24 @@ final readonly class LogoutController
         $handle = $request->cookies->get(ReaderCookies::SESSION);
 
         if (is_string($handle) && $handle !== '') {
-            $match = $snapshot->matchFor($returnPath);
-
             /*
-             * 🛑 Resolved against the mount, so a handle can only end a session
-             * on the project and domain it belongs to. Without the project in
-             * the lookup, a reader holding a session on project A could post a
-             * logout naming project B's path and the handle would simply not
-             * match — which is the behaviour wanted, but by accident rather
-             * than by construction.
+             * 🛑 By the handle and this domain, whatever `return` names. The
+             * handle is the secret, so it ends only its own session. Looked up
+             * through the mount `return` matched, a sign-out with no return on
+             * a host served under a path matched nothing: the cookie was
+             * cleared and the session stayed live for anyone who had copied
+             * it (RM-807, B21-8). `return` decides only where the reader goes.
              */
-            if ($match !== null) {
-                $session = $this->sessions->resolve(
-                    $handle,
-                    $match->mount->project->id,
-                    $snapshot->domainId,
-                );
+            $session = $this->sessions->resolveOnDomain($handle, $snapshot->domainId);
 
-                if ($session !== null) {
-                    /*
-                     * 🛑 Bumps `identity_epoch` for this project only, which is
-                     * what makes the outstanding grant in the reader's own
-                     * cookie stop verifying on the next request — §8.12.15's
-                     * "takes effect on the next request", with no purge.
-                     */
-                    $this->sessions->revoke($session, 'reader_logout');
-                }
+            if ($session !== null) {
+                /*
+                 * 🛑 Bumps `identity_epoch` for this project only, which is
+                 * what makes the outstanding grant in the reader's own
+                 * cookie stop verifying on the next request — §8.12.15's
+                 * "takes effect on the next request", with no purge.
+                 */
+                $this->sessions->revoke($session, 'reader_logout');
             }
         }
 

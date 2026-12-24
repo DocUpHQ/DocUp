@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Arch;
 
+use App\Http\Middleware\ApplyTransportSecurity;
 use App\Http\Middleware\AssignRequestId;
 use App\Http\Middleware\ConvertShareLink;
 use App\Http\Middleware\PenaltyBoxLimiter;
@@ -59,7 +60,10 @@ final class ContainmentArchitectureTest extends TestCase
      * apex, and a custom domain.
      *
      * §8.9.6's rejection first; then the proxy resolution, before everything
-     * that reads the client address; then the metrics, which wrap the limiter
+     * that reads the client address; then §8.10.19's HSTS, which reads the
+     * scheme the proxy resolution gave and wraps everything after it, so the
+     * limiter's 429 and the share-link redirect carry it (RM-807, B22-11);
+     * then the metrics, which wrap the limiter
      * so a refused flood is counted as the 429 it was; then §8.11.8's limiter;
      * then §8.12.16's share-link conversion, last, so the controller never sees
      * a secret in a URL.
@@ -69,6 +73,7 @@ final class ContainmentArchitectureTest extends TestCase
     private const array DOCUMENT_GROUP = [
         RejectNonCanonicalPath::class,
         TrustEdgeProxies::class,
+        ApplyTransportSecurity::class,
         RecordServingMetrics::class,
         PenaltyBoxLimiter::class,
         ConvertShareLink::class,

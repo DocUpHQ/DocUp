@@ -11,6 +11,8 @@ use App\Artifacts\Publisher;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\Ldap\LdapConnection;
+use App\Auth\Providers\Ldap\LdapRejection;
+use App\Auth\Providers\Ldap\ReaderDirectory;
 use App\Http\Controllers\Readers\LdapSignInController;
 use App\Http\Controllers\Readers\SamlAcsController;
 use App\Models\Organisation;
@@ -20,6 +22,7 @@ use App\Support\Uuid;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -27,6 +30,7 @@ use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ArchiveWriter;
+use Tests\Support\RefusingDirectory;
 use Tests\TestCase;
 
 /**
@@ -335,6 +339,22 @@ final class LdapSignInTest extends TestCase
             $this->middlewareFor('reader.saml.acs'),
             'the SAML ACS is no longer exempt, which would refuse every genuine login',
         );
+
+        /*
+         * 🛑 Nor does it start a session. The identity provider's post is
+         * cross-site, so the dashboard's Lax cookie is not sent; a session
+         * started here was a new, empty one whose cookie replaced the
+         * person's own and signed them out of the dashboard (RM-361; RM-807,
+         * B21-9). A refused assertion sets no session cookie either.
+         */
+        $this->assertNotContains(StartSession::class, $this->middlewareFor('reader.saml.acs'));
+
+        $refused = $this->post('/_/auth/saml/acs', ['SAMLResponse' => base64_encode('<not-saml/>'), 'RelayState' => 'nothing']);
+        $this->assertNotContains(
+            (string) config('session.cookie'),
+            array_map(static fn ($cookie): string => $cookie->getName(), $refused->headers->getCookies()),
+            'the ACS answered with a session cookie',
+        );
     }
 
     /**
@@ -495,6 +515,7 @@ final class LdapSignInTest extends TestCase
      */
     public function test_five_refusals_hold_the_address_and_the_hold_is_audited(): void
     {
+        $this->directoryRefusing(LdapRejection::CredentialsRejected);
         $this->bindAnLdapProvider();
         $this->get($this->startUrl())->assertOk();
         $username = str_repeat('a', 256);
@@ -508,6 +529,29 @@ final class LdapSignInTest extends TestCase
         $this->post('/_/auth/ldap', ['username' => $username, 'password' => 'not-it'])->assertRedirect();
 
         $this->assertDatabaseHas('audit_events', ['action' => 'ldap.login.throttled']);
+    }
+
+    /**
+     * 🛑 A directory that is down holds nobody. Its refusals counted as wrong
+     * passwords, so a reader who tried five times during an outage was
+     * refused their correct password for fifteen minutes after it ended
+     * (RM-807, B05-15). Every attempt here still reaches the directory.
+     */
+    public function test_a_directory_outage_does_not_hold_the_reader(): void
+    {
+        // A fresh address and username, because the limiter's store outlives a test.
+        $this->withServerVariables(['REMOTE_ADDR' => '198.51.100.'.random_int(1, 254)]);
+        $username = 'dana-'.bin2hex(random_bytes(4));
+        $directory = $this->directoryRefusing(LdapRejection::Unreachable);
+        $this->bindAnLdapProvider();
+        $this->get($this->startUrl())->assertOk();
+
+        for ($attempt = 1; $attempt <= 7; $attempt++) {
+            $this->post('/_/auth/ldap', ['username' => $username, 'password' => 'dana-password'])->assertRedirect();
+        }
+
+        $this->assertSame(7, $directory->attempts, 'an outage held the reader before the directory');
+        $this->assertDatabaseMissing('audit_events', ['action' => 'ldap.login.throttled']);
     }
 
     /**
@@ -542,6 +586,7 @@ final class LdapSignInTest extends TestCase
      */
     public function test_one_address_cannot_try_every_username(): void
     {
+        $this->directoryRefusing(LdapRejection::CredentialsRejected);
         $this->bindAnLdapProvider();
         $this->get($this->startUrl())->assertOk();
         $prefix = 'spray-'.bin2hex(random_bytes(4)).'-';
@@ -636,6 +681,15 @@ final class LdapSignInTest extends TestCase
     }
 
     // ------------------------------------------------------------- the plumbing
+
+    /** A directory that refuses every sign-in for one reason, standing in for the real one. */
+    private function directoryRefusing(LdapRejection $rejection): RefusingDirectory
+    {
+        $directory = new RefusingDirectory($rejection);
+        $this->app->instance(ReaderDirectory::class, $directory);
+
+        return $directory;
+    }
 
     /**
      * The middleware a named route actually runs, as the router gathers it.

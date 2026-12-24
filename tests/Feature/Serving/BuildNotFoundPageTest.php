@@ -22,6 +22,7 @@ use App\Readers\Grants\Grant;
 use App\Readers\ReaderCookies;
 use App\Readers\ReaderSessions;
 use App\Serving\ArtifactHandoff;
+use App\Serving\DocumentationPolicy;
 use App\Serving\PenaltyBox;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -146,6 +147,13 @@ final class BuildNotFoundPageTest extends TestCase
         $this->assertStringEndsWith('/'.ArtifactIngestor::NOTFOUND_PAGE, $handoff);
         $this->assertStringStartsWith('text/html', (string) $response->headers->get('Content-Type'));
         $this->assertSame('', (string) $response->getContent(), 'PHP read none of it');
+
+        // 🛑 The page is the project's own, so it is framed and scripted as its index.html is (RM-807, B22-7).
+        $this->assertSame(
+            $this->getExactly("http://{$this->host}/en/latest/")->headers->get(DocumentationPolicy::HEADER),
+            $response->headers->get(DocumentationPolicy::HEADER),
+        );
+        $this->assertStringContainsString('frame-ancestors', (string) $response->headers->get(DocumentationPolicy::HEADER));
     }
 
     /**

@@ -36,6 +36,7 @@ use App\Serving\SnapshotMount;
 use App\Serving\SnapshotVersion;
 use App\Serving\TranslationNotice;
 use App\Serving\Translations;
+use App\Serving\TransportSecurity;
 use App\Versions\PageExistence;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -136,16 +137,24 @@ final readonly class AddonsController
      */
     public function __invoke(Request $request): Response
     {
-        $snapshot = $this->snapshots->load((string) $request->getHost());
-
-        if (! $snapshot->servable || $snapshot->domainId === null || $snapshot->mounts === []) {
-            return $this->refuse(404);
-        }
-
+        /*
+         * 🛑 The path's shape is judged before the host is resolved, as the
+         * search endpoint does. Judged after, an unknown host answered 404
+         * and a private project's host 400, so one malformed path per guess
+         * listed the installation's private project names (RM-807, B21-0).
+         */
         $path = $this->pathFrom($request);
 
         if ($path === null) {
             return $this->refuse(400, 'addons.path_not_canonical');
+        }
+
+        $snapshot = $this->snapshots->load((string) $request->getHost());
+
+        TransportSecurity::remember($request, $snapshot); // §8.10.19, applied on the way out (RM-807, B22-11)
+
+        if (! $snapshot->servable || $snapshot->domainId === null || $snapshot->mounts === []) {
+            return $this->refuse(404);
         }
 
         $route = $this->resolver->resolveRoute($snapshot, $path);
