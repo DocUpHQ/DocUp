@@ -73,6 +73,34 @@ final readonly class AssetStore
     }
 
     /**
+     * Every stored file, with its hash and when it was last written (RM-833).
+     *
+     * A file whose name is not a stored address is left out, so the sweep
+     * never deletes something this store did not write.
+     *
+     * @return \Generator<int, array{hash: string, extension: string, modified: int}>
+     */
+    public function files(): \Generator
+    {
+        foreach ($this->disk->allFiles() as $path) {
+            if (preg_match('#^([0-9a-f]{2})/([0-9a-f]{2})/(\1\2[0-9a-f]{60})\.([a-z0-9]{2,5})$#', $path, $match) !== 1) {
+                continue;
+            }
+
+            yield ['hash' => $match[3], 'extension' => $match[4], 'modified' => $this->disk->lastModified($path)];
+        }
+    }
+
+    /**
+     * Delete one stored file. The one delete this store has: see
+     * {@see ThemeAssets::collectUnreferenced()} for when it is safe.
+     */
+    public function forget(string $hash, string $extension): void
+    {
+        $this->disk->delete(self::path($hash, $extension));
+    }
+
+    /**
      * The path for one hash.
      *
      * 🛑 The hash is validated here rather than trusted, even though every

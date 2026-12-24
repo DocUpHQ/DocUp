@@ -40,6 +40,41 @@ final readonly class ThemeAssets implements AssetLookup
         private ?string $projectId = null,
     ) {}
 
+    /**
+     * 🛑 Delete each stored file no `theme_assets` row names any more (RM-833,
+     * §8.22.6).
+     *
+     * A purge deletes the rows; the store is content-addressed, so one file
+     * may back rows in several scopes, and only a file no row names at all is
+     * the purged tenant's alone. Without this, a purged project's logo and
+     * fonts stayed on disk, and in every backup, indefinitely.
+     *
+     * The grace period keeps a file an upload has just written and whose row
+     * is not committed yet. A re-upload of bytes whose file was collected
+     * writes it again, because {@see AssetStore::put()} writes what is missing.
+     *
+     * @return int how many files were (or, in a dry run, would be) deleted
+     */
+    public static function collectUnreferenced(AssetStore $store, int $graceSeconds, bool $dryRun): int
+    {
+        $collected = 0;
+        $before = time() - $graceSeconds;
+
+        foreach ($store->files() as $file) {
+            if ($file['modified'] > $before || ThemeAsset::query()->where('content_hash', $file['hash'])->exists()) {
+                continue;
+            }
+
+            if (! $dryRun) {
+                $store->forget($file['hash'], $file['extension']);
+            }
+
+            $collected++;
+        }
+
+        return $collected;
+    }
+
     /** Installation scope only — what a credential page may draw on (§8.14.12). */
     public static function installationOnly(): self
     {

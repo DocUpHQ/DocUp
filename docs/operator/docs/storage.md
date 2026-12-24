@@ -67,6 +67,7 @@ The scheduler runs it every night. Its report looks like this:
         quarantine expired           7  grace elapsed; destroyed (1.1 GiB)
         marked                      12  phase one: observed unreferenced
         swept                        9  phase two: moved to quarantine (780.4 MiB)
+        theme asset files            2  no theme_assets row names them; deleted
 ```
 
 | Line | The question it answers |
@@ -75,6 +76,12 @@ The scheduler runs it every night. Its report looks like this:
 | `quarantine expired` | What left the installation for good last night? |
 | `marked` | What is proposed for removal? |
 | `swept` | What stopped being served last night, and can still be brought back? |
+| `theme asset files` | Which uploaded logos, favicons and fonts left with a purged project or organisation? |
+
+A theme asset file is deleted once no project, organisation or installation
+theme names it, and only when it is more than a day old, so an upload in
+progress is never collected. It does not pass through quarantine: it is gone
+when the line counts it.
 
 A step that spared a build it had proposed also prints `N released`: a build
 that became live again. One or two is the design working.
