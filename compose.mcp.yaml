@@ -51,7 +51,7 @@ services:
 
   mcp-client:
     # The digest deploy/Dockerfile.node pins (SPEC 9.3.6).
-    image: node:24-alpine3.24@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
+    image: node:24-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0
     profiles: [client]
     working_dir: /app
     # 🛑 Trusted by certificate, never by switching verification off.
