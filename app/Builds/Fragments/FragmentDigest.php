@@ -53,8 +53,10 @@ final readonly class FragmentDigest
      *
      * **10** (RM-791): every Python install method is pip, and the chrome
      * injector is at version 4 (RM-790).
+     *
+     * **11** (RM-719): the Sphinx nav fragment, as BuildPlan's 10 says.
      */
-    public const FRAGMENT_VERSION = 10;
+    public const FRAGMENT_VERSION = 11;
 
     /**
      * @param  string  $sourceDigest  the pinned commit and the source path
