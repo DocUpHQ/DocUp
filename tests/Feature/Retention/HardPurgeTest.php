@@ -13,6 +13,8 @@ use App\Auth\Providers\Bindings;
 use App\Auth\Role;
 use App\Auth\RoleAssignments;
 use App\Auth\Scope;
+use App\Branding\Assets\AssetStore;
+use App\Console\Commands\PurgeCommand;
 use App\Models\Build;
 use App\Models\BuildSource;
 use App\Models\Component;
@@ -270,6 +272,52 @@ final class HardPurgeTest extends TestCase
         $this->assertSame(0, DB::table('role_assignments')->where('scope_type', 'project')->where('scope_id', $project->id)->count());
         $this->assertSame(0, DB::table('feature_flag_overrides')->where('scope_type', 'project')->where('scope_id', $project->id)->count());
         $this->assertSame(0, DB::table('notification_subscriptions')->where('project_id', $project->id)->count());
+    }
+
+    /**
+     * 🛑 RM-833 (§8.22.6): a purged project's uploaded files go too, once no
+     * row names them. The store is content-addressed, so a file another scope
+     * still names stays, and so does one an upload has only just written.
+     */
+    public function test_the_purge_collects_theme_asset_files_no_row_names(): void
+    {
+        Storage::fake('theme-assets');
+        $store = AssetStore::make();
+        $organisation = $this->organisation();
+        $this->context->for($organisation->id);
+        $project = Project::query()->create(['slug' => 'p-'.bin2hex(random_bytes(3)), 'name' => 'P', 'visibility' => 'members']);
+        $this->context->spanAllOrganisations();
+
+        $files = [];
+
+        foreach (['project only' => [['project', $project->id]], 'shared' => [['project', $project->id], ['organisation', $organisation->id]], 'just written' => []] as $name => $owners) {
+            $hash = hash('sha256', $name);
+            $store->put($hash, 'png', $name);
+            $files[$name] = AssetStore::path($hash, 'png');
+
+            foreach ($owners as [$scope, $scopeId]) {
+                DB::table('theme_assets')->insert([
+                    'id' => Uuid::v7(), 'organisation_id' => $organisation->id, 'scope_type' => $scope, 'scope_id' => $scopeId,
+                    'kind' => 'logo', 'content_hash' => $hash, 'media_type' => 'image/png', 'source_media_type' => 'image/png',
+                    'byte_size' => strlen($name), 'label' => $name, 'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
+
+            if ($name !== 'just written') {
+                touch(Storage::disk('theme-assets')->path($files[$name]), time() - PurgeCommand::THEME_ASSET_GRACE_SECONDS - 60);
+            }
+        }
+
+        $project->delete();
+        Carbon::setTestNow(now()->addDays(app(Retention::class)->days(RetentionClass::SoftDeletedRows) + 1));
+        $output = new BufferedOutput;
+        $this->assertSame(0, Artisan::call('docup:purge', [], $output), $output->fetch());
+        Carbon::setTestNow();
+
+        $disk = Storage::disk('theme-assets');
+        $this->assertFalse($disk->exists($files['project only']), '🛑 the purged project\'s file outlived every row that named it');
+        $this->assertTrue($disk->exists($files['shared']), '🛑 a file the organisation still names was deleted');
+        $this->assertTrue($disk->exists($files['just written']), 'a file an upload has just written was deleted before its row could commit');
     }
 
     public function test_purging_an_organisation_bumps_its_members_permission_epochs(): void

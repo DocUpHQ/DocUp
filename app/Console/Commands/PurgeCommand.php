@@ -15,6 +15,8 @@ use App\Audit\Audit;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\Bindings;
 use App\Auth\RoleAssignments;
+use App\Branding\Assets\AssetStore;
+use App\Branding\ThemeAssets;
 use App\Models\Build;
 use App\Models\Component;
 use App\Models\Organisation;
@@ -94,6 +96,9 @@ final class PurgeCommand extends Command
      */
     private array $failures = [];
 
+    /** A day: longer than any upload takes to commit its row. */
+    public const int THEME_ASSET_GRACE_SECONDS = 86400;
+
     /**
      * Hard-purge rows past the §8.22.6 recovery window, and sweep the §20.3 classes this job owns.
      */
@@ -121,14 +126,21 @@ final class PurgeCommand extends Command
          * reversed; this is the second time it has been made, which is why
          * both are written down.
          */
-        [$purged, $swept, $collected] = app(OrganisationContext::class)->acrossAllOrganisations(
+        [$purged, $swept, $collected, $themeAssets] = app(OrganisationContext::class)->acrossAllOrganisations(
             fn (): array => [
                 $this->phase('hard purge', fn (): array => $this->hardPurge($cutoff, $days, $dryRun, $reaper)),
                 // Resolved inside its phase, so a sweep that cannot even be built fails alone.
                 $this->phase('retention sweep', fn (): array => app(RetentionSweep::class)->run($dryRun)),
                 $this->phase('artifact collection', fn (): array => $this->collect($collector, $dryRun)),
+                // RM-833: after the hard purge, so the files its rows named are collected in the same run.
+                $this->phase('theme asset collection', fn (): array => [
+                    ThemeAssets::collectUnreferenced(AssetStore::make(), self::THEME_ASSET_GRACE_SECONDS, $dryRun),
+                ]),
             ],
         );
+
+        // RM-833: reported with the artifact collection, so `--json` carries it under `garbage_collection`.
+        $collected['theme_assets'] = ['deleted' => $themeAssets[0] ?? 0];
 
         $status = $this->render($retention, $purged, $swept, $collected, $cutoff, $days, $dryRun);
 
@@ -546,6 +558,13 @@ final class PurgeCommand extends Command
                 ($phase['incomplete'] ?? false) === true ? ' <fg=yellow>(incomplete: ceiling reached)</>' : '',
             ));
         }
+
+        $this->line(sprintf(
+            '        %-24s %5d  %s',
+            'theme asset files',
+            is_int($collected['theme_assets']['deleted'] ?? null) ? $collected['theme_assets']['deleted'] : 0,
+            'no theme_assets row names them; deleted',
+        ));
 
         $sweep = $collected['swept']['sweep'] ?? null;
 
