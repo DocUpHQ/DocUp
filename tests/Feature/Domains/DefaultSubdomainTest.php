@@ -24,6 +24,8 @@ use App\Serving\SnapshotMount;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 /**
@@ -111,6 +113,52 @@ final class DefaultSubdomainTest extends TestCase
         $this->context->for($this->organisation->id);
 
         $this->assertNull($this->subdomains->ensureFor($this->project));
+        $this->assertSame(0, $this->rowsIn(DomainMount::query()->where('project_id', $this->project->id)));
+    }
+
+    /**
+     * 🛑 A default subdomain is stored proven, so the unique index on the
+     * proven host holds it for one organisation (RM-798, B17-14).
+     */
+    public function test_a_default_subdomain_is_stored_proven(): void
+    {
+        $mount = $this->subdomains->ensureFor($this->project);
+        $this->assertInstanceOf(DomainMount::class, $mount);
+
+        /** @var object{state: string, verified_at: string|null, claimed_host: string|null} $row */
+        $row = DB::table('domains')->where('id', $mount->domain_id)->first(['state', 'verified_at', 'claimed_host']);
+
+        $this->assertSame('active', $row->state);
+        $this->assertNotNull($row->verified_at);
+        $this->assertSame($this->subdomains->hostFor($this->project), $row->claimed_host);
+    }
+
+    /**
+     * 🛑 Two organisations creating a project with the same short name at
+     * once: the second finds no holder, and another organisation's row
+     * lands before its own insert. Its project gets no mount, rather than a
+     * second row for one hostname that serving would pick between (RM-798,
+     * B17-14).
+     */
+    public function test_a_holder_that_commits_between_the_read_and_the_insert_leaves_no_mount(): void
+    {
+        $host = (string) $this->subdomains->hostFor($this->project);
+        $other = $this->organisation('Racer');
+        $raced = false;
+
+        Event::listen('eloquent.creating: '.Domain::class, function (Domain $domain) use ($host, $other, &$raced): void {
+            if ($raced || $domain->host !== $host) {
+                return;
+            }
+
+            $raced = true;
+            $this->context->for($other->id);
+            app(Domains::class)->add($other->id, $host, 'default_subdomain');
+            $this->context->for($this->organisation->id);
+        });
+
+        $this->assertNull($this->subdomains->ensureFor($this->project));
+        $this->assertTrue($raced, 'the premise: the other organisation inserted first');
         $this->assertSame(0, $this->rowsIn(DomainMount::query()->where('project_id', $this->project->id)));
     }
 

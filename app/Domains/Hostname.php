@@ -169,9 +169,12 @@ final class Hostname
         }
 
         if (preg_match('/^[\x20-\x7e]*$/', $label) !== 1) {
+            self::assertNothingInvisible($label, $host);
             self::assertSingleScript($label, $host);
 
-            $converted = idn_to_ascii($label, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
+            // 🛑 CONTEXTJ refuses a zero-width joiner or non-joiner outside
+            // the scripts that need one (RFC 5892 appendix A; RM-798, B17-13).
+            $converted = idn_to_ascii($label, IDNA_NONTRANSITIONAL_TO_ASCII | IDNA_CHECK_CONTEXTJ, INTL_IDNA_VARIANT_UTS46);
 
             if (! is_string($converted) || $converted === '') {
                 throw DomainRefused::of(DomainRejection::HostMalformed, 'cannot be converted to punycode: '.$label);
@@ -190,9 +193,19 @@ final class Hostname
          * decoding it is the only way to find out what it will render as.
          */
         if (str_starts_with($label, 'xn--')) {
-            $decoded = idn_to_utf8($label, IDNA_NONTRANSITIONAL_TO_UNICODE, INTL_IDNA_VARIANT_UTS46);
+            $decoded = idn_to_utf8($label, IDNA_NONTRANSITIONAL_TO_UNICODE | IDNA_CHECK_CONTEXTJ, INTL_IDNA_VARIANT_UTS46);
 
-            if (is_string($decoded) && $decoded !== '' && $decoded !== $label) {
+            /*
+             * 🛑 A label that does not decode is refused, not waved through
+             * unchecked. With CONTEXTJ this is how `xn--docs-876a`, `docs`
+             * and an invisible joiner, arrives (RM-798, B17-13).
+             */
+            if (! is_string($decoded) || $decoded === '') {
+                throw DomainRefused::of(DomainRejection::HostMalformed, 'not a valid IDNA label: '.$label);
+            }
+
+            if ($decoded !== $label) {
+                self::assertNothingInvisible($decoded, $host);
                 self::assertSingleScript($decoded, $host);
                 /*
                  * 🛑 Here only, and so for both spellings: a typed Unicode
@@ -251,12 +264,13 @@ final class Hostname
          * Japanese legitimately mixes Han with the two kana, and refusing it
          * would exclude a whole writing system rather than an attack. The
          * three are treated as one script for this purpose, which is what
-         * UTS 39's "Japanese" augmented script set does.
+         * UTS 39's "Japanese" augmented script set does: any of them, with or
+         * without Han. `すしバー` has no Han and was refused (RM-798, B68-4).
          */
-        foreach (['Hiragana', 'Katakana'] as $kana) {
-            if (isset($scripts[$kana]) && isset($scripts['Han'])) {
-                unset($scripts[$kana]);
-            }
+        $japanese = array_intersect_key($scripts, ['Han' => true, 'Hiragana' => true, 'Katakana' => true]);
+
+        if (count($japanese) > 1) {
+            $scripts = array_diff_key($scripts, $japanese) + ['Japanese' => true];
         }
 
         if (count($scripts) > 1) {
@@ -264,6 +278,25 @@ final class Hostname
                 DomainRejection::HostConfusable,
                 $host.' mixes '.implode(' and ', array_keys($scripts)),
             );
+        }
+    }
+
+    /**
+     * 🛑 §8.10.7: a label holding a character that draws nothing is refused.
+     *
+     * A default-ignorable character, such as a zero-width joiner, has no
+     * ASCII double, so the confusable check below took it as proof that the
+     * label could be told apart. `аррӏе` and a joiner then passed as
+     * `xn--80ak6aa92e818j` (RM-798, B17-13).
+     *
+     * @throws DomainRefused
+     */
+    private static function assertNothingInvisible(string $label, string $host): void
+    {
+        foreach (mb_str_split($label, 1, 'UTF-8') as $character) {
+            if (\IntlChar::hasBinaryProperty(\IntlChar::ord($character), \IntlChar::PROPERTY_DEFAULT_IGNORABLE_CODE_POINT)) {
+                throw DomainRefused::of(DomainRejection::HostConfusable, $host.' holds an invisible character');
+            }
         }
     }
 

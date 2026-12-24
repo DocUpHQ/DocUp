@@ -73,8 +73,9 @@ final readonly class IssuedCertificate
             throw new CertificateRefused(CertificateRejection::ChainUnreadable);
         }
 
-        $der = '';
-        if (! openssl_x509_export($leaf, $der, false)) {
+        $fingerprint = self::fingerprintOf($leaf);
+
+        if ($fingerprint === null) {
             throw new CertificateRefused(CertificateRejection::ChainUnreadable);
         }
 
@@ -83,11 +84,28 @@ final readonly class IssuedCertificate
             privateKeyPem: trim($privateKeyPem)."\n",
             serial: self::serialOf($parsed),
             issuer: self::issuerOf($parsed),
-            fingerprint: hash('sha256', $der),
+            fingerprint: $fingerprint,
             notBefore: Carbon::createFromTimestampUTC(self::intOf($parsed, 'validFrom_time_t')),
             notAfter: Carbon::createFromTimestampUTC(self::intOf($parsed, 'validTo_time_t')),
             names: self::namesOf($parsed),
         );
+    }
+
+    /**
+     * A certificate's SHA-256 fingerprint, as `openssl x509 -fingerprint
+     * -sha256`, a browser and an authority's portal show it, in lower-case
+     * hex without colons; or null when it cannot be read.
+     *
+     * 🛑 Of the DER encoding. This was the hash of a PEM export with
+     * OpenSSL's text dump in front of it, which matched nothing an operator
+     * could compare it with, and could change with the library's version
+     * (RM-798, B18-20).
+     */
+    public static function fingerprintOf(\OpenSSLCertificate|string $certificate): ?string
+    {
+        $fingerprint = @openssl_x509_fingerprint($certificate, 'sha256');
+
+        return is_string($fingerprint) ? $fingerprint : null;
     }
 
     /** Whether this certificate is valid for a hostname, wildcards included. */

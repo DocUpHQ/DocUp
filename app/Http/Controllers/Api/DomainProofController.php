@@ -52,6 +52,11 @@ final class DomainProofController
     {
         $resolved = $this->locate(Domain::class, $domain);
 
+        // The installation proves these, not the organisation (RM-798, B17-16).
+        if ($resolved->isInstallationOwned()) {
+            throw $this->notFound();
+        }
+
         $proven = $this->domains->prove($resolved, $this->verifier, $this->actor($request));
 
         return new JsonResponse(['data' => Presenter::domain($proven)]);

@@ -110,6 +110,14 @@ enum DomainRejection: string
      */
     case PathPrefixTaken = 'domain.path_prefix_taken';
 
+    /**
+     * §7.3: a path prefix that no request could match. It is stored without
+     * a leading or trailing slash, in its canonical form, and its first
+     * segment is not reserved. `/api` was stored as sent, and every request
+     * below it was a 404 (RM-798, B17-15).
+     */
+    case PathPrefixMalformed = 'domain.path_prefix_malformed';
+
     /** A per-domain response header outside §8.10.22's allowlist. */
     case HeaderNotAllowed = 'domain.header_not_allowed';
 

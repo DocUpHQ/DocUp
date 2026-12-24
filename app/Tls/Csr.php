@@ -56,7 +56,7 @@ final class Csr
     public static function der(string $host, \OpenSSLAsymmetricKey $key): string
     {
         return self::withConfig($host, static function (array $options) use ($host, $key): string {
-            $csr = openssl_csr_new(['commonName' => substr($host, 0, 64)], $key, $options);
+            $csr = openssl_csr_new(self::subject($host), $key, $options);
 
             if (! $csr instanceof \OpenSSLCertificateSigningRequest) {
                 throw CertificateRefused::of(CertificateRejection::AcmeUnreadable, 'openssl_csr_new failed');
@@ -89,7 +89,7 @@ final class Csr
     public static function selfSigned(string $host, \OpenSSLAsymmetricKey $key, int $days): array
     {
         return self::withConfig($host, static function (array $options) use ($host, $key, $days): array {
-            $csr = openssl_csr_new(['commonName' => substr($host, 0, 64)], $key, $options);
+            $csr = openssl_csr_new(self::subject($host), $key, $options);
 
             if (! $csr instanceof \OpenSSLCertificateSigningRequest) {
                 throw CertificateRefused::of(CertificateRejection::ChainUnreadable, 'openssl_csr_new failed');
@@ -109,6 +109,23 @@ final class Csr
 
             return [$chain, $private];
         });
+    }
+
+    /**
+     * The request's subject: the hostname as its common name, or nothing.
+     *
+     * 🛑 Nothing when the hostname is longer than 64 characters, the limit
+     * on a common name. Cutting it named a different host, and RFC 8555
+     * §7.4 has the authority refuse a request that names anything but the
+     * identifiers ordered, so a long hostname could never be issued for
+     * (RM-798, B18-21). The subject alternative name is the identifier that
+     * counts, and it carries the whole hostname either way.
+     *
+     * @return array<string, string>
+     */
+    private static function subject(string $host): array
+    {
+        return strlen($host) > 64 ? [] : ['commonName' => $host];
     }
 
     /**
@@ -159,6 +176,7 @@ final class Csr
         }
 
         $path = $directory.'/openssl.cnf';
+        $commonName = self::subject($host) === [] ? '' : 'CN = '.$host;
 
         try {
             file_put_contents($path, <<<CONF
@@ -168,7 +186,7 @@ final class Csr
                 prompt             = no
 
                 [dn]
-                CN = {$host}
+                {$commonName}
 
                 [v3_req]
                 basicConstraints = CA:FALSE

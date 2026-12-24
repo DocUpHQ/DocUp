@@ -204,10 +204,11 @@ final readonly class TlsHandshakeProbe implements TlsHandshake
             return null;
         }
 
-        $der = '';
-        openssl_x509_export($certificate, $der, false);
-
-        $parsed['docup_fingerprint'] = hash('sha256', $der);
+        // Computed as App\Tls\IssuedCertificate::fingerprintOf() computes
+        // the one DocUp stores, so the two compare: SHA-256 of the DER, as
+        // an operator's own tools show it (RM-798, B18-20).
+        $fingerprint = openssl_x509_fingerprint($certificate, 'sha256');
+        $parsed['docup_fingerprint'] = is_string($fingerprint) ? $fingerprint : null;
 
         return $parsed;
     }

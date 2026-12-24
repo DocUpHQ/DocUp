@@ -449,6 +449,60 @@ final class ResourceApiTest extends TestCase
         $this->assertSame(['v1', 'v2'], $mount['version_scope']);
     }
 
+    /**
+     * 🛑 A path prefix no request could match is refused. `/api` was stored
+     * as sent, and every request below it was a 404 (RM-798, B17-15).
+     */
+    public function test_a_path_prefix_no_request_could_match_is_refused(): void
+    {
+        [$organisationId, $token, $project] = $this->tenantWithProject();
+
+        $this->context->for($organisationId);
+        $domain = app(Domains::class)->add($organisationId, 'prefix-'.bin2hex(random_bytes(4)).'.example');
+        $this->context->forget();
+
+        foreach (['/api', 'api/', 'a//b', '..', 'a/../b', '_', '_/search', '.well-known'] as $prefix) {
+            $refused = $this->withToken($token)
+                ->postJson('/api/v3/domains/'.$domain->uuid.'/mounts', ['project' => $project->slug, 'path_prefix' => $prefix]);
+
+            $refused->assertStatus(422);
+            $this->assertSame('domain.path_prefix_malformed', $refused->json('error'), $prefix);
+        }
+
+        $this->withToken($token)
+            ->postJson('/api/v3/domains/'.$domain->uuid.'/mounts', ['project' => $project->slug, 'path_prefix' => 'docs/api'])
+            ->assertCreated();
+    }
+
+    /**
+     * 🛑 A project's default address cannot be released or proved through
+     * the API, as the dashboard does not list it. A clean-up script deleting
+     * every pending domain released them all, and nothing could create them
+     * again (RM-798, B17-16).
+     */
+    public function test_a_default_subdomain_cannot_be_released_or_proved_through_the_api(): void
+    {
+        [, $token] = $this->tenantWithProject();
+
+        $slug = 'kept-'.bin2hex(random_bytes(3));
+
+        $this->withToken($token)
+            ->postJson('/api/v3/projects', ['slug' => $slug, 'name' => 'Kept'])
+            ->assertCreated();
+
+        $domain = $this->context->acrossAllOrganisations(
+            fn (): Domain => Domain::query()->where('host', $this->defaultHost($slug))->firstOrFail(),
+        );
+
+        $this->withToken($token)->deleteJson('/api/v3/domains/'.$domain->uuid)->assertNotFound();
+        $this->withToken($token)->postJson('/api/v3/domains/'.$domain->uuid.'/verify')->assertNotFound();
+
+        $this->assertTrue(
+            app(RoutingSnapshotLoader::class)->load($this->defaultHost($slug))->servable,
+            'the project lost its default address',
+        );
+    }
+
     // ------------------------------------------- §8.12.8's write-time refusal
 
     /**

@@ -216,7 +216,7 @@ final class SingleOriginModeTest extends TestCase
         $this->singleOrigin(true);
 
         try {
-            app(Domains::class)->mount($domain, $second, 'second/');
+            app(Domains::class)->mount($domain, $second, 'second');
             $this->fail('🛑 §8.1.5: a hostname became a shared origin');
         } catch (DomainRefused $refused) {
             $this->assertSame(DomainRejection::SharedOriginDisabled, $refused->rejection);
