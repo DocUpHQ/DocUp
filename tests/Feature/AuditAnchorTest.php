@@ -10,6 +10,8 @@ namespace Tests\Feature;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
+use App\Console\Doctor\Checks\AuditAnchorFreshnessCheck;
+use App\Console\Doctor\DoctorReport;
 use App\Models\Organisation;
 use App\Support\Uuid;
 use Illuminate\Database\QueryException;
@@ -155,6 +157,53 @@ final class AuditAnchorTest extends TestCase
             (int) DB::selectOne('SELECT COUNT(*) AS n FROM `audit_anchors`')->n,
             'a second anchor row was written for the same day',
         );
+    }
+
+    /**
+     * 🛑 A run after an outage anchors every day it missed, not yesterday
+     * alone. A scheduler down for a week left six days that could be
+     * rewritten unnoticed for good (RM-801, B25-11).
+     */
+    public function test_a_run_after_an_outage_anchors_every_missed_day(): void
+    {
+        Carbon::setTestNow(now('UTC')->subDays(5)->setTime(10, 0));
+        Audit::record(action: 'project.created', actorType: ActorType::System, organisationId: $this->organisation->id);
+        Carbon::setTestNow();
+
+        $this->anchor(now('UTC')->subDays(5)->format('Y-m-d'));
+
+        [$exit] = $this->anchor();
+        $this->assertSame(0, $exit);
+
+        /** @var list<object{anchored_on: string}> $rows */
+        $rows = DB::select('SELECT `anchored_on` FROM `audit_anchors` WHERE `chain_key` = ? ORDER BY `anchored_on`', [$this->organisation->id]);
+        $days = array_map(static fn (object $row): string => substr($row->anchored_on, 0, 10), $rows);
+
+        $expected = [];
+
+        for ($back = 5; $back >= 1; $back--) {
+            $expected[] = now('UTC')->subDays($back)->format('Y-m-d');
+        }
+
+        $this->assertSame($expected, $days, 'a missed day was left unanchored');
+    }
+
+    /** The doctor warns when the newest anchor is more than two days old (RM-801, B25-11). */
+    public function test_doctor_warns_when_the_newest_anchor_is_stale(): void
+    {
+        $this->recordYesterday();
+        $this->anchor();
+
+        $fresh = new DoctorReport;
+        (new AuditAnchorFreshnessCheck)->run($fresh);
+        $this->assertSame('pass', $fresh->results()[0]['status'] ?? null);
+
+        // Ten days on, with no run in between: every anchor is now old.
+        Carbon::setTestNow(now('UTC')->addDays(10));
+
+        $stale = new DoctorReport;
+        (new AuditAnchorFreshnessCheck)->run($stale);
+        $this->assertSame('warn', $stale->results()[0]['status'] ?? null);
     }
 
     /** A chain with no history by that date has nothing to anchor. */

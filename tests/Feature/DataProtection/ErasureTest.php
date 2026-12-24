@@ -324,6 +324,12 @@ final class ErasureTest extends TestCase
         $bundle = storage_path('framework/dsar-'.bin2hex(random_bytes(6)).'.json');
         $this->assertSame(0, Artisan::call('docup:dsar:export', ['subject' => $invited, '--output' => $bundle], new BufferedOutput));
         $exported = (string) file_get_contents($bundle);
+
+        // 🛑 RM-801 (B25-15): readable by its owner alone, and not overwritten without --force.
+        clearstatcache();
+        $this->assertSame(0o600, fileperms($bundle) & 0o777, 'the export was readable by other accounts');
+        $this->assertSame(1, Artisan::call('docup:dsar:export', ['subject' => $invited, '--output' => $bundle], new BufferedOutput));
+        $this->assertSame(0, Artisan::call('docup:dsar:export', ['subject' => $invited, '--output' => $bundle, '--force' => true], new BufferedOutput));
         unlink($bundle);
         $this->assertStringContainsString('org_member', $exported, 'the export carries the invitation');
 
@@ -332,6 +338,13 @@ final class ErasureTest extends TestCase
         $this->assertTrue(DB::table('users')->where('id', $subject['id'])->where('email', $subject['email'])->exists(), 'nobody else was touched');
 
         $this->assertNotSame(0, Artisan::call('docup:erase', ['subject' => 'nobody-'.bin2hex(random_bytes(3)).'@example.test'], new BufferedOutput));
+
+        // RM-801 (B25-14): a rehearsal under --json is one JSON object, not prose.
+        $rehearsal = new BufferedOutput;
+        $this->assertSame(0, Artisan::call('docup:erase', ['subject' => $subject['email'], '--json' => true], $rehearsal));
+        $decoded = json_decode($rehearsal->fetch(), true);
+        $this->assertIsArray($decoded, 'the rehearsal printed no JSON');
+        $this->assertFalse($decoded['erased']);
     }
 
     /**

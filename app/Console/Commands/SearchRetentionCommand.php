@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Console\Concerns\KeepsJsonOutputClean;
 use App\Search\SearchRetention;
 use Illuminate\Console\Command;
 
@@ -28,6 +29,8 @@ use Illuminate\Console\Command;
  */
 final class SearchRetentionCommand extends Command
 {
+    use KeepsJsonOutputClean;
+
     protected $signature = 'docup:search-retention
         {--optimize : Run OPTIMIZE TABLE on search_documents. It LOCKS: maintenance window only (§10.9)}
         {--report : Report the figures and delete nothing, for monitoring}
@@ -71,7 +74,7 @@ final class SearchRetentionCommand extends Command
          * better on its own.
          */
         if ($footprint['free_ratio'] >= 0.20) {
-            $this->components->warn(
+            $this->warnAside(
                 'Reclaimable space is above 20%. §8.16.11 measured this plateauing near 28% rather than '
                 .'recovering: only OPTIMIZE TABLE returns it, and it locks the table while it rebuilds. '
                 .'Run with --optimize inside a maintenance window.',

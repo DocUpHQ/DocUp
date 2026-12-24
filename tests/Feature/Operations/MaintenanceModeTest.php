@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
@@ -321,6 +322,25 @@ final class MaintenanceModeTest extends TestCase
         $this->assertSame(1, Artisan::call('docup:maintenance', ['state' => 'of']));
 
         $this->assertTrue($this->maintenance()->active(), 'a typo brought the dashboard back');
+    }
+
+    /**
+     * 🛑 Under --json the whole of standard output is JSON, on the warning
+     * path too: the warning that the audit log did not take the switch was
+     * printed ahead of the object, and a deployment's parser failed though
+     * the switch had worked (RM-801, B25-14).
+     */
+    public function test_json_output_stays_json_when_the_audit_log_cannot_take_the_switch(): void
+    {
+        config(['docup.audit.key' => null]);
+        $output = new BufferedOutput;
+
+        $this->assertSame(0, Artisan::call('docup:maintenance', ['state' => 'on', '--json' => true], $output));
+
+        $decoded = json_decode($output->fetch(), true);
+        $this->assertIsArray($decoded, 'standard output was not one JSON value');
+        $this->assertTrue($decoded['active']);
+        $this->assertTrue($this->maintenance()->active());
     }
 
     private function maintenance(): MaintenanceMode

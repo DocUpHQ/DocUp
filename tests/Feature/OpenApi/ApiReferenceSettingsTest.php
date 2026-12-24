@@ -241,6 +241,28 @@ final class ApiReferenceSettingsTest extends TestCase
         $this->assertSame([], app(ApiReferenceSettings::class)->resolve($this->project->id, Uuid::toBytes($this->component), 'petstore')['try_it_out_origins']);
     }
 
+    /**
+     * 🛑 A viewer and --try-it-out in one run are refused, and neither is
+     * changed. The viewer was dropped while the command reported success
+     * (RM-801, B25-19).
+     */
+    public function test_a_viewer_with_try_it_out_is_refused_and_changes_nothing(): void
+    {
+        $key = (string) DB::table('components')->where('id', Uuid::toBytes($this->component))->value('key');
+        $settings = app(ApiReferenceSettings::class);
+        $before = $settings->resolve($this->project->id, Uuid::toBytes($this->component), 'petstore');
+
+        $this->renderer([
+            'project' => $this->organisation->slug.'/'.$this->project->slug,
+            'renderer' => 'swagger_ui',
+            '--reference' => $key.'/petstore',
+            '--try-it-out' => 'https://api.example.com',
+            '--as' => (string) $this->administrator->email,
+        ])->assertFailed()->run();
+
+        $this->assertSame($before, $settings->resolve($this->project->id, Uuid::toBytes($this->component), 'petstore'));
+    }
+
     /** The same setting from the host, through the same service and audit row. */
     public function test_the_cli_lists_and_sets_the_renderer(): void
     {

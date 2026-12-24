@@ -16,7 +16,7 @@ use App\Support\Uuid;
 use Illuminate\Console\Command;
 
 /**
- * `docup:auth:transition` — move a binding through §8.12.6's state machine
+ * `docup:auth:transition` — move a binding through §8.12.19's state machine
  * (RM-2, RM-22).
  *
  * 🛑 The machine is {@see Bindings::transition()}'s, unchanged: `verifying →
@@ -34,7 +34,7 @@ final class AuthTransitionCommand extends Command
 
     protected $description = 'Move an authentication binding to another state';
 
-    /** Move an authentication binding to another state (§8.12.6). */
+    /** Move an authentication binding to another state (§8.12.19). */
     public function handle(Bindings $bindings, OrganisationContext $context): int
     {
         $id = Uuid::tryToBytes((string) $this->argument('binding'));

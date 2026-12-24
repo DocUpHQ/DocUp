@@ -36,8 +36,11 @@ use Illuminate\Support\Facades\DB;
  */
 final class AuditAnchorCommand extends Command
 {
+    /** How far back a catch-up reaches: the audit log's 400-day retention (§20.3). */
+    private const int CATCH_UP_DAYS = 400;
+
     protected $signature = 'docup:audit:anchor
-        {--date= : The day to anchor (YYYY-MM-DD, UTC). Defaults to yesterday.}
+        {--date= : The day to anchor (YYYY-MM-DD, UTC). Defaults to every finished day since the last anchor.}
         {--json : Machine-readable output}';
 
     protected $description = 'Write daily signed anchors over the audit chains';
@@ -51,20 +54,68 @@ final class AuditAnchorCommand extends Command
             return self::FAILURE;
         }
 
-        $date = $this->resolveDate();
+        $dates = $this->resolveDates();
 
-        if ($date === null) {
+        if ($dates === null) {
             return self::FAILURE;
         }
 
         $key = Audit::key();
+        $written = [];
+        $skipped = [];
 
+        foreach ($dates as $date) {
+            $this->anchorDay($date, $key, $written, $skipped);
+        }
+
+        $date = $dates[array_key_last($dates)];
+
+        /*
+         * 🛑 Appended to the independent digest by this same run, never by a
+         * second command: the anchor's whole value against an attacker who
+         * holds the database and the key is a copy where they are not looking,
+         * and a step an operator can forget is a window. {@see AnchorDigest}.
+         *
+         * After every chain is anchored, not inside the loop (RM-518). A
+         * digest that cannot be written used to throw after the first chain's
+         * insert and leave every other chain unanchored, night after night.
+         * The database anchors stand on their own against anyone without the
+         * key, so they are made first; then the file is brought up to date,
+         * including anything an earlier failure left out; then a failure
+         * fails the run.
+         *
+         * Still after the inserts, never before: a digest line for an anchor
+         * that does not exist reads as a deleted anchor, which is the alarm
+         * the file exists to raise.
+         */
+        $digestError = null;
+        $backfilled = 0;
+
+        try {
+            $caughtUp = $digest->catchUp(array_column($written, 'reference'));
+            $backfilled = $caughtUp['backfilled'];
+
+            foreach ($written as $index => $entry) {
+                $written[$index]['digested'] = in_array($entry['reference'], $caughtUp['written'], true);
+            }
+        } catch (\RuntimeException|\JsonException|\ErrorException $failed) {
+            $digestError = $failed->getMessage();
+        }
+
+        return $this->report($digest, $dates[0], $date, $written, $skipped, $backfilled, $digestError);
+    }
+
+    /**
+     * Anchor every chain for one finished day.
+     *
+     * @param  list<array{chain: string, reference: string, head_sequence: int, event_count: int, digested: bool}>  $written
+     * @param  list<array{chain: string, reason: string}>  $skipped
+     */
+    private function anchorDay(Carbon $date, string $key, array &$written, array &$skipped): void
+    {
         // Anchored by its last instant, not its first: an anchor for a day must
         // cover every event in that day.
         $upTo = $date->copy()->addDay()->format('Y-m-d H:i:s.v');
-
-        $written = [];
-        $skipped = [];
 
         foreach ($this->chains() as $chainKey) {
             /** @var object{hash: string, sequence: int|string}|null $head */
@@ -132,58 +183,79 @@ final class AuditAnchorCommand extends Command
                 'digested' => false,
             ];
         }
-
-        /*
-         * 🛑 Appended to the independent digest by this same run, never by a
-         * second command: the anchor's whole value against an attacker who
-         * holds the database and the key is a copy where they are not looking,
-         * and a step an operator can forget is a window. {@see AnchorDigest}.
-         *
-         * After every chain is anchored, not inside the loop (RM-518). A
-         * digest that cannot be written used to throw after the first chain's
-         * insert and leave every other chain unanchored, night after night.
-         * The database anchors stand on their own against anyone without the
-         * key, so they are made first; then the file is brought up to date,
-         * including anything an earlier failure left out; then a failure
-         * fails the run.
-         *
-         * Still after the inserts, never before: a digest line for an anchor
-         * that does not exist reads as a deleted anchor, which is the alarm
-         * the file exists to raise.
-         */
-        $digestError = null;
-        $backfilled = 0;
-
-        try {
-            $caughtUp = $digest->catchUp(array_column($written, 'reference'));
-            $backfilled = $caughtUp['backfilled'];
-
-            foreach ($written as $index => $entry) {
-                $written[$index]['digested'] = in_array($entry['reference'], $caughtUp['written'], true);
-            }
-        } catch (\RuntimeException|\JsonException|\ErrorException $failed) {
-            $digestError = $failed->getMessage();
-        }
-
-        return $this->report($digest, $date, $written, $skipped, $backfilled, $digestError);
     }
 
     /**
-     * The day to anchor.
+     * The days to anchor, oldest first.
      *
-     * Defaults to **yesterday**, not today: an anchor is a statement about a
-     * finished day, and one written at noon would pin a head that the
-     * afternoon's events move past. `audit:verify` would then report the anchor
-     * as describing a stale head — a false alarm manufactured by the anchoring
-     * job itself.
+     * 🛑 Without `--date`, every finished day since the oldest of the chains'
+     * newest anchors, up to yesterday. It anchored yesterday only, so a
+     * scheduler down for a week left six days unanchored for good, and the
+     * window in which history could be rewritten unnoticed grew to the
+     * outage (RM-801, B25-11). A day a chain already has is skipped.
+     *
+     * @return non-empty-list<Carbon>|null null when `--date` is refused
      */
-    private function resolveDate(): ?Carbon
+    private function resolveDates(): ?array
     {
         $given = $this->option('date');
 
-        if (! is_string($given) || $given === '') {
-            return now('UTC')->subDay()->startOfDay();
+        if (is_string($given) && $given !== '') {
+            $date = $this->resolveDate($given);
+
+            return $date === null ? null : [$date];
         }
+
+        $yesterday = now('UTC')->subDay()->startOfDay();
+
+        /** @var object{oldest: string|null}|null $row */
+        /*
+         * Over the chains that still have events. A purged organisation's
+         * chain keeps its anchors and gets no new ones, and counting it would
+         * start every run at its last day.
+         */
+        $row = DB::selectOne(
+            'SELECT MIN(`newest`) AS `oldest`
+               FROM (SELECT MAX(`anchored_on`) AS `newest` FROM `audit_anchors`
+                      WHERE `chain_key` IN (SELECT DISTINCT `chain_key` FROM `audit_events`)
+                      GROUP BY `chain_key`) AS `heads`'
+        );
+
+        $oldest = $row?->oldest;
+
+        if (! is_string($oldest) || $oldest === '') {
+            return [$yesterday];
+        }
+
+        $day = Carbon::createFromFormat('Y-m-d', substr($oldest, 0, 10), new \DateTimeZone('UTC'));
+        $day = $day instanceof Carbon ? $day->startOfDay()->addDay() : $yesterday;
+
+        // Bounded by the audit log's own retention: an older day has no events to anchor.
+        $floor = $yesterday->copy()->subDays(self::CATCH_UP_DAYS);
+
+        if ($day->lessThan($floor)) {
+            $day = $floor;
+        }
+
+        $dates = [];
+
+        for (; $day->lessThanOrEqualTo($yesterday); $day = $day->copy()->addDay()) {
+            $dates[] = $day->copy();
+        }
+
+        return $dates === [] ? [$yesterday] : $dates;
+    }
+
+    /**
+     * The one day `--date` names.
+     *
+     * Never today: an anchor is a statement about a finished day, and one
+     * written at noon would pin a head that the afternoon's events move past.
+     * `audit:verify` would then report the anchor as describing a stale head
+     * — a false alarm manufactured by the anchoring job itself.
+     */
+    private function resolveDate(string $given): ?Carbon
+    {
 
         try {
             /*
@@ -247,10 +319,11 @@ final class AuditAnchorCommand extends Command
      * @param  int  $backfilled  earlier anchors this run wrote to the digest late
      * @param  string|null  $digestError  why the digest could not be brought up to date
      */
-    private function report(AnchorDigest $digest, Carbon $date, array $written, array $skipped, int $backfilled, ?string $digestError): int
+    private function report(AnchorDigest $digest, Carbon $from, Carbon $date, array $written, array $skipped, int $backfilled, ?string $digestError): int
     {
         if ($this->option('json')) {
             $this->line((string) json_encode([
+                'anchored_from' => $from->format('Y-m-d'),
                 'anchored_on' => $date->format('Y-m-d'),
                 'written' => $written,
                 'skipped' => $skipped,
@@ -263,7 +336,7 @@ final class AuditAnchorCommand extends Command
         }
 
         $this->newLine();
-        $this->line('  <options=bold>Anchors for '.$date->format('Y-m-d').'</>');
+        $this->line('  <options=bold>Anchors for '.($from->equalTo($date) ? '' : $from->format('Y-m-d').' to ').$date->format('Y-m-d').'</>');
         $this->newLine();
 
         foreach ($written as $entry) {

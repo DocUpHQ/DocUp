@@ -39,7 +39,7 @@ use Illuminate\Support\Facades\DB;
  * keeps the published manifests of the other two.
  *
  * It does **not** trigger builds. §8.5 owns that, a webhook or
- * `docup:poll-repositories` starts it, and a provisioner that also built
+ * `docup:repositories:poll` starts it, and a provisioner that also built
  * would be the one place in the product where a configuration change
  * implicitly spent a sandbox.
  */

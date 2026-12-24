@@ -214,6 +214,15 @@ DOCUP_AUDIT_KEY='.$key.'
 
         file_put_contents($path, $contents);
 
+        /*
+         * 🛑 And loaded into this process. Written to `.env` only, the key was
+         * not in the configuration the rest of this run reads, so creating
+         * the owner's account threw AuditKeyMissing, the transaction rolled
+         * back and a first install from a checkout ended with no owner
+         * (RM-801, B25-4).
+         */
+        config(['docup.audit.key' => $key]);
+
         $this->line('  <fg=yellow>made</>  DOCUP_AUDIT_KEY generated');
         $this->line('        <fg=gray>🛑 SPEC 8.22.1: back this up SEPARATELY from APP_KEY. Whoever holds it</>');
         $this->line('        <fg=gray>can forge an audit chain that verifies. Losing it does not destroy the</>');
@@ -342,6 +351,11 @@ DOCUP_AUDIT_KEY='.$key.'
          */
         $this->callSilently('migrate', ['--force' => true]);
         $this->line('  <fg=green>ok</>    migrations applied');
+
+        // §10.7: the token registry recorded, which doctor compares themes
+        // against. Nothing ran it, so the table stayed empty (RM-801, B25-17).
+        $this->callSilently('docup:branding-sync');
+        $this->line('  <fg=green>ok</>    theme token definitions recorded');
 
         return true;
     }

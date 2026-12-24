@@ -112,7 +112,7 @@ final class CommandInventory
     public const array GATES = [
         'docup:docs:render' => '`--check` reports a stale generated block as a non-zero exit. The difference itself goes to stderr for a human; CI wants the status.',
         'docup:branding-reference' => '`--check` reports a branding reference page that has drifted from the token registry (§8.15.3).',
-        'docup:branding-sync' => '`--check` reports a theme whose compiled tokens no longer match the registry (§8.14.2).',
+        'docup:branding-sync' => 'Records the theme token registry in `token_definitions`; `docup:install` and `docup:upgrade` run it, and `--check` reports a table that no longer matches the registry (§8.14.1, §10.7).',
     ];
 
     /**

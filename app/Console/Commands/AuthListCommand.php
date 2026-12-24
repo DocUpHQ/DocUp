@@ -11,6 +11,7 @@ use App\Access\ReaderPolicies;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingState;
 use App\Auth\Providers\DriverRegistry;
+use App\Console\Concerns\KeepsJsonOutputClean;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -34,10 +35,15 @@ use Illuminate\Support\Facades\DB;
  */
 final class AuthListCommand extends Command
 {
+    use KeepsJsonOutputClean;
+
     protected $signature = 'docup:auth:list
         {--project= : Only bindings in scope for this project: organisation/project, or a slug only one organisation uses}
         {--json : Machine-readable output}
         {--check : Exit non-zero if any binding is degraded or any policy has no rules}';
+
+    /** Whether --project named no single project, which fails the command. */
+    private bool $unresolvedProject = false;
 
     protected $description = 'List every authentication binding, its state and its warnings';
 
@@ -62,6 +68,11 @@ final class AuthListCommand extends Command
             ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
         } else {
             $this->render($rows, $warnings);
+        }
+
+        // A --project that names nothing is a failure, not an empty list (RM-801, B25-13).
+        if ($this->unresolvedProject) {
+            return self::FAILURE;
         }
 
         if (! $this->option('check')) {
@@ -105,7 +116,8 @@ final class AuthListCommand extends Command
                 ->get(['projects.id', 'projects.organisation_id']);
 
             if ($candidates->count() > 1) {
-                $this->warn('"'.$slug.'" names a project in more than one organisation; use organisation/project');
+                $this->warnAsidePlain('"'.$slug.'" names a project in more than one organisation; use organisation/project');
+                $this->unresolvedProject = true;
 
                 return [];
             }
@@ -113,7 +125,8 @@ final class AuthListCommand extends Command
             $project = $candidates->first();
 
             if ($project === null) {
-                $this->warn('no project "'.$slug.'"');
+                $this->warnAsidePlain('no project "'.$slug.'"');
+                $this->unresolvedProject = true;
 
                 return [];
             }

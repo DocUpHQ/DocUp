@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Auth\OrganisationContext;
+use App\Console\Concerns\KeepsJsonOutputClean;
 use App\Console\Concerns\ReportsImports;
 use App\Egress\HardenedEgressClient;
 use App\Models\Organisation;
@@ -53,7 +54,7 @@ use Illuminate\Console\Command;
  */
 final class ImportRtdCommand extends Command
 {
-    use ReportsImports;
+    use KeepsJsonOutputClean, ReportsImports;
 
     protected $signature = 'docup:import:rtd
         {slug : The Read the Docs project slug}
@@ -140,7 +141,7 @@ final class ImportRtdCommand extends Command
             : null;
 
         if (is_string($invitedBy) && $invitedBy !== '' && ! $inviter instanceof User) {
-            $this->warn('No user with email "'.$invitedBy.'"; maintainers will be reported, not invited.');
+            $this->warnAsidePlain('No user with email "'.$invitedBy.'"; maintainers will be reported, not invited.');
         }
 
         return new ImportOptions(
@@ -171,7 +172,7 @@ final class ImportRtdCommand extends Command
             $at = strpos($raw, ':');
 
             if ($at === false || $at === 0 || $at === strlen($raw) - 1) {
-                $this->warn('Ignoring --'.$option.'="'.$raw.'"; expected key:value.');
+                $this->warnAsidePlain('Ignoring --'.$option.'="'.$raw.'"; expected key:value.');
 
                 continue;
             }

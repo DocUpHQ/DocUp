@@ -10,6 +10,7 @@ namespace App\Console\Commands;
 use App\Access\ReaderPolicies;
 use App\Api\Presenter;
 use App\Auth\OrganisationContext;
+use App\Console\Concerns\KeepsJsonOutputClean;
 use App\Console\Concerns\ResolvesCliSubjects;
 use Illuminate\Console\Command;
 
@@ -19,7 +20,7 @@ use Illuminate\Console\Command;
  */
 final class PolicyShowCommand extends Command
 {
-    use ResolvesCliSubjects;
+    use KeepsJsonOutputClean, ResolvesCliSubjects;
 
     protected $signature = 'docup:policy:show
         {project : The project, as its UUID, organisation/project or slug}
@@ -39,7 +40,7 @@ final class PolicyShowCommand extends Command
         $policy = $policies->policyRow($project);
 
         if ($policy === null) {
-            $this->components->warn($project->slug.' has no reader policy, so its visibility alone decides access');
+            $this->warnAside($project->slug.' has no reader policy, so its visibility alone decides access');
 
             return self::SUCCESS;
         }
@@ -59,7 +60,7 @@ final class PolicyShowCommand extends Command
         }
 
         if ($rules === []) {
-            $this->components->warn('the policy has NO RULES, so every reader is refused');
+            $this->warnAside('the policy has NO RULES, so every reader is refused');
 
             return self::SUCCESS;
         }

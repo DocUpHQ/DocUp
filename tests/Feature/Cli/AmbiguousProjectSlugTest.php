@@ -11,6 +11,7 @@ use App\Auth\OrganisationContext;
 use App\Models\Organisation;
 use App\Models\Project;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Testing\PendingCommand;
 use Tests\TestCase;
@@ -61,7 +62,19 @@ final class AmbiguousProjectSlugTest extends TestCase
         /** @var PendingCommand $command */
         $command = $this->artisan('docup:auth:list', ['--project' => $slug]);
         $command->expectsOutputToContain('more than one organisation');
+        $command->assertFailed();
         $command->run();
+    }
+
+    /**
+     * 🛑 A name that matches nothing fails the command. A monitor running
+     * `docup:auth:probe "Engineering sign-in" --check` stayed green on exit 0
+     * after the binding was renamed (RM-801, B25-13).
+     */
+    public function test_a_binding_or_project_that_matches_nothing_fails(): void
+    {
+        $this->assertSame(1, Artisan::call('docup:auth:probe', ['binding' => 'no-such-binding-'.bin2hex(random_bytes(3)), '--check' => true]));
+        $this->assertSame(1, Artisan::call('docup:auth:list', ['--project' => 'no-such-project-'.bin2hex(random_bytes(3))]));
     }
 
     /**

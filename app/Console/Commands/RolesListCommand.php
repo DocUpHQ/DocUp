@@ -10,6 +10,7 @@ namespace App\Console\Commands;
 use App\Auth\OrganisationContext;
 use App\Auth\RoleGrants;
 use App\Auth\SeparationOfDuty;
+use App\Console\Concerns\KeepsJsonOutputClean;
 use App\Console\Concerns\ResolvesCliSubjects;
 use App\Models\Organisation;
 use Illuminate\Console\Command;
@@ -24,7 +25,7 @@ use Illuminate\Console\Command;
  */
 final class RolesListCommand extends Command
 {
-    use ResolvesCliSubjects;
+    use KeepsJsonOutputClean, ResolvesCliSubjects;
 
     protected $signature = 'docup:roles:list
         {--organisation= : Only this organisation\'s grants (and the installation\'s), by UUID or slug}
@@ -65,7 +66,7 @@ final class RolesListCommand extends Command
         );
 
         if ($combined > 0) {
-            $this->components->warn(($combined === 1 ? 'one person holds' : $combined.' people hold')
+            $this->warnAside(($combined === 1 ? 'one person holds' : $combined.' people hold')
                 .' both installation_owner and installation_security_admin (SPEC 8.13.2)');
         }
 

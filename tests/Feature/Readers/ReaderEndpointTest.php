@@ -398,6 +398,25 @@ final class ReaderEndpointTest extends TestCase
         $this->assertSame('passed', $containment->state());
     }
 
+    /**
+     * 🛑 Only a status an access decision sends proves containment. A 500
+     * from an application that could not start, or a 429 from the penalty
+     * box, was recorded as a refusal (RM-801, B25-12).
+     */
+    public function test_a_status_no_access_decision_sends_proves_nothing(): void
+    {
+        $containment = app(Containment::class);
+
+        foreach (['500', '429', '400', '301'] as $status) {
+            $this->assertSame(1, $this->record(status: $status), "status {$status} exited as a pass");
+            $this->assertSame('failed', $containment->state(), "status {$status} was recorded as a pass");
+        }
+
+        foreach (['401', '302'] as $status) {
+            $this->assertSame(0, $this->record(status: $status), "status {$status} is a refusal");
+        }
+    }
+
     // ---------------------------------------------------------------- fixtures
 
     /** One `docup:containment --record` run, returning its exit code. */

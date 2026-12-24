@@ -52,6 +52,19 @@ final class ApiReferenceRendererCommand extends Command
         // Present and empty turns it off, and an empty option value arrives as
         // null, so presence is asked about rather than the value.
         if ($this->input->hasParameterOption('--try-it-out')) {
+            /*
+             * 🛑 One change per run. With a viewer named as well, the viewer
+             * was dropped without a word: the command said it succeeded and
+             * the reference kept its old viewer (RM-801, B25-19).
+             */
+            $renderer = $this->argument('renderer');
+
+            if (is_string($renderer) && $renderer !== '') {
+                $this->components->error('set the viewer and --try-it-out in two runs: this one would change only Try it out');
+
+                return self::FAILURE;
+            }
+
             $tryItOut = $this->option('try-it-out');
 
             return $this->setTryItOut($settings, $project, is_string($tryItOut) ? $tryItOut : '');

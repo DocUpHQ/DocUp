@@ -14,6 +14,7 @@ use App\Access\ReaderPolicies;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
+use App\Console\Concerns\KeepsJsonOutputClean;
 use App\Notifications\NotificationEvent;
 use App\Notifications\Notifications;
 use App\Notifications\PolicyReachabilityChanged;
@@ -51,6 +52,8 @@ use Illuminate\Console\Command;
  */
 final class PolicyLintCommand extends Command
 {
+    use KeepsJsonOutputClean;
+
     protected $signature = 'docup:policy:lint
         {--project= : One project UUID, rather than every project with a policy}
         {--quiet-alerts : Analyse and record without notifying anybody}
@@ -247,6 +250,6 @@ final class PolicyLintCommand extends Command
         }
 
         $this->newLine();
-        $this->components->warn($alerted.' project(s) notified.');
+        $this->warnAside($alerted.' project(s) notified.');
     }
 }

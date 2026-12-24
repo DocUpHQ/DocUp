@@ -66,6 +66,20 @@ final class ContainmentCommand extends Command
      */
     private const array NOT_ANSWERED = [0, 502, 504];
 
+    /**
+     * 🛑 The statuses an access decision refuses with, and the only ones that
+     * prove containment: 401, 403 and 404 (§8.12.23), a redirect to sign-in,
+     * and 503 for a degraded binding (§8.12.19).
+     *
+     * Any other is unproven. A 500 from an application that could not start,
+     * or a 429 from the penalty box, was recorded as a refusal, and the
+     * stored pass outlived the fault while no access decision had been made
+     * (RM-801, B25-12).
+     *
+     * @var list<int>
+     */
+    private const array REFUSALS = [302, 303, 307, 401, 403, 404, 503];
+
     /** Plan and record §8.12.22's private-asset containment self-test. */
     public function handle(Containment $containment): int
     {
@@ -153,7 +167,7 @@ final class ContainmentCommand extends Command
          * 404" — a 401 or a 403 does not serve the document either, and §8.12.23
          * permits both in narrow cases. What is forbidden is the bytes.
          */
-        $passed = $code !== 200;
+        $passed = in_array($code, self::REFUSALS, true);
 
         /*
          * 🛑 And a request that got no answer from the application proves
@@ -166,9 +180,11 @@ final class ContainmentCommand extends Command
         $answered = ! in_array($code, self::NOT_ANSWERED, true);
 
         $negative = $this->option('negative');
-        $summary = $passed
-            ? 'anonymous request refused with '.$code
-            : '🛑 a known-private asset served 200 with no credentials';
+        $summary = match (true) {
+            $passed => 'anonymous request refused with '.$code,
+            $code === 200 => '🛑 a known-private asset served 200 with no credentials',
+            default => '🛑 the anonymous request answered '.$code.', which no access decision sends, so nothing is proven',
+        };
 
         if (! $answered) {
             $passed = false;
@@ -193,11 +209,13 @@ final class ContainmentCommand extends Command
         }
 
         foreach ($derived as [$path, $derivedStatus]) {
-            if ($derivedStatus === 200 || in_array($derivedStatus, self::NOT_ANSWERED, true)) {
+            if (! in_array($derivedStatus, self::REFUSALS, true)) {
                 $passed = false;
-                $summary = $derivedStatus === 200
-                    ? '🛑 a derived surface of a known-private asset served 200 with no credentials: '.$path
-                    : '🛑 the edge did not answer a derived surface: '.$path;
+                $summary = match (true) {
+                    $derivedStatus === 200 => '🛑 a derived surface of a known-private asset served 200 with no credentials: '.$path,
+                    in_array($derivedStatus, self::NOT_ANSWERED, true) => '🛑 the edge did not answer a derived surface: '.$path,
+                    default => '🛑 a derived surface answered '.$derivedStatus.', which no access decision sends: '.$path,
+                };
 
                 break;
             }

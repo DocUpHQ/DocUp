@@ -187,7 +187,8 @@ fetch() {
 # ------------------------------------------- the positive half: no credentials
 # 🛑 Bounded. At start-up the probe can run before the edge answers, so it
 # retries while nothing has reached the application — no response at all, or a
-# gateway status from an edge with nothing behind it yet — for at most
+# gateway status from an edge with nothing behind it yet, or a 500 from an
+# application still starting (RM-801) — for at most
 # DOCUP_CONTAINMENT_WAIT seconds, then takes what it has. 503 is not retried:
 # §8.12.19's degraded binding refuses with a 503 on purpose. The default is 0,
 # one attempt, which is what CI and an operator at a terminal want.
@@ -197,7 +198,7 @@ while :; do
     STATUS="$(fetch "$URL")"
 
     case "$STATUS" in
-        000 | 502 | 504) ;;
+        000 | 500 | 502 | 504) ;;
         *) break ;;
     esac
 

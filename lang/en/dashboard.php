@@ -229,6 +229,10 @@ return [
                 'about' => 'Whether a copy of the audit log’s fingerprint is kept somewhere the database cannot change, so tampering can be detected.',
                 'fix' => 'Set DOCUP_AUDIT_ANCHOR_DIGEST to a folder the database server cannot write to.',
             ],
+            'audit_anchors' => [
+                'about' => 'Whether every finished day of the audit log has been signed, so a change to that day can be detected.',
+                'fix' => 'Run docup:audit:anchor, which signs every day it missed, and check that the scheduler container is running.',
+            ],
             'audit_log_is_append_only' => [
                 'about' => 'Whether entries in the audit log can only be added, never changed or deleted.',
                 'fix' => 'Follow step 6 of the installation guide, "Make the audit log append-only". The migrations do not do this: the guards need the database\'s own administrator account.',
@@ -408,6 +412,10 @@ return [
             'browser_error_reporting' => [
                 'about' => 'Whether the dashboard sends errors from people’s browsers to Sentry.',
                 'fix' => 'Check the browser Sentry setting.',
+            ],
+            'theme_tokens' => [
+                'about' => 'Whether the list of theme settings DocUp keeps matches this release, and every published theme uses only settings that exist.',
+                'fix' => 'Run docup:branding-sync. For a setting a theme names that no longer exists, publish the theme again without it.',
             ],
             'third_party_drivers' => [
                 'about' => 'Whether sign-in add-ons from outside DocUp are installed, and which are allowed.',

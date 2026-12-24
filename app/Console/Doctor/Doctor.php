@@ -14,6 +14,7 @@ use App\Console\Doctor\Checks\ArgonCheck;
 use App\Console\Doctor\Checks\ArtifactLinksCheck;
 use App\Console\Doctor\Checks\AssetHostCheck;
 use App\Console\Doctor\Checks\AuditAnchorDigestCheck;
+use App\Console\Doctor\Checks\AuditAnchorFreshnessCheck;
 use App\Console\Doctor\Checks\AuditAppendOnlyCheck;
 use App\Console\Doctor\Checks\AuditKeyCheck;
 use App\Console\Doctor\Checks\AuditPrincipalCheck;
@@ -54,6 +55,7 @@ use App\Console\Doctor\Checks\SeparationOfDutyCheck;
 use App\Console\Doctor\Checks\SharedOriginCheck;
 use App\Console\Doctor\Checks\SignInMethodsCheck;
 use App\Console\Doctor\Checks\TelemetryCheck;
+use App\Console\Doctor\Checks\ThemeTokensCheck;
 use App\Console\Doctor\Checks\ThirdPartyDriversCheck;
 use App\Console\Doctor\Checks\TlsIssuanceCheck;
 use App\Console\Doctor\Checks\UnsafeModesCheck;
@@ -113,6 +115,7 @@ final class Doctor
         AuditAppendOnlyCheck::class,
         AuditPrincipalCheck::class,
         AuditAnchorDigestCheck::class,
+        AuditAnchorFreshnessCheck::class,
         BuildSandboxCheck::class,
         BuildImagePinningCheck::class,
         EnforcementTierCheck::class,
@@ -121,6 +124,7 @@ final class Doctor
         WildcardCertificateCheck::class,
         CertificateChainCheck::class,
         AssetHostCheck::class,
+        ThemeTokensCheck::class,
         SearchCheck::class,
         OpenApiRenderersCheck::class,
         AiCrawlerListCheck::class,

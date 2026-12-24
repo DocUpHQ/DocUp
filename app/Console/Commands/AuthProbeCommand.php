@@ -50,6 +50,21 @@ final class AuthProbeCommand extends Command
         $targets = $context->acrossAllOrganisations(fn (): array => $this->targets());
 
         if ($targets === []) {
+            $named = $this->argument('binding');
+
+            /*
+             * 🛑 A binding that was named and matches nothing is a failure. A
+             * monitor probing "Engineering sign-in" stayed green on exit 0
+             * after the binding was renamed, checking nothing (RM-801,
+             * B25-13). With none named, an installation with no bindings has
+             * nothing to probe, which is not a fault.
+             */
+            if (is_string($named) && $named !== '') {
+                $this->components->error('No binding matches "'.$named.'".');
+
+                return self::FAILURE;
+            }
+
             $this->line('no bindings to probe');
 
             return self::SUCCESS;

@@ -220,6 +220,10 @@ return [
                 'about' => 'Si une empreinte du journal d’audit est conservée là où la base de données ne peut pas l’écrire, pour détecter une falsification.',
                 'fix' => 'Définissez DOCUP_AUDIT_ANCHOR_DIGEST vers un dossier que le serveur de base de données ne peut pas modifier.',
             ],
+            'audit_anchors' => [
+                'about' => 'Si chaque journée terminée du journal d’audit a été signée, pour qu’une modification de cette journée puisse être détectée.',
+                'fix' => 'Lancez docup:audit:anchor, qui signe chaque journée manquée, et vérifiez que le conteneur du planificateur tourne.',
+            ],
             'audit_log_is_append_only' => [
                 'about' => 'Si les entrées du journal d’audit peuvent seulement être ajoutées, jamais modifiées ni supprimées.',
                 'fix' => 'Suivez l’étape 6 du guide d’installation, « Rendre le journal d’audit non modifiable ». Les migrations ne le font pas : les protections demandent le compte administrateur de la base de données.',
@@ -399,6 +403,10 @@ return [
             'browser_error_reporting' => [
                 'about' => 'Si le tableau de bord envoie à Sentry les erreurs survenues dans les navigateurs.',
                 'fix' => 'Vérifiez le réglage Sentry du navigateur.',
+            ],
+            'theme_tokens' => [
+                'about' => 'Si la liste des réglages de thème que DocUp conserve correspond à cette version, et si chaque thème publié n’utilise que des réglages qui existent.',
+                'fix' => 'Lancez docup:branding-sync. Pour un réglage qu’un thème nomme et qui n’existe plus, publiez de nouveau le thème sans lui.',
             ],
             'third_party_drivers' => [
                 'about' => 'Si des modules de connexion externes à DocUp sont installés, et lesquels sont autorisés.',

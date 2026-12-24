@@ -9,6 +9,7 @@ namespace App\Console\Commands;
 
 use App\Branding\BrandingToken;
 use App\Branding\TokenRegistry;
+use App\Console\Doctor\Checks\ThemeTokensCheck;
 use App\Models\TokenDefinition;
 use App\Support\Uuid;
 use Illuminate\Console\Command;
@@ -31,8 +32,10 @@ use Illuminate\Console\Command;
  * {@see RenderDocsCommand} says why about the generated documentation blocks,
  * and the argument is the same: a generator nobody verifies is a generator
  * somebody forgets to run. Here the consequence is narrower and worth stating
- * — a stale table makes `docup doctor` report the wrong token set, which is
- * exactly the kind of wrong that reads as right.
+ * — a stale table makes `docup:doctor` report the wrong token set, which is
+ * exactly the kind of wrong that reads as right. `docup:install` and
+ * `docup:upgrade` run it, and {@see ThemeTokensCheck}
+ * reads it (RM-801, B25-17).
  *
  * ## 🛑 A plugin's rows are never pruned
  *
