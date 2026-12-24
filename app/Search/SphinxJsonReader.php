@@ -49,15 +49,27 @@ final readonly class SphinxJsonReader
     /** The largest single `.fjson` decoded. */
     public const int MAX_PAGE_BYTES = 4 * 1024 * 1024;
 
+    /**
+     * The most sections one page may give (RM-652). A page of 4 MiB cut at
+     * every heading could otherwise give thousands, all held at once.
+     */
+    public const int MAX_SECTIONS_PER_PAGE = 1_000;
+
     /** @param  SectionExtractor  $extractor  one search document per heading (§8.16.3) */
     public function __construct(private SectionExtractor $extractor) {}
 
     /**
      * Read the JSON build, or null when there is none.
      *
-     * @return list<Section>|null
+     * 🛑 A generator (RM-652). Every section of every page was kept in one
+     * array before the first was written: forty pages of 4 MiB measured 158 MB
+     * in PHP against a 128 MB limit, a fatal error nothing catches, and every
+     * project indexed after this one was skipped every hour. The indexer now
+     * writes each batch as it fills, as the HTML route does.
+     *
+     * @return \Generator<int, Section>|null null when the build has no Sphinx JSON, or it gives no section
      */
-    public function read(BuildFiles $files, SearchRanking $ranking): ?array
+    public function read(BuildFiles $files, SearchRanking $ranking): ?\Generator
     {
         $root = $this->jsonRoot($files);
 
@@ -65,13 +77,23 @@ final readonly class SphinxJsonReader
             return null;
         }
 
+        $sections = $this->sections($files, $ranking, $root);
+
+        // Started, so an empty build reads as no Sphinx route at all.
+        return $sections->valid() ? $sections : null;
+    }
+
+    /**
+     * @return \Generator<int, Section>
+     */
+    private function sections(BuildFiles $files, SearchRanking $ranking, string $root): \Generator
+    {
         $published = [];
 
         foreach ($files->documents() as $document) {
             $published[$document] = true;
         }
 
-        $sections = [];
         $pages = 0;
 
         foreach ($files->paths() as $manifestPath) {
@@ -103,12 +125,16 @@ final readonly class SphinxJsonReader
                 continue;
             }
 
+            $given = 0;
+
             foreach ($this->extractor->fragment($path, $body, $ranking, $title) as $section) {
-                $sections[] = $section;
+                if (++$given > self::MAX_SECTIONS_PER_PAGE) {
+                    break;
+                }
+
+                yield $section;
             }
         }
-
-        return $sections === [] ? null : $sections;
     }
 
     /**

@@ -514,17 +514,44 @@ final class Indexer
 
         if ($structured !== null) {
             [$from, $sections] = $structured;
-            [$sections, $unfit] = $this->fitting($sections);
-            $apiSkipped += $unfit;
 
-            $written = $this->writeInBatches($buildId, $generation, $language, $from, $sections) + $apiWritten;
+            /*
+             * 🛑 One batch at a time (RM-652, §9.2), as the HTML route below
+             * writes: the sections may be a generator over thousands of pages,
+             * and holding them all was the fatal error.
+             */
+            $batch = [];
+            $written = $apiWritten;
+            $paths = [];
+            $unfit = [];
+
+            foreach ($sections as $section) {
+                $fitted = $section->fitted();
+
+                if ($fitted === null) {
+                    $unfit[$section->path] = true;
+
+                    continue;
+                }
+
+                $paths[$fitted->path] = true;
+                $batch[] = $fitted;
+
+                if (count($batch) >= self::BATCH_SECTIONS) {
+                    $written += $this->flush($buildId, $generation, $language, $from, $batch);
+                    $batch = [];
+                }
+            }
+
+            $written += $this->flush($buildId, $generation, $language, $from, $batch);
+            $apiSkipped += count($unfit);
 
             $this->builds->finish(
                 buildIdText: $buildId,
                 generation: $generation,
                 extractedFrom: $from,
                 sections: $written,
-                documents: $this->distinctPaths($sections) + $apiDocuments,
+                documents: count($paths) + $apiDocuments,
                 skipped: $apiSkipped,
             );
 
