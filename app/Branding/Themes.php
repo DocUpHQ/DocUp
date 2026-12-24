@@ -13,6 +13,7 @@ use App\Models\ThemeAssignment;
 use App\Models\ThemeRevision;
 use App\Support\Uuid;
 use App\Unsafe\UnsafeMode;
+use Illuminate\Support\Facades\Log;
 
 /**
  * 🛑 The one place §8.14.1's cascade is assembled from rows.
@@ -267,15 +268,23 @@ final readonly class Themes
     }
 
     /**
-     * Parse one stored revision into a layer.
-     *
-     * @throws TokenRefused when a stored value no longer satisfies its grammar
+     * Parse one stored revision into a layer. A value that no longer parses is
+     * dropped and logged, and the shallower level's stands (RM-663).
      */
     private function layerFor(ThemeRevision $revision, CascadeLevel $level): ThemeLayer
     {
+        [$tokens, $dropped] = $this->grammar->parseStored($revision->tokens, $level);
+
+        if ($dropped !== []) {
+            Log::warning('A published theme holds values that no longer parse; the shallower level\'s are used instead.', [
+                'revision' => Uuid::toText((string) $revision->id),
+                'dropped' => $dropped,
+            ]);
+        }
+
         return new ThemeLayer(
             level: $level,
-            tokens: $this->grammar->parseAll($revision->tokens, $level),
+            tokens: $tokens,
             locks: ThemeLocks::fromStorage($revision->locks),
             revisionId: (string) $revision->id,
         );

@@ -102,6 +102,37 @@ final readonly class TokenGrammar
     }
 
     /**
+     * 🛑 The read path's parse (RM-663, §8.14.1): a stored value that no longer
+     * satisfies its grammar is dropped, so the cascade falls back to the
+     * shallower level for that token, and the rest of the theme stands.
+     *
+     * A value can stop parsing without anybody editing the theme: a font
+     * family removed from the catalogue (the catalogue is in the image, so an
+     * upgrade brings back the shipped one), or a token retired by a release.
+     * Read strictly, one such value made every `/_/addons` request for the
+     * project answer 500, and readers lost the version menu, search and
+     * banners. Writes stay strict through {@see self::parseAll()}.
+     *
+     * @param  array<array-key, mixed>  $authored
+     * @return array{0: array<string, TokenPair>, 1: list<array{token: string, reason: string}>} the tokens kept, and those dropped with why
+     */
+    public function parseStored(array $authored, CascadeLevel $level): array
+    {
+        $parsed = [];
+        $dropped = [];
+
+        foreach ($authored as $name => $value) {
+            try {
+                $parsed += $this->parseAll([(string) $name => $value], $level);
+            } catch (TokenRefused $refused) {
+                $dropped[] = ['token' => (string) $name, 'reason' => $refused->getMessage()];
+            }
+        }
+
+        return [$parsed, $dropped];
+    }
+
+    /**
      * The registry's own defaults, parsed. The root of every cascade.
      *
      * 🛑 Parsed rather than trusted, and the whole suite depends on it: a
