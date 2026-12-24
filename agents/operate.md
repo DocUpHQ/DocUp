@@ -50,6 +50,22 @@ It prints a link that lets its holder join, for 14 days. Without mail, the perso
 
 To let somebody only read a private project, make them its `project_reader`, and send them [the link that signs them in](publish.md#4-check-it).
 
+## Brand it
+
+An organisation's theme covers every project in it. With an API token that holds `organisation.update`, draft it, then publish the revision the answer names:
+
+```bash
+curl -sS -X POST "$DOCUP_URL/api/v3/organisation/theme-revisions" -H "Authorization: Bearer $DOCUP_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"tokens": {"brand.name": "Acme Docs", "color.brand.primary": "#0b5cd5"}}'
+curl -sS -X POST "$DOCUP_URL/api/v3/organisation/theme-revisions/$REVISION/publish" -H "Authorization: Bearer $DOCUP_TOKEN"
+```
+
+A `422` with `contrast_too_low` means a colour pair is below 3:1. Change the colours rather than sending `override_contrast`; 🛑 an override is the person's decision, and needs their reason.
+
+🛑 The sign-in pages show the **installation's** theme, which no API token can change. Hand it to the person: "Open **Installation** › **Theme** in the dashboard, set `brand.name` and the colours, save the draft, then publish it." Check it was done: `curl -sS "$DOCUP_URL/login"` holds the brand name they chose.
+
+DocUp has no raw HTML in themes. If `.env` still sets `DOCUP_ALLOW_RAW_HTML_BRANDING`, delete the line: DocUp no longer reads it.
+
 ## Let AI assistants read the documentation
 
 DocUp has an MCP server, through which somebody's AI assistant can search and read what that person may read. It cannot change anything. It is off until the person asks for it.

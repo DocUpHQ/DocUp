@@ -116,7 +116,6 @@ are all listed here, and nowhere else:
 | `DOCUP_UNSAFE_SINGLE_ORIGIN` | Forces every project public; disables private sharing; disables tenant CSS and tenant JS; disables shared-origin mounts | `unsafe_mode.single_origin.{enabled,disabled}` |
 | `DOCUP_ACKNOWLEDGE_UNSANDBOXED` | Permits runc with open egress, which production boot otherwise refuses; leaves repository code sharing this host kernel with an unrestricted network | `unsafe_mode.acknowledge_unsandboxed.{enabled,disabled}` |
 | `DOCUP_DANGEROUSLY_ALLOW_UNLISTED_AUTH_TYPES` | Permits project-scope configuration of driver types outside the allowlist | `unsafe_mode.allow_unlisted_auth_types.{enabled,disabled}` |
-| `DOCUP_ALLOW_RAW_HTML_BRANDING` | Permits installation-scope raw head HTML, which is code execution | `unsafe_mode.allow_raw_html_branding.{enabled,disabled}` |
 | `DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES` | Acknowledges build images that are not pinned by digest, which run whether or not it is set | `unsafe_mode.allow_unverified_build_images.{enabled,disabled}` |
 
 <!-- END GENERATED: unsafe-modes -->

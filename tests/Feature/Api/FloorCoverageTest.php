@@ -124,6 +124,12 @@ final class FloorCoverageTest extends TestCase
         // RM-19 (D1-01): what an operator needs to brand without code.
         'projects/*/theme-revisions/*/preview' => "§8.14.6's preview before publish, on one version",
         'projects/*/theme-assets' => "§8.14.11's sanitised upload, which §8.14.7's logo, favicon and social card need",
+        // RM-660: §8.14.1's organisation rung, the theme and locks every project inherits.
+        'organisation/theme-revisions' => "§8.14.1's organisation rung, which §8.14.6's draft and publish apply to",
+        'organisation/theme-revisions/*' => "§8.14.1's organisation rung, one revision",
+        'organisation/theme-revisions/*/publish' => '§8.14.6 publication at organisation scope, behind §8.14.5\'s contrast gate',
+        'organisation/theme-revisions/*/preview' => "§8.14.6's preview before publish, at organisation scope",
+        'organisation/theme-assets' => "§8.14.11's sanitised upload, at organisation scope",
         'openapi.json' => "§8.19.1's OpenAPI document, which describes the floor rather than serving it",
         'organisation' => "the token's own organisation, which a client needs before it has an id",
         'organisations/*/projects' => 'the projects family scoped to an organisation',

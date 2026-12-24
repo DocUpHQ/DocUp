@@ -24,6 +24,9 @@ use App\Http\Controllers\Installation\AuditExportStateController;
 use App\Http\Controllers\Installation\DisallowCrawlingController;
 use App\Http\Controllers\Installation\HealthController;
 use App\Http\Controllers\Installation\IndexController as InstallationIndexController;
+use App\Http\Controllers\Installation\InstallationThemeAssetUploadController;
+use App\Http\Controllers\Installation\InstallationThemeController;
+use App\Http\Controllers\Installation\InstallationThemePublicationController;
 use App\Http\Controllers\Installation\McpController;
 use App\Http\Controllers\Installation\SecurityTxtController;
 use App\Http\Controllers\InvitationAcceptanceController;
@@ -42,6 +45,9 @@ use App\Http\Controllers\Organisations\MemberRolesController;
 use App\Http\Controllers\Organisations\MembersController;
 use App\Http\Controllers\Organisations\OrganisationDomainsController;
 use App\Http\Controllers\Organisations\OrganisationDomainVerificationController;
+use App\Http\Controllers\Organisations\OrganisationThemeAssetUploadController;
+use App\Http\Controllers\Organisations\OrganisationThemeController;
+use App\Http\Controllers\Organisations\OrganisationThemePublicationController;
 use App\Http\Controllers\Organisations\RepositoriesController;
 use App\Http\Controllers\Organisations\RepositoryWebhookController;
 use App\Http\Controllers\Organisations\SourceAccountController;
@@ -202,7 +208,12 @@ Route::middleware('auth')
             ->name('dashboard.installation.health');
         // §8.24.13: MCP for the whole installation, and the clients it refuses.
         Route::get('mcp', [McpController::class, 'show'])->name('dashboard.installation.mcp');
+        // §8.14.1 and §8.14.12 (RM-660): the installation's theme, which sign-in pages show.
+        Route::get('theme', [InstallationThemeController::class, 'show'])->name('dashboard.installation.theme');
         Route::middleware('stepup:'.Capability::InstallationSettingsUpdate->value)->group(function (): void {
+            Route::post('theme', [InstallationThemeController::class, 'store'])->name('dashboard.installation.theme.draft');
+            Route::post('theme/revisions/{revision}/publish', InstallationThemePublicationController::class)->name('dashboard.installation.theme.publish');
+            Route::post('theme/assets', InstallationThemeAssetUploadController::class)->name('dashboard.installation.theme.assets');
             Route::put('mcp', [McpController::class, 'update'])->name('dashboard.installation.mcp.update');
             Route::post('mcp/blocks', [McpController::class, 'store'])->name('dashboard.installation.mcp.blocks.store');
             Route::delete('mcp/blocks/{block}', [McpController::class, 'destroy'])->name('dashboard.installation.mcp.blocks.destroy');
@@ -542,6 +553,19 @@ Route::middleware(['auth', 'tenant'])
          * routine step-up window of `organisation.webhook.manage`: a replay
          * sends a body to a third party, as registering the address does.
          */
+        /*
+         * §8.14.1's organisation rung (RM-660): the theme and locks every
+         * project here inherits. Read and written with `organisation.update`,
+         * as on API v3; every write in its step-up window, as a project
+         * theme's is, because a publish restyles every project at once.
+         */
+        Route::get('theme', [OrganisationThemeController::class, 'show'])->name('theme');
+        Route::middleware('stepup:'.Capability::OrganisationUpdate->value)->group(function (): void {
+            Route::post('theme', [OrganisationThemeController::class, 'store'])->name('theme.draft');
+            Route::post('theme/revisions/{revision}/publish', OrganisationThemePublicationController::class)->name('theme.publish');
+            Route::post('theme/assets', OrganisationThemeAssetUploadController::class)->name('theme.assets');
+        });
+
         Route::get('webhooks', [WebhooksController::class, 'index'])->name('webhooks.index');
         Route::get('webhooks/{endpoint}', [WebhooksController::class, 'show'])->name('webhooks.show');
         Route::middleware('stepup:'.Capability::OrganisationWebhookManage->value)->group(function (): void {

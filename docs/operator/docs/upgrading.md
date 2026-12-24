@@ -369,6 +369,19 @@ Two limits are new in releases after 0.0.1:
 If you run your own copy of `deploy/Caddyfile`, compare it with the new one. 🛑 With
 the old file, anybody can stop the installation with a few dozen slow connections.
 
+## Check your branding after an upgrade
+
+Releases after 0.0.1 change two things about themes:
+
+- **Installations and organisations have theme pages.** Before, only a project
+  could be branded, so your sign-in pages showed DocUp's own theme. To brand
+  them, publish a theme under **Installation** › **Theme**, as
+  [Branding and themes](branding.md#change-a-theme) describes.
+- **Raw HTML in the page head is gone.** `DOCUP_ALLOW_RAW_HTML_BRANDING` no
+  longer exists, because no page ever showed the HTML it let in. If your `.env`
+  sets it, delete the line. A theme revision that carries `head_html` is now
+  refused, and one stored earlier is read without it.
+
 ## If you switched to Meilisearch before this upgrade
 
 In releases up to 0.0.1, `docup:search-index` did not fill a new Meilisearch

@@ -1062,11 +1062,12 @@ jobs:
           DOCUP_AGENT_CONSENT_SEED: docker compose exec -T app php tests/Browser/seed-agent-consent.php
           # RM-58: one unsafe mode on, so "every active mode shows its banner
           # on every dashboard page" is checked against a mode that is active.
-          # Raw-HTML branding is inert here; nothing in this job brands a page.
+          # Unlisted authentication types are inert here: nothing in this job
+          # configures one. (It was raw-HTML branding until RM-660 withdrew it.)
           DOCUP_EXPECT_UNSAFE_BANNER: '1'
         run: |
           set -euo pipefail
-          printf 'DOCUP_ALLOW_RAW_HTML_BRANDING=true\n' >> .env
+          printf 'DOCUP_DANGEROUSLY_ALLOW_UNLISTED_AUTH_TYPES=true\n' >> .env
           # A container is given its settings when it is made (RM-29), so it is
           # made again, as an operator who changes `.env` is told to.
           docker compose up -d --no-deps --wait app

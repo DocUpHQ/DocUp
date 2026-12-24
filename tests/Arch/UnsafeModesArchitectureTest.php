@@ -99,7 +99,7 @@ final class UnsafeModesArchitectureTest extends TestCase
         $undeclared = [];
 
         foreach ($found as $variable => $sites) {
-            if (! in_array($variable, $declared, true)) {
+            if (! in_array($variable, $declared, true) && ! array_key_exists($variable, UnsafeMode::WITHDRAWN)) {
                 $undeclared[] = $variable.' (in '.implode(', ', array_unique($sites)).')';
             }
         }
@@ -119,6 +119,31 @@ final class UnsafeModesArchitectureTest extends TestCase
                 $found,
                 $variable.' is in the registry and appears nowhere in the shipped tree',
             );
+        }
+    }
+
+    /**
+     * 🛑 A withdrawn flag (RM-660) may be named, so a guide can tell an
+     * operator to delete the line, but nothing may read or set it: it would
+     * be an escape hatch with no banner, no event and no finding again.
+     */
+    #[Test]
+    public function no_withdrawn_flag_is_read_or_set(): void
+    {
+        $readers = [base_path('.env.example'), ...glob(base_path('compose*.yaml')) ?: [], ...glob(base_path('config/*.php')) ?: [], ...glob(base_path('deploy/*')) ?: []];
+
+        foreach (array_keys(UnsafeMode::WITHDRAWN) as $variable) {
+            foreach ($readers as $file) {
+                if (! is_file($file)) {
+                    continue;
+                }
+
+                $this->assertStringNotContainsString(
+                    $variable,
+                    (string) file_get_contents($file),
+                    $variable.' was withdrawn ('.UnsafeMode::WITHDRAWN[$variable].') and is still read or set in '.basename($file),
+                );
+            }
         }
     }
 

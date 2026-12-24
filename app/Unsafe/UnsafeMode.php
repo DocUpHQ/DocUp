@@ -18,6 +18,10 @@ use Illuminate\Container\Container;
  * it disables, what it force-degrades, its audit event, its dashboard banner
  * and its `doctor` finding. The set is the five in §20.4."
  *
+ * Four since RM-660 (§8.14.8 and §20.4 amended under §1.1):
+ * `DOCUP_ALLOW_RAW_HTML_BRANDING` opened raw head HTML that no page rendered,
+ * so it was withdrawn with the field.
+ *
  * Each case carries all five. Before this enum existed the five flags were
  * declared in `config/docup.php` and the rest was implied: two of the five had
  * a dashboard banner, none had a `doctor` finding of its own (one aggregate
@@ -28,7 +32,7 @@ use Illuminate\Container\Container;
  *
  * ## 🛑 Why this enum is the sole reader, and not just a catalogue
  *
- * `env('DOCUP_ALLOW_RAW_HTML_BRANDING', false)` with `=no` in the `.env` gives
+ * `env('DOCUP_ACKNOWLEDGE_UNSANDBOXED', false)` with `=no` in the `.env` gives
  * the STRING "no" — Laravel's `Env` casts `true`, `false`, `empty` and `null`
  * and passes everything else through — and `(bool) "no"` is **true**. An
  * operator writing the most natural possible "off" value would have opened a
@@ -51,8 +55,21 @@ enum UnsafeMode: string
     case SingleOrigin = 'single_origin';
     case AcknowledgeUnsandboxed = 'acknowledge_unsandboxed';
     case AllowUnlistedAuthTypes = 'allow_unlisted_auth_types';
-    case AllowRawHtmlBranding = 'allow_raw_html_branding';
     case AllowUnverifiedBuildImages = 'allow_unverified_build_images';
+
+    /**
+     * Flags §20.4 once listed and a later release withdrew, with why.
+     *
+     * Named so that the guides and the corpus may still say what they were,
+     * and an operator be told to delete the line, while
+     * `UnsafeModesArchitectureTest` refuses any other undeclared flag and
+     * checks that nothing reads these. A withdrawn flag does nothing.
+     *
+     * @var array<string, string>
+     */
+    public const array WITHDRAWN = [
+        'DOCUP_ALLOW_RAW_HTML_BRANDING' => 'RM-660: opened installation raw head HTML that no page rendered (§8.14.8)',
+    ];
 
     /** Values that open a hatch. Anything else does not. */
     private const array AFFIRMATIVE = ['1', 'true', 'yes', 'on', 'enabled'];
@@ -97,7 +114,6 @@ enum UnsafeMode: string
             self::SingleOrigin => 'DOCUP_UNSAFE_SINGLE_ORIGIN',
             self::AcknowledgeUnsandboxed => 'DOCUP_ACKNOWLEDGE_UNSANDBOXED',
             self::AllowUnlistedAuthTypes => 'DOCUP_DANGEROUSLY_ALLOW_UNLISTED_AUTH_TYPES',
-            self::AllowRawHtmlBranding => 'DOCUP_ALLOW_RAW_HTML_BRANDING',
             self::AllowUnverifiedBuildImages => 'DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES',
         };
     }
@@ -129,9 +145,6 @@ enum UnsafeMode: string
             ],
             self::AllowUnlistedAuthTypes => [
                 'permits project-scope configuration of driver types outside the allowlist',
-            ],
-            self::AllowRawHtmlBranding => [
-                'permits installation-scope raw head HTML, which is code execution',
             ],
             /*
              * What it does, not what its name promises: an image not pinned
@@ -165,9 +178,6 @@ enum UnsafeMode: string
             self::AllowUnlistedAuthTypes => 'Project administrators may configure authentication '
                 .'driver types outside the reviewed allowlist. A tenant can point an identity driver '
                 .'at anything this host can reach.',
-            self::AllowRawHtmlBranding => 'Installation branding may inject raw HTML into the head of '
-                .'every page. That is code execution in every reader\'s browser, including on the '
-                .'dashboard.',
             self::AllowUnverifiedBuildImages => 'Builds may use container images that are not pinned '
                 .'by digest, so what ran a build is not fixed by what the build recorded.',
         };
@@ -192,8 +202,6 @@ enum UnsafeMode: string
             self::AllowUnlistedAuthTypes => 'set: a project administrator may configure a driver type '
                 .'outside the §8.13 allowlist. Unset it and add the type to the allowlist instead, '
                 .'where it is reviewed once rather than per tenant.',
-            self::AllowRawHtmlBranding => 'set: installation branding may inject raw head HTML, which '
-                .'§20.4 documents as code execution. Use the §8.14 design tokens instead.',
             self::AllowUnverifiedBuildImages => 'set: build images need not be digest-pinned. Set '
                 .'DOCUP_IMAGE_<NAME>_DIGEST for each image in config/builds.php and unset this '
                 .'(§8.5.14).',

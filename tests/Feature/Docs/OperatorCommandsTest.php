@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Docs;
 
 use App\Auth\Capability;
+use App\Unsafe\UnsafeMode;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Routing\Route as RouteDefinition;
 use Illuminate\Support\Facades\Route;
@@ -177,6 +178,8 @@ final class OperatorCommandsTest extends TestCase
     {
         // Names the reader's own shell or proxy holds, and DocUp never sees.
         $theirs = ['DOCUP_TOKEN', 'DOCUP_URL', 'DOCUP_ASSERTION_SECRET'];
+        // And settings DocUp no longer reads, which a guide names so the line can be deleted.
+        $theirs = [...$theirs, ...array_keys(UnsafeMode::WITHDRAWN)];
         $read = $this->read('.env.example').$this->read('compose.yaml').$this->read('deploy/Dockerfile').$this->read('app/Config/HtmlContext.php');
 
         // The last group sets the variables a build is given, which the author guide names.

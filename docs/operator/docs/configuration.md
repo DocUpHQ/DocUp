@@ -160,7 +160,6 @@ setting that does not exist.
 | `DOCUP_AI_SEARCH_CRAWLERS` | `allow` | `config/docup.php` |
 | `DOCUP_AI_TRAINING_CRAWLERS` | `allow` | `config/docup.php` |
 | `DOCUP_AI_USER_AGENTS` | `allow` | `config/docup.php` |
-| `DOCUP_ALLOW_RAW_HTML_BRANDING` | `false` | `config/docup.php` |
 | `DOCUP_ALLOW_UNVERIFIED_BUILD_IMAGES` | `false` | `config/docup.php` |
 | `DOCUP_ANALYTICS_BOT_CACHE_SECONDS` | `86400` (commented out) | `config/analytics.php` |
 | `DOCUP_ANALYTICS_CONSENT_MODE` | `required` (commented out) | `config/analytics.php` |

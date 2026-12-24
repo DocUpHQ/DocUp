@@ -837,6 +837,26 @@ final class OpenApiTest extends TestCase
             '/api/v3/projects/'.$project.'/theme-revisions/'.$themeRevision.'/publish',
         ));
 
+        // RM-660: the organisation's rung.
+        $orgThemeRevision = $this->created('api.v3.organisation.theme-revisions.store', '/api/v3/organisation/theme-revisions', [
+            'tokens' => [],
+        ], $token);
+        $this->assertResponse('api.v3.organisation.theme-revisions.publish', 'POST', $this->withToken($token)->postJson(
+            '/api/v3/organisation/theme-revisions/'.$orgThemeRevision.'/publish',
+        ));
+        $this->assertResponse('api.v3.organisation.theme-assets.store', 'POST', $this->withToken($token)->post(
+            '/api/v3/organisation/theme-assets',
+            [
+                'file' => UploadedFile::fake()->createWithContent(
+                    'ignored-name.svg',
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>',
+                ),
+                'kind' => 'logo',
+                'label' => 'walked',
+            ],
+            ['Accept' => 'application/json'],
+        ));
+
         // §8.14.11's upload: multipart, so not through created().
         $this->assertResponse('api.v3.projects.theme-assets.store', 'POST', $this->withToken($token)->post(
             '/api/v3/projects/'.$project.'/theme-assets',
@@ -904,6 +924,8 @@ final class OpenApiTest extends TestCase
              */
             'api.v3.automation-rules.show' => ['rule' => $automation],
             'api.v3.organisation.bindings.show' => ['binding' => $orgBinding],
+            'api.v3.organisation.theme-revisions.show' => ['themeRevision' => $orgThemeRevision],
+            'api.v3.organisation.theme-revisions.preview' => ['themeRevision' => $orgThemeRevision],
             'api.v3.projects.redirects.show' => ['rule' => $redirect],
         ]);
 

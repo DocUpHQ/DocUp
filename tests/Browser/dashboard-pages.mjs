@@ -71,6 +71,9 @@ export function pagesFor(person) {
       '/installation/organisations',
       '/installation/health',
       '/installation/mcp',
+      // RM-660: the installation's and the organisation's theme screens.
+      '/installation/theme',
+      `${org}/theme`,
       '/account',
       // RM-750: where signing in usually lands, and the pages of one team,
       // one webhook endpoint and a project's API references and agent access.

@@ -397,12 +397,20 @@ final readonly class ThemeRevisions
                 organisationId: $revision->organisation_id === null ? null : (string) $revision->organisation_id,
                 projectId: $scopeId,
             ),
+            /*
+             * 🛑 With the project the mount or version belongs to. Without it
+             * the project's own colours were left out of the judged cascade,
+             * so a mount pairing its text with the project's background was
+             * judged against the organisation's (RM-660, B30-2).
+             */
             CascadeLevel::Mount => new ThemeTarget(
                 organisationId: $revision->organisation_id === null ? null : (string) $revision->organisation_id,
+                projectId: $this->projectOf($level, $scopeId),
                 mountId: $scopeId,
             ),
             CascadeLevel::Version => new ThemeTarget(
                 organisationId: $revision->organisation_id === null ? null : (string) $revision->organisation_id,
+                projectId: $this->projectOf($level, $scopeId),
                 versionId: $scopeId,
             ),
         };

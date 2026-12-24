@@ -1258,6 +1258,60 @@ const PAGES = {
     },
     status: 'Published.',
   },
+  // RM-660: the same editor at the installation's and an organisation's rung.
+  'Installation/Theme': {
+    t,
+    revisions: [
+      {
+        id: 'tr-1',
+        revision_number: 2,
+        state: 'published',
+        contrast_verdict: 'pass',
+        contrast_override: false,
+      },
+    ],
+    live_tokens: { 'colour-accent': { light: '#0b5cad', dark: '#7ab8ff' } },
+    token_names: ['colour-accent', 'colour-text'],
+    versions: [],
+    asset_kinds: ['logo', 'favicon'],
+    assets: [
+      { id: 'as-1', kind: 'logo', label: 'Logo', media_type: 'image/png', content_hash: 'abc123' },
+    ],
+    preview: {
+      revision: 2,
+      version: null,
+      state: 'ready',
+      branding: { theme: { tokens: { 'colour-accent': { light: '#0b5cad', dark: '#7ab8ff' } } } },
+    },
+    status: 'Published.',
+  },
+  'Organisations/Theme': {
+    t,
+    organisation,
+    revisions: [
+      {
+        id: 'tr-1',
+        revision_number: 2,
+        state: 'published',
+        contrast_verdict: 'pass',
+        contrast_override: false,
+      },
+    ],
+    live_tokens: { 'colour-accent': { light: '#0b5cad', dark: '#7ab8ff' } },
+    token_names: ['colour-accent', 'colour-text'],
+    versions: [],
+    asset_kinds: ['logo', 'favicon'],
+    assets: [
+      { id: 'as-1', kind: 'logo', label: 'Logo', media_type: 'image/png', content_hash: 'abc123' },
+    ],
+    preview: {
+      revision: 2,
+      version: null,
+      state: 'ready',
+      branding: { theme: { tokens: { 'colour-accent': { light: '#0b5cad', dark: '#7ab8ff' } } } },
+    },
+    status: 'Published.',
+  },
 }
 
 const modules = import.meta.glob('../../resources/js/Pages/**/*.vue')

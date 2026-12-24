@@ -130,6 +130,9 @@ final class HandleInertiaRequests extends Middleware
                 // §8.24.1: the organisation's agent access is an administrator's choice.
                 'agents' => $organisation instanceof Organisation
                     && $user->can(Capability::OrganisationUpdate->value, $organisation->id),
+                // §8.14.1's organisation rung (RM-660): the theme every project here inherits.
+                'organisation_theme' => $organisation instanceof Organisation
+                    && $user->can(Capability::OrganisationUpdate->value, $organisation->id),
                 'audit' => $organisation instanceof Organisation
                     && $user->can(Capability::AuditRead->value, $organisation->id),
                 'audit_export' => $user->can(Capability::InstallationAuditExport->value),
@@ -139,6 +142,8 @@ final class HandleInertiaRequests extends Middleware
                 'health' => $user->can(Capability::InstallationSettingsUpdate->value),
                 // §8.24.13: MCP for the whole installation.
                 'mcp' => $user->can(Capability::InstallationSettingsUpdate->value),
+                // §8.14.12 (RM-660): the installation's theme, which sign-in pages show.
+                'installation_theme' => $user->can(Capability::InstallationSettingsUpdate->value),
             ],
             // §9.5.2: every user-visible string comes from a message file.
             't' => __('shell'),
