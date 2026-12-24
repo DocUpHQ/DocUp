@@ -9,8 +9,10 @@ namespace Tests\Feature\Edge;
 
 use App\Http\Middleware\DashboardSecurityHeaders;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Illuminate\Routing\Router;
+use Symfony\Component\HttpFoundation\Response;
 use Tests\Support\AbuseCorpus;
 use Tests\TestCase;
 
@@ -116,6 +118,22 @@ final class DashboardSecurityHeadersTest extends TestCase
             "nonce: document.querySelector('meta[property=\"csp-nonce\"]')?.nonce",
             (string) file_get_contents(resource_path('js/app.js')),
         );
+    }
+
+    /**
+     * RM-717 (ASVS V3.4.5): another site learns the dashboard's origin, never
+     * a path naming an organisation, a project or a search; and a response
+     * that chose `no-referrer` keeps it.
+     */
+    public function test_a_dashboard_page_tells_another_site_its_origin_and_no_more(): void
+    {
+        $this->assertSame('strict-origin-when-cross-origin', $this->get('/login')->headers->get('Referrer-Policy'));
+
+        $kept = (new DashboardSecurityHeaders)->handle(
+            Request::create('/invitations/x'),
+            static fn (): Response => new Response('', 200, ['Referrer-Policy' => 'no-referrer']),
+        );
+        $this->assertSame('no-referrer', $kept->headers->get('Referrer-Policy'), 'a stricter policy a response set was replaced');
     }
 
     /** Every response mints its own nonce, or a nonce is a password everyone has. */
