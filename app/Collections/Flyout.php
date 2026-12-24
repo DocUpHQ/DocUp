@@ -48,8 +48,14 @@ final readonly class Flyout
 
     /**
      * The flyout for a document resolved on this mount, in this version.
+     *
+     * 🛑 `$admits` decides which other versions and languages may be named,
+     * and the caller must answer it: only the caller knows who is reading
+     * (RM-797, B09-13).
+     *
+     * @param  \Closure(SnapshotVersion): bool  $admits  whether this version may be named
      */
-    public function for(SnapshotMount $mount, SnapshotVersion $version): FlyoutModel
+    public function for(SnapshotMount $mount, SnapshotVersion $version, \Closure $admits): FlyoutModel
     {
         $project = $mount->project;
         $location = $this->canonical->for($project->id, $project->routingEpoch);
@@ -60,8 +66,8 @@ final readonly class Flyout
             collectionSlug: $collection?->slug,
             collectionName: $collection?->name,
             members: $collection === null ? [] : $this->index->publicMembersOf($collection),
-            languages: $location === null ? [] : $this->translations->languageRoots($project, $location),
-            versions: $this->versionsOn($mount, $version),
+            languages: $location === null ? [] : $this->translations->languageRoots($project, $location, $admits),
+            versions: $this->versionsOn($mount, $version, $admits),
         );
     }
 
@@ -104,15 +110,16 @@ final readonly class Flyout
      * moves between versions — a list mixing both would offer `/ja/v1/` as a
      * version of `/en/v2/`, which is two moves presented as one.
      *
+     * @param  \Closure(SnapshotVersion): bool  $admits  whether this version may be named
      * @return list<array{slug: string, href: string}>
      */
-    private function versionsOn(SnapshotMount $mount, SnapshotVersion $current): array
+    private function versionsOn(SnapshotMount $mount, SnapshotVersion $current, \Closure $admits): array
     {
         $scheme = $mount->versioningScheme();
         $versions = [];
 
         foreach ($mount->project->versions as $version) {
-            if (! $version->listed || ! $version->isServable()) {
+            if (! $version->listed || ! $version->isServable() || ! $admits($version)) {
                 continue;
             }
 

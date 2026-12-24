@@ -221,10 +221,11 @@ final class CollectionServingTest extends TestCase
         $this->publishEverything();
 
         $flyout = app(Flyout::class);
+        $admitAll = static fn (): bool => true;
 
-        $fromParent = $flyout->for(...$this->resolveFor("http://{$this->host}/en/v1/"));
-        $fromMember = $flyout->for(...$this->resolveFor("http://{$this->host}/projects/api/en/v1/"));
-        $fromJapanese = $flyout->for(...$this->resolveFor("http://{$this->host}/ja/v1/"));
+        $fromParent = $flyout->for(...[...$this->resolveFor("http://{$this->host}/en/v1/"), $admitAll]);
+        $fromMember = $flyout->for(...[...$this->resolveFor("http://{$this->host}/projects/api/en/v1/"), $admitAll]);
+        $fromJapanese = $flyout->for(...[...$this->resolveFor("http://{$this->host}/ja/v1/"), $admitAll]);
 
         foreach ([$fromParent, $fromMember, $fromJapanese] as $view) {
             $this->assertSame('platform-docs', $view->collectionSlug);
@@ -255,6 +256,32 @@ final class CollectionServingTest extends TestCase
         );
     }
 
+    /**
+     * 🛑 A version the caller does not admit is named in neither list. The
+     * language list asked nobody, so a private translation was offered to
+     * every reader (RM-797, B09-13).
+     */
+    public function test_the_flyout_names_no_version_the_caller_does_not_admit(): void
+    {
+        $this->twoMembers();
+        $this->publishEverything();
+
+        $view = app(Flyout::class)->for(...[
+            ...$this->resolveFor("http://{$this->host}/en/v1/"),
+            static fn (SnapshotVersion $version): bool => $version->language !== 'ja',
+        ]);
+
+        $this->assertSame(['en'], array_column($view->languages, 'language'), 'a refused language was offered');
+
+        $none = app(Flyout::class)->for(...[
+            ...$this->resolveFor("http://{$this->host}/en/v1/"),
+            static fn (): bool => false,
+        ]);
+
+        $this->assertSame([], $none->languages);
+        $this->assertSame([], $none->versions, 'a refused version was offered');
+    }
+
     /** 🛑 And the switcher follows the group rather than the version list. */
     public function test_the_language_switcher_prefers_the_default_version_s_group(): void
     {
@@ -266,7 +293,7 @@ final class CollectionServingTest extends TestCase
         $this->publishEverything();
 
         [, $version] = $this->resolveFor("http://{$this->host}/en/v1/");
-        $flyout = app(Flyout::class)->for(...$this->resolveFor("http://{$this->host}/en/v1/"));
+        $flyout = app(Flyout::class)->for(...[...$this->resolveFor("http://{$this->host}/en/v1/"), static fn (): bool => true]);
 
         $this->assertSame('v1', $version->slug);
         $this->assertSame(

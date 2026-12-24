@@ -30,22 +30,19 @@ use App\Support\LocalPath;
  * part: which language was asked for is read from the path and from nothing
  * else. That is why this class takes a language rather than a request.
  *
- * The three kinds are different facts and a banner that conflated them would
- * be useless: "this project has no Japanese at all" is an invitation to switch
- * language, "this page is not translated yet" is an invitation to read the
- * English one, and "this page exists nowhere" is a plain 404 with nothing to
- * offer.
+ * One kind of banner, for a page not yet translated into a language the
+ * project does publish: an invitation to read the page in another. A language
+ * the project does not publish at all is a plain 404 with nothing offered,
+ * because the list of languages it does publish named private versions to
+ * anybody (S2-08). So is a page that exists nowhere.
  */
 final readonly class TranslationNotice
 {
-    /** The project publishes nothing in the requested language. */
-    public const LANGUAGE_ABSENT = 'translation.language_absent';
-
     /** The language exists; this page is not in it, and is elsewhere. */
     public const PAGE_UNTRANSLATED = 'translation.page_untranslated';
 
     /**
-     * @param  string  $code  one of the two constants above
+     * @param  string  $code  {@see self::PAGE_UNTRANSLATED}
      * @param  string  $requestedLanguage  the language in the URL
      * @param  list<array{language: string, href: string}>  $available  where the reader can go instead
      */
@@ -99,9 +96,7 @@ final readonly class TranslationNotice
      */
     public function body(): string
     {
-        $heading = $this->code === self::LANGUAGE_ABSENT
-            ? 'This documentation is not published in '.$this->escape($this->requestedLanguage).'.'
-            : 'This page has not been translated into '.$this->escape($this->requestedLanguage).'.';
+        $heading = 'This page has not been translated into '.$this->escape($this->requestedLanguage).'.';
 
         $links = '';
 

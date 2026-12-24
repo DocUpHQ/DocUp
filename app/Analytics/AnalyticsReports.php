@@ -133,10 +133,15 @@ final class AnalyticsReports
     {
         /** @var list<object{path: string, views: int|string, visitor_days: int|string}> $rows */
         $rows = DB::table('page_views')
-            ->selectRaw('`path`, SUM(`views`) AS `views`, COUNT(DISTINCT `visitor_hash`) AS `visitor_days`')
+            /*
+             * 🛑 By the hash, which is case- and accent-exact. The path column's
+             * collation ignores both, so `/API/` and `/api/` were added together
+             * under one spelling (RM-797, B33-19). The same in every report here.
+             */
+            ->selectRaw('ANY_VALUE(`path`) AS `path`, SUM(`views`) AS `views`, COUNT(DISTINCT `visitor_hash`) AS `visitor_days`')
             ->where('project_id', $projectId)
             ->whereBetween('day', [$from->toDateString(), $to->toDateString()])
-            ->groupBy('path')
+            ->groupBy('path_hash')
             ->orderByDesc('views')
             ->limit(self::MAX_ROWS)
             ->get()
@@ -332,13 +337,13 @@ final class AnalyticsReports
         /** @var list<object{path: string, helpful: int|string, unhelpful: int|string}> $rows */
         $rows = DB::table('page_feedback')
             ->selectRaw(
-                '`path`, '.
+                'ANY_VALUE(`path`) AS `path`, '.
                 'SUM(CASE WHEN `helpful` = 1 THEN 1 ELSE 0 END) AS `helpful`, '.
                 'SUM(CASE WHEN `helpful` = 0 THEN 1 ELSE 0 END) AS `unhelpful`',
             )
             ->where('project_id', $projectId)
             ->whereBetween('day', [$from->toDateString(), $to->toDateString()])
-            ->groupBy('path')
+            ->groupBy('path_hash')
             ->orderByDesc('unhelpful')
             ->limit(self::MAX_ROWS)
             ->get()
@@ -368,10 +373,10 @@ final class AnalyticsReports
     {
         /** @var list<object{path: string, referer: string|null, hits: int|string}> $rows */
         $rows = DB::table('broken_links')
-            ->selectRaw('`path`, `referer`, SUM(`hits`) AS `hits`')
+            ->selectRaw('ANY_VALUE(`path`) AS `path`, ANY_VALUE(`referer`) AS `referer`, SUM(`hits`) AS `hits`')
             ->where('project_id', $projectId)
             ->whereBetween('day', [$from->toDateString(), $to->toDateString()])
-            ->groupBy('path', 'referer')
+            ->groupBy('path_hash', 'referer_hash')
             ->orderByDesc('hits')
             ->limit(self::MAX_ROWS)
             ->get()

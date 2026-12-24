@@ -196,8 +196,10 @@ final class RedirectTarget
         $port = isset($parts['port']) ? ':'.$parts['port'] : '';
         $path = isset($parts['path']) && $parts['path'] !== '' ? (string) $parts['path'] : '/';
         $query = isset($parts['query']) ? '?'.$parts['query'] : '';
+        // Kept, as a root-relative target keeps it: a reader is sent to the section (RM-797, B08-11).
+        $fragment = isset($parts['fragment']) ? '#'.$parts['fragment'] : '';
 
-        return $scheme.'://'.$host.$port.$path.$query;
+        return $scheme.'://'.$host.$port.$path.$query.$fragment;
     }
 
     /**

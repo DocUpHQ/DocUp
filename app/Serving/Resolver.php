@@ -117,7 +117,8 @@ final class Resolver
              * canonical mount, which the caller knows and this class does not:
              * a pure resolver cannot build an absolute URL without being told
              * the canonical host, and passing it in only to echo it back would
-             * be ceremony. The caller sees `mode` on the returned mount.
+             * be ceremony. The outcome carries no mount, so the caller finds
+             * the mount from the snapshot again to send the reader on.
              */
             return RouteOutcome::rejected('mount.redirect_mode', RejectionReason::MountNotFound);
         }
@@ -441,17 +442,12 @@ final class Resolver
 
         if ($scheme === 'lang_and_version' && ! $project->hasLanguage($language)) {
             /*
-             * 🛑 Carrying the mount and the language, because §8.6.13 turns
-             * this rejection into a notification banner and a banner that
-             * cannot name the languages the project does publish is not one.
-             * The decision is unchanged — same rule, same reason, same 404.
+             * A plain 404, with no banner listing the languages the project
+             * does publish: that list named private versions to anybody
+             * (S2-08), so §8.6.13's banner is only for a page missing from a
+             * language that exists.
              */
-            return RouteOutcome::rejectedIn(
-                'language.no_match',
-                RejectionReason::LanguageNotFound,
-                $mount,
-                $language,
-            );
+            return RouteOutcome::rejected('language.no_match', RejectionReason::LanguageNotFound);
         }
 
         $version = $scheme === 'lang_and_version'

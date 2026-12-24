@@ -15,17 +15,22 @@ use Symfony\Component\HttpFoundation\Response;
  * `internal` location.
  *
  * 🛑 **This driver carries a compensating control, and it is mandatory.**
- * §18.18, measured in ADR 0001: nginx-accel "**replaces the entire response
- * header set**, dropping the application's `Cache-Control: private, no-store`,
- * `Vary: Cookie`, CSP, `Link` and `X-Robots-Tag`." So the application's headers
- * must be re-emitted inside the internal location, from the upstream response.
+ * nginx drops some of the application's headers on the internal redirect,
+ * and keeps others. Measured on nginx 1.27.5 (§8.9.8, §18.18 as amended): it
+ * keeps `Cache-Control`, `Content-Type` and `Content-Disposition`, replaces
+ * `ETag` and `Last-Modified` with the file's own, and drops the rest. So the
+ * dropped ones, {@see ArtifactHandoff::NGINX_REEMITTED_HEADERS}, and only
+ * those, are re-emitted inside the internal location from the upstream
+ * response.
  *
- * Without re-emission a private document is served with no `private, no-store`
- * and no `Vary: Cookie`. §9.3.2's failure, arriving silently behind a
- * correct-looking 200 — which is why §18.18's pre-decided mitigation is "guarded
- * by a **permanent** integration test", and why
- * {@see ArtifactHandoff::PRESERVED_HEADERS} is asserted against
- * `deploy/nginx.conf` rather than trusted.
+ * 🛑 Not all of them. `add_header` appends, so re-emitting a header nginx kept
+ * sends it twice, and two `Cache-Control` headers are two policies that a
+ * cache chooses between. Without the re-emission, a private document reaches
+ * a CDN with no `CDN-Cache-Control` and no `Vary: Cookie`: §9.3.2's failure,
+ * behind a correct-looking 200. Both lists are asserted against
+ * `deploy/nginx.conf` rather than trusted, and
+ * {@see ArtifactHandoff::NGINX_NATIVE_HEADERS} records the reason for each
+ * header left out.
  *
  * **What this class does and does not fix.** It sets the same headers as the
  * Caddy driver, because nginx reads them from the upstream response as

@@ -33,8 +33,13 @@ final class PenaltyBoxTest extends TestCase
 
     /**
      * A minute's free allowance, then a minute in the box, then two, four,
-     * and so on to an hour at most. The level is remembered for a day, so a
-     * source that comes back after its penalty starts where it left off.
+     * and so on to an hour at most, one step for each time the source
+     * offends again after a penalty ends. The level is remembered for a day,
+     * so a source that comes back after its penalty starts where it left off.
+     *
+     * 🛑 A burst during a penalty keeps it running at its own level. Every
+     * miss over the allowance raised the level, so seven in one minute earned
+     * the full hour (RM-797, B09-11).
      */
     public function test_each_penalty_doubles_from_a_minute_to_an_hour(): void
     {
@@ -47,8 +52,25 @@ final class PenaltyBoxTest extends TestCase
         $this->assertNull($box->secondsRemaining(self::SOURCE), 'nothing owed yet');
 
         foreach ([60, 120, 240, 480, 960, 1920, 3600, 3600] as $penalty => $seconds) {
-            $this->assertTrue($box->record(self::SOURCE), 'penalty '.($penalty + 1));
+            // Recorded until the source offends: at once where the minute's count
+            // outlives the travelled clock, after the allowance where it does not.
+            $offended = false;
+
+            for ($request = 0; $request <= PenaltyBox::FREE_PER_MINUTE && ! $offended; $request++) {
+                $offended = $box->record(self::SOURCE);
+            }
+
+            $this->assertTrue($offended, 'penalty '.($penalty + 1));
             $this->assertSame($seconds, $box->secondsRemaining(self::SOURCE), 'penalty '.($penalty + 1));
+
+            // Forty more misses in the same minute: the penalty runs on at its level.
+            for ($burst = 0; $burst < 40; $burst++) {
+                $box->record(self::SOURCE);
+            }
+
+            $this->assertSame($seconds, $box->secondsRemaining(self::SOURCE), 'a burst raised penalty '.($penalty + 1));
+
+            $this->travel($seconds + 1)->seconds();
         }
 
         $this->assertNull($box->secondsRemaining('198.51.100.7'), 'another source owes nothing');

@@ -75,9 +75,9 @@ final readonly class PenaltyBox
      * request EARNED a penalty.
      *
      * 🛑 Not "has just crossed into one", which is what the method looks like
-     * it does. Past the free allowance it returns true on EVERY call and
-     * penalises again each time, because that is what makes the progression
-     * double on a sustained flood rather than once per window. A summary that
+     * it does. Past the free allowance it returns true on EVERY call, and each
+     * call keeps the penalty running; the level rises only when the source
+     * offends again after a penalty has ended (see {@see self::penalise()}). A summary that
      * said otherwise had §15.1's trip metric written against it, and
      * `ServingMetricsTest` caught it counting twenty-one trips for one source.
      *
@@ -159,11 +159,25 @@ final readonly class PenaltyBox
      * lapses, so a source that waits sixty seconds between bursts is never
      * penalised for more than sixty seconds — which is the whole attack,
      * with a timer.
+     *
+     * 🛑 And doubling once per penalty, not once per request. Raised on every
+     * miss over the allowance, seven misses in one minute earned the full
+     * hour, so an office behind one address, or a page with seventy broken
+     * images, lost search everywhere for an hour (RM-797, B09-11). While a
+     * penalty runs, a further miss extends it at its own level; the level
+     * rises when the source offends again after it has ended, which is the
+     * doubling redirects.md describes.
      */
     private function penalise(string $key): void
     {
         $previous = self::number(Cache::get(self::PREFIX.'level:'.$key));
-        $level = $previous === null ? 1 : $previous + 1;
+        $until = self::number(Cache::get(self::PREFIX.'until:'.$key));
+        $running = $until !== null && $until > now()->getTimestamp();
+        $level = match (true) {
+            $previous === null => 1,
+            $running => $previous,
+            default => $previous + 1,
+        };
 
         $seconds = (int) min(
             self::MAX_PENALTY_SECONDS,

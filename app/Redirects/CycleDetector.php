@@ -35,16 +35,39 @@ final class CycleDetector
     /**
      * The cycle a new or edited rule would complete, or null.
      *
-     * @param  list<array{from: string, to: string}>  $existing  the literal edges already saved
+     * @param  list<array{from: string, to: string, position?: int}>  $existing  the literal edges already saved, in position order
      * @param  array{from: string, to: string}  $candidate
+     * @param  int|null  $position  where the candidate goes; null puts it last
      * @return list<string>|null the path of the cycle, for the error message
      */
-    public static function cycleFor(array $existing, array $candidate): ?array
+    public static function cycleFor(array $existing, array $candidate, ?int $position = null): ?array
     {
         /** @var array<string, string> $edges */
         $edges = [];
 
-        foreach ([...$existing, $candidate] as $edge) {
+        /*
+         * 🛑 The candidate in its place, not last. Appended, an older rule for
+         * the same path hid a new one placed ahead of it, so `/a → /b` at
+         * position 1, before `/a → /c` and `/b → /a`, was saved, and the
+         * engine then looped `/a` and answered 404 (RM-797, B08-10).
+         */
+        $ordered = [];
+        $placed = $position === null;
+
+        foreach ($existing as $edge) {
+            if (! $placed && ($edge['position'] ?? PHP_INT_MAX) > $position) {
+                $ordered[] = $candidate;
+                $placed = true;
+            }
+
+            $ordered[] = $edge;
+        }
+
+        if (! $placed || $position === null) {
+            $ordered[] = $candidate;
+        }
+
+        foreach ($ordered as $edge) {
             /*
              * 🛑 First writer wins, which mirrors the engine: rules are
              * evaluated in position order and the first match ends the

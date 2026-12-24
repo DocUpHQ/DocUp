@@ -148,6 +148,39 @@ final class BuildNotFoundPageTest extends TestCase
         $this->assertSame('', (string) $response->getContent(), 'PHP read none of it');
     }
 
+    /**
+     * 🛑 An older version with no `404.html` answers with the default
+     * version's, the chain's next link, as §8.11.5 and the manual promise. It
+     * went straight to the built-in page (RM-797, B09-10).
+     */
+    public function test_a_version_without_a_page_answers_with_the_default_versions(): void
+    {
+        $this->publish(self::RELATIVE_PAGE);
+        $defaultBuild = $this->latestBuild();
+
+        $old = new ProjectVersion;
+        $old->forceFill([
+            'organisation_id' => $this->organisation->id,
+            'project_id' => $this->project->id,
+            'slug' => 'v1',
+            'kind' => 'channel',
+            'language' => 'en',
+            'visibility' => 'public',
+        ])->save();
+        $this->version = $old;
+        $this->publish(null);
+        $this->assertNotNull(DB::table('project_versions')->where('id', $old->id)->value('published_manifest_id'), 'the premise: the older version is published');
+
+        $response = $this->getExactly("http://{$this->host}/en/v1/no-such-page/");
+
+        $response->assertStatus(404);
+        $this->assertStringEndsWith(
+            Uuid::toText($defaultBuild->id).'/'.ArtifactIngestor::NOTFOUND_PAGE,
+            (string) $response->headers->get('X-Accel-Redirect'),
+            'the default version\'s 404.html was not tried',
+        );
+    }
+
     public function test_the_ingestor_records_what_the_page_references(): void
     {
         $this->publish(self::ROOT_ABSOLUTE_PAGE);
