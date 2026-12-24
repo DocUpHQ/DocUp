@@ -15,6 +15,7 @@ use App\Models\DomainMount;
 use App\Models\ProjectVersion;
 use App\Models\ThemeRevision;
 use App\Support\Uuid;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -35,8 +36,8 @@ use Illuminate\Support\Facades\DB;
  * content. It answers "has this draft changed since I last looked" and is the
  * ETag of its preview.
  *
- * The **stylesheet** URL is addressed by {@see ResolvedTheme::contentHash()},
- * computed per consumer from the whole cascade. That is what makes §8.14.4's
+ * The **stylesheet** URL is addressed by a hash of the stylesheet compiled
+ * per consumer from the whole cascade ({@see ThemeDelivery}, RM-800). That is what makes §8.14.4's
  * economy real: "500 projects cost one bundle plus 500 small files" holds
  * because two projects whose cascades resolve identically share one URL and one
  * cache entry, which a revision-scoped hash could not express — the same
@@ -45,6 +46,9 @@ use Illuminate\Support\Facades\DB;
  */
 final readonly class ThemeRevisions
 {
+    /** How often a draft takes its revision number again before the collision is the caller's. */
+    private const int NUMBER_ATTEMPTS = 3;
+
     /**
      * @param  TokenGrammar  $grammar  the one parse of a branding value (§8.14.2)
      * @param  Themes  $themes  the theme cascade, read from its rows (§8.14.1)
@@ -149,23 +153,44 @@ final readonly class ThemeRevisions
         $revision->contrast = $report->toArray();
         $revision->contrast_verdict = $report->worst()->value;
 
-        $revision->save();
+        /*
+         * 🛑 The number is taken again if another draft took it first. Two
+         * saves at one scope at the same moment read the same highest number,
+         * and the second broke the unique index and answered 500 (RM-800,
+         * B30-13). The row and its audit event commit together (§8.22.4), so
+         * a retried attempt leaves nothing of the first behind.
+         */
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                DB::transaction(function () use ($revision, $organisationId, $actorId, $level, $storedTokens, $declaredLocks, $report): void {
+                    $revision->save();
 
-        Audit::record(
-            action: 'branding.theme.drafted',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $organisationId,
-            actorId: $actorId,
-            subjectType: 'theme_revision',
-            subjectId: (string) $revision->id,
-            payload: [
-                'scope' => $level->value,
-                'revision' => $revision->revision_number,
-                'tokens' => count($storedTokens),
-                'locks' => $declaredLocks->toStorage(),
-                'contrast' => $report->worst()->value,
-            ],
-        );
+                    Audit::record(
+                        action: 'branding.theme.drafted',
+                        actorType: $actorId === null ? ActorType::System : ActorType::User,
+                        organisationId: $organisationId,
+                        actorId: $actorId,
+                        subjectType: 'theme_revision',
+                        subjectId: (string) $revision->id,
+                        payload: [
+                            'scope' => $level->value,
+                            'revision' => $revision->revision_number,
+                            'tokens' => count($storedTokens),
+                            'locks' => $declaredLocks->toStorage(),
+                            'contrast' => $report->worst()->value,
+                        ],
+                    );
+                });
+
+                break;
+            } catch (UniqueConstraintViolationException $collision) {
+                if ($attempt >= self::NUMBER_ATTEMPTS) {
+                    throw $collision;
+                }
+
+                $revision->revision_number = $this->nextRevisionNumber($level, $scopeId);
+            }
+        }
 
         return $revision;
     }
@@ -253,7 +278,14 @@ final readonly class ThemeRevisions
 
         $level = CascadeLevel::from($revision->scope_type);
 
-        DB::transaction(function () use ($revision, $report, $actorId, $override): void {
+        /*
+         * 🛑 The publication, its override reason and both audit events commit
+         * together or not at all (§8.22.4). The reason and the second event
+         * were written after the commit, so a worker stopped in between left
+         * a theme below 3:1 live with no reason and no record of the override
+         * §8.14.5 requires (RM-800, B30-14).
+         */
+        DB::transaction(function () use ($revision, $report, $actorId, $override, $level, $reason): void {
             /*
              * 🛑 The previous publication is superseded, not deleted. A reader
              * may hold a year-long `immutable` cache entry for a stylesheet
@@ -280,52 +312,50 @@ final readonly class ThemeRevisions
             $revision->contrast = $report->toArray();
             $revision->contrast_verdict = $report->worst()->value;
             $revision->contrast_override = $override && $report->refuses();
+            $revision->contrast_override_reason = $revision->contrast_override ? trim($reason) : null;
             /* Immutable, because the column is cast to one. */
             $revision->published_at = now()->toImmutable();
             $revision->published_by = $actorId;
             $revision->save();
-        });
-
-        Audit::record(
-            action: 'branding.theme.published',
-            actorType: $actorId === null ? ActorType::System : ActorType::User,
-            organisationId: $revision->organisation_id,
-            actorId: $actorId,
-            subjectType: 'theme_revision',
-            subjectId: (string) $revision->id,
-            payload: [
-                'scope' => $level->value,
-                'revision' => $revision->revision_number,
-                'contrast' => $report->worst()->value,
-                'warnings' => count($report->warnings()),
-            ],
-        );
-
-        if ($revision->contrast_override) {
-            $revision->contrast_override_reason = trim($reason);
-            $revision->save();
 
             Audit::record(
-                action: 'branding.theme.contrast_overridden',
+                action: 'branding.theme.published',
                 actorType: $actorId === null ? ActorType::System : ActorType::User,
                 organisationId: $revision->organisation_id,
                 actorId: $actorId,
                 subjectType: 'theme_revision',
                 subjectId: (string) $revision->id,
-                reasonCode: 'contrast_below_minimum',
-                /*
-                 * §8.22.5 (RM-520): the reason code and the findings, never
-                 * the typed reason. That is free text, kept on the revision
-                 * row, where it can be removed; in the chain it could not be.
-                 */
                 payload: [
-                    'refusals' => array_map(
-                        static fn (ContrastFinding $finding): array => $finding->toArray(),
-                        $report->refusals(),
-                    ),
+                    'scope' => $level->value,
+                    'revision' => $revision->revision_number,
+                    'contrast' => $report->worst()->value,
+                    'warnings' => count($report->warnings()),
                 ],
             );
-        }
+
+            if ($revision->contrast_override) {
+                Audit::record(
+                    action: 'branding.theme.contrast_overridden',
+                    actorType: $actorId === null ? ActorType::System : ActorType::User,
+                    organisationId: $revision->organisation_id,
+                    actorId: $actorId,
+                    subjectType: 'theme_revision',
+                    subjectId: (string) $revision->id,
+                    reasonCode: 'contrast_below_minimum',
+                    /*
+                     * §8.22.5 (RM-520): the reason code and the findings, never
+                     * the typed reason. That is free text, kept on the revision
+                     * row, where it can be removed; in the chain it could not be.
+                     */
+                    payload: [
+                        'refusals' => array_map(
+                            static fn (ContrastFinding $finding): array => $finding->toArray(),
+                            $report->refusals(),
+                        ),
+                    ],
+                );
+            }
+        });
 
         /*
          * 🛑 §8.14.16's `frame-ancestors`, recomputed for every project this

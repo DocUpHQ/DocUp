@@ -55,14 +55,15 @@ final readonly class StylesheetStore
      *
      * Idempotent, and the idempotence is free: the path is the hash, so a
      * second write of the same theme writes the same bytes to the same place.
+     *
+     * 🛑 A file of the wrong size is written again, and every write goes
+     * through a temporary name and a move. A write that failed part way, on
+     * a full disk, left a short file that the next call saw as present, and
+     * it was served as immutable for good (RM-800, B30-10).
      */
     public function ensure(string $contentHash, string $css): void
     {
-        $path = self::path($contentHash);
-
-        if (! $this->disk->exists($path)) {
-            $this->disk->put($path, $css);
-        }
+        WholeFiles::ensure($this->disk, self::path($contentHash), $css);
     }
 
     /** A stylesheet by its content hash, or null when none is stored. */

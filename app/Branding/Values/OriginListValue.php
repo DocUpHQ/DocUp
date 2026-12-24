@@ -130,7 +130,18 @@ final readonly class OriginListValue implements TokenValue
          * query, no userinfo — CSP ignores a path in `frame-ancestors`, so one
          * written here would read as a restriction that was not being applied.
          */
-        if (preg_match('#^https?://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d{1,5})?$#', $lower) !== 1) {
+        /*
+         * 🛑 `https://` only, as the grammar, the refusal and the manual say.
+         * `http://partner.example` was accepted, and anybody between a reader
+         * and that plain-HTTP site could serve a page as it that frames the
+         * documentation (RM-800, B30-12). `http://localhost` is allowed, for
+         * a developer framing their own copy.
+         */
+        if (preg_match('#^http://localhost(:\d{1,5})?$#', $lower) === 1) {
+            return $lower;
+        }
+
+        if (preg_match('#^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d{1,5})?$#', $lower) !== 1) {
             throw TokenRefused::of(
                 TokenRejection::MalformedOrigin,
                 $path,

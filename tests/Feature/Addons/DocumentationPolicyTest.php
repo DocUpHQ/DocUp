@@ -201,6 +201,35 @@ final class DocumentationPolicyTest extends TestCase
     }
 
     /**
+     * 🛑 A revalidation carries the new policy. The 304 had no
+     * Content-Security-Policy, so a browser holding the page kept the old
+     * `frame-ancestors`, a dropped partner still allowed, for as long as the
+     * file did not change (RM-800, B30-6).
+     */
+    public function test_a_not_modified_answer_carries_the_current_policy(): void
+    {
+        $this->publishProjectTheme(['security.frame-ancestors' => "'self' https://partner.example.com"]);
+        $this->publish();
+        Cache::flush();
+
+        $first = $this->getExactly('http://'.$this->host.'/en/latest/');
+        $first->assertOk();
+        $etag = (string) $first->headers->get('ETag');
+
+        $this->publishProjectTheme(['security.frame-ancestors' => "'none'"]);
+        Cache::flush();
+
+        $request = Request::create('http://'.$this->host.'/en/latest/', 'GET', server: ['HTTP_IF_NONE_MATCH' => $etag]);
+        $again = TestResponse::fromBaseResponse($this->app->handle($request));
+
+        $again->assertStatus(304);
+        $policy = (string) $again->headers->get(DocumentationPolicy::HEADER);
+        $this->assertStringContainsString("frame-ancestors 'none'", $policy, 'the 304 left the browser on the old policy');
+        $this->assertStringNotContainsString('partner.example.com', $policy);
+        $again->assertHeader('X-Content-Type-Options', 'nosniff');
+    }
+
+    /**
      * 🛑 §8.14.16: "never `*`", enforced at emission as well as at authoring.
      *
      * The grammar refuses a wildcard when a token is written. This asserts the

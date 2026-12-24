@@ -642,8 +642,19 @@ final class DocumentController
         );
 
         if ($this->matchesEtag($request, $etag)) {
+            /*
+             * 🛑 The documentation policy and `nosniff` on the 304 as well. A
+             * cache updates the headers it holds from a 304 (RFC 9111
+             * §4.3.4), and a 304 without the policy left a reader's browser
+             * on the old `frame-ancestors`, a dropped partner still allowed to
+             * frame the page, for as long as the file's bytes stood still
+             * (RM-800, B30-6). The ETag stays the file's digest (§8.9.12).
+             */
             return self::withCookies(
                 response('', 304, $directives->headers() + ReaderGate::headers($decision) + [
+                    DocumentationPolicy::HEADER => $this->apiReferencePolicy($file->key, $buildId, $mount)
+                        ?? DocumentationPolicy::for($mount->project->frameAncestors),
+                    'X-Content-Type-Options' => 'nosniff',
                     'ETag' => $etag,
                     RejectNonCanonicalPath::RESOLVER_HEADER => 'file.not_modified',
                 ]),

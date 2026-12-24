@@ -50,34 +50,49 @@ final readonly class LengthValue implements TokenValue
 
     /**
      * @param  string  $path  the token name, for the rejection
+     * @param  list<string>  $units  the units the bounds are in; empty for any of {@see self::UNITS}
      *
      * @throws TokenRefused
      */
-    public static function parse(string $raw, string $path, float $minimum, float $maximum): self
+    public static function parse(string $raw, string $path, float $minimum, float $maximum, array $units = []): self
     {
         $raw = strtolower(trim($raw));
+        $allowed = $units === [] ? self::UNITS : $units;
 
         ForbiddenFunctions::assertAbsent($raw, $path);
 
         if ($raw === '0') {
-            return new self(0.0, 'px');
+            /*
+             * 🛑 A bare zero meets the minimum too. It came before the bounds,
+             * so `font.size.root` took 0 and every word of the chrome was
+             * invisible (RM-800, B30-7).
+             */
+            if ($minimum > 0.0) {
+                throw TokenRefused::of(
+                    TokenRejection::NumericOutOfRange,
+                    $path,
+                    sprintf('0 is outside the permitted %s to %s', self::trim($minimum), self::trim($maximum)),
+                );
+            }
+
+            return new self(0.0, $allowed[0]);
         }
 
         if (preg_match('/^(\d+(?:\.\d+)?|\.\d+)([a-z%]+)$/', $raw, $matches) !== 1) {
             throw TokenRefused::of(
                 TokenRejection::WrongType,
                 $path,
-                'a length is a positive number and one of '.implode(', ', self::UNITS),
+                'a length is a positive number and one of '.implode(', ', $allowed),
             );
         }
 
         [, $number, $unit] = $matches;
 
-        if (! in_array($unit, self::UNITS, true)) {
+        if (! in_array($unit, $allowed, true)) {
             throw TokenRefused::of(
                 TokenRejection::DisallowedUnit,
                 $path,
-                sprintf('%s is not an allowed unit; use one of %s', $unit, implode(', ', self::UNITS)),
+                sprintf('%s is not an allowed unit here; use one of %s', $unit, implode(', ', $allowed)),
             );
         }
 

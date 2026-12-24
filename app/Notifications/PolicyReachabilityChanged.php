@@ -9,7 +9,7 @@ namespace App\Notifications;
 
 use App\Access\PolicyFinding;
 use App\Access\PolicyObservation;
-use App\Domains\OrganisationOwners;
+use App\Console\Commands\PolicyLintCommand;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -32,6 +32,11 @@ use Illuminate\Notifications\Notification;
  * 🛑 **It names the rule as the operator wrote it**, by position and label. A
  * mail that said "a rule changed" would be a mail that sends somebody to read
  * their whole policy at 9am, which is the same as a mail nobody acts on.
+ *
+ * 🛑 Sent only through {@see Notifications::dispatch()}, by {@see PolicyLintCommand},
+ * which honours subscriptions, unsubscribes, bounces and digests. Its own
+ * `dispatch()`, which mailed every owner directly past all four, is gone
+ * (RM-800, B33-23).
  */
 final class PolicyReachabilityChanged extends Notification
 {
@@ -44,30 +49,6 @@ final class PolicyReachabilityChanged extends Notification
         private readonly string $projectSlug,
         private readonly array $observations,
     ) {}
-
-    /**
-     * Send to the organisation's owners.
-     *
-     * A static helper rather than a dispatcher of its own, exactly as
-     * {@see DomainFailing::dispatch()} does and for the reason stated there:
-     * §8.18's notification routing is a later phase, and inventing half of it
-     * here would be the second subscription mechanism that phase has to
-     * reconcile. What cannot wait is that somebody is told, and §20.3's audit
-     * row written beside this is the record that they were.
-     *
-     * @param  string  $organisationId  raw 16 bytes
-     * @param  list<PolicyObservation>  $observations
-     */
-    public static function dispatch(string $organisationId, string $projectSlug, array $observations): void
-    {
-        if ($observations === []) {
-            return;
-        }
-
-        foreach (OrganisationOwners::of($organisationId) as $user) {
-            $user->notify(new self($projectSlug, $observations));
-        }
-    }
 
     /** @return list<string> */
     public function via(object $notifiable): array

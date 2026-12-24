@@ -16,13 +16,14 @@ use App\Branding\Values\TokenValue;
  * looking at a project theme needs to know which of these forty-five values is
  * theirs, which came from their organisation and which is the installation's
  * default — otherwise "change the brand colour" is a guess about which page to
- * open. The dashboard renders it, and so does `docup:theme show`.
+ * open. The dashboard renders it.
  *
- * 🛑 **Content-addressed.** {@see self::contentHash()} is what makes §8.14.4's
- * "immutable content-addressed stylesheet" possible: two projects whose
- * cascades resolve to identical values share one stylesheet URL and one cache
- * entry, which is the difference between 500 projects costing 500 files and
- * 500 projects costing however many distinct themes there actually are.
+ * 🛑 **Content-addressed.** {@see self::contentHash()} names the resolved
+ * values, and the stylesheet compiled from them is addressed by a hash of its
+ * own bytes ({@see ThemeDelivery}): two projects whose cascades resolve to
+ * identical values share one stylesheet URL and one cache entry, which is the
+ * difference between 500 projects costing 500 files and 500 projects costing
+ * however many distinct themes there actually are.
  */
 final readonly class ResolvedTheme
 {
@@ -117,7 +118,7 @@ final readonly class ResolvedTheme
     }
 
     /**
-     * Which level set a token, for the dashboard and `docup:theme show`.
+     * Which level set a token, for the dashboard.
      *
      * {@see CascadeLevel::Installation} when nothing overrode the default.
      */
