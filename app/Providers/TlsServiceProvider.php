@@ -68,7 +68,8 @@ final class TlsServiceProvider extends ServiceProvider
             $this->app->make(RateLimiter::class),
         ));
 
-        $this->app->singleton(TlsProber::class, fn (): TlsProber => new TlsProber($this->handshake()));
+        // RM-612: a domain on the edge's own private address is probed (§8.10.17).
+        $this->app->singleton(TlsProber::class, fn (): TlsProber => new TlsProber($this->handshake(ingressAddresses: AgreeingResolvers::declaredIngress())));
 
         $this->app->bind(WildcardExpiry::class, fn (): WildcardExpiry => new WildcardExpiry(
             $this->handshake(permitPrivateAddress: true),
@@ -77,12 +78,14 @@ final class TlsServiceProvider extends ServiceProvider
         ));
     }
 
-    private function handshake(bool $permitPrivateAddress = false): TlsHandshakeProbe
+    /** @param  list<string>  $ingressAddresses */
+    private function handshake(bool $permitPrivateAddress = false, array $ingressAddresses = []): TlsHandshakeProbe
     {
         return new TlsHandshakeProbe(
             $this->app->make(AddressGuard::class),
             is_int(config('tls.probe.timeout_seconds')) ? config('tls.probe.timeout_seconds') : 5,
             $permitPrivateAddress,
+            $ingressAddresses,
         );
     }
 

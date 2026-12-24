@@ -373,6 +373,10 @@ on an internal installation, no hostname counts as pointing at DocUp, so none
 gets a certificate. `docup:doctor` then warns that the wildcard "answers only
 with private, link-local or reserved addresses".
 
+The certificate check below uses the same list: it checks a domain on a
+private address only if every address the domain resolves to is listed here.
+Without the list, on a private network, it reports every domain as failing.
+
 ## Check certificates
 
 ```bash
