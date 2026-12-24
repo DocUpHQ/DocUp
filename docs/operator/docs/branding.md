@@ -139,13 +139,20 @@ distinct theme.
 
 ## Upload a logo, favicon, social card or font
 
-1. On the project's **Theme** page, under **Assets**, choose the **Kind** of
-   file, enter a **Label**, and choose the **File**.
+1. On a **Theme** page, under **Assets**, choose the **Kind** of file, enter a
+   **Label**, and choose the **File**. An asset uploaded on the installation's
+   page can be used by every theme; one uploaded on an organisation's page, by
+   that organisation and its projects; one uploaded on a project's page, by that
+   project only.
 2. Select **Upload**. The dashboard shows the value to use, which is the
    asset's id. The same id is listed beside the asset afterwards.
 3. Use that id as the value of the matching asset token, such as `asset.logo`,
    in a theme revision. A font goes in `font.body` or `font.heading` as
    `asset:<id>`.
+
+A logo can be up to 512 KB, a favicon 256 KB, a font 1 MB and a social card
+2 MB. You can lower these in `config/branding.php`, but no upload can be larger
+than 2 MB.
 
 DocUp handles each kind of upload differently:
 
