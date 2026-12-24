@@ -37,7 +37,7 @@ final class AuditExporter
         $this->writeHeader($handle, $from, $to, $organisation);
         $events = $this->writeEvents($handle, $from, $to, $organisation);
 
-        return ['events' => $events, 'anchors' => $anchors ? $this->writeAnchors($handle) : 0];
+        return ['events' => $events, 'anchors' => $anchors ? $this->writeAnchors($handle, $from, $to, $organisation) : 0];
     }
 
     /**
@@ -134,18 +134,42 @@ final class AuditExporter
      * verifies cleanly. The anchors are what make the export evidence rather
      * than a transcript.
      *
+     * 🛑 Only the chain and the days the export covers. One organisation's
+     * export carried every other organisation's anchors, so it named every
+     * other tenant and how active each was on each day (RM-803, B25-8). An
+     * organisation's chain key is its id.
+     *
      * @param  resource  $handle
      */
-    private function writeAnchors($handle): int
+    private function writeAnchors($handle, ?Carbon $from, ?Carbon $to, ?string $organisation): int
     {
+        $where = [];
+        $bindings = [];
+
+        if ($organisation !== null && $organisation !== '') {
+            $where[] = '`chain_key` = UUID_TO_BIN(?)';
+            $bindings[] = $organisation;
+        }
+
+        if ($from instanceof Carbon) {
+            $where[] = '`anchored_on` >= ?';
+            $bindings[] = $from->format('Y-m-d');
+        }
+
+        if ($to instanceof Carbon) {
+            $where[] = '`anchored_on` < ?';
+            $bindings[] = $to->format('Y-m-d');
+        }
+
         $sql = 'SELECT BIN_TO_UUID(`id`) AS id, `chain_key`, `anchored_on`, `head_hash`,
                        `head_sequence`, `event_count`, `signature`
-                  FROM `audit_anchors`
-                 ORDER BY `chain_key` ASC, `anchored_on` ASC';
+                  FROM `audit_anchors`'
+            .($where === [] ? '' : ' WHERE '.implode(' AND ', $where))
+            .' ORDER BY `chain_key` ASC, `anchored_on` ASC';
 
         $count = 0;
 
-        foreach (StreamedRows::of($sql) as $row) {
+        foreach (StreamedRows::of($sql, $bindings) as $row) {
             /** @var object{id: string, chain_key: string, anchored_on: string, head_hash: string, head_sequence: int|string, event_count: int|string, signature: string} $row */
             $this->writeLine($handle, [
                 'type' => 'anchor',

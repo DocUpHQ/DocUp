@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Operations;
 
+use Illuminate\Support\Facades\DB;
+
 /**
  * Writes a backup: §15.2's set, in §15.2's order, with a manifest.
  *
@@ -48,6 +50,30 @@ final class Backup
      * @throws \RuntimeException when the destination is not usable
      */
     public function write(string $destination, bool $checksums = false, array $skipTables = []): array
+    {
+        /*
+         * 🛑 Every file and directory this writes is its owner's alone. The
+         * dump holds password hashes, reader identities and sealed secrets,
+         * and in a destination the operator made first, usually 0755, it was
+         * written 0644, readable by every account on the host (RM-803,
+         * B31-8). The time-stamped default was already 0700.
+         */
+        $previous = umask(0o077);
+
+        try {
+            return $this->writeEverything($destination, $checksums, $skipTables);
+        } finally {
+            umask($previous);
+        }
+    }
+
+    /**
+     * @param  list<string>  $skipTables
+     * @return array<string, mixed> the manifest, as written
+     *
+     * @throws \RuntimeException when the destination is not usable
+     */
+    private function writeEverything(string $destination, bool $checksums, array $skipTables): array
     {
         $this->prepare($destination);
 
@@ -191,6 +217,8 @@ final class Backup
         $target = $destination.'/'.$path;
 
         if ($root === '' || ! is_dir($root)) {
+            $this->assertNothingExpected($item);
+
             return [
                 'kind' => $item->kind()->value,
                 'describes' => $item->describes(),
@@ -248,6 +276,10 @@ final class Backup
             }
         }
 
+        if ($files === 0) {
+            $this->assertNothingExpected($item);
+        }
+
         return [
             'kind' => $item->kind()->value,
             'describes' => $item->describes(),
@@ -256,6 +288,34 @@ final class Backup
             'bytes' => $bytes,
             'tree_digest' => $this->treeDigest($tree),
         ];
+    }
+
+    /**
+     * 🛑 A disk with no files, when the database says there should be some,
+     * fails the backup.
+     *
+     * An artifact volume that did not mount, or a mistyped root, gave a
+     * backup of zero files that exited 0 and printed "Backup written", while
+     * retention rotated the good backups out (RM-803, B31-9). An empty disk on
+     * an installation with nothing published is still a backup.
+     *
+     * @throws \RuntimeException when the database names files the disk does not have
+     */
+    private function assertNothingExpected(BackupItem $item): void
+    {
+        $table = match ($item) {
+            BackupItem::Artifacts => 'build_outputs',
+            BackupItem::ThemeAssets => 'theme_assets',
+            default => null,
+        };
+
+        if ($table !== null && DB::table($table)->exists()) {
+            throw new \RuntimeException(sprintf(
+                'the %s disk holds no files, but the database names %s; is the volume mounted?',
+                $item->value,
+                $table,
+            ));
+        }
     }
 
     /**

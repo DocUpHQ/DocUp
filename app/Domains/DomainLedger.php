@@ -153,18 +153,21 @@ final readonly class DomainLedger
                 ->orderBy('id')
                 ->cursor() as $row
         ) {
-            $expected = hash(
-                'sha256',
-                ($previousDigest === null ? '' : bin2hex($previousDigest))
-                    .CanonicalJson::encode([
-                        'organisation' => Uuid::toText($organisationId),
-                        'host' => $row->host,
-                        'event' => $row->event,
-                        'payload' => $row->payload ?? [],
-                        'occurred_at' => $row->occurred_at?->format('Y-m-d H:i:s.v'),
-                    ]),
-                true,
-            );
+            $linked = [
+                'organisation' => Uuid::toText($organisationId),
+                'host' => $row->host,
+                'event' => $row->event,
+                'payload' => $row->payload ?? [],
+                'occurred_at' => $row->occurred_at?->format('Y-m-d H:i:s.v'),
+            ];
+            $prefix = $previousDigest === null ? '' : bin2hex($previousDigest);
+            $expected = hash('sha256', $prefix.CanonicalJson::encode($linked), true);
+
+            // 🛑 A row written before RM-803 hashed a long list as an object (B67-1); it is checked in that form.
+            if (! hash_equals($expected, (string) $row->digest)) {
+                $legacy = hash('sha256', $prefix.CanonicalJson::encodeLegacy($linked), true);
+                $expected = hash_equals($legacy, (string) $row->digest) ? $legacy : $expected;
+            }
 
             /*
              * 🛑 `hash_equals`, not `!==`, on both halves of the chain link.

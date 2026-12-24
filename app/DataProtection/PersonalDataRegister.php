@@ -269,12 +269,19 @@ final class PersonalDataRegister
         DocsSession::TABLE => [
             'subject' => DataSubject::User,
             'via' => 'user_id',
+            /*
+             * 🛑 And a reader's own: a session from a sign-in provider names
+             * the reader identity, not a user. The reader's export left these
+             * out and their erasure left last_seen_at in place (RM-803,
+             * B07-13).
+             */
+            'also' => [DataSubject::ReaderIdentity->value => 'reader_identity_id'],
             'match' => 'key',
             'columns' => [
                 'last_seen_at' => ['action' => ErasureAction::DeleteRow],
             ],
             'export' => ['organisation_id', 'project_id', 'created_at', 'revoked_at'],
-            'note' => 'A reader session established from a dashboard account (§8.12.10).',
+            'note' => 'A reader session, established from a dashboard account or from a sign-in provider (§8.12.10).',
         ],
 
         'break_glass_grants' => [

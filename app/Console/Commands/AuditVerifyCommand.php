@@ -356,7 +356,7 @@ final class AuditVerifyCommand extends Command
                 $expectedSequence = $sequence;
             }
 
-            $canonical = Audit::canonicalEvent([
+            $fields = [
                 'action' => $row->action,
                 'actor_id' => $row->actor_id === null ? null : bin2hex($row->actor_id),
                 'actor_type' => $row->actor_type,
@@ -389,9 +389,25 @@ final class AuditVerifyCommand extends Command
                 'sequence' => $sequence,
                 'subject_id' => $row->subject_id === null ? null : bin2hex($row->subject_id),
                 'subject_type' => $row->subject_type,
-            ]);
+            ];
 
-            $recomputed = Audit::chainHash($canonical, $row->prev_hash, $key);
+            $recomputed = Audit::chainHash(Audit::canonicalEvent($fields), $row->prev_hash, $key);
+
+            /*
+             * 🛑 A row written before RM-803 hashed a list of more than ten
+             * items as an object (B67-1). Such a row is checked in the form it
+             * was written in: the payload alone differs, so a row that matches
+             * neither form is still a mismatch.
+             */
+            if (! hash_equals($row->hash, $recomputed)) {
+                $legacy = Audit::chainHash(
+                    Audit::canonicalEvent(['payload_json' => $this->canonicalPayload($row->payload, legacy: true)] + $fields),
+                    $row->prev_hash,
+                    $key,
+                );
+
+                $recomputed = hash_equals($row->hash, $legacy) ? $legacy : $recomputed;
+            }
 
             // hash_equals, not ===. Comparison of a MAC is a timing-sensitive
             // operation by habit even where the attacker is not watching, and
@@ -620,12 +636,12 @@ final class AuditVerifyCommand extends Command
      *
      * @throws \JsonException
      */
-    private function canonicalPayload(string $stored): string
+    private function canonicalPayload(string $stored, bool $legacy = false): string
     {
         /** @var array<array-key, mixed> $decoded */
         $decoded = json_decode($stored, true, 512, JSON_THROW_ON_ERROR);
 
-        return CanonicalJson::encode($decoded);
+        return $legacy ? CanonicalJson::encodeLegacy($decoded) : CanonicalJson::encode($decoded);
     }
 
     // Named recordFailure(), NOT fail(): Illuminate\Console\Command declares a
