@@ -7,14 +7,19 @@
   data and keeps its state.
 
   - **Idle.** One key press keeps them in. The server's clock restarts with
-    every request, and so does this one. A request made in another tab is not
-    seen here, so the warning can come early. It is never late.
+    every request, and so does this one. Tabs share the time of the last
+    request through local storage (RM-697), so working in one tab keeps the
+    others quiet. Where storage is refused, a tab counts alone and its warning
+    can come early. It is never late.
   - **Absolute (RM-281).** Nothing here moves it: it is what ends a stolen
     session that is kept busy. So it is announced while there is still time to
     save, once, and the button only closes the message.
-  - **Ended (RM-344).** When either limit passes, the page goes to the
-    sign-in page, which says why. A message left over a page whose session
-    has gone only led to a click that failed.
+  - **Ended (RM-344, RM-697).** When either limit passes, the page asks the
+    server for the session. A session that has gone answers with the sign-in
+    page, which says why; a message left over a page whose session has gone
+    only led to a click that failed. A session another tab kept alive answers
+    with itself, and the page stays, with whatever was typed in it. When the
+    server cannot be reached the page says so and asks again.
 
   🛑 The browser's own `<dialog>`, not the kit's alert dialog (RM-323). It is
   opened by a clock and not by a button, over any page and any open menu,
@@ -34,6 +39,12 @@ const NOTICE_SECONDS = 120
 /** And before the absolute one, which needs time to finish something. */
 const ENDING_NOTICE_SECONDS = 600
 
+/** RM-697: where tabs share the time of the last request. */
+const SHARED_KEY = 'docup.session.last-request'
+
+/** How long to wait before asking an unreachable server again. */
+const RETRY_SECONDS = 10
+
 const page = usePage()
 const limit = computed(() => page.props.session?.idle_seconds ?? null)
 const t = computed(() => page.props.session?.t ?? {})
@@ -46,6 +57,27 @@ let endsAt = Infinity
 let told = false
 let timer
 let stopListening
+let asking = false
+let askedAt = 0
+const unreachable = ref(false)
+
+function sharedRequest() {
+  try {
+    const at = Number(window.localStorage.getItem(SHARED_KEY))
+
+    return Number.isFinite(at) ? at : 0
+  } catch {
+    return 0
+  }
+}
+
+function shareRequest(at) {
+  try {
+    window.localStorage.setItem(SHARED_KEY, String(at))
+  } catch {
+    // Storage refused: this tab counts alone, and may warn early.
+  }
+}
 
 // Only when the server has sent a new figure. A partial reload keeps the old
 // one, and counting it again from now would put the end too late.
@@ -66,17 +98,40 @@ watch(
 
 function restart() {
   restartedAt = Date.now()
+  shareRequest(restartedAt)
+  unreachable.value = false
 
   // The notice of the absolute limit is still true after a request.
   if (state.value === 'ending') {
     return
   }
 
-  if (state.value === 'warned') {
-    dialog.value?.close()
+  if (dialog.value?.open) {
+    dialog.value.close()
   }
 
   state.value = 'quiet'
+}
+
+// RM-697: the server decides whether the session is over. An ended session
+// answers with the sign-in page (SignedOut); a live one with itself.
+function ask() {
+  asking = true
+  askedAt = Date.now()
+
+  const failed = () => {
+    unreachable.value = true
+    nextTick(() => dialog.value && !dialog.value.open && dialog.value.showModal())
+  }
+
+  router.reload({
+    only: ['session'],
+    onNetworkError: failed,
+    onHttpException: failed,
+    onFinish: () => {
+      asking = false
+    },
+  })
 }
 
 function due() {
@@ -84,6 +139,9 @@ function due() {
   if (state.value === 'ended' || state.value === 'expired') {
     return state.value
   }
+
+  // Another tab's request restarts this tab's clock too (RM-697).
+  restartedAt = Math.max(restartedAt, sharedRequest())
 
   // From the clock, not by counting: a sleeping laptop runs no timers.
   const idle = limit.value - (Date.now() - restartedAt) / 1000
@@ -112,24 +170,36 @@ async function tick() {
   }
 
   const next = due()
+  const over = next === 'ended' || next === 'expired'
+
+  // Asked and not answered: again, after a pause, while it stays over.
+  if (over && next === state.value) {
+    if (!asking && Date.now() - askedAt >= RETRY_SECONDS * 1000) {
+      ask()
+    }
+
+    return
+  }
 
   if (next === state.value) {
     return
   }
 
-  // RM-344: the server has ended the session by now. Asking it for the
-  // sign-in page makes it say so: it answers with a full page load of the
-  // sign-in page, which tells the person why. Had another tab kept the
-  // session alive, the same request simply lands them in the dashboard.
-  if (next === 'ended' || next === 'expired') {
+  // RM-344, RM-697: not straight to /login, which lost what was typed when
+  // another tab had kept the session alive. The server is asked instead.
+  if (over) {
     state.value = next
-    router.visit('/login')
+    ask()
 
     return
   }
 
   state.value = next
   await nextTick()
+
+  if (next === 'quiet' && dialog.value?.open) {
+    dialog.value.close()
+  }
 
   if (next !== 'quiet' && !dialog.value.open) {
     dialog.value.showModal()
@@ -146,20 +216,41 @@ function closed() {
   }
 }
 
-const title = computed(() => (state.value === 'ending' ? t.value.ending_title : t.value.title))
+const title = computed(() => {
+  if (unreachable.value) {
+    return t.value.unreachable_title
+  }
 
-const text = computed(() =>
-  state.value === 'ending' ? fill(t.value.ending ?? '', { minutes: minutes.value }) : t.value.text,
-)
+  return state.value === 'ending' ? t.value.ending_title : t.value.title
+})
+
+const text = computed(() => {
+  if (unreachable.value) {
+    return t.value.unreachable
+  }
+
+  return state.value === 'ending'
+    ? fill(t.value.ending ?? '', { minutes: minutes.value })
+    : t.value.text
+})
+
+// A request in another tab, seen as it happens rather than at the next tick.
+function storageChanged(event) {
+  if (event.key === SHARED_KEY) {
+    void tick()
+  }
+}
 
 onMounted(() => {
   stopListening = router.on('success', restart)
   timer = setInterval(tick, 1000)
+  window.addEventListener('storage', storageChanged)
 })
 
 onBeforeUnmount(() => {
   stopListening?.()
   clearInterval(timer)
+  window.removeEventListener('storage', storageChanged)
 })
 </script>
 
@@ -180,7 +271,8 @@ onBeforeUnmount(() => {
       {{ text }}
     </p>
     <div class="mt-5 flex justify-end">
-      <Button type="button" @click="state === 'warned' ? stay() : dialog.close()">
+      <Button v-if="unreachable" type="button" @click="ask()">{{ t.retry }}</Button>
+      <Button v-else type="button" @click="state === 'warned' ? stay() : dialog.close()">
         {{ state === 'warned' ? t.stay : t.close }}
       </Button>
     </div>

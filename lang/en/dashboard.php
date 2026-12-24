@@ -18,6 +18,10 @@ return [
         'ending_title' => 'You will be signed out soon',
         'ending' => 'Sessions end :hours hours after signing in, and yours ends in about :minutes min. Save your work now. Signing out and in again starts a new session.',
         'close' => 'Close',
+        // RM-697: the idle limit passed and the server could not be asked whether the session is over.
+        'unreachable_title' => 'DocUp cannot be reached',
+        'unreachable' => 'Your session may have ended, and DocUp cannot be reached to check. Nothing on this page has been lost. DocUp will try again in a few seconds.',
+        'retry' => 'Try again',
     ],
 
     /*

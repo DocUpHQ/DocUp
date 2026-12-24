@@ -27,7 +27,14 @@ working within twelve hours, even if the thief keeps using it.
 
 Two minutes before the idle timeout, the dashboard asks whether you are still
 there. One key press or click keeps you signed in, and whatever you had typed
-stays on the page either way.
+stays on the page either way. Working in one tab counts for every tab of the
+dashboard in that browser, so a tab you left open does not warn you while you
+work in another.
+
+When the timeout passes, the page asks DocUp whether the session has ended. If
+it has, the sign-in page opens and says why. If another tab kept it alive, the
+page stays as it was. If DocUp cannot be reached, the page says so, keeps what
+you typed, and tries again every few seconds.
 
 Ten minutes before the twelve hours are up, the dashboard says so once, so that
 you can save your work. Nothing extends that limit: signing out and in again

@@ -86,7 +86,7 @@ function setTheme(value) {
 <template>
   <!-- 🛑 min-h-16 and border-b: the same as ShellSidebar's header, so the two lines meet. -->
   <header
-    class="bg-card sticky top-0 z-20 flex min-h-16 flex-wrap items-center gap-2 border-b px-3 py-2 sm:gap-3 sm:px-6"
+    class="bg-card z-20 flex sm:sticky sm:top-0 min-h-16 flex-wrap items-center gap-2 border-b px-3 py-2 sm:gap-3 sm:px-6"
   >
     <Button
       type="button"

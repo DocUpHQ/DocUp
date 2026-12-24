@@ -255,6 +255,51 @@ async function keyboardProblems(page) {
 }
 
 /*
+ * RM-696: 2.4.11 at 320 by 640, walking backwards. Below 640px the top bar
+ * wrapped to two rows taller than the space kept for it, and Shift+Tab moved
+ * the focus up under it; the walk above, at 1280px and forwards, never saw it.
+ */
+async function narrowFocusProblems(page) {
+    const found = []
+
+    await page.setViewportSize({ width: 320, height: 640 })
+    const stops = await page.evaluate(() => {
+        window.docupNarrow = [...document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, summary, [tabindex]')]
+            .filter((element) => element.checkVisibility() && !element.disabled && element.tabIndex >= 0 && element.type !== 'date')
+        window.docupNarrow.at(-1)?.focus()
+
+        return window.docupNarrow.length
+    })
+
+    for (let press = 0; press < stops; press++) {
+        await page.keyboard.press('Shift+Tab')
+        const problem = await page.evaluate(() => {
+            const element = document.activeElement
+
+            if (element === null || element === document.body) {
+                return null
+            }
+
+            const box = element.getBoundingClientRect()
+            const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+            const name = `${element.tagName.toLowerCase()} "${(element.textContent.trim() || element.id || '').slice(0, 40)}"`
+
+            return top !== null && !element.contains(top) && !top.contains(element) && element.labels?.[0]?.contains(top) !== true
+                ? `2.4.11 at 320px, moving backwards: ${name} is covered by ${top.tagName.toLowerCase()}`
+                : null
+        })
+
+        if (problem !== null && !found.includes(problem)) {
+            found.push(problem)
+        }
+    }
+
+    await page.setViewportSize({ width: 1280, height: 800 })
+
+    return found
+}
+
+/*
  * 2.1.2: the focus leaves the last stop forwards and a stop backwards. The
  * walk above only ever moved forwards and never asked whether the focus got
  * out again (RM-772, B69-7). A date field is several stops inside one
@@ -390,7 +435,7 @@ for (const colorScheme of ['light', 'dark']) test(`every dashboard page meets th
 
             titles.set(title, path)
 
-            for (const check of [layoutProblems, targetProblems, keyboardProblems]) {
+            for (const check of [layoutProblems, targetProblems, keyboardProblems, narrowFocusProblems]) {
                 problems.push(...(await check(page)).map((line) => `${path}: ${line}`))
             }
 

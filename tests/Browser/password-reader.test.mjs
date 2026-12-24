@@ -34,6 +34,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, firefox, webkit } from 'playwright-core'
+import { measureContrast, problems } from './contrast.mjs'
 import { tabTo } from './dashboard-pages.mjs'
 
 const base = process.env.DOCUP_BROWSER_BASE
@@ -265,6 +266,14 @@ for (const browser of Object.keys(browsers)) test(`a reader signs in once with t
         const field = tab.locator('input[type=password]')
         await field.waitFor({ timeout: 30_000 })
         assert.equal(await tab.locator('input[type=email], input[name=username]').count(), 0, 'a password binding asks for no username')
+
+        // RM-698 (§9.5.1): the form meets WCAG 2.2 AA contrast in both schemes; it failed in dark.
+        for (const colorScheme of ['light', 'dark']) {
+            await tab.emulateMedia({ colorScheme })
+            assert.deepEqual(problems(`/_/auth/password (${colorScheme})`, await measureContrast(tab)), [])
+        }
+
+        await tab.emulateMedia({ colorScheme: 'light' })
 
         // 3. The password, once. The journey ends on the page itself.
         await tabTo(tab, 'input[type=password]')

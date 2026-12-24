@@ -191,12 +191,16 @@
     }
 
     /*
-     * 🛑 WCAG 2.4.11: the top bar stays put while the page scrolls under it,
-     * so the browser is told how much of the top is taken. Without this, a
-     * control scrolled to by the keyboard or by a link stops under the bar.
+     * 🛑 WCAG 2.4.11: from 640px the top bar stays put while the page scrolls
+     * under it, so the browser is told how much of the top is taken. Without
+     * this, a control scrolled to by the keyboard or by a link stops under
+     * the bar. Below 640px the bar wraps to two rows of no fixed height, so
+     * it scrolls away with the page instead and needs no padding (RM-696).
      */
-    html {
-        scroll-padding-top: 5rem;
+    @media (min-width: 40rem) {
+        html {
+            scroll-padding-top: 5rem;
+        }
     }
 
     /*
