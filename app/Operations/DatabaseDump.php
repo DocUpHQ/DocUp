@@ -352,9 +352,9 @@ final class DatabaseDump
      */
     public function columns(string $schema, string $table): array
     {
-        /** @var list<object{COLUMN_NAME: string, DATA_TYPE: string, EXTRA: string}> $rows */
+        /** @var list<object{COLUMN_NAME: string, DATA_TYPE: string, GENERATION_EXPRESSION: string|null}> $rows */
         $rows = DB::select(
-            'SELECT COLUMN_NAME, DATA_TYPE, EXTRA FROM information_schema.COLUMNS '
+            'SELECT COLUMN_NAME, DATA_TYPE, GENERATION_EXPRESSION FROM information_schema.COLUMNS '
             .'WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION',
             [$schema, $table],
         );
@@ -362,7 +362,14 @@ final class DatabaseDump
         $columns = [];
 
         foreach ($rows as $row) {
-            if (str_contains(strtoupper($row->EXTRA), 'GENERATED')) {
+            /*
+             * 🛑 A generated column, by its expression. EXTRA reads
+             * DEFAULT_GENERATED for an ordinary column whose default is an
+             * expression, CURRENT_TIMESTAMP included, and matching GENERATED
+             * there left its values out of every backup: failed_jobs.failed_at
+             * restored as the moment of the restore (RM-803, B31-5).
+             */
+            if (($row->GENERATION_EXPRESSION ?? '') !== '') {
                 continue;
             }
 

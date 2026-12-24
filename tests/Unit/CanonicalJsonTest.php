@@ -55,6 +55,23 @@ final class CanonicalJsonTest extends TestCase
     }
 
     /**
+     * 🛑 A list of more than ten items stays a list, in its order. The keys
+     * were sorted as strings, 0, 1, 10, 11, 2…, so it became an object and
+     * an outside verifier hashing the export got another value (RM-803,
+     * B67-1). The legacy form, kept for rows written before, is the old one.
+     */
+    public function test_a_long_list_stays_a_list_in_its_order(): void
+    {
+        $list = range(100, 111);
+
+        $this->assertSame('{"tables":['.implode(',', $list).']}', CanonicalJson::encode(['tables' => $list]));
+        $this->assertStringStartsWith('{"tables":{"0":100,"1":101,"10":110,"11":111,"2":102', CanonicalJson::encodeLegacy(['tables' => $list]));
+
+        // At ten items or fewer the two forms agree, which is why no chain broke.
+        $this->assertSame(CanonicalJson::encode(['t' => range(1, 10)]), CanonicalJson::encodeLegacy(['t' => range(1, 10)]));
+    }
+
+    /**
      * 🛑 Floats are rejected because `json_encode` renders them per the
      * `serialize_precision` ini setting. An operator editing php.ini would
      * otherwise invalidate every hash written before the change — an absurd way

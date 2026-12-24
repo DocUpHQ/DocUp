@@ -104,7 +104,14 @@ enum BackupItem: string
     public function reason(): ?string
     {
         return match ($this) {
-            self::SearchIndex => 'rebuilt by docup:search:index from the artifacts, which are backed up; backing it up would restore a stale index that looks current',
+            /*
+             * 🛑 Said as it is (RM-803, B31-7). With the default MySQL search
+             * the index is the search_documents table, so it IS in the dump;
+             * this said it was not, and named a command that did not exist.
+             */
+            self::SearchIndex => 'rebuilt by docup:search-index from the artifacts, which are backed up. With the default '
+                .'MySQL search the index is the search_documents table, inside the database dump; with Meilisearch it is '
+                .'outside the backup. Rebuild it after a restore either way, so it matches the restored policies',
             self::FragmentCache => 'a cache; a cold cache costs one slow build per component and never serves a wrong answer',
             self::RenderedThemeCss => 'recompiled from the token definitions in the database on first request',
             self::EdgeCertificateStore => 'ACME certificates re-issue on demand, and a restore to a different hostname has to re-issue anyway (the runbook)',

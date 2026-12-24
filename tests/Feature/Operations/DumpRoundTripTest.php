@@ -52,6 +52,8 @@ final class DumpRoundTripTest extends TestCase
             .'`amount` DECIMAL(12,2) NOT NULL DEFAULT 0, '
             .'`id_text` VARCHAR(36) GENERATED ALWAYS AS (LOWER(HEX(`id`))) VIRTUAL, '
             .'`created_at` DATETIME(3) NULL, '
+            // RM-803 (B31-5): a computed default, which EXTRA calls DEFAULT_GENERATED.
+            .'`noted_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, '
             .'PRIMARY KEY (`id`)'
             .') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4',
         );
@@ -130,6 +132,7 @@ final class DumpRoundTripTest extends TestCase
         $this->assertSame($before[0]['body'], $after[0]['body'], 'a multi-line value with a backslash did not survive');
         $this->assertSame($before[0]['payload'], $after[0]['payload'], 'the JSON document did not survive');
         $this->assertNull($after[1]['body'], 'a NULL came back as something else');
+        $this->assertSame('2020-01-02 03:04:05', $after[0]['noted_at'], 'a column with a computed default restored as the restore time (RM-803, B31-5)');
     }
 
     /** 🛑 115 generated columns, and not one of them in an INSERT. */
@@ -360,9 +363,9 @@ final class DumpRoundTripTest extends TestCase
 
         foreach ($rows as $row) {
             DB::insert(
-                'INSERT INTO `'.self::TABLE.'` (`id`, `label`, `body`, `payload`, `amount`, `created_at`) '
-                .'VALUES (?, ?, ?, ?, ?, ?)',
-                [$row['id'], $row['label'], $row['body'], $row['payload'], $row['amount'], '2026-12-08 00:00:00.000'],
+                'INSERT INTO `'.self::TABLE.'` (`id`, `label`, `body`, `payload`, `amount`, `created_at`, `noted_at`) '
+                .'VALUES (?, ?, ?, ?, ?, ?, ?)',
+                [$row['id'], $row['label'], $row['body'], $row['payload'], $row['amount'], '2026-12-08 00:00:00.000', '2020-01-02 03:04:05'],
             );
         }
 

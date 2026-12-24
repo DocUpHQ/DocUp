@@ -10,6 +10,7 @@ namespace Tests\Feature;
 use App\Actions\Fortify\UpdateUserProfileInformation;
 use App\Audit\ActorType;
 use App\Audit\Audit;
+use App\Audit\CanonicalJson;
 use App\Auth\Invitations;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
@@ -313,6 +314,46 @@ final class AuditChainTest extends TestCase
 
         $this->assertSame(1, $exit, '🛑 an anchor signed with another key verified clean');
         $this->assertStringContainsString('anchor signature mismatch', $output);
+    }
+
+    /**
+     * 🛑 A row written before RM-803, whose payload held a list of more than
+     * ten items, still verifies: it was hashed with that list as an object,
+     * and the verifier checks such a row in that form (B67-1). A row matching
+     * neither form is still a mismatch.
+     */
+    public function test_a_row_hashed_in_the_form_before_the_fix_still_verifies(): void
+    {
+        $id = Uuid::v7();
+        $occurredAt = now()->format('Y-m-d H:i:s.v');
+        $payload = ['tables' => range(1, 12)];
+        $fields = [
+            'action' => 'user.erased',
+            'actor_id' => bin2hex($this->actorId),
+            'actor_type' => 'user',
+            'chain_key' => bin2hex($this->organisation->id),
+            'id' => bin2hex($id),
+            'occurred_at' => $occurredAt,
+            'organisation_id' => bin2hex($this->organisation->id),
+            'payload_json' => CanonicalJson::encodeLegacy($payload),
+            'reason_code' => null,
+            'rule_id' => null,
+            'sequence' => 1,
+            'subject_id' => null,
+            'subject_type' => null,
+        ];
+
+        $this->appendRaw([
+            'id' => $id,
+            'occurred_at' => $occurredAt,
+            'action' => 'user.erased',
+            'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
+            'hash' => Audit::chainHash(Audit::canonicalEvent($fields), null, Audit::key()),
+        ]);
+
+        [$exit, $output] = $this->verify();
+
+        $this->assertSame(0, $exit, $output);
     }
 
     public function test_a_missing_row_is_detected(): void

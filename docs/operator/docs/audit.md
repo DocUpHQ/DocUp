@@ -50,6 +50,10 @@ per line:
 docker compose exec -T app php artisan docup:audit:export --from=2026-12-01 > audit.ndjson
 ```
 
+With `--organisation`, the export holds that organisation's entries and its
+own daily signatures only, so you can give it to that organisation. A
+`--from` or `--to` limits the signatures to the same days.
+
 ## Why the append-only step is manual
 
 [Install DocUp](installing.md#step-6-make-the-audit-log-append-only) has one

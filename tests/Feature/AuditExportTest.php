@@ -278,6 +278,34 @@ final class AuditExportTest extends TestCase
         $this->assertSame(bin2hex($this->organisation->id), $events[0]['organisation_id']);
     }
 
+    /**
+     * 🛑 One organisation's export carries only its own anchors. It carried
+     * every organisation's, naming every other tenant and how active each
+     * was each day (RM-803, B25-8).
+     */
+    public function test_one_organisations_export_carries_only_its_own_anchors(): void
+    {
+        $other = Organisation::query()->create([
+            'name' => 'Other',
+            'slug' => 'other-'.bin2hex(random_bytes(4)),
+        ]);
+
+        Carbon::setTestNow(now('UTC')->subDay()->setTime(9, 0));
+        $this->record();
+        Audit::record(action: 'project.created', actorType: ActorType::System, organisationId: $other->id);
+        Carbon::setTestNow();
+
+        Artisan::call('docup:audit:anchor', ['--date' => now('UTC')->subDay()->format('Y-m-d')]);
+
+        $anchors = array_values(array_filter(
+            $this->export(['--organisation' => Uuid::toText($this->organisation->id)]),
+            static fn (array $l): bool => $l['type'] === 'anchor',
+        ));
+
+        $this->assertNotSame([], $anchors, 'the organisation\'s own anchor is missing');
+        $this->assertSame([bin2hex($this->organisation->id)], array_values(array_unique(array_column($anchors, 'chain_key'))));
+    }
+
     public function test_a_malformed_date_is_rejected(): void
     {
         $this->assertSame(

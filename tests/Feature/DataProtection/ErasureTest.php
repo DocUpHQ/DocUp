@@ -697,6 +697,23 @@ final class ErasureTest extends TestCase
             'updated_at' => now(),
         ]);
         $this->agentRowsFor($organisation->id, 'reader_identity', $reader, ['binding_id' => $binding, 'subject_hash' => $subjectHash]);
+
+        // RM-803 (B07-13): the reader's own live session, which export and erasure left out.
+        $handle = SecretToken::generate('docup_rsess');
+        DB::table(DocsSession::TABLE)->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $organisation->id,
+            'project_id' => $project->id,
+            'domain_id' => app(Domains::class)->add($organisation->id, 'reader-'.bin2hex(random_bytes(4)).'.example.test')->id,
+            'reader_identity_id' => $reader,
+            'handle_hash' => SecretToken::hash($handle),
+            'handle_hash_prefix' => SecretToken::prefix($handle),
+            'last_seen_at' => self::SEEN,
+            'idle_expires_at' => now()->addHour()->format('Y-m-d H:i:s.v'),
+            'absolute_expires_at' => now()->addDay()->format('Y-m-d H:i:s.v'),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
         $this->context->spanAllOrganisations();
 
         foreach (PersonalDataRegister::tablesFor(DataSubject::ReaderIdentity) as $table) {
@@ -727,6 +744,7 @@ final class ErasureTest extends TestCase
         $this->assertNull($identity->sealed_directory_dn);
         $this->assertFalse(DB::table('oauth_grants')->where('reader_identity_id', $reader)->exists(), 'an agent can still read as the erased reader');
         $this->assertFalse(DB::table('agent_usage_hourly')->where('principal_id', $reader)->exists());
+        $this->assertFalse(DB::table(DocsSession::TABLE)->where('reader_identity_id', $reader)->exists(), 'the reader\'s session kept its last_seen_at');
     }
 
     /**

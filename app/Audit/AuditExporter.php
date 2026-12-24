@@ -37,7 +37,7 @@ final class AuditExporter
         $this->writeHeader($handle, $from, $to, $organisation);
         $events = $this->writeEvents($handle, $from, $to, $organisation);
 
-        return ['events' => $events, 'anchors' => $anchors ? $this->writeAnchors($handle) : 0];
+        return ['events' => $events, 'anchors' => $anchors ? $this->writeAnchors($handle, $from, $to, $organisation) : 0];
     }
 
     /**
@@ -70,23 +70,7 @@ final class AuditExporter
     /** @param  resource  $handle */
     private function writeEvents($handle, ?Carbon $from, ?Carbon $to, ?string $organisation): int
     {
-        $where = [];
-        $bindings = [];
-
-        if ($organisation !== null && $organisation !== '') {
-            $where[] = '`organisation_id` = UUID_TO_BIN(?)';
-            $bindings[] = $organisation;
-        }
-
-        if ($from instanceof Carbon) {
-            $where[] = '`occurred_at` >= ?';
-            $bindings[] = $from->format('Y-m-d H:i:s.v');
-        }
-
-        if ($to instanceof Carbon) {
-            $where[] = '`occurred_at` < ?';
-            $bindings[] = $to->format('Y-m-d H:i:s.v');
-        }
+        [$where, $bindings] = self::filters($from, $to, $organisation, 'organisation_id', 'occurred_at', 'Y-m-d H:i:s.v');
 
         $sql = 'SELECT BIN_TO_UUID(`id`) AS id, `occurred_at`, `organisation_id`, `chain_key`, `sequence`,
                        `actor_id`, `actor_type`, `action`, `subject_type`, `subject_id`, `reason_code`,
@@ -134,18 +118,26 @@ final class AuditExporter
      * verifies cleanly. The anchors are what make the export evidence rather
      * than a transcript.
      *
+     * 🛑 Only the chain and the days the export covers. One organisation's
+     * export carried every other organisation's anchors, so it named every
+     * other tenant and how active each was on each day (RM-803, B25-8). An
+     * organisation's chain key is its id.
+     *
      * @param  resource  $handle
      */
-    private function writeAnchors($handle): int
+    private function writeAnchors($handle, ?Carbon $from, ?Carbon $to, ?string $organisation): int
     {
+        [$where, $bindings] = self::filters($from, $to, $organisation, 'chain_key', 'anchored_on', 'Y-m-d');
+
         $sql = 'SELECT BIN_TO_UUID(`id`) AS id, `chain_key`, `anchored_on`, `head_hash`,
                        `head_sequence`, `event_count`, `signature`
-                  FROM `audit_anchors`
-                 ORDER BY `chain_key` ASC, `anchored_on` ASC';
+                  FROM `audit_anchors`'
+            .($where === [] ? '' : ' WHERE '.implode(' AND ', $where))
+            .' ORDER BY `chain_key` ASC, `anchored_on` ASC';
 
         $count = 0;
 
-        foreach (StreamedRows::of($sql) as $row) {
+        foreach (StreamedRows::of($sql, $bindings) as $row) {
             /** @var object{id: string, chain_key: string, anchored_on: string, head_hash: string, head_sequence: int|string, event_count: int|string, signature: string} $row */
             $this->writeLine($handle, [
                 'type' => 'anchor',
@@ -162,6 +154,34 @@ final class AuditExporter
         }
 
         return $count;
+    }
+
+    /**
+     * The export's organisation and dates, as conditions on one table's columns.
+     *
+     * @return array{0: list<string>, 1: list<string>} the conditions and their bindings
+     */
+    private static function filters(?Carbon $from, ?Carbon $to, ?string $organisation, string $organisationColumn, string $dateColumn, string $dateFormat): array
+    {
+        $where = [];
+        $bindings = [];
+
+        if ($organisation !== null && $organisation !== '') {
+            $where[] = '`'.$organisationColumn.'` = UUID_TO_BIN(?)';
+            $bindings[] = $organisation;
+        }
+
+        if ($from instanceof Carbon) {
+            $where[] = '`'.$dateColumn.'` >= ?';
+            $bindings[] = $from->format($dateFormat);
+        }
+
+        if ($to instanceof Carbon) {
+            $where[] = '`'.$dateColumn.'` < ?';
+            $bindings[] = $to->format($dateFormat);
+        }
+
+        return [$where, $bindings];
     }
 
     /**

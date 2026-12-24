@@ -22,7 +22,8 @@ commands on this page worked that day.
 | Certificates and ACME account keys | In the database dump, encrypted |
 | The key that seals each record | In the database dump, encrypted |
 | `APP_KEY`, `APP_PREVIOUS_KEYS` and `DOCUP_AUDIT_KEY` | **Not in the backup: you keep these** |
-| The search index, cached build pieces and compiled theme CSS | Not backed up: DocUp rebuilds them |
+| The search index | In the database dump with the default MySQL search; not backed up with Meilisearch. Rebuild it after a restore either way |
+| Cached build pieces and compiled theme CSS | Not backed up: DocUp rebuilds them |
 
 `docup:backup` prints this table every time it runs, with what losing each key
 would cost.

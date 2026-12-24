@@ -213,6 +213,53 @@ final class BackupTest extends TestCase
         @FileDate::keep($original, $this->temporary.'/no-such-directory/logo.svg');
     }
 
+    /**
+     * 🛑 The dump is its owner's alone, in a destination the operator made.
+     * In a 0755 directory it was written 0644, password hashes and sealed
+     * secrets readable by every account on the host (RM-803, B31-8).
+     */
+    public function test_the_dump_is_private_in_a_destination_made_beforehand(): void
+    {
+        mkdir($this->temporary.'/made', 0o755);
+        chmod($this->temporary.'/made', 0o755);
+
+        $this->backup($this->temporary.'/made');
+
+        clearstatcache();
+        $this->assertSame(0o600, fileperms($this->temporary.'/made/database.sql') & 0o777);
+        $this->assertSame(0o600, fileperms($this->temporary.'/made/manifest.json') & 0o777);
+    }
+
+    /**
+     * 🛑 An empty artifact disk fails the backup when the database names
+     * outputs. A volume that did not mount gave a backup of no files that
+     * exited 0 (RM-803, B31-9).
+     */
+    public function test_an_empty_artifact_disk_with_published_outputs_fails(): void
+    {
+        mkdir($this->temporary.'/unmounted');
+        config()->set('filesystems.disks.artifacts.root', $this->temporary.'/unmounted');
+
+        DB::statement('SET FOREIGN_KEY_CHECKS=0');
+
+        try {
+            DB::table('build_outputs')->insert([
+                'id' => Uuid::v7(),
+                'organisation_id' => Uuid::v7(),
+                'build_id' => Uuid::v7(),
+                'format' => 'html',
+                'storage_key' => 'builds/x',
+            ]);
+        } finally {
+            DB::statement('SET FOREIGN_KEY_CHECKS=1');
+        }
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('is the volume mounted');
+
+        $this->backup($this->temporary.'/out');
+    }
+
     /** 🛑 A derivable member is named as absent, with the reason, not omitted. */
     public function test_a_derivable_member_is_named_as_absent(): void
     {
@@ -223,7 +270,11 @@ final class BackupTest extends TestCase
         $search = $items[BackupItem::SearchIndex->value];
 
         $this->assertSame(BackupKind::Derivable->value, $search['kind']);
-        $this->assertStringContainsString('docup:search:index', (string) $search['reason']);
+        // The command it names exists (RM-803, B31-7: it named docup:search:index).
+        preg_match('/(docup:[a-z:-]+)/', (string) $search['reason'], $named);
+        $command = $named[1] ?? null;
+        $this->assertIsString($command, 'the reason names no command');
+        $this->assertArrayHasKey($command, Artisan::all(), 'the reason names a command that does not exist');
         $this->assertDirectoryDoesNotExist($this->temporary.'/out/search_index');
     }
 

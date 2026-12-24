@@ -68,6 +68,26 @@ final class CanonicalJson
     }
 
     /**
+     * The form rows were hashed in before RM-803, for verifying them.
+     *
+     * 🛑 It sorted every array's keys as strings, a list's too, so a list of
+     * more than ten items became an object keyed "0", "1", "10", "2"…: what
+     * the comment said could not happen (RM-803, B67-1). The bytes differ from
+     * {@see self::encode()} only where such a list occurs. A verifier that
+     * finds the current form does not match a row written before the fix
+     * tries this one; nothing writes it.
+     *
+     * @param  array<array-key, mixed>  $payload
+     *
+     * @throws \InvalidArgumentException as {@see self::encode()}
+     * @throws \JsonException when encoding fails
+     */
+    public static function encodeLegacy(array $payload): string
+    {
+        return json_encode(self::normalise($payload, 0, '', legacy: true), self::FLAGS, self::MAX_DEPTH);
+    }
+
+    /**
      * Recursively sort keys and reject anything unstable.
      *
      * @param  array<array-key, mixed>  $value
@@ -75,7 +95,7 @@ final class CanonicalJson
      *
      * @throws \InvalidArgumentException
      */
-    private static function normalise(array $value, int $depth, string $path = ''): array
+    private static function normalise(array $value, int $depth, string $path = '', bool $legacy = false): array
     {
         if ($depth >= self::MAX_DEPTH) {
             throw new \InvalidArgumentException(
@@ -83,10 +103,15 @@ final class CanonicalJson
             );
         }
 
-        // Sort by key so assembly order cannot affect the hash. A list stays a
-        // list: ksort on sequential integer keys is a no-op, which is what we
-        // want — reordering a list WOULD change its meaning.
-        ksort($value, SORT_STRING);
+        /*
+         * Sort by key so assembly order cannot affect the hash. 🛑 A list is
+         * left as it is: reordering a list would change its meaning, and a
+         * string sort of its keys put 10 before 2 and made it an object
+         * (RM-803, B67-1).
+         */
+        if ($legacy || ! array_is_list($value)) {
+            ksort($value, SORT_STRING);
+        }
 
         $out = [];
 
@@ -94,7 +119,7 @@ final class CanonicalJson
             $here = $path === '' ? (string) $key : $path.'.'.$key;
 
             $out[$key] = match (true) {
-                is_array($item) => self::normalise($item, $depth + 1, $here),
+                is_array($item) => self::normalise($item, $depth + 1, $here, $legacy),
                 is_string($item), is_int($item), is_bool($item), $item === null => $item,
 
                 // The two rejections that matter, each with its reason in the
