@@ -244,8 +244,16 @@ because otherwise a transfer that stopped part-way would show only when someone
 read half a page.
 
 The imported project gets this installation's own address, as any new project
-does, so it works at once. Its domains arrive as custom domains that need
-verifying again.
+does, so it works at once. Its URL prefix, its versions' publishing mode and
+the collections it parents arrive as they were. Its domains arrive as custom
+domains that need verifying again; the report says where to mount the project
+on each once it is verified.
+
+🛑 **The project and its versions arrive private.** Making them readable by
+more people is a decision DocUp leaves to you. The report names each one that
+was more open in the bundle, and `docup:import` exits with status 1 while the
+report names anything you need to act on. Change each level in the order
+[Open the project to readers](#open-the-project-to-readers) gives.
 
 ### Identifiers
 

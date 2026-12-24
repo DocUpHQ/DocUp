@@ -397,6 +397,8 @@ final readonly class BundleExporter
                 'slug' => $collection->slug,
                 'name' => $collection->name,
                 'prefix_convention' => $collection->prefix_convention,
+                // RM-678: the importer parents the collection under this project.
+                'parent' => $project->slug,
                 'members' => $members,
             ];
         }

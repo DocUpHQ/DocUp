@@ -86,6 +86,9 @@ final class Projects
      *                                  (§8.21.2), and a default subdomain
      *                                  created first would take the canonical
      *                                  mode from it.
+     * @param  string|null  $id  raw 16 bytes: an id the import preserves (§8.21.3); null mints one
+     * @param  string|null  $urlPrefix  §7.3's `[project.url_prefix]`, carried by an import (RM-678);
+     *                                  lower-case path segments only
      *
      * @throws ProjectRefused
      * @throws DomainRefused when the default subdomain is refused, such as a
@@ -101,8 +104,16 @@ final class Projects
         ?string $actorId = null,
         VersioningScheme $versioningScheme = VersioningScheme::LangAndVersion,
         bool $defaultSubdomain = true,
+        ?string $id = null,
+        ?string $urlPrefix = null,
     ): Project {
         $this->assertSlugUsable($slug);
+
+        // 🛑 A routing input (§7.3): segments only, so no prefix can carry a
+        // dot-segment, a query or an encoded slash into the resolver's path.
+        if ($urlPrefix !== null && (strlen($urlPrefix) > 100 || preg_match(self::URL_PREFIX, $urlPrefix) !== 1)) {
+            throw ProjectRefused::of(ProjectRejection::SettingRefused, 'url_prefix');
+        }
         $this->assertProjectSlotAvailable($organisationId);
 
         // §8.2.8 (RM-517): a slug a deleted project held stays its own, purge or no purge.
@@ -121,8 +132,18 @@ final class Projects
             $visibility = AccessLevel::Public;
         }
 
-        return DB::transaction(function () use ($organisationId, $slug, $name, $description, $visibility, $actorId, $versioningScheme, $defaultSubdomain): Project {
+        return DB::transaction(function () use ($organisationId, $slug, $name, $description, $visibility, $actorId, $versioningScheme, $defaultSubdomain, $id, $urlPrefix): Project {
             $project = new Project;
+
+            /*
+             * RM-675 (§8.21.3): `--preserve-ids` passes the bundle's id here,
+             * so the row is born with it. Changing the key afterwards failed:
+             * the default subdomain below already points at the new row, and
+             * MySQL refuses to change a parent key that has children.
+             */
+            if ($id !== null) {
+                $project->forceFill(['id' => $id]);
+            }
 
             try {
                 $project->forceFill([
@@ -132,6 +153,7 @@ final class Projects
                     'description' => $description,
                     'visibility' => $visibility->value,
                     'versioning_scheme' => $versioningScheme->value,
+                    'url_prefix' => $urlPrefix,
                 ])->save();
             } catch (UniqueConstraintViolationException) {
                 /*
@@ -193,6 +215,9 @@ final class Projects
         'version_order',
         'merge_policy',
     ];
+
+    /** One or more lower-case path segments, with no leading or trailing slash. */
+    public const string URL_PREFIX = '#^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$#';
 
     /** §8.15.7's three modes. */
     public const array CHROME_MODES = ['injected', 'api_only', 'off'];

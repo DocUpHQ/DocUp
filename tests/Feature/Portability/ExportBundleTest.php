@@ -30,6 +30,8 @@ use App\Portability\ImportReport;
 use App\Portability\PortabilityRefused;
 use App\Portability\PortabilityRejection;
 use App\Portability\StaticExporter;
+use App\Projects\ProjectRefused;
+use App\Projects\ProjectRejection;
 use App\Projects\Projects;
 use App\Redirects\RedirectKind;
 use App\Redirects\Redirects;
@@ -292,14 +294,17 @@ final class ExportBundleTest extends TestCase
 
         $waived = new BufferedOutput;
 
-        $this->assertSame(0, Artisan::call('docup:import', [
+        // Exit 1 because the public project arrives members, which needs a person (RM-678).
+        $this->assertSame(1, Artisan::call('docup:import', [
             'from' => $this->scratch,
             '--organisation' => $receiver->slug,
             '--skip-digest-check' => true,
             '--commit' => true,
         ], $waived));
 
-        $this->assertStringContainsString('COMMITTED', $waived->fetch());
+        $printed = $waived->fetch();
+        $this->assertStringContainsString('COMMITTED', $printed);
+        $this->assertStringContainsString('was public and arrived members', $printed);
 
         $this->assertInstanceOf(
             Project::class,
@@ -504,6 +509,36 @@ final class ExportBundleTest extends TestCase
             Project::query()->where('organisation_id', $receiver->id)->where('slug', 'handbook')->first(),
             'and it rolls the whole import back rather than leaving half of one',
         );
+    }
+
+    /**
+     * 🛑 RM-675 (§8.21.3): `--preserve-ids` works on the installation it exists
+     * for, one where the project is gone. The row is born with its id: changing
+     * the key afterwards failed, because the default subdomain already pointed
+     * at the fresh one and MySQL refuses to change a parent key with children.
+     */
+    public function test_preserving_ids_restores_a_project_that_is_gone(): void
+    {
+        config()->set('docup.origins.docs', 'https://docs.example.test');
+        $stable = $this->publishedVersion('stable');
+        $this->exporter()->export($this->project, $this->scratch);
+        $projectId = (string) $this->project->id;
+        $versionId = (string) $stable->id;
+
+        DB::table('domains')->where('organisation_id', $this->organisation->id)->delete();
+        DB::table('projects')->where('id', $projectId)->delete();
+
+        app(BundleImporter::class)->import(
+            $this->organisation,
+            $this->scratch,
+            new BundleOptions(dryRun: false, preserveIds: true),
+        );
+
+        $restored = Project::query()->where('organisation_id', $this->organisation->id)->where('slug', 'handbook')->first();
+        $this->assertInstanceOf(Project::class, $restored, 'the project was not imported');
+        $this->assertSame(Uuid::toText($projectId), Uuid::toText((string) $restored->id), '🛑 the project was re-keyed');
+        $this->assertSame(1, DB::table('project_versions')->where('id', $versionId)->where('project_id', $projectId)->count(), '🛑 the version was re-keyed');
+        $this->assertSame(1, DB::table('domain_mounts')->where('project_id', $projectId)->count(), 'its default subdomain does not point at the preserved id');
     }
 
     public function test_a_bundle_of_an_unknown_format_is_refused_before_a_row_is_read(): void
@@ -811,6 +846,54 @@ final class ExportBundleTest extends TestCase
         $this->assertSame('projects', $rows[0]['prefix_convention']);
         $this->assertSame('cli', $rows[0]['members'][0]['alias']);
         $this->assertSame('handbook-cli', $rows[0]['members'][0]['project']);
+    }
+
+    /**
+     * 🛑 RM-678 (§8.21.3): what the bundle carries arrives, or is named. A
+     * project moved with a URL prefix, a version on manual publishing and a
+     * collection it parents arrived at other URLs, publishing on its own, and
+     * with no parent; its public visibility vanished without a word.
+     */
+    public function test_a_round_trip_restores_or_names_each_setting(): void
+    {
+        $stable = $this->publishedVersion('stable');
+        $this->project->forceFill(['url_prefix' => 'platform'])->save();
+        $stable->forceFill(['publish_mode' => 'manual'])->save();
+        (new Collections)->create(
+            organisationId: $this->organisation->id,
+            slug: 'guides',
+            name: 'Guides',
+            parent: $this->project,
+        );
+
+        $this->exporter()->export($this->project, $this->scratch);
+        $receiver = $this->receiver();
+        $report = app(BundleImporter::class)->import($receiver, $this->scratch, new BundleOptions(dryRun: false));
+
+        $project = Project::query()->where('organisation_id', $receiver->id)->where('slug', 'handbook')->firstOrFail();
+        $this->assertSame('platform', $project->url_prefix, '🛑 the project arrived at other URLs');
+        $this->assertSame('manual', ProjectVersion::query()->where('project_id', $project->id)->where('slug', 'stable')->value('publish_mode'), '🛑 the version arrived publishing on its own');
+        $this->assertSame(
+            Uuid::toText((string) $project->id),
+            Uuid::toText((string) DB::table('collections')->where('organisation_id', $receiver->id)->where('slug', 'guides')->value('parent_project_id')),
+            '🛑 the collection arrived with no parent',
+        );
+
+        $named = implode("\n", array_map(static fn (array $finding): string => $finding['subject'].': '.$finding['detail'], $report->findings()));
+        $this->assertStringContainsString('handbook: was public and arrived members', $named, '🛑 a visibility the import did not apply went unmentioned');
+    }
+
+    /** RM-678: a prefix outside the segment grammar is refused, not stored as a routing input. */
+    public function test_a_url_prefix_outside_the_grammar_is_refused(): void
+    {
+        foreach (['../x', 'a//b', '/lead', 'Upper', 'a?b', str_repeat('a', 101)] as $prefix) {
+            try {
+                (new Projects)->create(organisationId: $this->organisation->id, slug: 'p-'.bin2hex(random_bytes(3)), name: 'P', urlPrefix: $prefix, defaultSubdomain: false);
+                $this->fail('the prefix '.$prefix.' was stored');
+            } catch (ProjectRefused $refused) {
+                $this->assertSame(ProjectRejection::SettingRefused, $refused->rejection);
+            }
+        }
     }
 
     // ------------------------------------------------------------ helpers

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Portability;
 
 use App\Artifacts\ArtifactIngestor;
+use App\Auth\AccessLevel;
 use App\Collections\CollectionRefused;
 use App\Collections\Collections;
 use App\Domains\DomainRefused;
@@ -191,6 +192,8 @@ final readonly class BundleImporter
         BundleOptions $options,
         ImportReport $report,
     ): ?Project {
+        $id = $this->preservedId($row, $options, $report, 'project', 'projects');
+
         try {
             $project = $this->projects->create(
                 organisationId: $organisation->id,
@@ -199,6 +202,8 @@ final readonly class BundleImporter
                 description: $this->text($row, 'description'),
                 actorId: $options->actorId,
                 versioningScheme: VersioningScheme::of($this->text($row, 'versioning_scheme')),
+                id: $id,
+                urlPrefix: $this->text($row, 'url_prefix'),
             );
         } catch (ProjectRefused|DomainRefused $refused) {
             $report->finding($slug, 'not imported: '.$refused->identifier());
@@ -206,9 +211,30 @@ final readonly class BundleImporter
             return null;
         }
 
-        $this->rekeyOrPreserve($project, $row, $options, $report, 'project');
+        /*
+         * RM-678: not applied. Widening who may read is §8.2.10's own call,
+         * through its kill switch; an import that did it would be a second
+         * door. Named instead, so the operator decides.
+         */
+        $this->reportVisibility($report, $slug, $row, $project->visibility);
 
         return $project;
+    }
+
+    /**
+     * Name a visibility the bundle carried that this installation did not
+     * apply (RM-678).
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private function reportVisibility(ImportReport $report, string $what, array $row, mixed $arrived): void
+    {
+        $was = $this->text($row, 'visibility');
+        $now = $arrived instanceof AccessLevel ? $arrived->value : (is_string($arrived) ? $arrived : '?');
+
+        if ($was !== null && $was !== $now) {
+            $report->finding($what, 'was '.$was.' and arrived '.$now.'; widening it is your decision, in its settings');
+        }
     }
 
     /** @return array<string, ProjectVersion> keyed `<language>/<slug>` */
@@ -230,6 +256,8 @@ final readonly class BundleImporter
                 continue;
             }
 
+            $id = $this->preservedId($row, $options, $report, 'version', 'project_versions');
+
             try {
                 $version = $this->versions->create(
                     project: $project,
@@ -239,6 +267,8 @@ final readonly class BundleImporter
                     active: $row['active'] !== false,
                     listed: $row['listed'] !== false,
                     actorId: $options->actorId,
+                    id: $id,
+                    publishMode: $this->text($row, 'publish_mode'),
                 );
             } catch (VersionRefused $refused) {
                 $report->finding($slug.'@'.$language.'/'.$versionSlug, 'not imported: '.$refused->identifier());
@@ -246,7 +276,7 @@ final readonly class BundleImporter
                 continue;
             }
 
-            $this->rekeyOrPreserve($version, $row, $options, $report, 'version');
+            $this->reportVisibility($report, $slug.'@'.$language.'/'.$versionSlug, $row, $version->visibility);
 
             $created[$language.'/'.$versionSlug] = $version;
 
@@ -292,26 +322,32 @@ final readonly class BundleImporter
     /**
      * 🛑 §8.21.3's policy, at the one place an id is decided.
      *
-     * Re-keying is a no-op by construction: the row already holds the fresh
-     * UUIDv7 its own service minted, so the default costs nothing and cannot
-     * be forgotten. Preserving is the branch, and it **refuses** rather than
+     * Re-keying is the default: null, and the row's own service mints a
+     * fresh UUIDv7. Preserving is the branch, and it **refuses** rather than
      * overwrites, because an id already present means the bundle is being
      * read into an installation that has the thing already — and an import
      * that quietly became an update is the failure that cannot be undone.
      *
+     * 🛑 RM-675: decided before the row exists and handed to its service, so
+     * the row is born with it. Changing the key afterwards failed on the
+     * empty installation `--preserve-ids` exists for: the project's default
+     * subdomain already pointed at the fresh id, and MySQL refuses to change
+     * a parent key that has children.
+     *
      * @param  array<string, mixed>  $row
+     * @return string|null raw 16 bytes, or null to let the service mint one
      *
      * @throws PortabilityRefused
      */
-    private function rekeyOrPreserve(
-        Project|ProjectVersion $model,
+    private function preservedId(
         array $row,
         BundleOptions $options,
         ImportReport $report,
         string $what,
-    ): void {
+        string $table,
+    ): ?string {
         if (! $options->preserveIds) {
-            return;
+            return null;
         }
 
         $wanted = $this->text($row, 'id');
@@ -319,15 +355,12 @@ final readonly class BundleImporter
         if ($wanted === null) {
             $report->finding($what, 'carries no id in the bundle, so it was re-keyed despite --preserve-ids');
 
-            return;
+            return null;
         }
 
         $bytes = Uuid::toBytes($wanted);
-        $table = $model->getTable();
 
-        $taken = DB::table($table)->where('id', $bytes)->whereNot('id', $model->id)->exists();
-
-        if ($taken) {
+        if (DB::table($table)->where('id', $bytes)->exists()) {
             throw PortabilityRefused::of(
                 PortabilityRejection::IdentifierCollision,
                 $what.' '.$wanted.' already exists in '.$table
@@ -335,7 +368,7 @@ final readonly class BundleImporter
             );
         }
 
-        $model->forceFill(['id' => $bytes])->save();
+        return $bytes;
     }
 
     /**
@@ -446,6 +479,14 @@ final readonly class BundleImporter
                 'claimed as an UNVERIFIED domain and is serving nothing; the bundle carried no proof, '
                     .'deliberately — publish the verification record and verify it',
             );
+
+            // RM-678: a mount needs a verified host, so the prefix it had is named for when it has one.
+            $prefix = $this->text($row, 'path_prefix');
+            $report->finding(
+                $domain->host,
+                'once verified, mount the project at /'.trim($prefix ?? '', '/')
+                    .' with exposure '.($this->text($row, 'mount_exposure') ?? 'the default').', as it was',
+            );
         }
     }
 
@@ -469,7 +510,13 @@ final readonly class BundleImporter
                 continue;
             }
 
-            $parent = $bySlug[$slug] ?? null;
+            /*
+             * RM-678: the parent is the project the row names (the exporter
+             * writes it), or for an older bundle the project the bundle is of.
+             * The collection's own slug named a project only by coincidence.
+             */
+            $parentSlug = $this->text($row, 'parent') ?? (count($bySlug) === 1 ? array_key_first($bySlug) : null);
+            $parent = $parentSlug === null ? null : ($bySlug[$parentSlug] ?? null);
 
             try {
                 $collection = $this->collections->create(
