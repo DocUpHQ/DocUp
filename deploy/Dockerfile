@@ -381,7 +381,7 @@ RUN docker --version && test ! -S /var/run/docker.sock
 # ---------------------------------------------------------------------------
 # `assets`: the dashboard's and the reader chrome's compiled CSS and JavaScript.
 # ---------------------------------------------------------------------------
-FROM node:24-alpine3.24@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f AS assets
+FROM node:26-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f AS assets
 
 WORKDIR /app
 
