@@ -184,12 +184,14 @@ final class ReaderProviderTest extends TestCase
         $anonymous = $this->read('v1');
         $this->assertNotFound($anonymous);
 
-        /* The password, submitted: admitted to v1. */
-        $admitted = $this->read('v1', password: 'correct horse');
+        /* The password, typed once on the credential page: admitted to v1. */
+        $session = $this->passwordSession('correct horse');
+        $this->assertNotNull($session, 'the right password opened no session');
+        $admitted = $this->read('v1', cookies: $session);
         $admitted->assertOk();
 
         /* 🛑 And nothing wider: v2 is outside the rule. */
-        $outside = $this->read('v2', password: 'correct horse');
+        $outside = $this->read('v2', cookies: $session);
         $this->assertNotFound($outside);
 
         /*
@@ -223,22 +225,14 @@ final class ReaderProviderTest extends TestCase
             (int) $row->policy_generation,
         );
 
+        /* A wrong password opens no session. */
+        $this->assertNull($this->passwordSession('wrong'), 'a wrong password opened a session');
+
         /*
-         * 🛑 A wrong password is §8.12.23's case (a) — "a credential was
-         * presented and rejected" — so it is one of the exactly two cases a
-         * challenge is permitted in, and §8.12.24 makes the answer to this
-         * non-interactive client a `401` carrying the header. Asserting a 404
-         * here would have been asserting the opposite of the requirement: the
-         * reader already knows the resource exists, because they just tried to
-         * open it with a credential for it, so withholding the challenge
-         * protects nothing and strands them.
+         * 🛑 RM-818: the right password in the address opens nothing. It used
+         * to, on every request, into history and every proxy log.
          */
-        $wrong = $this->read('v1', password: 'wrong');
-        $wrong->assertStatus(401);
-        $this->assertSame(
-            'Bearer realm="docup", scope="docs:read"',
-            $wrong->headers->get('WWW-Authenticate'),
-        );
+        $this->assertNotFound($this->send('GET', "https://{$this->host}/en/v1/?docup_password=correct%20horse"));
     }
 
     /**
@@ -358,7 +352,7 @@ final class ReaderProviderTest extends TestCase
 
         $this->fetch("https://{$this->host}/en/v1/?".ConvertShareLink::PARAMETER.'='.$link)->assertStatus(302);
         $this->assertNotSame(200, $this->read('v1', share: $link)->getStatusCode(), 'refused until the password is typed');
-        $this->assertNotSame(200, $this->read('v1', share: $link, password: 'open sesame')->getStatusCode(), 'never from the address');
+        $this->assertNotSame(200, $this->send('GET', "https://{$this->host}/en/v1/?docup_password=open%20sesame", [ReaderCookies::SHARE => $link])->getStatusCode(), 'never from the address');
 
         $start = $this->send('GET', "https://{$this->host}/_/auth/start?return=/en/v1/", [ReaderCookies::SHARE => $link]);
         $start->assertStatus(302);
@@ -1360,6 +1354,7 @@ final class ReaderProviderTest extends TestCase
     /**
      * One read, with whatever credential the test is exercising.
      *
+     * @param  array<string, string>  $cookies  a session's, from {@see self::passwordSession()}
      * @return TestResponse<Response>
      */
     private function read(
@@ -1367,11 +1362,9 @@ final class ReaderProviderTest extends TestCase
         string $path = '/',
         ?string $share = null,
         ?string $bearer = null,
-        ?string $password = null,
         ?string $authorization = null,
+        array $cookies = [],
     ): TestResponse {
-        $cookies = [];
-
         if ($share !== null) {
             $cookies[ReaderCookies::SHARE] = $share;
         }
@@ -1388,26 +1381,62 @@ final class ReaderProviderTest extends TestCase
 
         $url = "https://{$this->host}/en/{$version}".($path === '/' ? '/' : $path);
 
-        /*
-         * 🛑 A password arrives as a POST field in the real credential flow,
-         * which P23 does not build a page for — no dashboard exists. So it is
-         * passed as a request parameter here, which is the same thing the
-         * transport reads, and the credential **page** is recorded as owed.
-         */
-        $request = Request::create(
-            $url,
-            'GET',
-            $password === null ? [] : ['docup_password' => $password],
-            $cookies,
-            [],
-            ['REMOTE_ADDR' => '127.0.0.1'],
-        );
+        $request = Request::create($url, 'GET', [], $cookies, [], ['REMOTE_ADDR' => '127.0.0.1']);
 
         foreach ($headers as $name => $value) {
             $request->headers->set($name, $value);
         }
 
         return TestResponse::fromBaseResponse($this->app->handle($request));
+    }
+
+    /**
+     * §8.12.16's credential page, as a browser drives it: the documentation
+     * host sends the reader to the dashboard, the password is typed there
+     * once, and the handoff sets the session (RM-51, RM-818).
+     *
+     * @return array<string, string>|null the session's cookies, or null when the password opened none
+     */
+    private function passwordSession(string $password): ?array
+    {
+        $start = $this->send('GET', "https://{$this->host}/_/auth/start?return=/en/v1/");
+        $start->assertStatus(302);
+        $state = self::cookiesOf($start)[ReaderCookies::STATE] ?? '';
+
+        $form = $this->send('GET', (string) $start->headers->get('Location'));
+        $form->assertOk();
+
+        $app = config('docup.origins.app');
+        $posted = $this->send('POST', 'https://'.(is_string($app) ? $app : '').'/_/auth/password', self::cookiesOf($form), ['password' => $password]);
+        $callback = (string) $posted->headers->get('Location');
+
+        if (! str_contains($callback, 'code=')) {
+            return null;
+        }
+
+        $landed = $this->send('GET', $callback, [ReaderCookies::STATE => $state]);
+        $landed->assertOk();
+
+        return self::cookiesOf($landed);
+    }
+
+    /**
+     * @param  TestResponse<Response>  $response
+     * @return array<string, string>
+     */
+    private static function cookiesOf(TestResponse $response): array
+    {
+        $cookies = [];
+
+        foreach ($response->baseResponse->headers->getCookies() as $cookie) {
+            $value = (string) $cookie->getValue();
+
+            if ($value !== '') {
+                $cookies[$cookie->getName()] = $value;
+            }
+        }
+
+        return $cookies;
     }
 
     /**

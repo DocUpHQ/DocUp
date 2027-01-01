@@ -241,17 +241,16 @@ final class FiveProviderSessionTest extends TestCase
          */
         $this->read('public')->assertOk();
 
-        /* 2. **Password.** Shut, then open with the credential, and only `v1`. */
-        $this->assertNotFound($this->read('password'));
-        $this->read('password', password: self::PASSWORD)->assertOk();
-
         /*
-         * 🛑 And a wrong password is §8.12.23's case (a) — "a credential was
-         * presented and rejected" — which is the one place a challenge is
-         * permitted, so this is a 401 rather than the 404 everything else
-         * returns.
+         * 2. **Password.** Shut; a wrong password on the credential page opens
+         * no session; the right one, typed once, opens it (RM-818: never from
+         * the address).
          */
-        $this->assertSame(401, $this->read('password', password: 'wrong')->getStatusCode());
+        $this->assertNotFound($this->read('password'));
+        $this->assertFalse($this->signInWithPassword('wrong'), 'a wrong password opened a session');
+        $this->assertNotFound($this->read('password'));
+        $this->assertTrue($this->signInWithPassword(self::PASSWORD));
+        $this->read('password')->assertOk();
 
         /* 3. **OIDC.** Shut, then the full exchange, then open. */
         $this->assertNotFound($this->read('oidc'));
@@ -309,11 +308,15 @@ final class FiveProviderSessionTest extends TestCase
             'a reader token opened a SAML-guarded project',
         );
 
-        /* And one project's password opens no other. */
+        /* And one project's password session opens no other. */
+        $this->assertTrue($this->signInWithPassword(self::PASSWORD));
         $this->assertNotFound(
-            $this->read('token', password: self::PASSWORD),
-            "a password opened a different project's version",
+            $this->readCarrying('token', 'password'),
+            "a password session opened a different project's version",
         );
+
+        // Forgotten again, so the checks below start from exactly one credential.
+        unset($this->cookies[$this->sites['password']['host']]);
 
         /*
          * 🛑 One sign-in at a time, and the leak is asserted **before** the
@@ -689,6 +692,39 @@ final class FiveProviderSessionTest extends TestCase
         $this->assertUnreplayable($callback, 'the OIDC callback');
 
         $this->redeem($host, (string) $callback->headers->get('Location'));
+    }
+
+    /**
+     * §8.12.16's password leg, through the jar: the documentation host sends
+     * the reader to the dashboard's credential page, the password is typed
+     * there once, and the handoff sets the session (RM-51, RM-818).
+     *
+     * @return bool whether the password opened a session
+     */
+    private function signInWithPassword(string $password): bool
+    {
+        $host = $this->sites['password']['host'];
+
+        $begin = $this->visit($host, '/_/auth/start', ['return' => '/en/v1/']);
+
+        $this->assertSame(302, $begin->getStatusCode());
+
+        $formUrl = (string) $begin->headers->get('Location');
+
+        $this->assertStringContainsString('/_/auth/password', $formUrl, '🛑 §8.12.16: a password-guarded project goes to the credential page');
+
+        $this->assertSame(200, $this->visit($this->dashboard(), '/_/auth/password', self::queryOf($formUrl))->getStatusCode());
+
+        $posted = $this->submit($this->dashboard(), '/_/auth/password', ['password' => $password]);
+        $location = (string) $posted->headers->get('Location');
+
+        if (! str_contains($location, 'code=')) {
+            return false;
+        }
+
+        $this->redeem($host, $location);
+
+        return true;
     }
 
     /**
@@ -1085,22 +1121,18 @@ final class FiveProviderSessionTest extends TestCase
     }
 
     /**
-     * Read one site's `v1`, optionally presenting a credential.
-     *
-     * 🛑 A password arrives as a request parameter because §8.12.16's
-     * credential **page** is still owed — there is no dashboard form yet — and
-     * that is what the transport reads either way.
+     * Read one site's `v1`, with its cookies and optionally a reader token.
      *
      * @return TestResponse<Response>
      */
-    private function read(string $site, ?string $password = null, ?string $bearer = null): TestResponse
+    private function read(string $site, ?string $bearer = null): TestResponse
     {
         $host = $this->sites[$site]['host'];
 
         $request = Request::create(
             'https://'.$host.'/en/v1/',
             'GET',
-            $password === null ? [] : ['docup_password' => $password],
+            [],
             $this->cookies[$host] ?? [],
             [],
             ['REMOTE_ADDR' => '127.0.0.1'],

@@ -274,6 +274,24 @@ final class PasswordSignInTest extends TestCase
         $this->assertSame(PasswordReaders::LABEL, $identity->display_label);
     }
 
+    /**
+     * 🛑 RM-818, §8.12.16: the right password in the address opens nothing.
+     * It used to, on every request, which put a shared secret in browser
+     * history and every proxy log. It is now answered exactly as a request
+     * with no password is, and no session or grant is set.
+     */
+    public function test_the_password_in_the_address_opens_nothing(): void
+    {
+        $bare = $this->getExactly("https://{$this->host}/en/latest/", server: self::BROWSER);
+        $query = $this->getExactly("https://{$this->host}/en/latest/?docup_password=".rawurlencode(self::PASSWORD), server: self::BROWSER);
+
+        $this->assertNotSame(200, $query->getStatusCode(), '🛑 the password in the address opened the documentation');
+        $this->assertSame($bare->getStatusCode(), $query->getStatusCode(), 'the password in the address is answered as no password');
+        $this->assertSame($bare->headers->get('WWW-Authenticate'), $query->headers->get('WWW-Authenticate'));
+        $this->assertArrayNotHasKey(ReaderCookies::SESSION, self::cookiesOf($query));
+        $this->assertSame(0, DB::table('reader_identities')->where('binding_id', $this->bindingId)->count());
+    }
+
     /** 🛑 Two readers do not sign each other out, as one shared identity would. */
     public function test_two_readers_hold_two_sessions(): void
     {
