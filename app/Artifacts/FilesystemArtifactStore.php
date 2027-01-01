@@ -183,6 +183,53 @@ abstract class FilesystemArtifactStore implements ArtifactStore
         return $total;
     }
 
+    public function buildIds(): array
+    {
+        return self::idsUnder($this->filesystem()->directories('builds'));
+    }
+
+    public function quarantineSweepIds(): array
+    {
+        return self::idsUnder($this->filesystem()->directories('quarantine'));
+    }
+
+    public function newestUnder(string $prefix): ?int
+    {
+        $newest = null;
+
+        foreach ($this->list($prefix) as $file) {
+            $newest = max($newest ?? 0, $this->filesystem()->lastModified($file));
+        }
+
+        return $newest;
+    }
+
+    /**
+     * The ids the last segment of each directory names, skipping any that is
+     * not a canonical UUID.
+     *
+     * @param  array<array-key, string>  $directories
+     * @return list<string> raw 16 bytes each
+     */
+    private static function idsUnder(array $directories): array
+    {
+        $ids = [];
+
+        foreach ($directories as $directory) {
+            $segment = basename($directory);
+            $id = Uuid::tryToBytes($segment);
+
+            // Canonical text only: a name that merely decodes is not one this store wrote.
+            if ($id !== null && Uuid::toText($id) === $segment) {
+                $ids[] = $id;
+            }
+        }
+
+        sort($ids, SORT_STRING);
+
+        return $ids;
+    }
+
     protected function filesystem(): Filesystem
     {
         return Storage::disk($this->disk);

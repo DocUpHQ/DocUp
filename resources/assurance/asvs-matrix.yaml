@@ -2801,12 +2801,15 @@ requirements:
       A global policy is emitted on documentation responses and the
       `frame-ancestors` half of it is a parsed grammar rather than a string a
       tenant supplies: a wildcard frame ancestor is refused and the directive
-      stops at project scope. 🛑 CSP is deliberately overridable per domain,
-      and that is asserted as a deliberate decision rather than left to be
-      discovered - a documentation site that embeds a sandboxed demo needs it,
-      and an override cannot reach a serving decision.
+      stops at project scope. 🛑 An operator may add a Content-Security-Policy
+      per domain, and it is added to DocUp's as a second policy, which a
+      browser also enforces: it can tighten the global policy and never
+      loosen it (RM-816). One that would sandbox the page is refused when it
+      is set, because an opaque origin signs every private reader out.
     tests:
-      - tests/Feature/Domains/HeaderAllowlistTest.php::test_content_security_policy_is_deliberately_overridable
+      - tests/Feature/Domains/HeaderAllowlistTest.php::test_content_security_policy_is_deliberately_combinable
+      - tests/Feature/Serving/DomainHeadersTest.php::test_an_operators_policy_is_added_to_docups_own
+      - tests/Feature/Serving/DomainHeadersTest.php::test_a_sandboxing_policy_is_refused_when_it_is_set
       - tests/Unit/Branding/TokenGrammarTest.php::test_a_wildcard_frame_ancestor_is_refused
       - tests/Unit/Branding/TokenGrammarTest.php::test_frame_ancestors_stops_at_project_scope
       - tests/Feature/Domains/HeaderAllowlistTest.php::test_no_allowlisted_header_overrides_a_serving_decision

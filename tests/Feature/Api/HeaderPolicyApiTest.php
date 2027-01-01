@@ -164,12 +164,11 @@ final class HeaderPolicyApiTest extends TestCase
         $this->assertSame(HeaderPolicies::MAX_DOMAIN_BYTES, $body['limits']['max_domain_bytes']);
 
         /*
-         * 🛑 The honest field. An operator who sets a CSP and gets a 200 has
-         * no other way to learn that no response carries it yet — see
-         * `HeaderPolicies::EMITTED_AT_EDGE`. When emission lands, this
-         * assertion is what forces the flag to move with it.
+         * 🛑 The honest field. It said `false` while no response carried a
+         * stored header; since RM-816 every documentation response from the
+         * domain does (`DomainHeadersTest`), and the flag moved with it.
          */
-        $this->assertFalse($body['emitted_at_edge']);
+        $this->assertTrue($body['emitted_at_edge']);
     }
 
     /**
@@ -185,7 +184,7 @@ final class HeaderPolicyApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.name', 'x-frame-options')
             ->assertJsonPath('data.value', 'DENY')
-            ->assertJsonPath('data.emitted_at_edge', false);
+            ->assertJsonPath('data.emitted_at_edge', true);
 
         $this->withToken($token)
             ->putJson('/api/v3/domains/'.$domain.'/header-policies/x-frame-options', ['value' => 'SAMEORIGIN'])

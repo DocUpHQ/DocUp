@@ -212,6 +212,21 @@ final class ArtifactIngestorTest extends TestCase
                 return $this->inner->list($prefix);
             }
 
+            public function buildIds(): array
+            {
+                return $this->inner->buildIds();
+            }
+
+            public function quarantineSweepIds(): array
+            {
+                return $this->inner->quarantineSweepIds();
+            }
+
+            public function newestUnder(string $prefix): ?int
+            {
+                return $this->inner->newestUnder($prefix);
+            }
+
             public function deletePrefix(string $prefix): void
             {
                 $this->inner->deletePrefix($prefix);

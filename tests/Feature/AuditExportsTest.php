@@ -49,6 +49,9 @@ final class AuditExportsTest extends TestCase
     {
         parent::setUp();
 
+        // 🛑 docup:purge reads the whole artifact store (RM-820): never the real one.
+        Storage::fake('artifacts');
+
         app(OrganisationContext::class)->spanAllOrganisations();
         Storage::fake(AuditExports::DISK);
         Notification::fake();

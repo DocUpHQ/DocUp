@@ -41,6 +41,7 @@ use App\Serving\CachePolicy;
 use App\Serving\CanonicalLocations;
 use App\Serving\CanonicalPath;
 use App\Serving\DocumentationPolicy;
+use App\Serving\DomainHeaders;
 use App\Serving\EntityTags;
 use App\Serving\FileKind;
 use App\Serving\FileOutcome;
@@ -185,7 +186,8 @@ final class DocumentController
         $snapshot = $this->snapshots->load((string) $request->getHost());
 
         // §8.10.19's HSTS on every response from this host (RM-205): {@see TransportSecurity}.
-        return TransportSecurity::apply($request, $snapshot, $this->serve($request, $snapshot, $began));
+        // §8.10.22's per-domain headers, which only narrow (RM-816): {@see DomainHeaders}.
+        return TransportSecurity::apply($request, $snapshot, DomainHeaders::apply($snapshot, $this->serve($request, $snapshot, $began)));
     }
 
     /** The response for one documentation request, before the host's HSTS. */

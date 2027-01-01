@@ -589,11 +589,11 @@ final class Presenter
     /**
      * §8.10.22's per-domain response header.
      *
-     * 🛑 `emitted_at_edge` is published, and it is `false`. An operator who
-     * sets a Content-Security-Policy and receives a `200` would otherwise have
-     * no way to learn that no response carries it yet — see
-     * {@see HeaderPolicies::EMITTED_AT_EDGE} for why the write half landed
-     * first. A field is how a client finds out; a comment in the source is not.
+     * 🛑 `emitted_at_edge` is published. It said `false` while no response
+     * carried a stored header, so an operator who set one and received a
+     * `200` was not misled; since RM-816 it is `true`
+     * ({@see HeaderPolicies::EMITTED_AT_EDGE}). A field is how a client finds
+     * out; a comment in the source is not.
      *
      * @return array<string, mixed>
      */
