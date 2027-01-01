@@ -27,7 +27,7 @@ FROM python:3.13-alpine3.25@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b75
 # had moved, and the short-circuit would refuse to rebuild documentation that
 # would now build differently.
 #
-# mkdocs-material 9.8.2, from 9.5.49 (CI-10; §9.3.6). 9.8.0 raised
+# mkdocs-material 9.8.3, from 9.5.49 (CI-10; §9.3.6). 9.8.0 raised
 # its own dependency floors past their advisories, pymdown-extensions to
 # 11.0.1 among them, and 9.7.7 fixed a DOM XSS in search suggestions
 # (CVE-2026-73295) that 9.5.49 shipped in every Material site this image built.
@@ -41,7 +41,7 @@ FROM python:3.13-alpine3.25@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b75
 # removed, and Arithmatex changes its default mode. Taking those is a decision
 # about every MkDocs project on an installation, not a security fix.
 #
-# mkdocs 1.6.1, mkdocs-material 9.8.2 and pymdown-extensions 11.0.2 are pinned
+# mkdocs 1.6.1, mkdocs-material 9.8.3 and pymdown-extensions 11.0.2 are pinned
 # in deploy/python/requirements/mkdocs.txt, with everything they depend on,
 # each by hash (RM-309).
 
