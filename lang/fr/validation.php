@@ -264,6 +264,9 @@ return [
         'versioning_scheme' => 'schéma de versions',
         'versions' => 'versions',
         'visibility' => 'visibilité',
+        'organisation_id' => 'organisation',
+        'provider_group' => 'groupe du fournisseur',
+        'reader_group' => 'groupe de lecteurs',
     ],
 
 ];
