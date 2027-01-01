@@ -10,6 +10,7 @@ namespace App\Console\Commands;
 use App\Artifacts\ArtifactReaper;
 use App\Artifacts\GarbageCollector;
 use App\Artifacts\LiveBuilds;
+use App\Artifacts\OrphanPrefixes;
 use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Auth\OrganisationContext;
@@ -126,7 +127,7 @@ final class PurgeCommand extends Command
          * reversed; this is the second time it has been made, which is why
          * both are written down.
          */
-        [$purged, $swept, $collected, $themeAssets] = app(OrganisationContext::class)->acrossAllOrganisations(
+        [$purged, $swept, $collected, $themeAssets, $orphans] = app(OrganisationContext::class)->acrossAllOrganisations(
             fn (): array => [
                 $this->phase('hard purge', fn (): array => $this->hardPurge($cutoff, $days, $dryRun, $reaper)),
                 // Resolved inside its phase, so a sweep that cannot even be built fails alone.
@@ -136,11 +137,14 @@ final class PurgeCommand extends Command
                 $this->phase('theme asset collection', fn (): array => [
                     ThemeAssets::collectUnreferenced(AssetStore::make(), self::THEME_ASSET_GRACE_SECONDS, $dryRun),
                 ]),
+                // RM-820: trees the collector cannot find, because it starts from rows.
+                $this->phase('orphaned build trees', fn (): array => app(OrphanPrefixes::class)->collect($dryRun)),
             ],
         );
 
         // RM-833: reported with the artifact collection, so `--json` carries it under `garbage_collection`.
         $collected['theme_assets'] = ['deleted' => $themeAssets[0] ?? 0];
+        $collected['orphans'] = $orphans;
 
         $status = $this->render($retention, $purged, $swept, $collected, $cutoff, $days, $dryRun);
 
@@ -565,6 +569,25 @@ final class PurgeCommand extends Command
             is_int($collected['theme_assets']['deleted'] ?? null) ? $collected['theme_assets']['deleted'] : 0,
             'no theme_assets row names them; deleted',
         ));
+
+        $orphans = $collected['orphans'] ?? [];
+        $this->line(sprintf(
+            '        %-24s %5d  %s',
+            'orphaned build trees',
+            is_int($orphans['found'] ?? null) ? $orphans['found'] : 0,
+            sprintf(
+                'no build row names them; %d quarantined, %d deleted after the grace',
+                is_int($orphans['quarantined'] ?? null) ? $orphans['quarantined'] : 0,
+                is_int($orphans['expired'] ?? null) ? $orphans['expired'] : 0,
+            ),
+        ));
+
+        if (is_string($orphans['sweep'] ?? null)) {
+            $this->line(sprintf(
+                '        <fg=gray>orphans quarantined under: quarantine/%s — restore from here within the grace</>',
+                $orphans['sweep'],
+            ));
+        }
 
         $sweep = $collected['swept']['sweep'] ?? null;
 
