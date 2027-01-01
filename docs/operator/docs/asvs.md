@@ -54,7 +54,7 @@ own words instead, so you can check it.
 | V7 Session Management | 18 | 16 | 0 | 2 | 0 |
 | V8 Authorization | 13 | 10 | 1 | 0 | 2 |
 | V9 Self-contained Tokens | 7 | 7 | 0 | 0 | 0 |
-| V10 OAuth and OIDC | 29 | 12 | 0 | 0 | 17 |
+| V10 OAuth and OIDC | 29 | 25 | 0 | 0 | 4 |
 | V11 Cryptography | 14 | 13 | 0 | 0 | 1 |
 | V12 Secure Communication | 9 | 8 | 1 | 0 | 0 |
 | V13 Configuration | 14 | 11 | 3 | 0 | 0 |
@@ -62,7 +62,7 @@ own words instead, so you can check it.
 | V15 Secure Coding and Architecture | 17 | 17 | 0 | 0 | 0 |
 | V16 Security Logging and Error Handling | 17 | 15 | 2 | 0 | 0 |
 | V17 WebRTC | 7 | 0 | 0 | 0 | 7 |
-| **Total** | **269** | **211** | **13** | **7** | **38** |
+| **Total** | **269** | **224** | **13** | **7** | **25** |
 
 ## V1 Encoding and Sanitization
 
@@ -2244,19 +2244,32 @@ Both defences, not one: every authorisation URL carries S256 PKCE, and the state
 
 ### V10.3.1
 
-**Not applicable** · Level 2
+**Tested** · Level 2
 
-DocUp is not an OAuth resource server and accepts no third-party access token.
+🛑 Since agent access over MCP was added, DocUp is a resource server for its own MCP endpoints (RM-843), and it accepts only access tokens its own authorization server issued. Each token is bound to the one endpoint it was asked for (RFC 8707's `resource`), and a token for another endpoint is invalid there; no third party's access token is accepted anywhere.
 
-**Why it does not apply.** The API is authenticated by DocUp's own prefixed, hashed bearer tokens minted by DocUp, not by an authorization server's access tokens - there is no `aud` to check because there is no issuer but this installation. The audience question that DOES arise is the ID token's, which V10.5.4 covers and which `IdTokenVerifierTest` asserts. Were an access token ever accepted, this row would become the strictest in the chapter.
+<details><summary>Evidence (3)</summary>
+
+- `tests/Feature/OAuth/McpBearerValidationTest.php::test_a_token_for_another_endpoint_is_invalid_there`
+- `tests/Feature/OAuth/OAuthAuthorizationCodeTest.php::test_the_resource_must_be_an_enabled_endpoint`
+- `tests/Feature/OAuth/OAuthRefreshRotationTest.php::test_a_refresh_is_bound_to_its_client_and_endpoint`
+
+</details>
 
 ### V10.3.2
 
-**Not applicable** · Level 2
+**Tested** · Level 2
 
-There are no delegated-authorization claims to enforce, because there is no delegation.
+An MCP access token names a reader identity and the single scope `docs:read`, and what it may read is decided by `EffectiveAccess` as that reader, at each request: the token grants nothing the reader could not read in a browser. Turning the organisation's MCP off, blocking the client or disabling the reader's sign-in method refuses it at the next request.
 
-**Why it does not apply.** See V10.3.1. Authorisation is decided by `EffectiveAccess` from the installation's own data - project visibility, reader policy rules, satisfied bindings, mount exposure - never from a claim in a token a third party issued. A provider's groups may MAP to a binding, and the mapping is the installation's configuration rather than the provider's assertion of authority, which is why an IdP-sourced role assignment is reconciled on every login rather than trusted once.
+<details><summary>Evidence (4)</summary>
+
+- `tests/Feature/OAuth/McpBearerValidationTest.php::test_a_valid_token_is_a_reader_identity_principal`
+- `tests/Feature/OAuth/McpBearerValidationTest.php::test_switching_the_organisation_off_refuses_the_token`
+- `tests/Feature/OAuth/McpBearerValidationTest.php::test_a_blocked_client_is_refused_on_the_next_request`
+- `tests/Feature/OAuth/GrantLifetimeTest.php::test_disabling_the_readers_binding_refuses_the_next_request`
+
+</details>
 
 ### V10.3.3
 
@@ -2283,56 +2296,70 @@ DocUp requires no specific authentication strength, method or recentness of a pr
 
 ### V10.4.1
 
-**Not applicable** · Level 1
+**Tested** · Level 1
 
-DocUp is not an authorization server; it registers no clients and validates no redirect URI of anybody else's.
+🛑 DocUp is an OAuth authorization server for agents (RM-843 corrected the earlier "not applicable"). A redirect URI is compared with the client's registered list by exact string comparison, RFC 8252's loopback port being the one exception; the redirect DocUp sends is built from the registration, never from the request. An unregistered redirect or unknown client is shown an error on DocUp's own page and never redirected. A registered URI is `https`, or `http` on the loopback, and is rebuilt from RFC 3986's characters (RM-842).
 
-**Why it does not apply.** DocUp is not an identity provider. The mirror-image property - that DocUp's OWN redirect URI cannot be influenced - is a client concern and is covered: one fixed callback per binding with no domain dimension, a return URL read from the domain row rather than the request, and a redirect target refused unless the host is a proven domain of the same organisation.
+<details><summary>Evidence (4)</summary>
+
+- `tests/Feature/OAuth/OAuthAuthorizationCodeTest.php::test_an_unregistered_redirect_or_unknown_client_is_shown_here_and_never_redirected`
+- `tests/Feature/OAuth/ClientIdMetadataDocumentTest.php::test_only_the_port_of_a_loopback_redirect_may_differ`
+- `tests/Feature/OAuth/OAuthAuthorizationCodeTest.php::test_a_hostile_state_cannot_move_the_redirect`
+- `tests/Unit/OAuth/MetadataDocumentsRedirectsTest.php::test_a_character_no_uri_may_hold_refuses_the_registration`
+
+</details>
 
 ### V10.4.2
 
-**Not applicable** · Level 1
+**Tested** · Level 1
 
-DocUp issues no authorization codes.
+An authorization code is single-use. 🛑 A second redemption is refused and revokes every token the first one bought.
 
-**Why it does not apply.** See V10.4.1. 🛑 The analogous object DocUp does issue is the reader HANDOFF code, and it is held to this requirement's standard anyway because the attack is the same: it is single-use, expires in thirty seconds, and a second redemption is refused. Asserted by `ReaderSessionTest` under V7.6.2.
+<details><summary>Evidence (1)</summary>
+
+- `tests/Feature/OAuth/OAuthAuthorizationCodeTest.php::test_a_code_is_single_use_and_its_replay_revokes_the_grant`
+
+</details>
 
 ### V10.4.3
 
-**Not applicable** · Level 1
+**Tested** · Level 1
 
-DocUp issues no authorization codes.
+An authorization code lives 60 seconds (`AuthorizationCodes::LIFETIME_SECONDS`), inside even the Level 2 and 3 ceiling of one minute, and is bound to its PKCE verifier, redirect URI and client.
 
-**Why it does not apply.** See V10.4.2. The handoff code's lifetime is 30 seconds - inside even the Level 3 ceiling this requirement sets for an authorization code, which is 1 minute - and the grant it exchanges for is capped at 10 minutes.
+<details><summary>Evidence (1)</summary>
+
+- `tests/Feature/OAuth/OAuthAuthorizationCodeTest.php::test_a_code_is_bound_to_its_verifier_redirect_and_client_and_expires`
+
+</details>
 
 ### V10.4.4
 
-**Not applicable** · Level 1
+**Tested** · Level 1
 
-DocUp grants nothing; it is a client choosing its own flow.
+The authorization server grants exactly three things, as its metadata says: the authorization code with PKCE, refresh, and the identity assertion grant an administrator turns on. 🛑 The implicit response type and the password and client-credentials grants are refused by name. As an OIDC client, DocUp also refuses an implicit-flow answer from a provider without spending the reader's pending state.
 
-**Why it does not apply.** The flow DocUp uses is the authorization code flow with PKCE S256 and nothing else. 🛑 The half of this requirement that is reachable - that implicit must not be used - is asserted from the client side: an implicit-flow response is refused WITHOUT spending the state, so an attacker cannot burn a reader's pending exchange by sending one.
+<details><summary>Evidence (5)</summary>
 
-<details><summary>Evidence (2)</summary>
-
+- `tests/Feature/OAuth/OAuthAuthorizationCodeTest.php::test_no_grant_the_metadata_does_not_advertise_is_accepted`
+- `tests/Feature/OAuth/OAuthAuthorizationCodeTest.php::test_the_scope_is_docs_read_only`
+- `tests/Feature/OAuth/OAuthMetadataTest.php::test_the_server_metadata_advertises_exactly_what_is_enforced`
+- `tests/Feature/OAuth/IdJagGrantTest.php::test_it_is_off_until_an_administrator_names_a_provider`
 - `tests/Feature/Oidc/TwoRealmLoginTest.php::test_an_implicit_flow_response_is_refused_without_spending_the_state`
-- `tests/Feature/Oidc/OidcExchangeTest.php::test_every_authorisation_url_carries_s256_pkce`
 
 </details>
 
 ### V10.4.5
 
-**Not applicable** · Level 1
+**Tested** · Level 1
 
-DocUp issues no refresh tokens.
-
-**Why it does not apply.** It holds some - git-provider OAuth credentials, sealed with envelope encryption and never returned in any response - but it issues none, so there is no replay for an authorization server to mitigate. The token family DocUp DOES issue is the API token, and its replay story is the one this requirement would ask for: overlap rotation with both values valid through the window and neither after, and a revoked token that cannot be rotated.
+🛑 Refresh tokens rotate: every refresh returns a new access token and a new refresh token, and reusing a rotated refresh token revokes the whole grant, which is RFC 9700's defence for a public client. A refresh token is bound to its client and endpoint.
 
 <details><summary>Evidence (3)</summary>
 
-- `tests/Feature/InvitationAndTokenTest.php::test_a_rotated_token_serves_both_values_through_the_overlap_and_neither_after`
-- `tests/Feature/InvitationAndTokenTest.php::test_a_revoked_token_cannot_be_rotated`
-- `tests/Feature/InvitationAndTokenTest.php::test_a_token_may_be_rotated_only_once`
+- `tests/Feature/OAuth/OAuthRefreshRotationTest.php::test_a_refresh_rotates_both_tokens`
+- `tests/Feature/OAuth/OAuthRefreshRotationTest.php::test_reusing_a_rotated_refresh_token_revokes_the_grant`
+- `tests/Feature/OAuth/OAuthRefreshRotationTest.php::test_a_refresh_is_bound_to_its_client_and_endpoint`
 
 </details>
 
@@ -2340,10 +2367,12 @@ DocUp issues no refresh tokens.
 
 **Tested** · Level 2
 
-🛑 Mapped as a TEST rather than N/A despite being an authorization-server requirement, because the client half is what protects a reader here: DocUp requires S256 of every provider it will talk to. A provider advertising only `plain` is refused at configuration time - from the probe, with a reason - rather than at a reader's first login, and every authorisation URL carries S256.
+🛑 Both halves. As an authorization server for agents, DocUp requires PKCE with S256 on every authorization request and refuses `plain` and a missing challenge; the code is bound to the verifier. As a client, it requires S256 of every provider it talks to: a provider advertising only `plain` is refused at configuration time, from the probe, with a reason, and every authorisation URL DocUp builds carries S256.
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (5)</summary>
 
+- `tests/Feature/OAuth/OAuthAuthorizationCodeTest.php::test_pkce_is_s256_only`
+- `tests/Feature/OAuth/OAuthAuthorizationCodeTest.php::test_a_code_is_bound_to_its_verifier_redirect_and_client_and_expires`
 - `tests/Feature/Oidc/ProviderMetadataTest.php::test_a_provider_advertising_only_plain_pkce_is_refused`
 - `tests/Feature/Oidc/OidcExchangeTest.php::test_every_authorisation_url_carries_s256_pkce`
 - `tests/Feature/Oidc/OidcExchangeTest.php::test_a_weak_pkce_verifier_is_refused`
@@ -2352,48 +2381,46 @@ DocUp issues no refresh tokens.
 
 ### V10.4.7
 
-**Not applicable** · Level 2
+**Tested** · Level 2
 
-There is no dynamic client registration, authenticated or otherwise.
+There is no registration endpoint. A client that is not pre-registered by an administrator is known only by its Client ID Metadata Document, which is the unauthenticated case this requirement is about, and it is constrained: the document is fetched through the egress client and never from a private or internal address, a document that breaks a rule is no client, the consent screen names the client's host rather than its claimed name, and an organisation can require an administrator's approval before any unknown client is used, or block a client or its host outright.
 
-**Why it does not apply.** DocUp is not an authorization server (V10.4.1). A binding is created by an authenticated administrator with the `installation.idp.manage` capability, behind five-minute step-up re-authentication, and 🛑 an issuer in private address space is refused - which is the closest thing to a malicious client this surface has, and it is refused rather than warned about.
+<details><summary>Evidence (6)</summary>
 
-<details><summary>Evidence (2)</summary>
-
-- `tests/Feature/Oidc/OidcCorpusTest.php::test_an_issuer_in_private_address_space_is_refused`
-- `tests/Feature/SessionSecurityTest.php::test_the_sensitive_list_covers_every_area_the_requirement_names`
+- `tests/Feature/OAuth/ClientApprovalTest.php::test_there_is_no_registration_endpoint`
+- `tests/Feature/OAuth/ClientIdMetadataDocumentTest.php::test_a_document_at_a_private_address_is_never_fetched`
+- `tests/Feature/OAuth/ClientIdMetadataDocumentTest.php::test_a_document_that_breaks_a_rule_is_no_client`
+- `tests/Feature/OAuth/ClientIdMetadataDocumentTest.php::test_a_name_cannot_forge_the_page_around_it`
+- `tests/Feature/OAuth/ClientApprovalTest.php::test_an_unapproved_client_waits_and_the_same_authorization_proceeds_once_approved`
+- `tests/Feature/OAuth/ClientApprovalTest.php::test_blocking_a_client_or_its_host_ends_its_grants_everywhere_and_refuses_it`
 
 </details>
 
 ### V10.4.8
 
-**Not applicable** · Level 2
+**Tested** · Level 2
 
-DocUp issues no refresh tokens, so there is no sliding expiration to bound.
+A grant, and so every refresh token in it, has an absolute expiry set when it is issued and never extended by use: the organisation's lifetime, capped by the reader's own session lifetime and clamped to 90 days.
 
-**Why it does not apply.** See V10.4.5. The absolute expirations DocUp DOES enforce are its own sessions' - 12 hours for the dashboard and 24 for a reader, neither renewable - and its API tokens', which carry a mandatory expiry defaulting to 90 days and capped at 365.
+<details><summary>Evidence (2)</summary>
 
-<details><summary>Evidence (3)</summary>
-
-- `tests/Feature/SessionSecurityTest.php::test_a_session_past_its_absolute_lifetime_is_ended_even_when_active`
-- `tests/Feature/InvitationAndTokenTest.php::test_token_lifetime_is_capped`
-- `tests/Feature/InvitationAndTokenTest.php::test_the_default_lifetime_is_ninety_days`
+- `tests/Feature/OAuth/OAuthRefreshRotationTest.php::test_the_grant_lifetime_is_the_organisations_capped_by_the_readers_session`
+- `tests/Feature/OAuth/OAuthRefreshRotationTest.php::test_the_lifetime_is_clamped_to_ninety_days`
 
 </details>
 
 ### V10.4.9
 
-**Not applicable** · Level 2
+**Tested** · Level 2
 
-There is no authorization-server interface, because there is no authorization server.
+A reader sees and ends their own agents' connections on the Connected apps page, an administrator can disconnect any in the organisation, and a client can revoke through RFC 7009's endpoint. Revoking either token ends the grant at the next request, and another client cannot revoke a grant that is not its own.
 
-**Why it does not apply.** See V10.4.1. Revocation of what DocUp does issue is covered and is an administrator's action: an API token is revoked and is then not found, a reader identity's sessions are revoked wholesale, and the authorisation epoch stops service for everyone on the next request.
+<details><summary>Evidence (4)</summary>
 
-<details><summary>Evidence (3)</summary>
-
-- `tests/Feature/InvitationAndTokenTest.php::test_a_revoked_token_is_not_found`
-- `tests/Feature/Readers/ReaderSessionTest.php::test_revoking_a_session_stops_service_on_the_next_request`
-- `tests/Feature/Readers/ReaderSessionTest.php::test_bumping_the_authz_epoch_stops_service_on_the_next_request`
+- `tests/Feature/OAuth/ConnectedAppsPageTest.php::test_a_person_sees_and_ends_their_own_connections_only`
+- `tests/Feature/OAuth/ConnectedAppsPageTest.php::test_an_administrator_decides_registers_and_disconnects_on_the_page`
+- `tests/Feature/OAuth/OAuthRevocationTest.php::test_revoking_either_token_ends_the_grant_on_the_next_request`
+- `tests/Feature/OAuth/OAuthRevocationTest.php::test_another_client_cannot_revoke_a_grant`
 
 </details>
 
@@ -2401,10 +2428,13 @@ There is no authorization-server interface, because there is no authorization se
 
 **Tested** · Level 2
 
-🛑 The client side of this is what matters here and it is answered structurally: the token endpoint must be an absolute HTTPS URL with no query, because that request carries the client secret - `http` there would put it on the wire in clear, and a pre-loaded query could shadow a parameter DocUp sets. The secret itself is sealed and the egress client refuses a disallowed scheme again on the wire.
+🛑 Both halves. As an authorization server, a client an administrator registered as confidential must authenticate at the token endpoint (`client_secret_basic`), and revocation is refused to any client but the grant's own. As a client, DocUp's token endpoint must be an absolute HTTPS URL with no query, because that request carries the client secret: `http` there would put it on the wire in clear, and a pre-loaded query could shadow a parameter DocUp sets. The secret itself is sealed, and the egress client refuses a disallowed scheme again on the wire.
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (6)</summary>
 
+- `tests/Feature/OAuth/OAuthAuthorizationCodeTest.php::test_a_confidential_client_authenticates_with_basic`
+- `tests/Feature/OAuth/IdJagGrantTest.php::test_a_confidential_client_must_authenticate`
+- `tests/Feature/OAuth/OAuthRevocationTest.php::test_another_client_cannot_revoke_a_grant`
 - `tests/Feature/Oidc/ProviderMetadataTest.php::test_every_endpoint_must_be_an_https_url`
 - `tests/Feature/Egress/HardenedEgressClientTest.php::test_it_refuses_a_disallowed_scheme_and_reports_a_credential_first`
 - `tests/Feature/Credentials/EnvelopeEncryptionTest.php::test_the_plaintext_is_absent_from_the_stored_row`
@@ -2415,10 +2445,11 @@ There is no authorization-server interface, because there is no authorization se
 
 **Tested** · Level 2
 
-DocUp asks for the scopes it needs and no more, and the configuration that could widen them is validated: a project-scoped role mapping is refused, so a binding cannot be configured to grant dashboard authority from a provider's claim.
+The authorization server has one scope, `docs:read`, and no `offline_access`; a request for anything else is refused. As a client, DocUp asks providers for the scopes it needs and no more, and the configuration that could widen them is validated: a project-scoped role mapping is refused, so a binding cannot be configured to grant dashboard authority from a provider's claim.
 
-<details><summary>Evidence (3)</summary>
+<details><summary>Evidence (4)</summary>
 
+- `tests/Feature/OAuth/OAuthAuthorizationCodeTest.php::test_the_scope_is_docs_read_only`
 - `tests/Feature/Oidc/OidcCorpusTest.php::test_a_project_scoped_role_mapping_is_refused`
 - `tests/Feature/Providers/ReaderProviderTest.php::test_a_bearer_token_grants_exactly_its_scope`
 - `tests/Feature/Providers/ReaderProviderTest.php::test_a_share_link_grants_exactly_its_own_scope`
@@ -2505,7 +2536,7 @@ DocUp does not implement OIDC back-channel logout.
 
 DocUp is not an OpenID Provider.
 
-**Why it does not apply.** DocUp does not support it; see V10.4.1. The client-side mirror - that an implicit response is never accepted - is asserted under V10.4.4, and it is asserted in the sharper form: the response is refused WITHOUT spending the pending state.
+**Why it does not apply.** Its authorization server for agents issues OAuth access and refresh tokens for its MCP endpoints and no ID token, so no relying party signs anybody in with it. Its own authorization endpoint accepts the code flow only (V10.4.4). As an OIDC client, DocUp never accepts an implicit answer from a provider, asserted under V10.4.4 in the sharper form: the answer is refused WITHOUT spending the pending state.
 
 ### V10.6.2
 
@@ -2523,33 +2554,45 @@ DocUp is not an OpenID Provider and accepts no logout request from a relying par
 
 ### V10.7.1
 
-**Not applicable** · Level 2
+**Tested** · Level 2
 
-DocUp prompts for no OAuth consent, because it grants no third party access to anything.
+🛑 Before an agent is given access, the reader is asked, on DocUp's own dashboard host, and only the word Allow is agreement. A client an administrator has not approved waits for that approval instead of being shown to the reader; a refused one ends on DocUp's error page, never at the client.
 
-**Why it does not apply.** It is a client, not an authorization server (V10.4.1), and it exposes no API to third-party applications on a user's behalf - the API's callers are the installation's own operators holding its own tokens. The consent DocUp does collect is analytics consent, which is a V8 privacy row and is asserted to be assertable only by the document's own origin.
+<details><summary>Evidence (4)</summary>
+
+- `tests/Feature/OAuth/ClientApprovalTest.php::test_the_consent_screen_says_who_what_where_and_for_how_long`
+- `tests/Feature/OAuth/ClientApprovalTest.php::test_only_the_word_allow_is_agreement`
+- `tests/Feature/OAuth/ClientApprovalTest.php::test_an_unapproved_client_waits_and_the_same_authorization_proceeds_once_approved`
+- `tests/Feature/OAuth/ClientApprovalTest.php::test_a_refused_client_ends_on_an_error_page_and_never_at_the_client`
+
+</details>
 
 ### V10.7.2
 
-**Not applicable** · Level 2
+**Tested** · Level 2
 
-There is no consent prompt; see V10.7.1.
+The consent screen says who is asking (the client, by the host that vouches for it rather than a name it chose), what it may do (read documentation), where (the organisation and endpoint) and for how long (the grant's lifetime).
 
-**Why it does not apply.** Nothing presents a scope list to an end user because nothing asks an end user to delegate authority. 🛑 The adjacent thing DocUp DOES owe a reader is knowing why they were refused, and that is answered rather than skipped: every decision reason code is documented in the operator guide, with a test that iterates the enum so a new one cannot be added without documenting it.
+<details><summary>Evidence (2)</summary>
 
-<details><summary>Evidence (1)</summary>
-
-- `tests/Feature/Docs/AccessPageTest.php::test_the_page_documents_every_reason_code`
+- `tests/Feature/OAuth/ClientApprovalTest.php::test_the_consent_screen_says_who_what_where_and_for_how_long`
+- `tests/Feature/OAuth/ClientIdMetadataDocumentTest.php::test_a_name_cannot_forge_the_page_around_it`
 
 </details>
 
 ### V10.7.3
 
-**Not applicable** · Level 2
+**Tested** · Level 2
 
-There are no granted consents to review, modify or revoke.
+A reader reviews the agents they have allowed, and ends any of them, on the Connected apps page; an administrator does the same for the organisation. Ending one ends its tokens at the next request.
 
-**Why it does not apply.** See V10.7.1. What a reader can revoke is their own session by signing out, and an administrator can revoke a reader identity's sessions wholesale; what neither can do is review a session list, which is recorded as a gap in V7.5.2 rather than answered here.
+<details><summary>Evidence (3)</summary>
+
+- `tests/Feature/OAuth/ConnectedAppsPageTest.php::test_a_person_sees_and_ends_their_own_connections_only`
+- `tests/Feature/OAuth/ConnectedAppsPageTest.php::test_an_administrator_decides_registers_and_disconnects_on_the_page`
+- `tests/Feature/OAuth/OAuthRevocationTest.php::test_revoking_either_token_ends_the_grant_on_the_next_request`
+
+</details>
 
 ## V11 Cryptography
 
@@ -3097,9 +3140,9 @@ Each protection level carries its requirements: whether it is encrypted at rest,
 
 **Compensating control** · Level 1
 
-Session material and API tokens never travel in a URL; the reader grant is a cookie. 🛑 Five credentials do, by design (RM-711): a share link's secret (`?docup_share=`), a shared password a script sends (`docup_password`, also accepted in a body), the handoff code on the sign-in callback, an invitation code and a password-reset token in the path.
+Session material and API tokens never travel in a URL; the reader grant is a cookie. 🛑 Four credentials do, by design (RM-711): a share link's secret (`?docup_share=`), the handoff code on the sign-in callback, an invitation code and a password-reset token in the path. A shared password no longer does (RM-818): it is typed once on the sign-in page.
 
-**The control instead.** Each is limited so that a copy in a log, a history or a Referer is worth little. A share link has a required expiry, can be revoked, and is exchanged on first use for a session cookie with a redirect that strips it from the address. The handoff code is single-use, expires in 30 seconds and is bound to a verifier the browser holds (PKCE). An invitation code is stored hashed, expires and is consumed on acceptance; a reset token expires in 60 minutes and is single-use. A shared password in a query string is accepted for scripts, and readers in a browser use the sign-in page instead. The edge's access log records no query string, and its error log keeps only critical lines. An architecture test holds the list: any other credential parameter placed in a URL fails it. The residual risk is a share link or a scripted password captured from a URL before its expiry; the share link's revocation and the binding's password change are the remedies.
+**The control instead.** Each is limited so that a copy in a log, a history or a Referer is worth little. A share link has a required expiry, can be revoked, and is exchanged on first use for a session cookie with a redirect that strips it from the address. The handoff code is single-use, expires in 30 seconds and is bound to a verifier the browser holds (PKCE). An invitation code is stored hashed, expires and is consumed on acceptance; a reset token expires in 60 minutes and is single-use. A shared password is never read from a request to the documentation (RM-818): a reader types it once on the dashboard's sign-in page and leaves with a session, and a script uses a reader token. The edge's access log records no query string, and its error log keeps only critical lines. An architecture test holds the list: any other credential parameter placed in a URL fails it. The residual risk is a share link captured from a URL before its expiry; the share link's revocation is the remedy.
 
 *Accepted 2026-12-24 in 32d486e.*
 

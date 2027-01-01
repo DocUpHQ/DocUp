@@ -177,7 +177,8 @@ hashes it with Argon2id, at or above the strength OWASP recommends
 
 A reader enters it once, on a page the dashboard host serves, and gets a reader
 session. The password is never stored in the browser and never put in an
-address. Each sign-in is a separate session, so a second reader does not sign
+address: a password added to a page's address opens nothing. A script reads
+the documentation with a reader token instead. Each sign-in is a separate session, so a second reader does not sign
 the first one out.
 
 🛑 **Changing the password ends every session the old one opened.** You change
