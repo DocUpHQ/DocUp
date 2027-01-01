@@ -22,6 +22,14 @@ namespace App\Credentials;
  * The plaintext is reachable only through {@see reveal()}, which is greppable:
  * an audit can enumerate every place a credential is actually unwrapped by
  * searching for one method name.
+ *
+ * 🛑 Taint is followed per object (RM-842). Psalm otherwise joins one
+ * property across every instance, so a webhook's signing secret, supplied by
+ * an administrator, reached the reader's directory entry that another
+ * instance holds, and was reported at an LDAP read it never touches. Each
+ * object's own value is still followed wherever it goes.
+ *
+ * @psalm-taint-specialize
  */
 final class SecretString implements \JsonSerializable
 {

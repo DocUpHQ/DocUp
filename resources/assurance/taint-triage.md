@@ -3,13 +3,18 @@
 Psalm `--taint-analysis`, first run at the release gate (§9.4) and
 baselined by CI-05. 61 flows, every one triaged below with its disposition
 and the reason, plus one fixed when it was first run. On 2026-12-13, 32 of
-them were fixed at their sinks (see *Fixed*), so `psalm-baseline.xml` now
-accepts the 29 that remain, and CI fails on any flow that is not in it.
+them were fixed at their sinks (see *Fixed*), so `psalm-baseline.xml` then
+accepted the 29 that remained, and CI fails on any flow that is not in it.
+On 2027-01-01 the upgrade to Psalm 7.61 found eight new flows, all fixed at
+their source, and stopped reporting two accepted ones, so the baseline now
+accepts 27 (RM-842).
 
 **Run:** Psalm 7.33.0 on PHP 8.5.13, `--taint-analysis`. The baseline was set
 on 2026-12-10 (81dc312). A re-run in the app container on 2026-12-11
 (`--no-cache --threads=4`, 112 s) reported the same 61 flows, rule for rule and
-line for line. Config in `psalm.xml`; the job is `psalm-taint` in
+line for line. Since 2027-01-01 (RM-842) the tools are Psalm 7.61.0 with
+`psalm/plugin-laravel` 4.39.0, and the baseline was regenerated with them.
+Config in `psalm.xml`; the job is `psalm-taint` in
 `.github/workflows/scanners.yml`, which runs weekly, on a tag, and on the
 release pull request into `main`, whatever it changes. A pull request into
 `development` is not scanned (RM-374).
@@ -39,21 +44,24 @@ could only have come from the second kind, and both led to a change:
 | rule | findings | fixed | compensated | not a finding |
 |---|---|---|---|---|
 | `TaintedHeader` | 29 | 28 | 1 | 0 |
-| `TaintedFile` | 9 | 0 | 4 | 5 |
-| `TaintedSSRF` | 8 | 0 | 7 | 1 |
+| `TaintedFile` | 11 | 2 | 4 | 5 |
+| `TaintedSSRF` | 10 | 2 | 7 | 1 |
 | `TaintedTimingComparison` | 7 | 1 | 0 | 6 |
 | `TaintedUrlScheme` | 6 | 4 | 2 | 0 |
-| `TaintedHtml` | 2 | 0 | 0 | 2 |
+| `TaintedRedirect` | 2 | 2 | 0 | 0 |
+| `TaintedLdap` | 1 | 1 | 0 | 0 |
+| `TaintedShell` | 1 | 1 | 0 | 0 |
 | `TaintedUrlComponent` | 1 | 0 | 1 | 0 |
-| **total** | **62** | **33** | **15** | **14** |
+| **total** | **68** | **41** | **15** | **12** |
 
 For every rule, compensated plus not a finding is the number of `<code>`
 entries `psalm-baseline.xml` holds for it: 29 in all. The fixed flows are no
 longer reported, so the baseline does not hold them. Psalm matches an entry by
 file, rule and the code it flags, and counts them: four flows into one line are
-four entries, and a fifth fails the gate. `TaintedRedirect` has no row because
-Psalm no longer reports one; see `AuthStartController:141` under *Not a
-finding*.
+four entries, and a fifth fails the gate. The `TaintedRedirect` row counts only
+the two found on 2027-01-01; the first run's one is no longer reported (see
+`AuthStartController:141`). `TaintedHtml` has no row: Psalm 7.61 no longer
+reports its two (see `PolicyReachabilityChanged:93`).
 
 "Fixed" means the code changed **and the finding went away**. "Compensated"
 means a control outside Psalm's view closes the flow **and** that control is
@@ -233,6 +241,46 @@ each release pull request into `main`, weekly and on a tag, and on no other
 pull request (RM-374). So a flow that application code opens on a branch into
 `development` waits for the weekly run or the next release.
 
+### Eight flows from `validate()` — rebuilt at the source (2027-01-01, RM-842)
+
+**Why they appeared.** `psalm/plugin-laravel` 4.39 treats what
+`Request::validate()` returns as input; 4.25 did not. So administrator input
+that was always there became visible to Psalm at once, and the upgrade to
+Psalm 7.61 reported eight flows the baseline did not hold. No sink had changed.
+Each was checked by hand before anything was changed, and none was reachable:
+
+| flow | source → sink | why it was not reachable |
+|---|---|---|
+| `TaintedShell` ×1 | a repository URL (`RepositoryController:80`) → `proc_open` (`DockerRunnerDriver:579`) | `proc_open` is given an argv list, so no shell parses it, and the URL has passed §8.3.4's parser: `https` or `ssh` only, no remote helper, no whitespace or control byte (`ExitCriteriaRefusalsTest::test_it_refuses_a_hostile_repository_url`). |
+| `TaintedFile` ×2, `TaintedSSRF` ×1 | a repository URL and a source account's host (`RepositoryCredentialController:47`) → `PinnedCurlTransport:63` | The egress chokepoint under *Compensated*: scheme allowlist, resolve-classify-pin, no redirects. |
+| `TaintedSSRF` ×1 | a source account's host → `TlsHandshakeProbe:161` | Joined through `HostInspection`'s properties; the prober is only given a custom domain, and checks it with `AddressGuard` first (`TlsHandshakeProbeTest::test_a_private_address_is_refused_unless_it_is_asked_for`). |
+| `TaintedRedirect` ×2 | a client's registered `redirect_uris` (`AgentClientsController:34`) → `AuthorizeController:52`, `SignInPages:48` | The redirect is the registered one after an exact match (`OAuthClient::redirect()`), `https` or loopback `http` only, and an error is redirected only once it is proven (`OAuthAuthorizationCodeTest::test_an_unregistered_redirect_or_unknown_client_is_shown_here_and_never_redirected`). That is OAuth working as designed. |
+| `TaintedLdap` ×1 | a webhook's signing token (`RepositoryWebhookController:55`) → `ldap_read` (`LdapConnection:260`) | Joined through `SecretString::$value`, which Psalm shared across every instance. The DN read is the reader's own, as the directory returned it at sign-in and sealed (`LdapAuthenticator.php:400`). |
+
+**Changed:** the sources, not the sinks, and with no suppression or escape, so
+neither ceiling rose. `App\Support\Alphabet::only()` rebuilds a value one
+character at a time from an allowlist and refuses any other character. It is
+the rebuild `ClientIdentifier` already used (see *Compensated*), moved where
+all three callers share it:
+
+- `RepositoryUrl::parse()` rebuilds the host, account and path, and takes the
+  scheme from a literal. The path keeps RFC 3986's characters and any byte
+  from 0x80 up, as before; `"`, `<`, `>`, `\`, `^`, `` ` ``, `{`, `|`, `}`,
+  `[` and `]`, which no URI path may hold, are now refused.
+  `SourceAccounts::hostFor()` returns the parser's host, which it had
+  already compared with the one given.
+- `MetadataDocuments::redirects()` rebuilds each redirect URI a client
+  registers from RFC 3986's characters, `[` and `]` included for `[::1]`.
+- `SecretString` is `@psalm-taint-specialize`, so Psalm follows each
+  secret on its own. This makes the analysis more exact, never less.
+  `SecretRegistry::remember()`, which it calls, declares `write-caches`, which
+  Psalm requires of a specialised class's constructor: the registry changes
+  nothing a caller computes.
+
+**Evidence:** `AlphabetTest`, `RepositoryUrlCharactersTest` and
+`MetadataDocumentsRedirectsTest`. **Verified by re-running:** with the baseline,
+no flow outside it; without it, the same 27 flows the baseline holds.
+
 ## Compensated
 
 ### `TaintedUrlComponent` ×1, `TaintedUrlScheme` ×2 — the reader return path
@@ -374,7 +422,6 @@ outbound path by any of those. `stream_socket_client` is not on the list
 | `TaintedTimingComparison` `Restore:158` | Compares the key fingerprints a backup's manifest recorded with the running environment's (`keyFindings()`, `Restore.php:141–158`). A fingerprint is a truncated HMAC of a fixed context string (`KeyFingerprint.php:49`): it names a key without revealing it, and the comparison runs in an operator's CLI. |
 | `TaintedTimingComparison` `VersionSlug:167`, `:182` | Slug collision check. Slugs are public — they are in the URL. |
 | `TaintedTimingComparison` `ReaderProvisioning:335` | Compares a display label and a timestamp to detect directory drift. Not secrets. |
-| `TaintedHtml` `PolicyReachabilityChanged:93`, `:108` | `MailMessage::line()` renders through Laravel's Markdown mailer, which escapes. The content is a policy-rule label set by a project administrator, delivered to project administrators. The reported source is the `?domain=` artefact. |
 | `TaintedFile` `TarArchiveWriter:51`, `ChromeReingest:171`; `TaintedSSRF` `TarArchiveWriter:51` | The writer's path is always built by the server: the spool's `<build hex>-build.tar` (`BuildPipeline.php:1888`, `:1913`) or `sys_get_temp_dir()` plus `/reingest-<build uuid>.tar` (`ReingestChromeCommand.php:113`, `ChromeReingest.php:154`), which `:171` unlinks. The first run listed these as compensated without a trace; this is the trace. |
 | `TaintedFile` `GeneratedStore:95`, `:104`, `:123` | §8.11.6's keys are `generated/<mount uuid>/<int revision>/<file>` (`GeneratedStore.php:72–81`, `:120`). `put()` is given literal names. `get()` is reached only for a name every route to it admits (`routes/docs.php:343`, `:349`, `:553`, `:558`) and the controller re-checks against `GeneratedStore::FILES` (`GeneratedFileController.php:81`), so input selects one of four constants and supplies nothing. |
 
@@ -391,6 +438,17 @@ classes, from `AnalyticsRecorder` to `DogfoodProvisioner`, and back into
 (`ReaderHandoff.php:466`), and the `return` it carries has been through
 `safeReturnPath()` and `http_build_query()`. Why Psalm dropped it is under the
 summary.
+
+### `PolicyReachabilityChanged:93`, `:108` — no longer reported (2027-01-01)
+
+Both were `TaintedHtml`, accepted as not a finding: `MailMessage::line()`
+renders through Laravel's Markdown mailer, which escapes, and the content is a
+policy-rule label a project administrator set, mailed to project
+administrators. Psalm 7.61 with `psalm/plugin-laravel` 4.39 no longer reports
+them, and the mail did not change, so their two baseline entries were removed
+with the upgrade (RM-842) and the ceiling went from 29 to 27. Removing them is
+the rule under *Fixed*: an entry left behind would quietly accept the same
+flow if it came back.
 
 ## Owed
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<files psalm-version="7.33.0@ae74e93a61ed197863932f08627f64735b2d9df6">
+<files psalm-version="7.61.0@99b081e8972a899b2a51a6399148818d2dc3d70f">
   <file src="app/Addons/ChromeReingest.php">
     <TaintedFile>
       <code><![CDATA[unlink($archive)]]></code>
@@ -372,12 +372,6 @@
     <TaintedUrlComponent>
       <code><![CDATA[$returnPath]]></code>
     </TaintedUrlComponent>
-  </file>
-  <file src="app/Notifications/PolicyReachabilityChanged.php">
-    <TaintedHtml>
-      <code><![CDATA['• '.$observation->summary()]]></code>
-      <code><![CDATA['• '.$observation->summary()]]></code>
-    </TaintedHtml>
   </file>
   <file src="app/Operations/Restore.php">
     <TaintedTimingComparison>
