@@ -133,6 +133,9 @@ final class HandleInertiaRequests extends Middleware
                 // §8.14.1's organisation rung (RM-660): the theme every project here inherits.
                 'organisation_theme' => $organisation instanceof Organisation
                     && $user->can(Capability::OrganisationUpdate->value, $organisation->id),
+                // §8.12.3 (RM-411): the organisation's own sign-in methods.
+                'sign_in_methods' => $organisation instanceof Organisation
+                    && $user->can(Capability::OrganisationUpdate->value, $organisation->id),
                 'audit' => $organisation instanceof Organisation
                     && $user->can(Capability::AuditRead->value, $organisation->id),
                 'audit_export' => $user->can(Capability::InstallationAuditExport->value),
@@ -144,6 +147,8 @@ final class HandleInertiaRequests extends Middleware
                 'mcp' => $user->can(Capability::InstallationSettingsUpdate->value),
                 // §8.14.12 (RM-660): the installation's theme, which sign-in pages show.
                 'installation_theme' => $user->can(Capability::InstallationSettingsUpdate->value),
+                // §8.12.3 (RM-411): the installation's own sign-in methods, an identity-provider administrator's.
+                'installation_sign_in_methods' => $user->can(Capability::InstallationIdpManage->value),
             ],
             // §9.5.2: every user-visible string comes from a message file.
             't' => __('shell'),

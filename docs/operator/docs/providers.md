@@ -14,8 +14,7 @@ Each way a reader can prove who they are is a **binding**: one configured
 sign-in method. Every binding has:
 
 - **A scope**: the whole installation, one organisation, or one project. The
-  dashboard creates bindings for one project; the command line creates all
-  three.
+  dashboard and the command line create all three.
 - **A type**, such as `password`, `shared_link`, `reader_token`,
   `ip_allowlist` or `oidc`.
 - **A name**, which readers see when the binding breaks, so choose one they
@@ -56,6 +55,28 @@ project's binding only ever replaces another binding of its own type.
    use it.**
 6. In the binding's row, select **verifying**, then **Probe**, then
    **Test login**. When both pass, select **active**.
+
+### For a whole organisation or the installation
+
+A binding for an organisation serves every project in it, and one for the
+installation serves every organisation. They are set up the same way, on
+their own pages:
+
+- **For an organisation**: open the organisation and select **Sign-in
+  methods**. You need to be an administrator of the organisation.
+- **For the installation**: select **Sign-in methods** under
+  **Installation**. You need the **security administrator** role, which is
+  held apart from the installation owner's. LDAP, client certificates and a
+  trusted header exist only here, and DocUp offers them only once
+  `DOCUP_PERMITTED_AUTH_TYPES` names them, for example
+  `DOCUP_PERMITTED_AUTH_TYPES=ldap,header_trust`.
+
+Each page also maps your provider's groups to reader groups. On the
+installation's page, choose the organisation each group is for: a reader in
+the group becomes a member of that organisation and no other.
+
+A project's **Access** page lists the organisation's and the installation's
+bindings too, read-only, with a link to where each is changed.
 
 To change a password binding's password, select **Change password** in its
 row. Every reader who signed in with the old password is signed out.

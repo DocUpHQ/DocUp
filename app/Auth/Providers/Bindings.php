@@ -1202,6 +1202,21 @@ final readonly class Bindings
     }
 
     /**
+     * The installation's own bindings, which serve every organisation
+     * (§8.12.3, RM-411), oldest first.
+     *
+     * @return list<\stdClass>
+     */
+    public function rowsForInstallation(): array
+    {
+        return array_values(DB::table('auth_provider_bindings')
+            ->where('scope_type', 'installation')
+            ->orderBy('created_at')
+            ->get()
+            ->all());
+    }
+
+    /**
      * The bindings an organisation holds for every one of its projects
      * (RM-372), oldest first.
      *

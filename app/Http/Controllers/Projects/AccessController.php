@@ -10,12 +10,15 @@ namespace App\Http\Controllers\Projects;
 use App\Access\AccessLeaf;
 use App\Access\ReaderPolicies;
 use App\Api\Presenter;
+use App\Auth\Capability;
 use App\Auth\Providers\Bindings;
 use App\Auth\Providers\ReaderCredentials;
 use App\Http\Controllers\Projects\Concerns\AuthorisesAccessConfiguration;
 use App\Http\Responses\OneTimeSecrets;
 use App\Models\Project;
+use App\Models\User;
 use App\Projects\ProjectNavigation;
+use App\Support\Uuid;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -72,6 +75,8 @@ final class AccessController
                 'visibility' => $project->visibility,
             ],
             'bindings' => $bindingRows,
+            // RM-411: the installation's and the organisation's methods that also serve this project, read-only.
+            'inheritedBindings' => self::inherited($request, $bindings, $project, $organisationSlug),
             'policy' => $policy === null ? null : [
                 ...Presenter::readerPolicy($policy, $policies->generationOf($project)),
                 'rules' => array_map(
@@ -117,5 +122,37 @@ final class AccessController
         }
 
         return $choices;
+    }
+
+    /**
+     * The installation's and the organisation's own sign-in methods, which
+     * serve this project too (§8.12.3, RM-411), with a link to where each is
+     * changed for somebody who may change it there.
+     *
+     * @return list<array{id: string, name: string, type: string, state: string, scope: string, href: string|null}>
+     */
+    private static function inherited(Request $request, Bindings $bindings, Project $project, string $organisationSlug): array
+    {
+        $user = $request->user();
+        $canInstallation = $user instanceof User && $user->can(Capability::InstallationIdpManage->value);
+        $canOrganisation = $user instanceof User && $user->can(Capability::OrganisationUpdate->value, $project->organisation_id);
+
+        $rows = [];
+
+        foreach ([['installation', $bindings->rowsForInstallation(), $canInstallation ? '/installation/sign-in-methods' : null],
+            ['organisation', $bindings->rowsForOrganisation((string) $project->organisation_id), $canOrganisation ? '/o/'.$organisationSlug.'/sign-in-methods' : null]] as [$scope, $found, $href]) {
+            foreach ($found as $row) {
+                $rows[] = [
+                    'id' => Uuid::toText((string) $row->id),
+                    'name' => (string) $row->name,
+                    'type' => (string) $row->type,
+                    'state' => (string) $row->state,
+                    'scope' => $scope,
+                    'href' => $href,
+                ];
+            }
+        }
+
+        return $rows;
     }
 }

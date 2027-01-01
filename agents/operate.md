@@ -78,6 +78,10 @@ curl -sS -X PUT "$DOCUP_URL/api/v3/domains/$DOMAIN/header-policies/$HEADER" -H "
 
 `GET .../header-policies` lists the names DocUp allows. A `422` with `domain.header_not_allowed` means the name is not one of them. A Content-Security-Policy is sent beside DocUp's own, so it can only tighten it, and one with `sandbox` is refused with `domain.header_value_unsafe`. Check it arrived: `curl -sSI "https://<domain>/"` shows the header on the page it redirects to.
 
+## Set up sign-in for the whole installation
+
+LDAP, client certificates and a trusted header serve every organisation, and only a person with the security administrator role can set them up. 🛑 Hand it over: "Add `DOCUP_PERMITTED_AUTH_TYPES=ldap` (or the method you use) to `.env` and restart, then open **Installation** › **Sign-in methods**, create the method, probe it, test a login and make it active. Map each directory group to a reader group for the organisation it is for." Check it was done: `docker compose exec app php artisan docup:auth:list` shows the method as `active`.
+
 ## Let AI assistants read the documentation
 
 DocUp has an MCP server, through which somebody's AI assistant can search and read what that person may read. It cannot change anything. It is off until the person asks for it.
