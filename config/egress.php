@@ -99,8 +99,7 @@ return [
      * from .env is a control that gets widened at 2am and never narrowed."
      * `deploy/internal-destinations.conf` ships empty, is read at boot, and
      * is the same operator-managed-file shape as
-     * `deploy/egress-allowlist.conf` for the build proxy and
-     * `deploy/header-allowlist.conf` for SPEC 8.10.22. Declaring internal
+     * `deploy/egress-allowlist.conf` for the build proxy. Declaring internal
      * infrastructure should take a deliberate edit and a restart.
      *
      * 🛑 SPEC 8.3.9's own wording scopes it to "every outbound request derived

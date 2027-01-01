@@ -11,8 +11,7 @@ use App\Audit\ActorType;
 use App\Audit\Audit;
 use App\Models\Domain;
 use App\Models\HttpHeaderPolicy;
-use App\Serving\CaddyInterceptHandoff;
-use App\Serving\NginxAccelHandoff;
+use App\Serving\DomainHeaders;
 use App\Support\Uuid;
 use Illuminate\Support\Facades\DB;
 
@@ -33,23 +32,17 @@ use Illuminate\Support\Facades\DB;
 final class HeaderPolicies
 {
     /**
-     * 🛑 **Whether the edge emits these yet, which it does not.**
+     * 🛑 **Whether the edge emits these.** It does, since RM-816.
      *
      * §8.10.22 has two halves: an operator may *set* a per-domain header, and
-     * the edge must *emit* it. This phase builds the first. The second is a
-     * change to both {@see CaddyInterceptHandoff} and
-     * {@see NginxAccelHandoff} guarded by §8.9.8's partition
-     * test, on a two-driver CI matrix — a serving-path change, not an API one.
-     *
-     * The constant exists rather than being a comment because of what the
-     * alternative looks like to an operator: they set a Content-Security-Policy
-     * through the API, the API answers `200`, and no response ever carries it.
-     * That is the silent-degradation shape this specification warns about
-     * repeatedly, so the API publishes this flag on every policy and a test
-     * asserts it does. When emission lands, this flips and that test changes
-     * with it.
+     * the edge must *emit* it. The first came with the API; for a while the
+     * second did not, and the API published this flag as `false` on every
+     * policy so an operator was not told a header was set that no response
+     * carried. {@see DomainHeaders} puts an enabled policy on
+     * every documentation response for its domain, and the flag stays on the
+     * API so a client written against it keeps working.
      */
-    public const EMITTED_AT_EDGE = false;
+    public const EMITTED_AT_EDGE = true;
 
     /**
      * The per-header cap. The column holds 2048; this is the same number
@@ -90,7 +83,7 @@ final class HeaderPolicies
         // §8.10.22's allowlist, through its validator.
         HeaderAllowlist::assertUsable([$name => $value]);
 
-        $this->assertValueUsable($value);
+        $this->assertValueUsable($name, $value);
 
         return DB::transaction(function () use ($domain, $name, $value, $enabled, $actorId): HttpHeaderPolicy {
             $existing = HttpHeaderPolicy::query()
@@ -183,7 +176,7 @@ final class HeaderPolicies
      *
      * @throws DomainRefused
      */
-    private function assertValueUsable(string $value): void
+    private function assertValueUsable(string $name, string $value): void
     {
         if ($value === '' || trim($value) === '') {
             throw DomainRefused::of(DomainRejection::HeaderValueUnsafe, 'empty');
@@ -191,6 +184,19 @@ final class HeaderPolicies
 
         if (preg_match('/[\x00-\x1F\x7F]/', $value) === 1) {
             throw DomainRefused::of(DomainRejection::HeaderValueUnsafe, 'control character');
+        }
+
+        /*
+         * 🛑 §8.14.15: `sandbox` is never sent on documentation, at any
+         * setting. It gives the page an opaque origin, which cannot read the
+         * reader-session cookie, so every private reader would be signed out.
+         * DocUp adds an operator's policy to its own rather than replacing
+         * it (RM-816), and a browser enforces both, so `sandbox` in either
+         * would apply. A report-only policy enforces nothing, so it may say
+         * what it likes.
+         */
+        if ($name === 'content-security-policy' && preg_match('/(?:^|;)\s*sandbox(?:\s|;|$)/i', $value) === 1) {
+            throw DomainRefused::of(DomainRejection::HeaderValueUnsafe, 'sandbox');
         }
 
         if (strlen($value) > self::MAX_VALUE_BYTES) {

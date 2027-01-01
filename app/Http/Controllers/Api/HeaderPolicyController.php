@@ -69,8 +69,8 @@ final class HeaderPolicyController
             /*
              * 🛑 Published at the collection as well as on each policy,
              * because a client listing an empty collection before setting its
-             * first header is exactly the client that needs to know the edge
-             * does not emit these yet.
+             * first header is the client that needs to know whether the edge
+             * emits these. It does, since RM-816.
              */
             'emitted_at_edge' => HeaderPolicies::EMITTED_AT_EDGE,
         ]);

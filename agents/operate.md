@@ -66,6 +66,18 @@ A `422` with `contrast_too_low` means a colour pair is below 3:1. Change the col
 
 DocUp has no raw HTML in themes. If `.env` still sets `DOCUP_ALLOW_RAW_HTML_BRANDING`, delete the line: DocUp no longer reads it.
 
+## Add security headers to a domain
+
+A domain's documentation pages can carry extra security headers. With an API token that holds `organisation.domain.manage`, set one by name:
+
+```bash
+HEADER=referrer-policy
+curl -sS -X PUT "$DOCUP_URL/api/v3/domains/$DOMAIN/header-policies/$HEADER" -H "Authorization: Bearer $DOCUP_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"value": "strict-origin-when-cross-origin"}'
+```
+
+`GET .../header-policies` lists the names DocUp allows. A `422` with `domain.header_not_allowed` means the name is not one of them. A Content-Security-Policy is sent beside DocUp's own, so it can only tighten it, and one with `sandbox` is refused with `domain.header_value_unsafe`. Check it arrived: `curl -sSI "https://<domain>/"` shows the header on the page it redirects to.
+
 ## Let AI assistants read the documentation
 
 DocUp has an MCP server, through which somebody's AI assistant can search and read what that person may read. It cannot change anything. It is off until the person asks for it.

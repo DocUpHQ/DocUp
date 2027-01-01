@@ -9,6 +9,7 @@ namespace App\Serving;
 
 use App\Auth\OrganisationContext;
 use App\Branding\ResolvedFrameAncestors;
+use App\Domains\HeaderAllowlist;
 use App\Domains\HstsPolicy;
 use App\Seo\AiCrawlers;
 use App\Support\Uuid;
@@ -132,12 +133,13 @@ final class RoutingSnapshotLoader
                 }
 
                 $mounts = $this->mountsByDomain($answering);
+                $headers = self::headersByDomain($answering);
                 $snapshots = [];
 
                 foreach ($normalised as $given => $host) {
                     $snapshots[(string) $given] = $host === null
                         ? RoutingSnapshot::empty((string) $given, HostKind::Custom)
-                        : self::snapshot($host, $rows[$host] ?? [], $answering[$host] ?? null, $mounts);
+                        : self::snapshot($host, $rows[$host] ?? [], $answering[$host] ?? null, $mounts, $headers);
                 }
 
                 return $snapshots;
@@ -176,8 +178,9 @@ final class RoutingSnapshotLoader
      * @param  list<object{kind: string}>  $rows  the hostname's `domains` rows
      * @param  array{0: \stdClass, 1: HostKind}|null  $answering  the one that serves
      * @param  array<string, list<SnapshotMount>>  $mounts  by domain id
+     * @param  array<string, list<array{0: string, 1: string}>>  $headers  by domain id
      */
-    private static function snapshot(string $host, array $rows, ?array $answering, array $mounts): RoutingSnapshot
+    private static function snapshot(string $host, array $rows, ?array $answering, array $mounts, array $headers = []): RoutingSnapshot
     {
         if ($rows === []) {
             // §8.9.3's hard 404. Nothing on this installation answers here.
@@ -223,7 +226,46 @@ final class RoutingSnapshotLoader
                 (bool) $row->hsts_include_subdomains && ! (bool) $row->shared_origin,
                 (bool) $row->hsts_preload && ! (bool) $row->shared_origin,
             ),
+            responseHeaders: $headers[(string) $row->id] ?? [],
         );
+    }
+
+    /**
+     * §8.10.22's enabled per-domain response headers, for the answering
+     * domains only, by domain id (RM-816).
+     *
+     * 🛑 Re-checked against the allowlist as it is read, not only as it was
+     * written: a row that predates a narrowing of the list, or was written
+     * by hand, is not sent.
+     *
+     * @param  array<string, array{0: \stdClass, 1: HostKind}>  $answering
+     * @return array<string, list<array{0: string, 1: string}>>
+     */
+    private static function headersByDomain(array $answering): array
+    {
+        $ids = array_values(array_map(static fn (array $match): string => (string) $match[0]->id, $answering));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $headers = [];
+
+        /** @var iterable<object{domain_id: string, name: string, value: string}> $rows */
+        $rows = DB::table('http_header_policies')
+            ->select('domain_id', 'name', 'value')
+            ->whereIn('domain_id', $ids)
+            ->where('enabled', true)
+            ->orderBy('name')
+            ->get();
+
+        foreach ($rows as $row) {
+            if (HeaderAllowlist::permits((string) $row->name)) {
+                $headers[(string) $row->domain_id][] = [strtolower((string) $row->name), (string) $row->value];
+            }
+        }
+
+        return $headers;
     }
 
     /**
