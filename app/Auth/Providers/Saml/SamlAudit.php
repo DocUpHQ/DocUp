@@ -118,7 +118,7 @@ final readonly class SamlAudit
             return;
         }
 
-        RateLimiter::hit($limit, 3600);
+        RateLimiter::increment($limit, 3600);
 
         SecurityEvents::record(
             $attack,

@@ -219,8 +219,8 @@ final readonly class IssuancePermission
             return PermissionVerdict::RateLimited;
         }
 
-        $this->limiter->hit('tls-ask:'.$host, 60);
-        $this->limiter->hit('tls-ask', 60);
+        $this->limiter->increment('tls-ask:'.$host, 60);
+        $this->limiter->increment('tls-ask', 60);
 
         /*
          * 🛑 §8.10.10. A name the installation's own wildcard already covers

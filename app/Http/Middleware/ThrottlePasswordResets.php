@@ -47,7 +47,7 @@ final class ThrottlePasswordResets
             ])->status(429);
         }
 
-        RateLimiter::hit($key, 60);
+        RateLimiter::increment($key, 60);
 
         return $next($request);
     }

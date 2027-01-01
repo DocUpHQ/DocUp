@@ -168,7 +168,7 @@ final class AuthenticateApiToken
     /** A 401, counted against the address's refusals. */
     private function unauthorised(string $refusedKey): Response
     {
-        RateLimiter::hit($refusedKey, 60);
+        RateLimiter::increment($refusedKey, 60);
 
         return response()->json([
             'error' => 'unauthenticated',

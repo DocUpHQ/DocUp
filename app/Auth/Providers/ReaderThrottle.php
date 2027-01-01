@@ -102,11 +102,11 @@ final readonly class ReaderThrottle
          * count and were all compared (RM-788, B06-8). {@see self::succeed()}
          * gives the reservation back; {@see self::fail()} keeps it.
          */
-        $credentialCount = RateLimiter::hit($this->credentialKey($credentialKey), self::CREDENTIAL_WINDOW);
+        $credentialCount = RateLimiter::increment($this->credentialKey($credentialKey), self::CREDENTIAL_WINDOW);
 
         if ($address !== null) {
             // The hard stop: one client has no legitimate reason to fail five times.
-            if (RateLimiter::hit($this->clientKey($credentialKey, $address), self::CLIENT_WINDOW) > self::CLIENT_ATTEMPTS) {
+            if (RateLimiter::increment($this->clientKey($credentialKey, $address), self::CLIENT_WINDOW) > self::CLIENT_ATTEMPTS) {
                 return false;
             }
         }
@@ -229,7 +229,7 @@ final readonly class ReaderThrottle
     public function failAddress(string $scope, ?string $address): void
     {
         if ($address !== null) {
-            RateLimiter::hit($this->addressKey($scope, $address), self::ADDRESS_WINDOW);
+            RateLimiter::increment($this->addressKey($scope, $address), self::ADDRESS_WINDOW);
         }
     }
 
