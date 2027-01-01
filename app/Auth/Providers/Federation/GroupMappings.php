@@ -373,6 +373,18 @@ final readonly class GroupMappings
         return $out;
     }
 
+    /**
+     * Whether a mapping is one of a binding's, so a caller that names the
+     * binding cannot remove another's (RM-817).
+     *
+     * @param  string  $id  raw 16 bytes
+     * @param  string  $bindingId  raw 16 bytes
+     */
+    public function belongsTo(string $id, string $bindingId): bool
+    {
+        return DB::table('provider_group_mappings')->where('id', $id)->where('binding_id', $bindingId)->exists();
+    }
+
     /** Whether a role's organisation or project scope lies in this organisation. */
     private static function insideOrganisation(?Scope $scope, string $scopeId, string $organisationId): bool
     {

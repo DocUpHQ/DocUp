@@ -156,6 +156,11 @@ final class FloorCoverageTest extends TestCase
         'projects/*/bindings/*/probe' => '§8.12.19 the binding probe',
         'projects/*/bindings/*/transition' => '§8.12.6 the binding state machine',
         'projects/*/bindings/*/test-login' => '§8.12.19 the human test login',
+        // RM-817: §8.13.7's group mappings, which `docup:auth:map-group` also makes.
+        'projects/*/bindings/*/group-mappings' => "§8.13.7 a project's sign-in method's group mappings",
+        'projects/*/bindings/*/group-mappings/*' => "§8.13.7 one of a project's sign-in method's group mappings",
+        'organisation/bindings/*/group-mappings' => "§8.13.7 an organisation-wide sign-in method's group mappings",
+        'organisation/bindings/*/group-mappings/*' => "§8.13.7 one of an organisation-wide sign-in method's group mappings",
         'projects/*/reader-policy/rules' => 'the rules sub-resource of reader policies (§8.12.9)',
         'projects/*/theme-revisions/*/publish' => '§8.14.6 publication, behind §8.14.5\'s contrast gate',
     ];

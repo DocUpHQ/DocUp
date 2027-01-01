@@ -803,6 +803,16 @@ final class OpenApiTest extends TestCase
             'state' => 'verifying',
         ]));
 
+        // RM-817: §8.13.7's group mappings, on both families.
+        foreach (['projects' => $bindingUrl, 'organisation' => $orgBindingUrl] as $family => $url) {
+            $mapping = $this->created('api.v3.'.$family.'.bindings.group-mappings.store', $url.'/group-mappings', [
+                'provider_group' => 'walked-'.$family,
+                'reader_group' => 'walkers',
+            ], $token);
+            $this->assertResponse('api.v3.'.$family.'.bindings.group-mappings.index', 'GET', $this->withToken($token)->getJson($url.'/group-mappings'));
+            $this->assertResponse('api.v3.'.$family.'.bindings.group-mappings.destroy', 'DELETE', $this->withToken($token)->deleteJson($url.'/group-mappings/'.$mapping));
+        }
+
         /*
          * RM-373: ending reader sessions. A project's, of which there are none
          * yet, and one reader's, whose identity the binding above vouched for.
@@ -924,6 +934,7 @@ final class OpenApiTest extends TestCase
              */
             'api.v3.automation-rules.show' => ['rule' => $automation],
             'api.v3.organisation.bindings.show' => ['binding' => $orgBinding],
+            'api.v3.organisation.bindings.group-mappings.index' => ['binding' => $orgBinding],
             'api.v3.organisation.theme-revisions.show' => ['themeRevision' => $orgThemeRevision],
             'api.v3.organisation.theme-revisions.preview' => ['themeRevision' => $orgThemeRevision],
             'api.v3.projects.redirects.show' => ['rule' => $redirect],

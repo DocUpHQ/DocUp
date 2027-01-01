@@ -1029,6 +1029,26 @@ final class Presenter
     }
 
     /**
+     * One of a sign-in method's group mappings (§8.13.7, RM-817).
+     *
+     * @param  string  $bindingId  raw 16 bytes
+     * @param  array{id: string, provider_group: string, target: string, target_value: string, scope_type: ?string, organisation_id: ?string}  $row
+     * @return array<string, mixed>
+     */
+    public static function groupMapping(string $bindingId, array $row): array
+    {
+        return [
+            'id' => Uuid::toText($row['id']),
+            'binding_id' => Uuid::toText($bindingId),
+            'provider_group' => $row['provider_group'],
+            'reader_group' => $row['target'] === 'group' ? $row['target_value'] : null,
+            'role' => $row['target'] === 'role' ? $row['target_value'] : null,
+            'scope' => $row['scope_type'],
+            'organisation_id' => $row['organisation_id'] === null ? null : Uuid::toText($row['organisation_id']),
+        ];
+    }
+
+    /**
      * §8.12.9's reader policy: fail closed, default deny, by construction.
      *
      * `policy_generation` is the project's (§10.8), which every rule write

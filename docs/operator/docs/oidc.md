@@ -175,6 +175,9 @@ docker compose exec app php artisan docup:auth:map-group <binding-id> --list
 ```
 
 The audit log records each change, and it takes effect from the next request.
+The API does the same for a project's or an organisation's own binding:
+`GET`, `POST` and `DELETE` on `.../bindings/{binding}/group-mappings`, with
+`provider_group` and either `reader_group` or a `role` and its `scope`.
 
 A reader group makes a reader a **member** of the organisation the mapping is
 for, and of no other. A binding that belongs to an organisation or a project
