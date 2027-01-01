@@ -176,6 +176,16 @@ docker compose exec app php artisan docup:auth:map-group <binding-id> --list
 
 The audit log records each change, and it takes effect from the next request.
 
+A reader group makes a reader a **member** of the organisation the mapping is
+for, and of no other. A binding that belongs to an organisation or a project
+maps for that organisation. 🛑 An installation-wide binding serves every
+organisation, so name the one each group is for with `--organisation`. DocUp
+refuses a reader group on an installation-wide binding without it:
+
+```bash
+docker compose exec app php artisan docup:auth:map-group <binding-id> engineers --reader-group=engineering --organisation=<organisation-id>
+```
+
 With `create_reader_and_map_groups`, each sign-in compares the groups your
 provider sends with the ones DocUp has recorded, and **adds and removes**
 groups to match.

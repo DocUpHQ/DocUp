@@ -143,7 +143,9 @@ with `DOCUP_LIMIT_READER_SIGN_IN` or `docup:limits`.
 
 Set `provisioning` to `create_reader_and_map_groups`, then map each directory
 group to a reader group with `docup:auth:map-group`, as
-[OpenID Connect](oidc.md#group-mappings-follow-your-provider) shows. The group
+[OpenID Connect](oidc.md#group-mappings-follow-your-provider) shows. An LDAP
+binding is installation-wide, so give each mapping `--organisation=<id>`, the
+organisation whose members the group's readers become. The group
 name is whatever your directory puts in `groups_attribute`. For `memberOf`, that is the group's **DN**, not its `cn`:
 
 ```text

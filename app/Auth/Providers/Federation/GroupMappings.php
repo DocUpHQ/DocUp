@@ -152,6 +152,17 @@ final readonly class GroupMappings
                     'a role mapped at '.$scope->value.' scope needs the id of that scope',
                 );
             }
+        } elseif ($bindingScopeType === 'installation' && $organisationId === null) {
+            /*
+             * 🛑 RM-817, §12.3: `members` is a group "on this organisation".
+             * An installation-wide binding serves every organisation, so a
+             * reader group on it must say which one it is for, or the reader
+             * would be a member of all of them.
+             */
+            throw BindingRefused::of(
+                BindingRejection::ConfigInvalid,
+                'a reader group on an installation-wide sign-in method names the organisation it is for',
+            );
         } elseif ($scope !== null) {
             /*
              * A reader group is not scoped: it is a fact about the reader, and
@@ -210,6 +221,7 @@ final readonly class GroupMappings
      *     scope_type: ?string,
      *     scope_id: ?string,
      *     binding_scope_type: string,
+     *     organisation_id: ?string,
      * }>
      */
     public function forBinding(string $bindingId): array
@@ -219,7 +231,7 @@ final readonly class GroupMappings
         $rows = DB::table('provider_group_mappings')
             ->where('binding_id', $bindingId)
             ->orderBy('provider_group')
-            ->get(['provider_group', 'target', 'target_value', 'scope_type', 'scope_id', 'binding_scope_type']);
+            ->get(['provider_group', 'target', 'target_value', 'scope_type', 'scope_id', 'binding_scope_type', 'organisation_id']);
 
         foreach ($rows as $row) {
             $out[] = [
@@ -229,6 +241,7 @@ final readonly class GroupMappings
                 'scope_type' => is_string($row->scope_type) ? $row->scope_type : null,
                 'scope_id' => is_string($row->scope_id) ? $row->scope_id : null,
                 'binding_scope_type' => (string) $row->binding_scope_type,
+                'organisation_id' => is_string($row->organisation_id) ? $row->organisation_id : null,
             ];
         }
 
@@ -249,6 +262,8 @@ final readonly class GroupMappings
      *
      * @param  string  $bindingId  raw 16 bytes
      * @param  string|null  $scopeId  raw 16 bytes, for a role at organisation or project scope
+     * @param  string|null  $forOrganisation  raw 16 bytes: the organisation an installation-wide
+     *                                        binding's reader group is for (RM-817)
      * @return string the mapping's id, raw 16 bytes
      *
      * @throws BindingRefused
@@ -261,6 +276,7 @@ final readonly class GroupMappings
         ?Scope $scope = null,
         ?string $scopeId = null,
         ?string $actorId = null,
+        ?string $forOrganisation = null,
     ): string {
         $binding = DB::table('auth_provider_bindings')->where('id', $bindingId)->first(['scope_type', 'scope_id', 'organisation_id']);
 
@@ -269,6 +285,23 @@ final readonly class GroupMappings
         }
 
         $organisationId = is_string($binding->organisation_id) ? $binding->organisation_id : null;
+
+        /*
+         * RM-817: a binding that belongs to an organisation maps for that one
+         * only; an installation-wide binding's reader group names the
+         * organisation it is for, and it must exist.
+         */
+        if ($forOrganisation !== null) {
+            if ($organisationId !== null && $forOrganisation !== $organisationId) {
+                throw BindingRefused::of(BindingRejection::ConfigInvalid, 'this sign-in method belongs to another organisation');
+            }
+
+            if (! DB::table('organisations')->where('id', $forOrganisation)->exists()) {
+                throw BindingRefused::of(BindingRejection::ConfigInvalid, 'no such organisation');
+            }
+
+            $organisationId = $forOrganisation;
+        }
 
         if ($target === 'role' && $scopeId !== null && $organisationId !== null && ! self::insideOrganisation($scope, $scopeId, $organisationId)) {
             throw BindingRefused::of(
@@ -319,20 +352,21 @@ final readonly class GroupMappings
      * Every mapping of a binding, with its id, for an operator to read.
      *
      * @param  string  $bindingId  raw 16 bytes
-     * @return list<array{id: string, provider_group: string, target: string, target_value: string, scope_type: ?string}>
+     * @return list<array{id: string, provider_group: string, target: string, target_value: string, scope_type: ?string, organisation_id: ?string}>
      */
     public function listFor(string $bindingId): array
     {
         $out = [];
 
         foreach (DB::table('provider_group_mappings')->where('binding_id', $bindingId)->orderBy('provider_group')
-            ->get(['id', 'provider_group', 'target', 'target_value', 'scope_type']) as $row) {
+            ->get(['id', 'provider_group', 'target', 'target_value', 'scope_type', 'organisation_id']) as $row) {
             $out[] = [
                 'id' => (string) $row->id,
                 'provider_group' => (string) $row->provider_group,
                 'target' => (string) $row->target,
                 'target_value' => (string) $row->target_value,
                 'scope_type' => is_string($row->scope_type) ? $row->scope_type : null,
+                'organisation_id' => is_string($row->organisation_id) ? $row->organisation_id : null,
             ];
         }
 

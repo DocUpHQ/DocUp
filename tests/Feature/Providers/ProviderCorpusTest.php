@@ -149,6 +149,8 @@ final class ProviderCorpusTest extends TestCase
         // RM-772 (B71-2): 021 and 022 recorded the defect as the outcome; these say what is required.
         'provider-029' => [LdapDirectoryTest::class, 'test_the_directory_groups_reach_the_identity'],
         'provider-030' => [TenancyScopeTest::class, 'test_a_deliberate_null_organisation_is_left_alone'],
+        // RM-817: a reader group counts in the organisation it was mapped for, and nowhere else.
+        'provider-031' => [DirectoryGroupsTest::class, 'test_a_group_mapped_for_one_organisation_is_members_there_and_nowhere_else'],
     ];
 
     private OrganisationContext $context;

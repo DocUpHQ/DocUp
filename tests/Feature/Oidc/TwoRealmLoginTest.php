@@ -22,6 +22,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
+use App\Readers\ReaderGroups;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
@@ -525,9 +526,9 @@ final class TwoRealmLoginTest extends TestCase
         $this->signIn('acme', 'reader-at-acme', ['groups' => ['engineering']]);
 
         $this->assertSame(
-            '["engineers"]',
+            json_encode([ReaderGroups::qualify((string) $this->organisation->id, 'engineers')]),
             $this->groupsFor($realm['binding']),
-            'the mapped group is applied on first login',
+            'the mapped group is applied on first login, for the binding\'s organisation (RM-817)',
         );
 
         /*

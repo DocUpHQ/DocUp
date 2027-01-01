@@ -13,6 +13,7 @@ use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingContext;
 use App\Auth\Providers\Ldap\DirectoryGroups;
 use App\Models\ReaderIdentity;
+use App\Readers\ReaderGroups;
 use App\Readers\ReaderSessions;
 use App\Support\Invalidation;
 use App\Support\Uuid;
@@ -729,8 +730,22 @@ final readonly class ReaderProvisioning
                 continue;
             }
 
-            if (! in_array($mapping['target_value'], $groups, true)) {
-                $groups[] = $mapping['target_value'];
+            /*
+             * 🛑 RM-817: each group for the organisation its mapping was
+             * written for, so `members` holds there and nowhere else. A
+             * mapping that names none (an installation-wide one written
+             * before the rule) grants nothing rather than everything.
+             */
+            $organisationId = $mapping['organisation_id'] ?? $binding->organisationId;
+
+            if ($organisationId === null) {
+                continue;
+            }
+
+            $group = ReaderGroups::qualify($organisationId, $mapping['target_value']);
+
+            if (! in_array($group, $groups, true)) {
+                $groups[] = $group;
             }
         }
 

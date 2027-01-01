@@ -15,6 +15,7 @@ use App\Models\Project;
 use App\Models\ReaderIdentity;
 use App\Models\User;
 use App\Readers\EstablishedReader;
+use App\Readers\ReaderGroups;
 use App\Readers\ReaderResolver;
 use App\Readers\SessionRecord;
 use App\Search\SearchGenerations;
@@ -410,40 +411,11 @@ final readonly class PolicySimulator
          * Through the same rule serving uses, so the label and the verdict
          * cannot disagree.
          */
-        $groups = $this->groupsOf($reader);
+        // RM-817: the groups it holds for this project's organisation, which are the ones that count here.
+        $groups = ReaderGroups::namesFor($reader->reader_groups, $about->organisation_id);
         $lapsed = $groups !== [] && ! DirectoryGroups::stillConfirmed($reader->directory_checked_at?->getTimestamp(), $now);
 
         return [$reader->display_label, $groups, $lapsed];
-    }
-
-    /**
-     * §8.13.7's reconciled groups, as a list of names.
-     *
-     * @return list<string>
-     */
-    private function groupsOf(ReaderIdentity $reader): array
-    {
-        $stored = $reader->reader_groups;
-
-        if (! is_string($stored) || $stored === '') {
-            return [];
-        }
-
-        $decoded = json_decode($stored, true);
-
-        if (! is_array($decoded)) {
-            return [];
-        }
-
-        $groups = [];
-
-        foreach ($decoded as $group) {
-            if (is_string($group)) {
-                $groups[] = $group;
-            }
-        }
-
-        return $groups;
     }
 
     /**

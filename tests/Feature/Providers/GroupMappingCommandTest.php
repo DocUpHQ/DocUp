@@ -90,4 +90,55 @@ final class GroupMappingCommandTest extends TestCase
         $this->assertSame(1, $code);
         $this->assertSame([], app(GroupMappings::class)->forBinding($this->bindingId));
     }
+
+    /**
+     * 🛑 RM-817: on an installation-wide method a reader group names the
+     * organisation it is for, or it is refused; with one, the list says which.
+     */
+    public function test_an_installation_methods_reader_group_names_its_organisation(): void
+    {
+        $context = app(OrganisationContext::class);
+        $context->spanAllOrganisations();
+        $installation = app(Bindings::class)->create(
+            scopeType: 'installation',
+            scopeId: null,
+            type: 'portal_session',
+            name: 'Everybody\'s staff',
+        );
+        $context->forget();
+
+        $arguments = ['binding' => Uuid::toText($installation), 'provider_group' => 'staff', '--reader-group' => 'staff'];
+
+        $this->assertSame(1, Artisan::call('docup:auth:map-group', $arguments, new BufferedOutput));
+        $this->assertCount(0, app(GroupMappings::class)->forBinding($installation));
+
+        $this->assertSame(0, Artisan::call('docup:auth:map-group', $arguments + ['--organisation' => Uuid::toText($this->organisation->id)], new BufferedOutput));
+        $mapped = app(GroupMappings::class)->forBinding($installation);
+        $this->assertCount(1, $mapped);
+        $this->assertSame($this->organisation->id, $mapped[0]['organisation_id']);
+
+        // The same group for a second organisation is a second mapping, not a duplicate (RM-817's unique key).
+        $context->spanAllOrganisations();
+        $second = Organisation::query()->create(['name' => 'Second Co', 'slug' => 'second-'.bin2hex(random_bytes(3))]);
+        $context->forget();
+        $this->assertSame(0, Artisan::call('docup:auth:map-group', $arguments + ['--organisation' => Uuid::toText($second->id)], new BufferedOutput));
+        $this->assertCount(2, app(GroupMappings::class)->forBinding($installation));
+
+        $output = new BufferedOutput;
+        Artisan::call('docup:auth:map-group', ['binding' => Uuid::toText($installation), '--list' => true], $output);
+        $this->assertStringContainsString('for '.Uuid::toText($this->organisation->id), $output->fetch());
+    }
+
+    /** RM-817: an organisation's own method maps for that organisation only. */
+    public function test_an_organisations_method_will_not_map_for_another(): void
+    {
+        $this->assertSame(1, Artisan::call('docup:auth:map-group', [
+            'binding' => Uuid::toText($this->bindingId),
+            'provider_group' => 'staff',
+            '--reader-group' => 'staff',
+            '--organisation' => Uuid::toText(Uuid::v7()),
+        ], new BufferedOutput));
+
+        $this->assertSame([], app(GroupMappings::class)->forBinding($this->bindingId));
+    }
 }

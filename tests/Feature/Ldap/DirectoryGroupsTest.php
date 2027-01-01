@@ -10,6 +10,7 @@ namespace Tests\Feature\Ldap;
 use App\Auth\AccessLevel;
 use App\Auth\OrganisationContext;
 use App\Auth\Providers\BindingContext;
+use App\Auth\Providers\BindingRefused;
 use App\Auth\Providers\BindingState;
 use App\Auth\Providers\Federation\GroupMappings;
 use App\Auth\Providers\Federation\ProvisioningMode;
@@ -25,6 +26,7 @@ use App\Models\Project;
 use App\Models\ReaderIdentity;
 use App\Readers\Grants\GrantMinter;
 use App\Readers\ReaderCookies;
+use App\Readers\ReaderGroups;
 use App\Readers\ReaderResolver;
 use App\Readers\ReaderSessions;
 use App\Readers\SessionRecord;
@@ -61,6 +63,8 @@ final class DirectoryGroupsTest extends TestCase
     /** The raw 16 bytes, which is what `Uuid::v7()` returns and what every column holds. */
     private string $bindingId;
 
+    private string $organisationId;
+
     private OrganisationContext $context;
 
     private Project $project;
@@ -83,6 +87,7 @@ final class DirectoryGroupsTest extends TestCase
         ]);
 
         $this->context->for($organisation->id);
+        $this->organisationId = $organisation->id;
 
         $this->project = Project::query()->create([
             'organisation_id' => $organisation->id,
@@ -128,7 +133,8 @@ final class DirectoryGroupsTest extends TestCase
         app(GroupMappings::class)->add(
             bindingId: $this->bindingId,
             bindingScopeType: 'installation',
-            organisationId: null,
+            // RM-817: an installation-wide binding's reader group names its organisation.
+            organisationId: $organisation->id,
             providerGroup: self::READERS_GROUP,
             target: 'group',
             targetValue: 'docs-readers',
@@ -142,6 +148,52 @@ final class DirectoryGroupsTest extends TestCase
         }
 
         parent::tearDown();
+    }
+
+    // ------------------------------------------------- one organisation only
+
+    /**
+     * 🛑 `provider-031` (RM-817): a group mapped for one organisation makes the
+     * reader a member there and nowhere else. This binding is installation-wide,
+     * so it serves every organisation, and the reader's one identity opens
+     * projects in each. Before, any stored group reached `members` everywhere.
+     */
+    public function test_a_group_mapped_for_one_organisation_is_members_there_and_nowhere_else(): void
+    {
+        $identity = $this->directoryReader(confirmedSecondsAgo: 0);
+        $session = $this->sessionFor($identity);
+
+        $this->context->spanAllOrganisations();
+        $other = Organisation::query()->create(['name' => 'Another Tenant', 'slug' => 'other-'.bin2hex(random_bytes(4))]);
+        $this->context->for($other->id);
+        $elsewhere = Project::query()->create([
+            'organisation_id' => $other->id,
+            'name' => 'Theirs',
+            'slug' => 'theirs-'.bin2hex(random_bytes(4)),
+            'visibility' => 'members',
+        ]);
+
+        $this->assertSame(AccessLevel::Members, $this->levelOf($session), 'the mapped organisation');
+        $this->assertSame(
+            AbuseCorpus::expect('provider-031'),
+            app(ReaderSessions::class)->contextFor($session, $elsewhere)->level->value,
+            '🛑 a group mapped for one organisation made the reader a member of another',
+        );
+    }
+
+    /** 🛑 RM-817: an installation-wide binding's reader group must say which organisation it is for. */
+    public function test_a_reader_group_on_an_installation_binding_names_its_organisation(): void
+    {
+        $this->expectException(BindingRefused::class);
+
+        app(GroupMappings::class)->add(
+            bindingId: $this->bindingId,
+            bindingScopeType: 'installation',
+            organisationId: null,
+            providerGroup: 'cn=anyone,ou=groups,dc=docup,dc=test',
+            target: 'group',
+            targetValue: 'anyone',
+        );
     }
 
     // ------------------------------------------------------------- the lapse
@@ -587,13 +639,8 @@ final class DirectoryGroupsTest extends TestCase
     /** @return list<string> */
     private function groupsOf(ReaderIdentity $identity): array
     {
-        $decoded = json_decode((string) ($this->fresh($identity)->reader_groups ?? '[]'), true);
-
-        if (! is_array($decoded)) {
-            return [];
-        }
-
-        return array_values(array_filter($decoded, static fn (mixed $g): bool => is_string($g) && $g !== ''));
+        // RM-817: stored per organisation; these are the fixture organisation's.
+        return ReaderGroups::namesFor($this->fresh($identity)->reader_groups, $this->organisationId);
     }
 
     private function sessionFor(ReaderIdentity $identity): SessionRecord
