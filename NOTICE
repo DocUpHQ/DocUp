@@ -35,14 +35,14 @@ every dependency a release ships whose licence is not permissive, and
 where the boundary runs. Development-only dependencies are not
 distributed, and are not listed.
 
-* matomo/device-detector 6.5.2: LGPL-3.0-or-later. A Composer requirement,
+* matomo/device-detector 6.6.0: LGPL-3.0-or-later. A Composer requirement,
   never vendored into DocUp's own source, so the boundary runs at the package
   edge. DocUp calls it from one class, App\Analytics\BotFilter, which neither
   subclasses nor patches it, and an operator can replace it without touching
   DocUp.
 * nette/schema v1.4.0: BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only. DocUp
   takes it under BSD-3-Clause.
-* nette/utils v4.1.6: BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only. DocUp
+* nette/utils v4.1.7: BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only. DocUp
   takes it under BSD-3-Clause.
 
 Services DocUp talks to and never bundles or links:

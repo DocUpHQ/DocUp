@@ -286,7 +286,7 @@ enum VersionComparator: string
          */
         $prerelease = ($m[3] ?? '') !== '' || ($m[7] ?? '') !== '';
 
-        return ['release' => $release, 'pre' => $pre, 'epoch' => (int) $m[1], 'prerelease' => $prerelease];
+        return ['release' => $release, 'pre' => $pre, 'epoch' => (int) ($m[1] ?? 0), 'prerelease' => $prerelease];
     }
 
     /**
