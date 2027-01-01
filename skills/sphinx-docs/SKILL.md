@@ -2,7 +2,7 @@
 name: sphinx-docs
 description: Write and maintain documentation built with Sphinx, in MyST Markdown or reStructuredText. Covers starting a site, directives and roles, cross-references, the toctree, and a strict build that stops on broken references. Use it when a project has a Sphinx conf.py, or when someone asks for documentation in Sphinx, MyST or reStructuredText. Use writing-docs with it for what the pages say.
 license: Apache-2.0
-compatibility: Building needs Python 3.10 or later. Checked with Sphinx 8.1.3, MyST-Parser 4.0.0 and Furo 2024.8.6.
+compatibility: Building needs Python 3.13 or later (Sphinx 9.2 requires it). Checked with Sphinx 9.2.0, MyST-Parser 5.2.1 and Furo 2025.12.19.
 metadata:
   author: The DocUp contributors
   homepage: https://docup.co.uk
