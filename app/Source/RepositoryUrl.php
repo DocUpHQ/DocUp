@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Source;
 
+use App\Support\Alphabet;
+
 /**
  * A repository URL that has passed §8.3.4's **shape** checks.
  *
@@ -124,6 +126,22 @@ final readonly class RepositoryUrl
         }
 
         $user = isset($parts['user']) ? (string) $parts['user'] : null;
+
+        /*
+         * 🛑 Rebuilt, not copied (RM-842). Every part of the address that
+         * leaves this method is taken from an allowlist DocUp wrote: the
+         * scheme is one of two literals, the port an integer, and the host,
+         * account and path are rebuilt character by character. The canonical
+         * address becomes an argument of the build's fetch and the URL the
+         * egress client asks for, so this is where a stranger's text stops.
+         * The host's alphabet is the check above; the path's is RFC 3986's
+         * punctuation and, as before, any byte of a UTF-8 name. A character
+         * outside them is refused, never dropped.
+         */
+        $scheme = $scheme === 'ssh' ? 'ssh' : 'https';
+        $host = Alphabet::only($host, Alphabet::HOST.'[]:') ?? throw new SourceRefused(SourceRejection::NonAsciiHost);
+        $path = Alphabet::only($path, self::pathCharacters()) ?? throw new SourceRefused(SourceRejection::Malformed, $host);
+        $user = $user === null ? null : (Alphabet::only($user, Alphabet::URL) ?? throw new SourceRefused(SourceRejection::Malformed, $host));
         $authority = ($user !== null ? $user.'@' : '').$host.($port !== null ? ':'.$port : '');
 
         return new self(
@@ -184,6 +202,16 @@ final readonly class RepositoryUrl
         $suffix = ($port !== null && $port !== $default) ? ':'.$port : '';
 
         return $host.$suffix.'/'.$path;
+    }
+
+    /**
+     * The bytes a repository path may hold: RFC 3986's characters for a path,
+     * and every byte from 0x80 up, because a self-hosted server may name a
+     * repository in UTF-8 and git sends it as written.
+     */
+    private static function pathCharacters(): string
+    {
+        return Alphabet::URL.implode('', array_map(chr(...), range(0x80, 0xFF)));
     }
 
     /** Trim slashes and the `.git` suffix, which is optional at every provider. */

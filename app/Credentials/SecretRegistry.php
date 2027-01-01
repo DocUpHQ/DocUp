@@ -49,6 +49,14 @@ final class SecretRegistry
      * everywhere and turn every log line into redaction marks, which destroys
      * the log's usefulness and therefore the chance anyone reads it. Eight is
      * below any credential a provider in §8.3.1 issues.
+     *
+     * `write-caches`: the registry changes no value any caller computes, it
+     * only lets the log scrubber recognise one. That is what lets
+     * {@see SecretString}, whose taint Psalm follows per object, register
+     * itself from its constructor (RM-842). Psalm still follows a value
+     * written here to whatever reads it back.
+     *
+     * @psalm-capabilities read-globals|write-caches
      */
     public static function remember(string $value): void
     {

@@ -329,8 +329,8 @@ jobs:
       # the flows already triaged do not (CI-05). The `|| true` this
       # replaced discarded every result.
       #
-      # `psalm-baseline.xml` holds the 29 of the 61 flows Psalm found on
-      # 2026-12-10 that are accepted, each with its reason in the triage
+      # `psalm-baseline.xml` holds the flows that are accepted (27 since
+      # 2027-01-01, RM-842), each with its reason in the triage
       # (compensated, or not a finding), and accepting a flow into it is a triage decision, recorded with its
       # reason in `resources/assurance/taint-triage.md`. Psalm matches an
       # entry by file, issue type and the code it flags, not by line, so an
@@ -414,7 +414,7 @@ jobs:
           # 🛑 A run that reports none of the accepted flows found no taint
           # source at all, which is what a lost Laravel plugin looks like: a
           # valid, empty report and exit status 0 (RM-777, B46-5). At least
-          # one rather than all 29, because shared-node flows come and go.
+          # one rather than all of them, because shared-node flows come and go.
           if [ "$notes" = 0 ]; then
             echo "::error::Psalm reported none of the accepted flows in psalm-baseline.xml, so it saw no taint source and checked nothing. Is psalm/plugin-laravel still loaded?"
             exit 1

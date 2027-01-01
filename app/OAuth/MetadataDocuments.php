@@ -11,6 +11,7 @@ use App\Egress\EgressOptions;
 use App\Egress\EgressRefused;
 use App\Egress\HardenedEgressClient;
 use App\Exceptions\OAuthError;
+use App\Support\Alphabet;
 use App\Support\Uuid;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -226,7 +227,20 @@ final readonly class MetadataDocuments
                 return null;
             }
 
-            $accepted[] = $uri;
+            /*
+             * 🛑 The stored redirect is rebuilt from RFC 3986's characters,
+             * never copied (RM-842). Every later redirect the authorization
+             * server sends is built from this value, after an exact match
+             * against it, so what leaves here is what DocUp wrote. A character
+             * no URI may hold refuses the whole registration.
+             */
+            $rebuilt = Alphabet::only($uri, Alphabet::URI);
+
+            if ($rebuilt === null) {
+                return null;
+            }
+
+            $accepted[] = $rebuilt;
         }
 
         return array_values(array_unique($accepted));

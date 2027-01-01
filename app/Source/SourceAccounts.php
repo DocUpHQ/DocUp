@@ -142,6 +142,8 @@ final readonly class SourceAccounts
             throw new SourceRefused(SourceRejection::Malformed);
         }
 
-        return $host;
+        // The parser's host, equal to the one given but rebuilt from a
+        // hostname's alphabet (RM-842): it becomes every API call's address.
+        return $url->host;
     }
 }

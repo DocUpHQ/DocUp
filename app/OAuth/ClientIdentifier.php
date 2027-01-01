@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\OAuth;
 
 use App\Egress\HardenedEgressClient;
+use App\Support\Alphabet;
 
 /**
  * What a `client_id` is (§8.24.11): a Client ID Metadata Document's `https`
@@ -16,11 +17,6 @@ use App\Egress\HardenedEgressClient;
 final class ClientIdentifier
 {
     public const int MAX_LENGTH = 2048;
-
-    /** RFC 3986's characters for a path and a query, and `%` for the escapes. */
-    private const string URL_CHARACTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~!$&'()*+,;=:@%/?";
-
-    private const string HOST_CHARACTERS = 'abcdefghijklmnopqrstuvwxyz0123456789.-';
 
     /**
      * The URL a metadata document may live at, or null.
@@ -37,14 +33,14 @@ final class ClientIdentifier
     public static function metadataUrl(string $clientId): ?string
     {
         $parts = strlen($clientId) <= self::MAX_LENGTH && str_starts_with($clientId, 'https://') ? parse_url($clientId) : false;
-        $host = is_array($parts) ? self::only($parts['host'] ?? '', self::HOST_CHARACTERS) : null;
+        $host = is_array($parts) ? Alphabet::only($parts['host'] ?? '', Alphabet::HOST) : null;
 
         if (! is_array($parts) || $host === null || isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment'])) {
             return null;
         }
 
-        $path = self::only($parts['path'] ?? '', self::URL_CHARACTERS);
-        $query = isset($parts['query']) ? self::only($parts['query'], self::URL_CHARACTERS) : '';
+        $path = Alphabet::only($parts['path'] ?? '', Alphabet::URL);
+        $query = isset($parts['query']) ? Alphabet::only($parts['query'], Alphabet::URL) : '';
 
         if ($path === null || $query === null || $path === '/' || array_intersect(explode('/', rawurldecode($path)), ['.', '..']) !== []) {
             return null;
@@ -73,24 +69,6 @@ final class ClientIdentifier
     {
         $given = str_starts_with($clientId, 'https://') ? parse_url($clientId, PHP_URL_HOST) : null;
 
-        return is_string($given) && strlen($given) <= 253 ? self::only(strtolower($given), self::HOST_CHARACTERS) : null;
-    }
-
-    /** The value, character by character from an alphabet, or null when it is empty or has any other. */
-    private static function only(string $value, string $characters): ?string
-    {
-        $alphabet = str_split($characters);
-        $alphabet = array_combine($alphabet, $alphabet);
-        $built = '';
-
-        foreach (str_split($value) as $character) {
-            if (! isset($alphabet[$character])) {
-                return null;
-            }
-
-            $built .= $alphabet[$character];
-        }
-
-        return $built === '' ? null : $built;
+        return is_string($given) && strlen($given) <= 253 ? Alphabet::only(strtolower($given), Alphabet::HOST) : null;
     }
 }
