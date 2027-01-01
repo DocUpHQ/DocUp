@@ -32,7 +32,6 @@
         "symfony/yaml": "^8.1"
     },
     "require-dev": {
-        "cyclonedx/cyclonedx-php-composer": "^6.2",
         "fakerphp/faker": "^1.23",
         "larastan/larastan": "^3.0",
         "laravel/pail": "^1.2.5",
@@ -121,7 +120,6 @@
         "preferred-install": "dist",
         "sort-packages": true,
         "allow-plugins": {
-            "cyclonedx/cyclonedx-php-composer": true,
             "pestphp/pest-plugin": true,
             "php-http/discovery": true
         },
