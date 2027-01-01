@@ -2,7 +2,7 @@
 name: mkdocs-docs
 description: Write and maintain documentation built with MkDocs or Material for MkDocs. Covers starting a site, writing pages in its Markdown (admonitions, tabs, code titles), the navigation, and a strict build that stops on broken links. Use it when a project has mkdocs.yml, or when someone asks for documentation in MkDocs. Use writing-docs with it for what the pages say.
 license: Apache-2.0
-compatibility: Building needs Python 3.8 or later. Checked with MkDocs 1.6.1 and Material for MkDocs 9.8.2.
+compatibility: Building needs Python 3.8 or later. Checked with MkDocs 1.6.1 and Material for MkDocs 9.8.3.
 metadata:
   author: The DocUp contributors
   homepage: https://docup.co.uk
