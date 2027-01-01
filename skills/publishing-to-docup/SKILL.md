@@ -28,7 +28,7 @@ Building is off on a new server.
 
 ## Let DocUp build it
 
-Put `.docup.yaml` at the root of the repository. The skill for the site's tool has the right one. This is the smallest:
+Put `.docup.yaml` at the root of the repository, or, when the repository holds several documentation sites, in each site's folder, which the operator names as the component's `source_path`. Paths in the file are read from the folder it is in. The skill for the site's tool has the right one. This is the smallest:
 
 ```yaml
 version: 2

@@ -21,8 +21,10 @@ How you publish depends on whether your installation builds documentation:
 
 ## Add `.docup.yaml` to your repository
 
-Put a file called `.docup.yaml` at the root of your repository. This is a
-complete one, for a site built with MkDocs:
+Put a file called `.docup.yaml` in your documentation's folder: the root of
+your repository, unless your operator pointed DocUp at a folder inside it (see
+[Several documentation folders in one repository](#several-documentation-folders-in-one-repository)).
+This is a complete one, for a site built with MkDocs:
 
 ```yaml
 version: 2
@@ -34,7 +36,22 @@ mkdocs:
 - **`version: 2`** names the version of the file format. It is required.
 - **`toolchain`** names the generator that builds your site.
 - **`mkdocs.configuration`** is the path to your MkDocs configuration, from
-  the repository's root.
+  the folder `.docup.yaml` is in. Every path in the file is read from there.
+
+### Several documentation folders in one repository
+
+One repository can hold several documentation sites, such as one per package
+in a monorepo. Give each its own folder and its own `.docup.yaml`:
+
+```text
+docs/guide/.docup.yaml
+docs/api/.docup.yaml
+```
+
+Your operator points each DocUp component at one folder. DocUp reads that
+folder's `.docup.yaml`, builds from there, and reads every path in the file from
+there too, so `mkdocs.configuration: mkdocs.yml` means `docs/guide/mkdocs.yml`
+for the first one.
 
 ## Choose a toolchain
 
