@@ -162,7 +162,11 @@ and `organisation.component.manage`. Then:
 2. `POST /api/v3/components` creates a component: the part of a project that
    one repository builds.
 3. `POST /api/v3/components/{component}/sources` points the component at the
-   repository.
+   repository. For documentation in a folder inside it, send that folder as
+   `source_path`, such as `"source_path": "docs/guide"`. DocUp reads
+   `.docup.yaml` there and builds from there, so one repository can hold
+   several documentation sites, one component each. Only the API sets
+   `source_path`; the project's page in the dashboard shows it.
 4. `POST /api/v3/projects/{project}/versions/{version}/mounts` places the
    component in the version.
 
