@@ -33,7 +33,7 @@ WORKROOT="${DOCUP_VERIFY_ROOT:-/tmp/docup-sparse}"
 
 PROXY=$(docker ps --filter 'label=docup.role=egress-proxy' --format '{{.Names}}' | head -n1)
 
-if [ -z "$PROXY" ]; then
+if [[ -z "$PROXY" ]]; then
     echo "no egress proxy is running (label docup.role=egress-proxy)" >&2
     exit 1
 fi
@@ -99,24 +99,24 @@ run_fetch() {
 failed=0
 
 while IFS='|' read -r name url ref dir; do
-    [ -n "$name" ] || continue
+    [[ -n "$name" ]] || continue
 
     sparse_count=$(run_fetch "$name" "$url" "$ref" checkout "$dir")
     control_count=$(run_fetch "$name" "$url" "$ref" checkout "")
 
-    if [ "$sparse_count" = "ERROR" ] || [ "$control_count" = "ERROR" ]; then
+    if [[ "$sparse_count" = "ERROR" ]] || [[ "$control_count" = "ERROR" ]]; then
         narrowed="REFUSED"
-    elif [ "$sparse_count" -lt "$control_count" ]; then
+    elif [[ "$sparse_count" -lt "$control_count" ]]; then
         narrowed="yes"
     else
         narrowed="**NO**"
     fi
 
     printf '| %s | %s | %s | %s |\n' "$name" "$sparse_count" "$control_count" "$narrowed"
-    [ "$narrowed" = yes ] || failed=$((failed + 1))
+    [[ "$narrowed" = yes ]] || failed=$((failed + 1))
 done <<< "$CASES"
 
-if [ "$failed" -gt 0 ]; then
+if [[ "$failed" -gt 0 ]]; then
     echo "${failed} provider(s) did not narrow the checkout (SPEC 8.4.11)" >&2
     exit 1
 fi

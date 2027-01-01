@@ -8,12 +8,12 @@ declare(strict_types=1);
 namespace App\Egress;
 
 use App\Logging\SentryEvents;
+use Sentry\Client;
 use Sentry\Dsn;
 use Sentry\HttpClient\HttpClientInterface;
 use Sentry\HttpClient\Request;
 use Sentry\HttpClient\Response;
 use Sentry\Options;
-use Sentry\Util\Http;
 
 /**
  * The wire to Sentry — SPEC 15.1's optional error reporting (RM-375).
@@ -87,7 +87,17 @@ final class SentryTransport implements HttpClientInterface
             return new Response(0, [], 'the DSN does not name an http or https endpoint');
         }
 
-        $headers = Http::getRequestHeaders($dsn, $this->sdkIdentifier, $this->sdkVersion);
+        /*
+         * The two headers Sentry's own transport sends, built here from public
+         * API: Sentry\Util\Http, which builds them there, is internal to the SDK
+         * and may change in any release (RM-838).
+         */
+        $headers = [
+            'Content-Type: application/x-sentry-envelope',
+            'X-Sentry-Auth: Sentry sentry_version='.Client::PROTOCOL_VERSION
+                .', sentry_client='.$this->sdkIdentifier.'/'.$this->sdkVersion
+                .', sentry_key='.$dsn->getPublicKey(),
+        ];
         $captured = 0;
         $exceeded = false;
 

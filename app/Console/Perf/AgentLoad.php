@@ -184,7 +184,12 @@ final readonly class AgentLoad
     public static function drive(array $clients, array $calls, float $pace): array
     {
         $now = microtime(true);
-        $due = array_map(static fn (): float => $now + $pace * random_int(0, 1_000) / 1_000, $clients);
+        // Each client's first call at a random point within one pace, so they do not all start at once.
+        $due = [];
+
+        foreach (array_keys($clients) as $client) {
+            $due[$client] = $now + $pace * random_int(0, 1_000) / 1_000;
+        }
         /** @var array<int, array{call: Call, began: float, sent: float, next: float}> $asked what each client is on, until it has a real answer */
         $asked = [];
         /** @var array<int, true> $waiting the clients whose answer has not come yet */
