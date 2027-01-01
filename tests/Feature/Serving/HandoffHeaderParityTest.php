@@ -259,7 +259,9 @@ final class HandoffHeaderParityTest extends TestCase
      * The `add_header` directives inside the internal handoff location.
      *
      * Only that block counts: a header set elsewhere in the file is not a
-     * re-emission and must not be credited as one.
+     * re-emission and must not be credited as one. §8.10.22's per-domain
+     * block is left out too: those headers are an operator's, not the serving
+     * path's, and `HeaderAllowlistTest` holds that block to its own list.
      *
      * @return list<string>
      */
@@ -267,7 +269,7 @@ final class HandoffHeaderParityTest extends TestCase
     {
         preg_match_all(
             '/^\s*add_header\s+(\S+)\s+\$upstream_http_\S+\s+always;/m',
-            $this->internalLocation(),
+            (string) preg_replace('/# BEGIN SPEC 8\.10\.22.*?# END SPEC 8\.10\.22/s', '', $this->internalLocation()),
             $matches,
         );
 

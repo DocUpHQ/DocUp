@@ -33,8 +33,15 @@ use App\Serving\ArtifactHandoff;
  */
 final class HeaderAllowlist
 {
-    /** Where the proxy reads the same list from. */
-    public const FILE = 'deploy/header-allowlist.conf';
+    /**
+     * The proxy configuration that emits these (RM-816). nginx replaces the
+     * header set on a handoff, so each allowlisted name is re-emitted there
+     * by name; Caddy passes the application's headers through as they are.
+     */
+    public const FILE = 'deploy/nginx.conf';
+
+    /** The one allowlisted header the serving path also sets, and so re-emits on its own list. */
+    public const SERVING_PATH_NAME = 'content-security-policy';
 
     /**
      * The allowlist, lowercase, in the file's order.
@@ -89,25 +96,27 @@ final class HeaderAllowlist
     }
 
     /**
-     * The names the proxy configuration file lists.
+     * The names each of the proxy's handoff locations emits, one list per
+     * location, lower case, in the file's order.
      *
-     * @return list<string>
+     * Read from the `# BEGIN SPEC 8.10.22` blocks, with the one name the
+     * serving path re-emits on its own list put first, where it sorts.
+     *
+     * @param  string  $path  the nginx configuration
+     * @return list<list<string>>
      */
     public static function fromFile(string $path): array
     {
-        $names = [];
+        preg_match_all('/# BEGIN SPEC 8\.10\.22.*?# END SPEC 8\.10\.22/s', (string) file_get_contents($path), $blocks);
 
-        foreach (explode("\n", (string) file_get_contents($path)) as $line) {
-            $line = trim($line);
+        $lists = [];
 
-            if ($line === '' || str_starts_with($line, '#')) {
-                continue;
-            }
-
-            $names[] = $line;
+        foreach ($blocks[0] as $block) {
+            preg_match_all('/^\s*add_header\s+(\S+)\s+\$upstream_http_\S+\s+always;/m', $block, $names);
+            $lists[] = [self::SERVING_PATH_NAME, ...array_map(strtolower(...), $names[1])];
         }
 
-        return $names;
+        return $lists;
     }
 
     /**

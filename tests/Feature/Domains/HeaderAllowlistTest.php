@@ -11,6 +11,7 @@ use App\Domains\DomainRefused;
 use App\Domains\DomainRejection;
 use App\Domains\HeaderAllowlist;
 use App\Serving\ArtifactHandoff;
+use App\Serving\DomainHeaders;
 use Tests\TestCase;
 
 /**
@@ -30,22 +31,27 @@ use Tests\TestCase;
 final class HeaderAllowlistTest extends TestCase
 {
     /**
-     * 🛑 The two lists are the same list, in the same order.
+     * 🛑 The two lists are the same list, in the same order, in every place
+     * the proxy emits them (RM-816).
      *
-     * Said plainly, because this once read as more (RM-766, B57-4): neither
-     * Caddy nor nginx reads deploy/header-allowlist.conf yet, and no response
-     * carries a stored header (`HeaderPolicies::EMITTED_AT_EDGE` is false, and
-     * the API says so). So this compares the constant with the file it will
-     * be checked against, and nothing at the proxy. Emission, and comparing
-     * with the list the proxy really uses, is RM-816.
+     * nginx replaces the header set on a handoff, so it emits an allowlisted
+     * header only if it is named in the handoff location. Both handoff
+     * locations (`/_internal/` and `/_encoded/`) carry the list, and each must
+     * equal the constant: a header the application accepts and nginx drops
+     * is a header an operator set and no reader received.
      */
     public function test_the_application_and_the_proxy_agree_byte_for_byte(): void
     {
-        $this->assertSame(
-            HeaderAllowlist::NAMES,
-            HeaderAllowlist::fromFile(base_path(HeaderAllowlist::FILE)),
-            HeaderAllowlist::FILE.' and HeaderAllowlist::NAMES have diverged',
-        );
+        $lists = HeaderAllowlist::fromFile(base_path(HeaderAllowlist::FILE));
+
+        $this->assertCount(2, $lists, 'each of the two nginx handoff locations carries the list once');
+
+        foreach ($lists as $list) {
+            $this->assertSame(HeaderAllowlist::NAMES, $list, HeaderAllowlist::FILE.' and HeaderAllowlist::NAMES have diverged');
+        }
+
+        // The one name the blocks leave to the serving path's own list is on it.
+        $this->assertContains('Content-Security-Policy', ArtifactHandoff::NGINX_REEMITTED_HEADERS);
     }
 
     /**
@@ -98,15 +104,13 @@ final class HeaderAllowlistTest extends TestCase
     }
 
     /**
-     * 🛑 `Content-Security-Policy` IS overridable, and that is the point of
-     * the feature.
-     *
-     * DocUp sets a default; a per-domain policy replaces it. Asserted
-     * explicitly because it is the one deliberate overlap with the serving
-     * path, and a future tightening of the rule above would otherwise remove
-     * it silently.
+     * 🛑 `Content-Security-Policy` is allowlisted although the serving path
+     * sets one, and that is deliberate: an operator's policy is ADDED to
+     * DocUp's, as a second policy a browser also enforces, so it can only
+     * narrow (RM-816; {@see DomainHeaders}). Asserted because it
+     * is the one overlap with the serving path.
      */
-    public function test_content_security_policy_is_deliberately_overridable(): void
+    public function test_content_security_policy_is_deliberately_combinable(): void
     {
         $this->assertTrue(HeaderAllowlist::permits('content-security-policy'));
         $this->assertContains('Content-Security-Policy', ArtifactHandoff::PRESERVED_HEADERS);

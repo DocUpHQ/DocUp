@@ -41,6 +41,7 @@ final class RoutingSnapshot
      *                                 from a second lookup that could disagree
      *                                 with it or from anything a request
      *                                 supplied (§8.9.4).
+     * @param  list<array{0: string, 1: string}>  $responseHeaders  §8.10.22's enabled per-domain headers, `[name, value]`
      */
     public function __construct(
         public readonly string $host,
@@ -55,6 +56,12 @@ final class RoutingSnapshot
          * the domain that served the response and no other.
          */
         public readonly ?string $transportSecurity = null,
+        /*
+         * §8.10.22's per-domain response headers: the answering domain's
+         * enabled policies, as `[name, value]` in name order (RM-816). Read
+         * with the row the host matched, for the reason HSTS is.
+         */
+        public readonly array $responseHeaders = [],
     ) {}
 
     /**

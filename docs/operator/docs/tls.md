@@ -163,6 +163,34 @@ when the hostname is shared with another project, or when another organisation
 has a hostname beneath it, and never sends it on a hostname that becomes
 shared later. `--off` turns HSTS off.
 
+### Add response headers to a domain
+
+You can add security headers, such as a Content-Security-Policy or a
+Referrer-Policy, to every documentation page a domain serves. Set them with
+the API, with a token that has the `organisation.domain.manage` capability:
+
+```bash
+HEADER=referrer-policy
+curl -X PUT https://docs-admin.example.com/api/v3/domains/$DOMAIN/header-policies/$HEADER \
+  -H "Authorization: Bearer $DOCUP_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"value": "strict-origin-when-cross-origin"}'
+```
+
+`GET .../header-policies` lists the domain's headers and the names you may
+set: Content-Security-Policy and its report-only form, the three
+Cross-Origin policies, Permissions-Policy, Referrer-Policy, Report-To,
+X-DNS-Prefetch-Control, X-Frame-Options and X-Permitted-Cross-Domain-Policies.
+DocUp refuses any other name. Send `"enabled": false` to keep a header without
+sending it, and `DELETE` to remove it. A change reaches readers at their next
+request.
+
+🛑 **A header you set can make a page stricter, never looser.** DocUp already
+sends a Content-Security-Policy on every page, and keeps it. Yours is sent
+beside it, and browsers apply both, so you can tighten DocUp's policy but not
+relax it. A header DocUp sets for itself is never replaced. DocUp refuses a
+Content-Security-Policy with `sandbox`, because it would sign out every reader
+of private documentation.
+
 ### Remove or give up a domain
 
 To stop serving a project at a domain, select **Remove** in the domain's row
