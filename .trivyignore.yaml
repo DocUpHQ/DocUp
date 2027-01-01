@@ -55,126 +55,127 @@ vulnerabilities:
     expired_at: 2027-03-10
 
   # npm's own tar, in the node build image: 22 advisories, one statement,
-  # written once and repeated by YAML alias. Each lapses on 2027-01-31,
+  # written once and repeated by YAML alias. Each lapses on 2027-03-31,
   # sooner than the rest, because npm's move to tar 8 is in progress.
+  # Extended from 2027-01-31 on 2027-01-01 (RM-841): no npm bundles tar 8 yet.
   - id: CVE-2026-140118
     purls:
       - pkg:npm/tar@7.5.22
     statement: &npm-tar >-
       npm's own bundled tar 7.5.22, in the node build image. No released npm
       replaces it: 10.9.11, 11.21.3 and 12.2.3, the newest of each line
-      (2026-11-18), all bundle tar 7.5.22, and the fixes are in tar 8, which
-      npm has not adopted (npm/cli#10404). In this image npm unpacks only
+      (released 2026-11-18, checked again 2027-01-01), all bundle tar 7.5.22,
+      and the fixes are in tar 8, which npm has not adopted (npm/cli#10404). In this image npm unpacks only
       what a repository's own manifest names, inside the §8.5 sandbox, where
       that repository's own install scripts already run as the same user
       with the same mounts (resources/toolchains/docusaurus.yaml runs npm ci
       with scripts), so a hostile tarball gains nothing they do not have.
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140119
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140229
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140230
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140231
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140234
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140235
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140236
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140238
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140239
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140240
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140241
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140242
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140244
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140245
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140246
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140247
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140248
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140249
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140250
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140251
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
   - id: CVE-2026-140252
     purls:
       - pkg:npm/tar@7.5.22
     statement: *npm-tar
-    expired_at: 2027-01-31
+    expired_at: 2027-03-31
 
 misconfigurations:
   - id: DS-0002
