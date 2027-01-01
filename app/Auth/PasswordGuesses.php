@@ -55,7 +55,7 @@ final class PasswordGuesses
             return $check();
         } catch (ValidationException $refused) {
             if (array_key_exists('current_password', $refused->errors())) {
-                RateLimiter::hit($key, 60);
+                RateLimiter::increment($key, 60);
             }
 
             throw $refused;

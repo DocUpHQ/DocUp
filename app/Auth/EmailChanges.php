@@ -71,7 +71,7 @@ final readonly class EmailChanges
             );
         }
 
-        RateLimiter::hit($limit, 15 * 60);
+        RateLimiter::increment($limit, 15 * 60);
 
         $code = SecretToken::generate('docup_eml');
 

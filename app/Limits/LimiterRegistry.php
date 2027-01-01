@@ -105,7 +105,7 @@ final readonly class LimiterRegistry
         $bucket = $limiter->value.':'.bin2hex($organisationId).':'.$key;
 
         // The increment answers the count, so two requests at once cannot both be the last allowed.
-        if (RateLimiter::hit($bucket) <= $this->perMinute($limiter, $organisationId)) {
+        if (RateLimiter::increment($bucket) <= $this->perMinute($limiter, $organisationId)) {
             return null;
         }
 
