@@ -43,7 +43,7 @@ final class SentryServiceProvider extends ServiceProvider
         $channels = config('logging.channels');
 
         if (is_array($channels)) {
-            unset($channels['sentry'], $channels['sentry_logs']);
+            $channels = array_diff_key($channels, ['sentry' => true, 'sentry_logs' => true]);
             config(['logging.channels' => $channels]);
         }
 

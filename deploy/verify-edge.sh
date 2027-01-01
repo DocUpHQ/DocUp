@@ -91,7 +91,7 @@ UPLOAD_PUBLIC="$(field upload_public)"
 UPLOAD_PRIVATE="$(field upload_private)"
 APP_HOST="$(field app_host)"
 
-if [ -z "$HOST" ] || [ -z "$PRIVATE_HOST" ] || [ -z "$TOKEN" ] || [ -z "$APP_HOST" ]; then
+if [[ -z "$HOST" ]] || [[ -z "$PRIVATE_HOST" ]] || [[ -z "$TOKEN" ]] || [[ -z "$APP_HOST" ]]; then
     printf 'the fixture script printed no usable output; cannot continue\n' >&2
     printf '%s\n' "$SEED" >&2
     exit 1
@@ -116,14 +116,14 @@ req() {
 # The archive lives wherever the seeding PHP wrote it, which for a containerised
 # run is inside that container. `curl --form` needs it locally, so it is copied
 # out through the same channel the seed came from when SEED_CMD is a docker exec.
-if [ -n "${SEED_CMD:-}" ] && [ ! -f "$ARCHIVE" ]; then
+if [[ -n "${SEED_CMD:-}" ]] && [[ ! -f "$ARCHIVE" ]]; then
     LOCAL_ARCHIVE="$(mktemp /tmp/docup-edge-XXXXXX.tar)"
     # Re-use SEED_CMD's prefix to read the file back out of the container.
     ${SEED_CMD% php*} sh -c "cat ${ARCHIVE}" > "$LOCAL_ARCHIVE"
     ARCHIVE="$LOCAL_ARCHIVE"
 fi
 
-if [ ! -f "$ARCHIVE" ]; then
+if [[ ! -f "$ARCHIVE" ]]; then
     printf 'the fixture archive is not readable at %s\n' "$ARCHIVE" >&2
     exit 1
 fi
@@ -138,7 +138,7 @@ for pair in "${HOST}|${UPLOAD_PUBLIC}" "${PRIVATE_HOST}|${UPLOAD_PRIVATE}"; do
         -F "archive=@${ARCHIVE}" \
         "${BASE}${u}")"
 
-    if [ "$code" = "201" ]; then
+    if [[ "$code" = "201" ]]; then
         pass "published to ${h} over HTTP (201)"
     else
         fail "publishing to ${h} returned ${code}: $(tr -d '\n' < /tmp/edge-publish.json | head -c 300)"
@@ -171,7 +171,7 @@ printf '\n'
 HANDOFF_MARKER='<title>Edge</title>'
 PRIVATE_BUILD="$(tr -d '\n' < /tmp/edge-publish.json | sed -n 's/.*"build":{"id":"\([0-9a-fA-F-]*\)".*/\1/p')"
 
-if [ -z "$PRIVATE_BUILD" ]; then
+if [[ -z "$PRIVATE_BUILD" ]]; then
     fail 'the private publish named no build id, so /_internal/ could not be probed'
 else
     curl -sS -o /tmp/edge-marker.b -H "Host: ${HOST}" "${BASE}${PUBLIC_PATH}"
@@ -224,7 +224,7 @@ fi
 for h in Cache-Control CDN-Cache-Control Content-Type ETag X-Content-Type-Options; do
     n="$(header_count "$h" /tmp/edge-public.h)"
 
-    if [ "$n" -eq 1 ]; then
+    if [[ "$n" -eq 1 ]]; then
         pass "${h} present exactly once"
     else
         fail "${h} appeared ${n} times (SPEC 8.9.8 requires exactly one)"
@@ -240,7 +240,7 @@ VARY_UNIQUE="$(header_values Vary /tmp/edge-public.h | tr ',' '\n' | sed 's/^ */
 VARY_DEDUPED="$(header_values Vary /tmp/edge-public.h | tr ',' '\n' | sed 's/^ *//;s/ *$//' \
     | tr '[:upper:]' '[:lower:]' | sort -u | grep -c . || true)"
 
-if [ "$VARY_TOTAL" -ge 1 ] && [ "$VARY_UNIQUE" -eq "$VARY_DEDUPED" ]; then
+if [[ "$VARY_TOTAL" -ge 1 ]] && [[ "$VARY_UNIQUE" -eq "$VARY_DEDUPED" ]]; then
     pass "Vary carries ${VARY_DEDUPED} distinct value(s) with no duplicate"
 else
     fail "Vary repeats a value ($(header_values Vary /tmp/edge-public.h | tr '\n' '|'))"
@@ -334,7 +334,7 @@ fi
 
 # SPEC 9.3.2: "and never a cache tag". A tag is a purge handle, and a private
 # response carrying one has told the CDN it is cacheable content worth tracking.
-if [ "$(header_count Cache-Tag /tmp/edge-private.h)" -eq 0 ]; then
+if [[ "$(header_count Cache-Tag /tmp/edge-private.h)" -eq 0 ]]; then
     pass 'a private response carries no cache tag'
 else
     fail 'a private response must carry no Cache-Tag'
@@ -356,7 +356,7 @@ fi
 # The session comes from deploy/seed-edge-fixture.php, which establishes it
 # through `ReaderSessions::establish()` so the handle's hashing, the per-origin
 # scoping and the cookie name are all the real ones.
-if [ -z "$PRIVATE_SESSION" ]; then
+if [[ -z "$PRIVATE_SESSION" ]]; then
     fail '🛑 SPEC 8.12.22: the fixture printed no reader session, so the negative control cannot run'
 else
     req "$PRIVATE_HOST" "$PUBLIC_PATH" /tmp/edge-private-auth.h \
@@ -382,7 +382,7 @@ else
     for axis in Cache-Control CDN-Cache-Control; do
         v="$(header_values "$axis" /tmp/edge-private-auth.h | tr '[:upper:]' '[:lower:]')"
 
-        if [ "$(header_count "$axis" /tmp/edge-private-auth.h)" -eq 1 ] \
+        if [[ "$(header_count "$axis" /tmp/edge-private-auth.h)" -eq 1 ]] \
             && printf '%s' "$v" | grep -q 'private' \
             && printf '%s' "$v" | grep -q 'no-store' \
             && ! printf '%s' "$v" | grep -q 'public'; then
@@ -398,7 +398,7 @@ else
         fail "🛑 Vary must name Cookie on a member's private 200 (got: $(header_values Vary /tmp/edge-private-auth.h))"
     fi
 
-    if [ "$(header_count Cache-Tag /tmp/edge-private-auth.h)" -eq 0 ]; then
+    if [[ "$(header_count Cache-Tag /tmp/edge-private-auth.h)" -eq 0 ]]; then
         pass "a member's private 200 carries no cache tag"
     else
         fail "a member's private 200 must carry no Cache-Tag"
@@ -422,7 +422,7 @@ else
     # document cacheable on the one request nobody looks at.
     PRIVATE_ETAG="$(header_values ETag /tmp/edge-private-auth.h | head -1)"
 
-    if [ -z "$PRIVATE_ETAG" ]; then
+    if [[ -z "$PRIVATE_ETAG" ]]; then
         fail "a member's private 200 carries no ETag, so its 304 cannot be checked"
     else
         req "$PRIVATE_HOST" "$PUBLIC_PATH" /tmp/edge-private-304.h \
@@ -450,7 +450,7 @@ else
                 fail "🛑 Vary must name Cookie on a member's 304 (got: $(header_values Vary /tmp/edge-private-304.h))"
             fi
 
-            if [ "$(header_count Cache-Tag /tmp/edge-private-304.h)" -eq 0 ]; then
+            if [[ "$(header_count Cache-Tag /tmp/edge-private-304.h)" -eq 0 ]]; then
                 pass "a member's 304 carries no cache tag"
             else
                 fail "a member's 304 must carry no Cache-Tag"
@@ -478,7 +478,7 @@ fi
 # checked above with the member's session (RM-263).
 ETAG="$(header_values ETag /tmp/edge-public.h | head -1 | tr -d "\r")"
 
-if [ -z "$ETAG" ]; then
+if [[ -z "$ETAG" ]]; then
     fail 'the public response carries no ETag, so the 304 path cannot be checked'
 else
     req "$HOST" "$PUBLIC_PATH" /tmp/edge-304.h -H "If-None-Match: ${ETAG}"
@@ -492,7 +492,7 @@ else
         for axis in Cache-Control CDN-Cache-Control; do
             v="$(header_values "$axis" /tmp/edge-304.h)"
 
-            if [ -n "$v" ]; then
+            if [[ -n "$v" ]]; then
                 pass "${axis} survives the 304 (SPEC 18.18: nginx needs \`always\`)"
             else
                 fail "${axis} was dropped on the 304; the driver is missing \`always\`"
@@ -612,7 +612,7 @@ LARGE_MB="${EDGE_LARGE_MB:-500}"
 LARGE_BYTES=$((LARGE_MB * 1024 * 1024))
 LARGE_DIR="$(mktemp -d /tmp/docup-edge-large-XXXXXX)"
 
-if [ -n "${SEED_CMD:-}" ]; then
+if [[ -n "${SEED_CMD:-}" ]]; then
     LIMIT="$(${SEED_CMD% php*} php -r 'echo ini_get("memory_limit");' | tr -d '\r')"
 else
     LIMIT="$(php -r 'echo ini_get("memory_limit");')"
@@ -626,7 +626,7 @@ case "$LIMIT" in
     *) LIMIT_BYTES="$LIMIT" ;;
 esac
 
-if [ "$LIMIT_BYTES" -le 0 ] || [ $((LIMIT_BYTES * 2)) -gt "$LARGE_BYTES" ]; then
+if [[ "$LIMIT_BYTES" -le 0 ]] || [[ $((LIMIT_BYTES * 2)) -gt "$LARGE_BYTES" ]]; then
     fail "🛑 SPEC 9.2: PHP memory_limit is ${LIMIT:-unset}; it must be under half of ${LARGE_MB} MB for the handoff to prove anything"
 else
     pass "SPEC 9.2: PHP memory_limit ${LIMIT}, under half the ${LARGE_MB} MB artifact"
@@ -643,7 +643,7 @@ else
         -F "archive=@${LARGE_DIR}/large.tar" \
         "${BASE}${UPLOAD_PUBLIC}")"
 
-    if [ "$code" = "201" ]; then
+    if [[ "$code" = "201" ]]; then
         pass "SPEC 9.2: a ${LARGE_MB} MB artifact published over HTTP (201, $(( $(date +%s) - started )) s)"
 
         LARGE_PATH="${PUBLIC_PATH%/}/large.bin"
@@ -651,7 +651,7 @@ else
         code="$(curl -sS -o "$LARGE_DIR/got.bin" -w '%{http_code}' -H "Host: ${HOST}" "${BASE}${LARGE_PATH}")"
         got="$(wc -c < "$LARGE_DIR/got.bin" | tr -d ' ')"
 
-        if [ "$code" = "200" ] && [ "$got" = "$LARGE_BYTES" ] \
+        if [[ "$code" = "200" ]] && [[ "$got" = "$LARGE_BYTES" ]] \
             && cmp -s "$LARGE_DIR/got.bin" "$LARGE_DIR/tree/html/large.bin"; then
             pass "SPEC 9.2: the ${LARGE_MB} MB artifact downloaded whole and byte-identical (200, $(( $(date +%s) - started )) s)"
         else
@@ -690,7 +690,7 @@ HOSTPORT="${BASE#*://}"
 HOSTPORT="${HOSTPORT%%/*}"
 EDGE_ADDR="${HOSTPORT%%:*}"
 EDGE_PORT="${HOSTPORT##*:}"
-[ "$EDGE_PORT" = "$HOSTPORT" ] && EDGE_PORT=80
+[[ "$EDGE_PORT" = "$HOSTPORT" ]] && EDGE_PORT=80
 
 hold_slow_posts() {
     local label="$1" path="$2" length="$3" header="$4" count=80 fd i code took
@@ -719,7 +719,7 @@ hold_slow_posts() {
     wait "$drip" 2> /dev/null || true
     for fd in "${held[@]}"; do exec {fd}>&-; done
 
-    if [ "$code" = "200" ]; then
+    if [[ "$code" = "200" ]]; then
         pass "SPEC 9.3.5: ${count} slow POSTs ${label} hold up nobody else (health answered in ${took} s)"
     else
         fail "🛑 SPEC 9.3.5: with ${count} slow POSTs ${label} open, /_/health answered '${code}' and not 200"
@@ -733,22 +733,22 @@ hold_slow_posts 'to a webhook' '/_/webhook/0192f0a0-0000-7000-8000-000000000001'
 
 # The size, on the driver whose configuration sets one for each kind of request.
 # nginx reads every body to disk first and has one limit for all of them.
-if [ "$DRIVER" = "caddy-intercept" ]; then
+if [[ "$DRIVER" = "caddy-intercept" ]]; then
     head -c 2000000 /dev/zero > /tmp/edge-body.bin
     size_of() {
         curl -sS -o /tmp/edge-body.out -w '%{http_code}' -H "Host: ${APP_HOST}" "$@" || true
     }
 
     code="$(size_of --data-binary @/tmp/edge-body.bin "${BASE}/login")"
-    [ "$code" = "413" ] && pass 'SPEC 9.3.5: a 2 MB body to an ordinary page is refused (413)' \
+    [[ "$code" = "413" ]] && pass 'SPEC 9.3.5: a 2 MB body to an ordinary page is refused (413)' \
         || fail "SPEC 9.3.5: a 2 MB body to an ordinary page answered ${code} and not 413"
 
     code="$(size_of -H 'Transfer-Encoding: chunked' --data-binary @/tmp/edge-body.bin "${BASE}/login")"
-    [ "$code" = "413" ] && pass 'SPEC 9.3.5: and so is one that does not say how long it is' \
+    [[ "$code" = "413" ]] && pass 'SPEC 9.3.5: and so is one that does not say how long it is' \
         || fail "SPEC 9.3.5: a 2 MB chunked body answered ${code} and not 413"
 
     code="$(size_of -H 'Authorization: Bearer docup_pat_unknown' -F "archive=@/tmp/edge-body.bin" "${BASE}${UPLOAD_PUBLIC}")"
-    if [ "$code" = "401" ] && grep -q unauthenticated /tmp/edge-body.out; then
+    if [[ "$code" = "401" ]] && grep -q unauthenticated /tmp/edge-body.out; then
         pass 'SPEC 8.19.6: an archive with an unknown token is told so (401), not that it is too large'
     else
         fail "SPEC 8.19.6: an archive with an unknown token answered ${code} and not 401"
@@ -758,7 +758,7 @@ fi
 # ----------------------------------------------------------------- the result
 printf '\n'
 
-if [ "$FAILURES" -gt 0 ]; then
+if [[ "$FAILURES" -gt 0 ]]; then
     printf '%s: %d assertion(s) failed\n\n' "$DRIVER" "$FAILURES" >&2
     exit 1
 fi

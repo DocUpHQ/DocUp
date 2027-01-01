@@ -52,7 +52,7 @@ final class ConcurrentPublish
     private static function buildAt(?string $manifestId, string $mountPath): ?string
     {
         $manifest = $manifestId === null ? null : ProjectVersionManifest::query()->find($manifestId);
-        $mounts = $manifest?->mounts_json['mounts'] ?? [];
+        $mounts = $manifest->mounts_json['mounts'] ?? [];
 
         foreach (is_array($mounts) ? $mounts : [] as $mount) {
             if (is_array($mount) && ($mount['mount_path'] ?? null) === $mountPath) {

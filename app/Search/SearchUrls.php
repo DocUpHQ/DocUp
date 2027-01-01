@@ -267,7 +267,7 @@ final readonly class SearchUrls
     {
         $href = VersionUrl::path(
             pathPrefix: $fact->mountPrefix,
-            urlPrefix: $fact->mount?->project->urlPrefix ?? '',
+            urlPrefix: $fact->mount->project->urlPrefix ?? '',
             scheme: $fact->mount?->versioningScheme() ?? VersioningScheme::LangAndVersion->value,
             language: $fact->language,
             slug: $fact->versionSlug,

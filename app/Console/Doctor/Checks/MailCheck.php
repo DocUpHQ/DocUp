@@ -9,6 +9,7 @@ namespace App\Console\Doctor\Checks;
 
 use App\Console\Doctor\DoctorCheck;
 use App\Console\Doctor\DoctorReport;
+use Illuminate\Mail\Mailer;
 use Illuminate\Support\Facades\Mail;
 use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
 
@@ -44,7 +45,9 @@ final class MailCheck implements DoctorCheck
          * there is something to send.
          */
         try {
-            $transport = Mail::mailer($mailer)->getSymfonyTransport();
+            // The contract has no transport; Laravel's own mailer does, and a replaced one is not probed.
+            $instance = Mail::mailer($mailer);
+            $transport = $instance instanceof Mailer ? $instance->getSymfonyTransport() : null;
 
             if ($transport instanceof SmtpTransport) {
                 $transport->start();

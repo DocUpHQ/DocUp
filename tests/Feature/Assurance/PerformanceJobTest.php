@@ -345,7 +345,7 @@ final class PerformanceJobTest extends TestCase
 
         $this->assertStringContainsString('LARGE_MB="${EDGE_LARGE_MB:-500}"', $script);
         $this->assertStringContainsString('ini_get("memory_limit")', $script);
-        $this->assertStringContainsString('if [ "$LIMIT_BYTES" -le 0 ] || [ $((LIMIT_BYTES * 2)) -gt "$LARGE_BYTES" ]; then', $script);
+        $this->assertStringContainsString('if [[ "$LIMIT_BYTES" -le 0 ]] || [[ $((LIMIT_BYTES * 2)) -gt "$LARGE_BYTES" ]]; then', $script);
         $this->assertStringContainsString('cmp -s "$LARGE_DIR/got.bin" "$LARGE_DIR/tree/html/large.bin"', $script);
         $this->assertStringContainsString("-H 'Range: bytes=1048576-1048585'", $script);
         $this->assertStringContainsString('^Content-Range: bytes 1048576-1048585/${LARGE_BYTES}', $script);

@@ -95,6 +95,7 @@ final class PersonalDataRegister
      *     columns: array<string, array{action: ErasureAction, replacement?: string|null, why?: string}>,
      *     export: list<string>,
      *     note: string,
+     *     also?: array<string, string>,
      * }>
      */
     public const array TABLES = [
