@@ -68,6 +68,9 @@ final class HardPurgeTest extends TestCase
     {
         parent::setUp();
 
+        // 🛑 docup:purge reads the whole artifact store (RM-820): never the real one.
+        Storage::fake('artifacts');
+
         $this->context = app(OrganisationContext::class);
         $this->context->spanAllOrganisations();
     }

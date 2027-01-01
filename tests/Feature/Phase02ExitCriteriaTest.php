@@ -21,6 +21,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
@@ -49,6 +50,9 @@ final class Phase02ExitCriteriaTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // 🛑 docup:purge reads the whole artifact store (RM-820): never the real one.
+        Storage::fake('artifacts');
 
         $this->context = app(OrganisationContext::class);
     }

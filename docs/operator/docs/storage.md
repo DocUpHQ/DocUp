@@ -157,6 +157,15 @@ at it, and the two looks have nothing to protect. The build log says so when it
 happens. `docup:purge` also catches a build whose worker stopped between failing
 and deleting.
 
+### Files with no build are found too
+
+If DocUp stops in the middle of storing a build (a crash or a restart), it can
+leave a `builds/<id>/` folder that no build names. `docup:purge` looks for
+these in the store itself and reports them. It moves one to quarantine once
+nothing has been written to it for a day, and deletes it when the quarantine's
+grace ends, as it does any other build. The report names the quarantine
+folder, and you can move a folder back from it within the grace.
+
 ### Settings
 
 | Setting | Default | What it sets |
@@ -166,7 +175,9 @@ and deleting.
 | `DOCUP_QUARANTINE_GRACE_DAYS` | `14` | Days in quarantine before a build is deleted for good, from 7 to 90. |
 
 The audit log records every sweep and every final deletion, as
-`artifact.swept`, `artifact.quarantine_expired` and `artifact.failed_discarded`.
+`artifact.swept`, `artifact.quarantine_expired` and `artifact.failed_discarded`,
+and `artifact.orphan_quarantined` and `artifact.orphan_expired` for files no
+build named.
 Each entry names the build, its size, the reason and the sweep. So the record of
 what was destroyed outlives the rows that described it.
 

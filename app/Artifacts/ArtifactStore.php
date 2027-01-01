@@ -124,6 +124,32 @@ interface ArtifactStore
     /** Total bytes under a prefix, for quota reporting. */
     public function sizeOfPrefix(string $prefix): int;
 
+    /**
+     * Every build id that has a prefix in the store, whether or not a row
+     * names it (RM-820, §8.8.9).
+     *
+     * 🛑 The collector starts from build rows, so a tree stored by a process
+     * killed before it wrote its row is found only by starting from the
+     * store. A directory name that is not a build id is left out, never
+     * guessed at.
+     *
+     * @return list<string> raw 16 bytes each
+     */
+    public function buildIds(): array;
+
+    /**
+     * Every sweep id that has a prefix under the quarantine (§10.3).
+     *
+     * @return list<string> raw 16 bytes each
+     */
+    public function quarantineSweepIds(): array;
+
+    /**
+     * When the newest object under a prefix was written, as a Unix
+     * timestamp, or null when the prefix holds nothing.
+     */
+    public function newestUnder(string $prefix): ?int;
+
     /** The driver's name, for `doctor` and for build provenance. */
     public function driver(): string;
 }
