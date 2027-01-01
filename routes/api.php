@@ -46,6 +46,7 @@ use App\Http\Controllers\Api\DomainClaimProofController;
 use App\Http\Controllers\Api\DomainController;
 use App\Http\Controllers\Api\DomainMountController;
 use App\Http\Controllers\Api\DomainProofController;
+use App\Http\Controllers\Api\GroupMappingController;
 use App\Http\Controllers\Api\HeaderPolicyController;
 use App\Http\Controllers\Api\HeldChangeController;
 use App\Http\Controllers\Api\HostedOwnerController;
@@ -448,6 +449,19 @@ Route::prefix('api/v3')
             ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
             ->name('api.v3.projects.bindings.test-login');
 
+        // §8.13.7's group mappings, as `docup:auth:map-group` makes them (RM-817).
+        Route::get('projects/{project}/bindings/{binding}/group-mappings', [GroupMappingController::class, 'index'])
+            ->middleware('token.can:'.Capability::ProjectView->value)
+            ->name('api.v3.projects.bindings.group-mappings.index');
+
+        Route::post('projects/{project}/bindings/{binding}/group-mappings', [GroupMappingController::class, 'store'])
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.bindings.group-mappings.store');
+
+        Route::delete('projects/{project}/bindings/{binding}/group-mappings/{mapping}', [GroupMappingController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
+            ->name('api.v3.projects.bindings.group-mappings.destroy');
+
         Route::delete('projects/{project}/bindings/{binding}', [ProjectBindingController::class, 'destroy'])
             ->middleware('token.can:'.Capability::ProjectVisibilityUpdate->value)
             ->name('api.v3.projects.bindings.destroy');
@@ -486,6 +500,18 @@ Route::prefix('api/v3')
         Route::post('organisation/bindings/{binding}/test-login', BindingTestLoginController::class)
             ->middleware('token.can:'.Capability::OrganisationUpdate->value)
             ->name('api.v3.organisation.bindings.test-login');
+
+        Route::get('organisation/bindings/{binding}/group-mappings', [GroupMappingController::class, 'index'])
+            ->middleware('token.can:'.Capability::OrganisationView->value)
+            ->name('api.v3.organisation.bindings.group-mappings.index');
+
+        Route::post('organisation/bindings/{binding}/group-mappings', [GroupMappingController::class, 'store'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.bindings.group-mappings.store');
+
+        Route::delete('organisation/bindings/{binding}/group-mappings/{mapping}', [GroupMappingController::class, 'destroy'])
+            ->middleware('token.can:'.Capability::OrganisationUpdate->value)
+            ->name('api.v3.organisation.bindings.group-mappings.destroy');
 
         Route::delete('organisation/bindings/{binding}', [OrganisationBindingController::class, 'destroy'])
             ->middleware('token.can:'.Capability::OrganisationUpdate->value)
