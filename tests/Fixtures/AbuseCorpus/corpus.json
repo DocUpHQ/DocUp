@@ -4874,6 +4874,14 @@
       "note": "Supersedes provider-022, whose expect, `reject`, recorded what the defect did rather than what is required (RM-772, B71-2). A deliberate null organisation on an installation-scoped reader identity is saved and left alone; only an omitted one is filled from the context."
     },
     {
+      "id": "provider-031",
+      "category": "provider",
+      "defends": "12.3",
+      "input": "a reader signed in through an installation-wide LDAP binding, holding a directory group mapped to a reader group for organisation A, opening a `members` project of organisation B that the same binding serves",
+      "expect": "authenticated",
+      "note": "RM-817. A reader group was stored as a bare name and any name reached §12.3's `members` rung, so one organisation's mapping on an installation-wide binding (LDAP, mTLS and header trust are installation-only, §8.12.17) made the reader a member of every organisation the binding serves. Expected: groups are stored per organisation (ReaderGroups), a reader-group mapping on an installation-wide binding must name its organisation, and the reader is `members` in A and only `authenticated` in B."
+    },
+    {
       "id": "api-038",
       "category": "api",
       "defends": "8.19.4",

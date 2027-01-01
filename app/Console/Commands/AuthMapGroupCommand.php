@@ -31,6 +31,7 @@ final class AuthMapGroupCommand extends Command
         {--role= : Or map it to this dashboard role}
         {--scope= : With --role: organisation, project or installation}
         {--scope-id= : With --role at organisation or project scope: that organisation\'s or project\'s id}
+        {--organisation= : With --reader-group on an installation-wide method: the id of the organisation the group is for}
         {--list : List the binding\'s mappings}
         {--remove= : Remove the mapping with this id}';
 
@@ -50,7 +51,8 @@ final class AuthMapGroupCommand extends Command
         if ($this->option('list') === true) {
             foreach ($mappings->listFor($binding) as $row) {
                 $this->line(Uuid::toText($row['id'])."\t".$row['provider_group']."\t".$row['target'].'='.$row['target_value']
-                    .($row['scope_type'] === null ? '' : ' at '.$row['scope_type']));
+                    .($row['scope_type'] === null ? '' : ' at '.$row['scope_type'])
+                    .($row['target'] === 'group' && $row['organisation_id'] !== null ? ' for '.Uuid::toText($row['organisation_id']) : ''));
             }
 
             return self::SUCCESS;
@@ -78,6 +80,14 @@ final class AuthMapGroupCommand extends Command
 
         $scope = is_string($this->option('scope')) ? Scope::tryFrom($this->option('scope')) : null;
         $scopeId = is_string($this->option('scope-id')) ? Uuid::tryToBytes($this->option('scope-id')) : null;
+        $organisation = $this->option('organisation');
+        $forOrganisation = is_string($organisation) && $organisation !== '' ? Uuid::tryToBytes($organisation) : null;
+
+        if (is_string($organisation) && $organisation !== '' && $forOrganisation === null) {
+            $this->error('The organisation must be its id.');
+
+            return self::INVALID;
+        }
 
         try {
             /*
@@ -93,6 +103,7 @@ final class AuthMapGroupCommand extends Command
                 targetValue: (string) ($role ?? $readerGroup),
                 scope: $scope,
                 scopeId: $scopeId,
+                forOrganisation: $forOrganisation,
             );
         } catch (BindingRefused $refused) {
             $this->error($refused->getMessage());

@@ -33,6 +33,7 @@ use App\OAuth\PendingAuthorization;
 use App\OAuth\PendingAuthorizations;
 use App\OAuth\SignInPages;
 use App\Readers\ReaderCookies;
+use App\Readers\ReaderGroups;
 use App\Search\Indexer;
 use App\Support\Uuid;
 use Illuminate\Http\RedirectResponse;
@@ -271,16 +272,17 @@ final class AgentPrincipalTest extends TestCase
         $context->forget();
         app(EnterpriseAuthorization::class)->configure($this->fixture->organisation, $mapped, null);
         $recorded = static fn (): mixed => DB::table('reader_identities')->where('binding_id', $mapped)->value('reader_groups');
+        $writers = json_encode([ReaderGroups::qualify($this->fixture->organisation->id, 'writers')]);
 
         // Named: §12.3's members rung, as at a sign-in.
         $named = $this->connectByAssertion('reader-five', ['groups' => ['docs-writers', 'unmapped']]);
         $this->assertReads($named, $this->sibling, 'Members of Sibling only.');
-        $this->assertSame('["writers"]', $recorded());
+        $this->assertSame($writers, $recorded());
 
         // Not named: this connection reads as somebody in no group, and nobody else's changes.
         $silent = $this->connectByAssertion('reader-five');
         $this->assertRefused($silent, $this->sibling, 'the provider said nothing about groups');
-        $this->assertSame('["writers"]', $recorded(), '🛑 the reader\'s own session still relies on these');
+        $this->assertSame($writers, $recorded(), '🛑 the reader\'s own session still relies on these');
         $this->assertReads($named, $this->sibling, 'Members of Sibling only.');
 
         // Named as none: removed, and every connection of theirs reads so.
@@ -298,7 +300,7 @@ final class AgentPrincipalTest extends TestCase
 
         $binding = $this->bindings['oidc'];
         $groups = static fn (?string $json): int => DB::table('reader_identities')->where('binding_id', $binding)->update(['reader_groups' => $json]);
-        $groups('["writers"]');
+        $groups((string) json_encode([ReaderGroups::qualify($this->fixture->organisation->id, 'writers')]));
         $this->assertReads($token, $this->sibling, 'Members of Sibling only.');
 
         $groups(null);

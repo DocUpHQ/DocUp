@@ -341,36 +341,39 @@ final readonly class ReaderSessions
      * on the next decision", is a statement about groups deciding access,
      * which they cannot do without this.
      *
-     * **Any** mapped group is enough, and that is the faithful reading rather
-     * than a lenient one: a `provider_group_mappings` row is organisation-scoped
-     * and an operator wrote it deliberately, so a group on the identity *is*
-     * "a group on this organisation". §12.3's stronger rung is untouched —
+     * **Any** mapped group **for this organisation** is enough (RM-817). A
+     * `provider_group_mappings` row is written for one organisation, and
+     * {@see ReaderGroups} stores each group with it, so a group for this
+     * organisation *is* "a group on this organisation". It used to be any group
+     * at all, which made an installation-wide binding's reader a member of
+     * every organisation it serves. §12.3's stronger rung is untouched —
      * `restricted` still requires a rule naming the resource explicitly — so
      * this admits a mapped reader to `members` content and no further.
      *
      * @param  array{binding_id?: string, reader_groups?: string, directory_checked_at?: string, binding_state?: string}  $identity
+     * @param  string  $organisationId  raw 16 bytes
      */
-    private static function hasGroups(array $identity): bool
+    private static function hasGroups(array $identity, string $organisationId): bool
     {
-        $stored = $identity['reader_groups'] ?? null;
+        return ReaderGroups::holdsFor($identity['reader_groups'] ?? null, $organisationId);
+    }
 
-        if (! is_string($stored) || $stored === '') {
-            return false;
-        }
+    /**
+     * The organisation a session's project belongs to.
+     *
+     * A primary-key read whose key came from the session row. Through the
+     * query builder, which no tenancy scope touches, so it needs no
+     * organisation context; and not through `acrossAllOrganisations()`, whose
+     * callback Psalm joins across every caller (RM-817).
+     *
+     * @param  string  $projectId  raw 16 bytes
+     * @return string|null raw 16 bytes
+     */
+    private static function organisationOf(string $projectId): ?string
+    {
+        $organisation = DB::table('projects')->where('id', $projectId)->value('organisation_id');
 
-        $decoded = json_decode($stored, true);
-
-        if (! is_array($decoded)) {
-            return false;
-        }
-
-        foreach ($decoded as $group) {
-            if (is_string($group) && $group !== '') {
-                return true;
-            }
-        }
-
-        return false;
+        return is_string($organisation) ? $organisation : null;
     }
 
     /**
@@ -424,7 +427,7 @@ final readonly class ReaderSessions
              * record may be from months ago. Such a connection reads as a
              * reader in no group.
              */
-            return $this->identityContext($session, $now);
+            return $this->identityContext($session, $now, $project->organisation_id ?? self::organisationOf($session->projectId));
         }
 
         /*
@@ -480,11 +483,9 @@ final readonly class ReaderSessions
         $contexts = [];
 
         if ($session->userId === null) {
-            // An identity's level comes from its own groups, on every project alike.
-            $context = $this->identityContext($session, null);
-
+            // An identity's level comes from its groups for each project's organisation (RM-817).
             foreach ($projects as $project) {
-                $contexts[$project->id] = $context;
+                $contexts[$project->id] = $this->identityContext($session, null, $project->organisation_id);
             }
 
             return $contexts;
@@ -503,8 +504,14 @@ final readonly class ReaderSessions
         return $contexts;
     }
 
-    /** A reader identity's level: `members` while a directory vouches for its groups. */
-    private function identityContext(SessionRecord $session, ?int $now): ReaderContext
+    /**
+     * A reader identity's level: `members` while a directory vouches for its
+     * groups for this organisation.
+     *
+     * @param  string|null  $organisationId  raw 16 bytes: the organisation of the
+     *                                       project being decided; null counts no group
+     */
+    private function identityContext(SessionRecord $session, ?int $now, ?string $organisationId): ReaderContext
     {
         $identity = $this->identityFor($session);
 
@@ -523,7 +530,7 @@ final readonly class ReaderSessions
             return ReaderContext::anonymous();
         }
 
-        return $session->groupsVouched && self::hasGroups($identity) && self::groupsStillConfirmed($identity, $now ?? time())
+        return $session->groupsVouched && $organisationId !== null && self::hasGroups($identity, $organisationId) && self::groupsStillConfirmed($identity, $now ?? time())
             ? ReaderContext::member($session->id)
             : ReaderContext::authenticated($session->id);
     }

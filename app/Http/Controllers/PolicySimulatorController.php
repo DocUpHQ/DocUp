@@ -24,6 +24,7 @@ use App\Models\Project;
 use App\Models\ReaderIdentity;
 use App\Models\User;
 use App\Projects\ProjectNavigation;
+use App\Readers\ReaderGroups;
 use App\Support\Uuid;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -275,23 +276,9 @@ final class PolicySimulatorController
                  */
                 'uuid' => (string) $identity->uuid,
                 'label' => $identity->display_label ?? 'unnamed reader',
-                'groups' => $this->groups($identity),
+                'groups' => ReaderGroups::namesFor($identity->reader_groups, $project->organisation_id),
             ])
             ->all());
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function groups(ReaderIdentity $identity): array
-    {
-        $decoded = json_decode((string) ($identity->reader_groups ?? '[]'), true);
-
-        if (! is_array($decoded)) {
-            return [];
-        }
-
-        return array_values(array_filter($decoded, 'is_string'));
     }
 
     /**

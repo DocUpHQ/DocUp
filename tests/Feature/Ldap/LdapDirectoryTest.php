@@ -26,6 +26,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ReaderIdentity;
 use App\Models\User;
+use App\Readers\ReaderGroups;
 use App\Readers\ReaderSessions;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -449,7 +450,8 @@ final class LdapDirectoryTest extends TestCase
         app(GroupMappings::class)->add(
             bindingId: $sealedId,
             bindingScopeType: 'installation',
-            organisationId: null,
+            // RM-817: an installation-wide binding's reader group names its organisation.
+            organisationId: $this->organisation->id,
             providerGroup: self::READERS_GROUP,
             target: 'group',
             targetValue: 'docs-readers',
@@ -691,13 +693,8 @@ final class LdapDirectoryTest extends TestCase
 
         $this->assertNotNull($fresh, 'the identity vanished');
 
-        $decoded = json_decode((string) ($fresh->reader_groups ?? '[]'), true);
-
-        if (! is_array($decoded)) {
-            return [];
-        }
-
-        return array_values(array_filter($decoded, static fn (mixed $g): bool => is_string($g) && $g !== ''));
+        // RM-817: stored per organisation; these are the fixture organisation's.
+        return ReaderGroups::namesFor($fresh->reader_groups, $this->organisation->id);
     }
 
     private function mapTheReadersGroup(): void
@@ -705,7 +702,8 @@ final class LdapDirectoryTest extends TestCase
         app(GroupMappings::class)->add(
             bindingId: $this->bindingId,
             bindingScopeType: 'installation',
-            organisationId: null,
+            // RM-817: an installation-wide binding's reader group names its organisation.
+            organisationId: $this->organisation->id,
             /*
              * 🛑 The provider group is the group's **DN**, because that is what
              * `memberOf` carries — in this fixture and in Active Directory. An

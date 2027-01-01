@@ -23,6 +23,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ReaderIdentity;
 use App\Readers\Grants\GrantMinter;
+use App\Readers\ReaderGroups;
 use App\Readers\ReaderSessions;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -264,13 +265,14 @@ final class ProvisioningSeamTest extends TestCase
         $provisioning->apply($binding, new ProvisioningIntent(ProvisioningAction::Create, 'grouped', groups: ['eng']));
         $grouped = $this->identityFor('grouped');
         $this->assertNotNull($grouped);
-        $this->assertSame('["engineers"]', $grouped->reader_groups);
+        $engineers = json_encode([ReaderGroups::qualify($this->organisation->id, 'engineers')]);
+        $this->assertSame($engineers, $grouped->reader_groups, 'RM-817: stored for the binding\'s organisation');
 
         $this->assertTrue(
             $provisioning->apply($binding, new ProvisioningIntent(ProvisioningAction::Update, 'grouped', groups: []), dryRun: true),
             'a dry run reports a group removal',
         );
-        $this->assertSame('["engineers"]', $grouped->refresh()->reader_groups, 'a dry run changes nothing');
+        $this->assertSame($engineers, $grouped->refresh()->reader_groups, 'a dry run changes nothing');
 
         $provisioning->apply($binding, new ProvisioningIntent(ProvisioningAction::Update, 'grouped', groups: []));
         $this->assertSame('[]', $grouped->refresh()->reader_groups);

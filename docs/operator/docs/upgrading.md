@@ -369,6 +369,27 @@ Two limits are new in releases after 0.0.1:
 If you run your own copy of `deploy/Caddyfile`, compare it with the new one. 🛑 With
 the old file, anybody can stop the installation with a few dozen slow connections.
 
+## Check your reader groups after an upgrade
+
+A reader group now makes a reader a member of one organisation only: the one the
+mapping is for. Before, a reader in any mapped group was a member of every
+organisation whose projects their sign-in method served. 🛑 If you used an
+installation-wide binding (LDAP, client certificates, a trusted header, or an
+installation-wide OIDC or SAML binding), its reader groups now give nobody
+membership until you name the organisation. List them, remove each, and map it
+again with `--organisation`:
+
+```bash
+docker compose exec app php artisan docup:auth:map-group <binding-id> --list
+docker compose exec app php artisan docup:auth:map-group <binding-id> --remove=<mapping-id>
+docker compose exec app php artisan docup:auth:map-group <binding-id> <provider-group> --reader-group=<group> --organisation=<organisation-id>
+```
+
+Readers who signed in through an organisation's or a project's own binding keep
+their groups. A reader of an installation-wide binding gets them back at their
+next sign-in, or at the directory's next check for LDAP, once the mapping names the
+organisation.
+
 ## Check your branding after an upgrade
 
 Releases after 0.0.1 change two things about themes:
