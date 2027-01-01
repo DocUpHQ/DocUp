@@ -102,6 +102,24 @@ final class OAuthAuthorizationCodeTest extends TestCase
         $this->assertSame('unsupported_response_type', $this->redirectQuery($this->authorize(['response_type' => 'token']))['error']);
     }
 
+    /**
+     * 🛑 ASVS V10.4.4 (RM-843): the token endpoint grants only what the
+     * metadata advertises. The password and client-credentials grants, and a
+     * made-up one, are refused by name, and none buys a token.
+     */
+    public function test_no_grant_the_metadata_does_not_advertise_is_accepted(): void
+    {
+        foreach (['password', 'client_credentials', 'implicit', 'urn:example:made-up'] as $grant) {
+            $this->form('/oauth/token', [
+                'grant_type' => $grant,
+                'client_id' => self::PUBLIC_CLIENT,
+                'username' => 'reader@example.test',
+                'password' => 'a-password',
+                'resource' => $this->resource(),
+            ])->assertStatus(400)->assertJson(['error' => 'unsupported_grant_type'])->assertJsonMissing(['token_type' => 'Bearer']);
+        }
+    }
+
     /** 🛑 oauth-001: a code works once; a replay is refused and revokes what it bought. */
     public function test_a_code_is_single_use_and_its_replay_revokes_the_grant(): void
     {
