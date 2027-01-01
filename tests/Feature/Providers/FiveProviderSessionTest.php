@@ -703,6 +703,9 @@ final class FiveProviderSessionTest extends TestCase
      */
     private function signInWithPassword(string $password): bool
     {
+        // The credential page is an Inertia page; no run of this file builds the front end.
+        $this->withoutVite();
+
         $host = $this->sites['password']['host'];
 
         $begin = $this->visit($host, '/_/auth/start', ['return' => '/en/v1/']);

@@ -1399,6 +1399,9 @@ final class ReaderProviderTest extends TestCase
      */
     private function passwordSession(string $password): ?array
     {
+        // The credential page is an Inertia page; no run of this file builds the front end.
+        $this->withoutVite();
+
         $start = $this->send('GET', "https://{$this->host}/_/auth/start?return=/en/v1/");
         $start->assertStatus(302);
         $state = self::cookiesOf($start)[ReaderCookies::STATE] ?? '';
