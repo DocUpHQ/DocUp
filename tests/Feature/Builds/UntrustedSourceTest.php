@@ -385,7 +385,7 @@ final class UntrustedSourceTest extends TestCase
         );
 
         self::assertStringContainsString(
-            'ComposedContentKey::compute($this->version->organisation_id, $this->plan, $untrusted)',
+            'ComposedContentKey::compute($this->version->organisation_id, $this->plan, $untrusted, $this->publicVariables($untrusted))',
             $source,
             '...and to the single-pass key, which has the same exposure',
         );

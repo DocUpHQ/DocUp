@@ -263,7 +263,7 @@ final readonly class BuildIdentity
         if ($this->composed) {
             // §8.7.12's build has several components, so §8.7.9's key is
             // over the ordered set of them. See ComposedContentKey.
-            return ComposedContentKey::compute($this->version->organisation_id, $this->plan, $untrusted);
+            return ComposedContentKey::compute($this->version->organisation_id, $this->plan, $untrusted, $this->publicVariables($untrusted));
         }
 
         /*
@@ -288,7 +288,18 @@ final readonly class BuildIdentity
             pipelineVersion: $this->plan->pipelineVersion,
             untrustedSource: $untrusted,
             servedPath: $this->servedPath($writesItsAddress),
+            publicVariables: $this->publicVariables($untrusted),
         );
+    }
+
+    /**
+     * The digest of the variables this build's environment gets (RM-825):
+     * public values, and secret ones by their ciphertext's digest; none for
+     * an untrusted source, which gets no variables at all (§8.5.10).
+     */
+    private function publicVariables(bool $untrusted): ?string
+    {
+        return $untrusted ? null : ContentKey::publicVariablesDigest(ComponentEnvironment::keyMaterialOf($this->component));
     }
 
     /** A key no other build can have, for one that must not be shared. */

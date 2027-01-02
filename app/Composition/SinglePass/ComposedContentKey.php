@@ -46,10 +46,11 @@ final readonly class ComposedContentKey
     /**
      * @param  string  $organisationId  raw 16 bytes
      * @param  bool  $untrustedSource  §8.5.10: whether this build was withheld credentials and variables
+     * @param  string|null  $publicVariables  RM-825: the primary component's public variables' digest, or null for none
      */
-    public static function compute(string $organisationId, BuildPlan $plan, bool $untrustedSource): string
+    public static function compute(string $organisationId, BuildPlan $plan, bool $untrustedSource, ?string $publicVariables = null): string
     {
-        return hash('sha256', CanonicalJson::encode([
+        $key = [
             'schema' => self::SCHEMA,
             'organisation' => bin2hex($organisationId),
 
@@ -77,7 +78,14 @@ final readonly class ComposedContentKey
              * apart lets one be published for the other.
              */
             'untrusted_source' => $untrustedSource,
-        ]));
+        ];
+
+        // RM-825: the primary component's public variables, as ContentKey says why; only when there are some.
+        if ($publicVariables !== null) {
+            $key['public_variables'] = $publicVariables;
+        }
+
+        return hash('sha256', CanonicalJson::encode($key));
     }
 
     /**
