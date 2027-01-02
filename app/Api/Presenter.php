@@ -322,6 +322,8 @@ final class Presenter
                 ? null
                 : Uuid::toText($component->owner_team_id),
             'default_base_url_mode' => $component->default_base_url_mode,
+            // §8.4.8's advisory path from the latest trusted build's `.docup.yaml` (RM-824); never applied.
+            'suggested_mount_path' => $component->suggested_mount_path,
             'state' => $component->state,
             'created_at' => $component->created_at?->toJSON(),
         ];

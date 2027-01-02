@@ -509,7 +509,7 @@ Limits: at least 1 entry, at most 64 entries.
 
 ## `suggested_mount_path`
 
-Where you suggest a project places this repository, such as `reference`. DocUp checks it and does not yet use it: the project's administrators choose where the repository goes when they add it.
+Where you suggest a project places this repository, such as `reference`. DocUp records it from your latest build and shows it to each project's administrators beside the repository's place in their project. It never moves the repository: they choose where it goes.
 
 | Accepts | Default | Required |
 |---|---|---|

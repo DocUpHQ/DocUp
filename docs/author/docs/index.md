@@ -118,8 +118,10 @@ readers, it would decide something that belongs to each project's
 administrators.
 
 The one exception is `suggested_mount_path`, and it is only a suggestion.
-DocUp checks it and does not yet use it: the project's administrators choose
-the address when they add the repository.
+DocUp records it from your latest build, and shows it to each project's
+administrators beside your repository's place in their project, on its
+**Overview** page. It never moves your repository: they choose the address.
+A build of a pull request, or from a fork, does not change it.
 
 ## Next steps
 

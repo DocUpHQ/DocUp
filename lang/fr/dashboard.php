@@ -1128,6 +1128,8 @@ return [
         'fork_builds_off' => 'Les pull requests venant de forks ne sont pas construites.',
         'mount_version' => 'Version',
         'mounted_at' => 'Monté sur',
+        // RM-824 : la clé indicative du §8.4.8, affichée et jamais appliquée.
+        'suggested_mount_path' => 'Son dépôt suggère :path. Pour l’utiliser, montez-le à cet endroit.',
         'primary' => '/ (principal)',
         'source' => 'Source',
         'repository_root' => 'racine du dépôt',
