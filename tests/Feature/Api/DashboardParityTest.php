@@ -90,6 +90,7 @@ final class DashboardParityTest extends TestCase
         'domains.mounts.destroy' => 'api.v3.domains.mounts.destroy',
         'domains.store' => 'api.v3.domains.store',
         'domains.verify' => 'api.v3.domains.verify',
+        'fork-builds.update' => 'api.v3.projects.update',
         'reader-chrome.update' => 'api.v3.projects.update',
         'theme.assets' => 'api.v3.projects.theme-assets.store',
         'theme.draft' => 'api.v3.projects.theme-revisions.store',

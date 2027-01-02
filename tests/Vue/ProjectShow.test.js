@@ -221,6 +221,41 @@ describe('Project page: break-glass', () => {
     )
   })
 
+  // RM-416: §8.5.10's opt-in for pull requests from forks.
+  it('offers fork builds only to somebody who may change them, off by default', async () => {
+    page = await mount(Show, base)
+    expect(page.el.querySelector('[data-testid="fork-builds"]')).toBeNull()
+    page.unmount()
+
+    page = await mount(Show, { ...base, mayChangeComposition: true })
+    expect(page.el.querySelector('[data-testid="fork-builds"]').textContent).toContain(
+      '[fork_builds_intro]',
+    )
+    expect(page.el.querySelector('#fork-builds-enabled').getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('sends the changed setting to the project route, and says what it now is', async () => {
+    page = await mount(Show, { ...base, mayChangeComposition: true })
+    const save = page.el.querySelector('[data-testid="fork-builds-form"] button[type="submit"]')
+    expect(save.disabled).toBe(true)
+
+    page.el.querySelector('#fork-builds-enabled').click()
+    await settle()
+    // Enabled only by a change to the form's own field, so a box bound to nothing fails here.
+    expect(save.disabled).toBe(false)
+    save.click()
+    await settle()
+
+    expect(put).toHaveBeenCalledTimes(1)
+    expect(put.mock.calls[0][0]).toBe('/o/acme/projects/guide/fork-builds')
+    page.unmount()
+
+    page = await mount(Show, { ...base, mayChangeComposition: true, forkBuildsSaved: false })
+    expect(page.el.querySelector('[data-testid="fork-builds-saved"]').textContent).toContain(
+      '[fork_builds_off]',
+    )
+  })
+
   it('is not offered to somebody who is not an installation owner', async () => {
     page = await mount(Show, { ...base, breakGlass: null })
 

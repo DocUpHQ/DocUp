@@ -1119,6 +1119,13 @@ return [
         ],
         'save_composition_mode' => 'Enregistrer',
         'composition_mode_saved' => 'Enregistré : :mode.',
+        // RM-416 : l’option du §8.5.10 pour les pull requests venant de forks.
+        'fork_builds' => 'Pull requests venant de forks',
+        'fork_builds_intro' => 'Désactivé, une pull request venant d’un fork n’a pas d’aperçu. N’importe qui peut en ouvrir une sur un dépôt public : la construire exécute les commandes d’un inconnu sur votre hôte de construction. Dans tous les cas, elle ne reçoit aucun secret et n’atteint que les serveurs de la liste autorisée des constructions.',
+        'fork_builds_enabled' => 'Construire les pull requests venant de forks',
+        'save_fork_builds' => 'Enregistrer',
+        'fork_builds_on' => 'Les pull requests venant de forks sont construites.',
+        'fork_builds_off' => 'Les pull requests venant de forks ne sont pas construites.',
         'mount_version' => 'Version',
         'mounted_at' => 'Monté sur',
         'primary' => '/ (principal)',
