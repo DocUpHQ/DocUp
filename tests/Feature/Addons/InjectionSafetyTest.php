@@ -493,12 +493,12 @@ final class InjectionSafetyTest extends TestCase
     }
 
     /**
-     * 🛑 RM-657 (§8.8.5, §8.15.4): a version pinned by a rollback, or whose
-     * primary mount selects a pinned build, cannot move onto a re-ingested
-     * build. The job said "published", counted it done, and stored another
-     * full copy on every run. Now it stores nothing and says why.
+     * 🛑 RM-657 (§8.8.5, §8.15.4): a version pinned by a rollback cannot move
+     * onto a re-ingested build. The job said "published", counted it done,
+     * and stored another full copy on every run. Now it stores nothing and
+     * says why.
      */
-    public function test_a_version_that_cannot_move_is_refused_with_its_reason_and_costs_nothing(): void
+    public function test_a_rolled_back_version_is_refused_with_its_reason_and_costs_nothing(): void
     {
         $this->publish(['html/index.html' => self::page()]);
         $oldBuildId = $this->buildId();
@@ -512,17 +512,79 @@ final class InjectionSafetyTest extends TestCase
         DB::table('project_versions')->where('id', $this->version->id)->update(['pinned' => true, 'pinned_reason' => 'rolled back']);
         $this->assertSame('pinned', $this->refusalOf($reingest), '🛑 a pinned version was reported as re-ingested');
 
-        DB::table('project_versions')->where('id', $this->version->id)->update(['pinned' => false, 'pinned_reason' => null]);
-        DB::table('component_mounts')->where('project_version_id', $this->version->id)->where('is_primary', true)
-            ->update(['selector_kind' => 'pinned_build', 'selector_value' => $oldBuildId]);
-        $this->assertSame('not_selected', $this->refusalOf($reingest), '🛑 a promoted release was reported as re-ingested');
-
         $this->assertSame($builds, DB::table('builds')->count(), 'a refused re-ingest stored a copy against the quota');
         $this->assertSame($oldBuildId, $this->buildId());
 
         $output = new BufferedOutput;
         $this->assertSame(1, Artisan::call('docup:reingest-chrome', ['--publish' => true], $output), 'a version left on the old injector needs a person');
-        $this->assertStringContainsString('not done (not_selected)', $output->fetch());
+        $this->assertStringContainsString('not done (pinned)', $output->fetch());
+    }
+
+    /**
+     * 🛑 RM-834 (§8.15.4, §8.7.5): a promoted release, whose mount is pinned to
+     * a build, moves onto the re-ingested build. It used to be refused as
+     * `not_selected` on every run and kept the old chrome until rebuilt. The
+     * copy inherits the old build's commit and its pin, and the pin's move is
+     * audited.
+     */
+    public function test_a_promoted_release_moves_onto_the_reingested_build(): void
+    {
+        $this->publish(['html/index.html' => self::page()]);
+        $oldBuildId = $this->buildId();
+        DB::table('builds')->where('id', Uuid::toBytes($oldBuildId))->update(['injector_version' => ChromeInjector::VERSION - 1, 'commit_sha' => str_repeat('ab', 20)]);
+        DB::table('component_mounts')->where('project_version_id', $this->version->id)->where('is_primary', true)
+            ->update(['selector_kind' => 'pinned_build', 'selector_value' => $oldBuildId]);
+        Cache::flush();
+
+        $this->assertSame('moved', $this->refusalOf(app(ChromeReingest::class)), '🛑 a promoted release was refused');
+
+        $newBuildId = $this->buildId();
+        $this->assertNotSame($oldBuildId, $newBuildId, 'readers were left on the old build');
+        $this->assertSame(str_repeat('ab', 20), DB::table('builds')->where('id', Uuid::toBytes($newBuildId))->value('commit_sha'), 'the copy did not take the old build\'s commit');
+        $this->assertSame($newBuildId, DB::table('component_mounts')->where('project_version_id', $this->version->id)->where('is_primary', true)->value('selector_value'), 'the pin still names the old build');
+
+        $audit = DB::table('audit_events')->where('action', 'component.mount_pinned')->where('reason_code', 'chrome_reingested')->first();
+        $this->assertNotNull($audit, 'the pin moved without a record');
+    }
+
+    /** RM-834: a mount tracking a branch follows the copy, which carries the old build's refs. */
+    public function test_a_mount_tracking_a_branch_moves_onto_the_reingested_build(): void
+    {
+        $this->publish(['html/index.html' => self::page()]);
+        $oldBuildId = $this->buildId();
+        $repository = Uuid::v7();
+
+        DB::table('repositories')->insert([
+            'id' => $repository,
+            'organisation_id' => $this->version->organisation_id,
+            'provider' => 'github',
+            'provider_host' => 'github.com',
+            'clone_url' => 'https://github.com/docup/chrome.git',
+            'normalised_url' => 'https://github.com/docup/chrome',
+            'default_branch' => 'main',
+            'provider_repo_id' => (string) random_int(1000, PHP_INT_MAX),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('build_sources')->insert([
+            'id' => Uuid::v7(),
+            'organisation_id' => $this->version->organisation_id,
+            'build_id' => Uuid::toBytes($oldBuildId),
+            'repository_id' => $repository,
+            'component_source_id' => null,
+            'ref' => 'main',
+            'commit_sha' => str_repeat('cd', 20),
+            'source_path' => '',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('builds')->where('id', Uuid::toBytes($oldBuildId))->update(['injector_version' => ChromeInjector::VERSION - 1]);
+        DB::table('component_mounts')->where('project_version_id', $this->version->id)->where('is_primary', true)
+            ->update(['selector_kind' => 'track_branch', 'selector_value' => 'main']);
+        Cache::flush();
+
+        $this->assertSame('moved', $this->refusalOf(app(ChromeReingest::class)), 'a mount tracking the branch did not take the copy');
+        $this->assertSame(['main'], DB::table('build_sources')->where('build_id', Uuid::toBytes($this->buildId()))->pluck('ref')->all(), 'the copy did not take the old build\'s refs');
     }
 
     private function refusalOf(ChromeReingest $reingest): string

@@ -74,7 +74,7 @@ final readonly class SelectorResolver
         }
 
         if ($kind === SelectorKind::PinnedBuild) {
-            return $this->resolvePinnedBuild($mount, $version, $kind, $value, $fallback);
+            return $this->resolvePinnedBuild($mount, $version, $kind, $value, $fallback, $justBuilt);
         }
 
         $candidates = $this->servedHere(
@@ -136,6 +136,7 @@ final readonly class SelectorResolver
         SelectorKind $kind,
         ?string $value,
         ?MirrorFallback $fallback,
+        ?Build $justBuilt = null,
     ): SelectorResolution {
         $buildId = is_string($value) ? Uuid::tryToBytes($value) : null;
 
@@ -143,7 +144,16 @@ final readonly class SelectorResolver
             return SelectorResolution::unresolved($kind, $value, $fallback, ResolutionOutcome::Misconfigured);
         }
 
-        $build = self::selectable($mount->component_id, $version)->whereKey($buildId)->first();
+        /*
+         * The build being published now, when the pin names exactly it (RM-834:
+         * a re-ingested copy inherits its predecessor's pin before its own
+         * publish). It is still `running`, so the state filter below would not
+         * find it, as it would not for any selector; those take it as
+         * `$justBuilt` too. Only this build, of this component.
+         */
+        $build = $justBuilt !== null && $justBuilt->id === $buildId && $justBuilt->component_id === $mount->component_id
+            ? $justBuilt
+            : self::selectable($mount->component_id, $version)->whereKey($buildId)->first();
 
         if (! $build instanceof Build) {
             return SelectorResolution::unresolved($kind, $value, $fallback);
