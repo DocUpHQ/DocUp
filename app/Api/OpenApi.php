@@ -277,11 +277,20 @@ final class OpenApi
     {
         $capability = self::capabilityOf($route);
 
+        $fields = RequestFields::FIELDS[$name] ?? [];
+        $reads = in_array(strtolower($method), ['get', 'head', 'delete'], true);
+
         $operation = [
             'operationId' => $name,
-            'parameters' => self::parameters($route),
+            'parameters' => [...self::parameters($route), ...($reads ? self::queryParameters($fields) : [])],
             'responses' => self::responses($name, $method),
         ];
+
+        if (! $reads && $fields !== []) {
+            $operation['requestBody'] = self::requestBody($fields);
+        } elseif (isset(Schema::NO_REQUEST_BODY[$name])) {
+            $operation['description'] = 'Takes no body. '.Schema::NO_REQUEST_BODY[$name];
+        }
 
         if ($capability !== null) {
             /*
@@ -304,6 +313,111 @@ final class OpenApi
         }
 
         return $operation;
+    }
+
+    /**
+     * 🛑 A write's body, from {@see RequestFields} (RM-831, §8.19.1): what the
+     * controller's own `validate()` accepts, so a generated client has an
+     * argument for every field and no field the server would refuse.
+     *
+     * Sent as JSON, or as a form when a field is a file, as an upload is.
+     *
+     * @param  array<string, array<string, mixed>>  $fields
+     * @return array<string, mixed>
+     */
+    private static function requestBody(array $fields): array
+    {
+        $schema = self::objectSchema($fields);
+        $form = array_filter($fields, static fn (array $field): bool => ($field['type'] ?? null) === 'file') !== [];
+
+        return [
+            'required' => isset($schema['required']),
+            'content' => [$form ? 'multipart/form-data' : 'application/json' => ['schema' => $schema]],
+        ];
+    }
+
+    /**
+     * A read's filters, and a delete's, as query parameters.
+     *
+     * @param  array<string, array<string, mixed>>  $fields
+     * @return list<array<string, mixed>>
+     */
+    private static function queryParameters(array $fields): array
+    {
+        $parameters = [];
+
+        foreach ($fields as $name => $field) {
+            $parameters[] = [
+                'name' => $name,
+                'in' => 'query',
+                'required' => ($field['required'] ?? false) === true,
+                'schema' => self::fieldSchema($field),
+            ];
+        }
+
+        return $parameters;
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $fields
+     * @return array<string, mixed>
+     */
+    private static function objectSchema(array $fields): array
+    {
+        $schema = ['type' => 'object', 'properties' => []];
+        $required = [];
+
+        foreach ($fields as $name => $field) {
+            $schema['properties'][$name] = self::fieldSchema($field);
+
+            if (($field['required'] ?? false) === true) {
+                $required[] = $name;
+            }
+        }
+
+        if ($required !== []) {
+            sort($required);
+            $schema['required'] = $required;
+        }
+
+        return $schema;
+    }
+
+    /**
+     * One field's declaration as a JSON Schema. Nullable is a type in
+     * OpenAPI 3.1, and a field with no type rule takes any JSON value.
+     *
+     * @param  array<string, mixed>  $field
+     * @return array<string, mixed>
+     */
+    private static function fieldSchema(array $field): array
+    {
+        $type = $field['type'] ?? null;
+        $schema = $type === 'file' ? ['type' => 'string', 'format' => 'binary'] : [];
+
+        if (is_string($type) && $type !== 'file') {
+            $schema['type'] = ($field['nullable'] ?? false) === true ? [$type, 'null'] : $type;
+        }
+
+        foreach (['format', 'enum'] as $key) {
+            if (isset($field[$key]) && $field[$key] !== []) {
+                $schema[$key] = $field[$key];
+            }
+        }
+
+        if (is_array($field['items'] ?? null)) {
+            /** @var array<string, mixed> $items */
+            $items = $field['items'];
+            $schema['items'] = self::fieldSchema($items);
+        }
+
+        if (is_array($field['properties'] ?? null)) {
+            /** @var array<string, array<string, mixed>> $properties */
+            $properties = $field['properties'];
+            $schema = [...$schema, ...array_diff_key(self::objectSchema($properties), ['type' => true])];
+        }
+
+        return $schema;
     }
 
     /**

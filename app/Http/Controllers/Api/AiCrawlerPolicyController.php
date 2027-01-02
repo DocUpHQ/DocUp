@@ -15,7 +15,6 @@ use App\Projects\AiCrawlerSettings;
 use App\Seo\AiCrawlers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 /**
  * §8.24.17's AI crawler policy through API v3, beside the dashboard's
@@ -43,14 +42,8 @@ final class AiCrawlerPolicyController
     {
         $resolved = $this->locate(Project::class, $project);
 
-        $rules = [];
-
-        foreach (array_keys(AiCrawlers::KINDS) as $kind) {
-            $rules[$kind] = ['sometimes', 'string', Rule::in(AiCrawlers::CHOICES)];
-        }
-
         /** @var array<string, string> $choices */
-        $choices = $request->validate($rules);
+        $choices = $request->validate(AiCrawlers::rules());
 
         $this->settings->set($resolved, $choices, $this->actor($request));
         $resolved->refresh();
