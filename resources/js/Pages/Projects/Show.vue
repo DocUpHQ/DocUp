@@ -6,6 +6,7 @@ import { Link } from '@inertiajs/vue3'
 import { FlaskConical, TriangleAlert } from '@lucide/vue'
 import { computed } from 'vue'
 import BuildState from '@/Components/BuildState.vue'
+import CheckField from '@/Components/CheckField.vue'
 import PageNotice from '@/Components/PageNotice.vue'
 import PageBody from '@/Components/PageBody.vue'
 import InfoTip from '@/Components/InfoTip.vue'
@@ -35,6 +36,8 @@ const props = defineProps({
   compositionMode: { type: String, default: 'mount' },
   mayChangeComposition: { type: Boolean, default: false },
   compositionModeSaved: { type: String, default: null },
+  forkBuilds: { type: Boolean, default: false },
+  forkBuildsSaved: { type: Boolean, default: null },
 
   // SPEC 8.7.7: components whose own level still refuses readers this project
   // admits, decided by App\Composition\LockedComponents (RM-278).
@@ -88,6 +91,15 @@ function saveCompositionMode() {
     `/o/${props.organisation.slug}/projects/${props.project.slug}/composition-mode`,
     { preserveScroll: true },
   )
+}
+
+// SPEC 8.5.10's opt-in for pull requests from forks (RM-416), off by default.
+const forkForm = useForm({ fork_builds_enabled: props.forkBuilds })
+
+function saveForkBuilds() {
+  forkForm.put(`/o/${props.organisation.slug}/projects/${props.project.slug}/fork-builds`, {
+    preserveScroll: true,
+  })
 }
 
 const openForm = useForm({ min_access: '' })
@@ -494,6 +506,41 @@ function wait(seconds) {
           :disabled="compositionForm.processing || compositionForm.merge_policy === compositionMode"
         >
           {{ t.save_composition_mode }}
+        </Button>
+      </form>
+    </PagePanel>
+
+    <PagePanel
+      v-if="mayChangeComposition"
+      :title="t.fork_builds"
+      :intro="t.fork_builds_intro"
+      data-testid="fork-builds"
+    >
+      <PageNotice
+        v-if="forkBuildsSaved !== null"
+        tone="success"
+        class="mb-4"
+        data-testid="fork-builds-saved"
+      >
+        {{ forkBuildsSaved ? t.fork_builds_on : t.fork_builds_off }}
+      </PageNotice>
+      <form
+        class="flex flex-wrap items-center gap-3"
+        data-testid="fork-builds-form"
+        @submit.prevent="saveForkBuilds"
+      >
+        <CheckField
+          id="fork-builds-enabled"
+          v-model="forkForm.fork_builds_enabled"
+          name="fork_builds_enabled"
+          >{{ t.fork_builds_enabled }}</CheckField
+        >
+        <Button
+          type="submit"
+          variant="outline"
+          :disabled="forkForm.processing || forkForm.fork_builds_enabled === forkBuilds"
+        >
+          {{ t.save_fork_builds }}
         </Button>
       </form>
     </PagePanel>

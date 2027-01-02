@@ -140,13 +140,15 @@ final class ProjectController
             'version_order.*' => ['string', 'max:255'],
             // §8.7.12's composition mode (RM-367); Projects refuses a value outside the two.
             'merge_policy' => ['sometimes', 'string', 'max:16'],
+            // 🛑 §8.5.10's opt-in for pull requests from forks (RM-416).
+            'fork_builds_enabled' => ['sometimes', 'boolean'],
         ]);
 
         $changes = [];
 
         foreach ($validated as $field => $value) {
             // `boolean` admits "1" and "true"; the writer takes a real bool.
-            $changes[$field] = in_array($field, ['notify_old_version', 'notify_development_version', 'notify_pull_request', 'addons_search_takeover', 'pin_channels_to_top'], true)
+            $changes[$field] = in_array($field, ['notify_old_version', 'notify_development_version', 'notify_pull_request', 'addons_search_takeover', 'pin_channels_to_top', 'fork_builds_enabled'], true)
                 ? (bool) $value
                 : $value;
         }

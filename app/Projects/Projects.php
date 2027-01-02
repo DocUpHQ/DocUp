@@ -224,6 +224,8 @@ final class Projects
         'pin_channels_to_top',
         'version_order',
         'merge_policy',
+        // 🛑 §8.5.10: off by default; turning it on is a project administrator's choice (RM-416).
+        'fork_builds_enabled',
     ];
 
     /** One or more lower-case path segments, with no leading or trailing slash. */
@@ -276,7 +278,7 @@ RE;
                 ? $value
                 : throw $refuse('one of '.implode(', ', self::CHROME_MODES)),
             'notify_old_version', 'notify_development_version', 'notify_pull_request',
-            'addons_search_takeover', 'pin_channels_to_top' => is_bool($value) ? $value : throw $refuse('a boolean'),
+            'addons_search_takeover', 'pin_channels_to_top', 'fork_builds_enabled' => is_bool($value) ? $value : throw $refuse('a boolean'),
             'addons_search_selector' => self::selector($value, $refuse),
             'version_comparator' => is_string($value) && VersionComparator::tryFrom($value) !== null
                 ? $value
@@ -417,7 +419,16 @@ RE;
                  * which fields moved answers an incident review's question
                  * without making the audit log a copy of the content.
                  */
-                payload: ['fields' => $applied],
+                payload: ['fields' => $applied] + (in_array('fork_builds_enabled', $applied, true)
+                    /*
+                     * 🛑 RM-416: and, for this one field, its new value. It
+                     * decides whether a stranger's commands run on the build
+                     * host (§8.5.10), so an incident review must read which
+                     * way it was turned, not only that it moved. A boolean is
+                     * no free text, so the reason above does not apply.
+                     */
+                    ? ['fork_builds_enabled' => $project->fork_builds_enabled]
+                    : []),
             );
 
             /*

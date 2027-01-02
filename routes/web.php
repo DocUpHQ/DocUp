@@ -77,6 +77,7 @@ use App\Http\Controllers\Projects\ComponentCeilingController;
 use App\Http\Controllers\Projects\CompositionModeController;
 use App\Http\Controllers\Projects\DomainsController;
 use App\Http\Controllers\Projects\DomainVerificationController;
+use App\Http\Controllers\Projects\ForkBuildsController;
 use App\Http\Controllers\Projects\ProjectCreationController;
 use App\Http\Controllers\Projects\ReaderChromeController;
 use App\Http\Controllers\Projects\SearchSettingsController;
@@ -821,6 +822,11 @@ Route::middleware(['auth', 'tenant'])
         Route::put('projects/{project}/composition-mode', CompositionModeController::class)
             ->middleware('stepup:'.Capability::ProjectUpdate->value)
             ->name('projects.composition-mode.update');
+
+        // §8.5.10's opt-in for pull requests from forks (RM-416), the same kind of setting.
+        Route::put('projects/{project}/fork-builds', ForkBuildsController::class)
+            ->middleware('stepup:'.Capability::ProjectUpdate->value)
+            ->name('projects.fork-builds.update');
 
         Route::get('projects/{project}/theme', [ThemeController::class, 'show'])
             ->name('projects.theme');

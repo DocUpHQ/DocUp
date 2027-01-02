@@ -215,7 +215,7 @@ docker compose exec -T app php artisan docup:doctor </dev/null
 
 Then the repository needs a `.docup.yaml`, which the documentation skills cover, and the person connects it in the dashboard under **Repositories**.
 
-A pull request from a fork is refused with `rejected.fork_builds_disabled`, and no setting changes that. Releases up to 0.0.1 did build them. After an upgrade from one, ask the person to look through **Builds** for pull requests they do not recognise.
+A pull request from a fork is refused with `rejected.fork_builds_disabled` unless the project turned on **Pull requests from forks** on its **Overview** page (`fork_builds_enabled` in `PATCH /api/v3/projects/{project}`). It is off by default. Turning it on runs strangers' commands on the build host, without secrets, so it is the person's decision: never turn it on for them unasked. Releases up to 0.0.1 did build them. After an upgrade from one, ask the person to look through **Builds** for pull requests they do not recognise.
 
 A build that a restart cut off is marked `infra.runner_lost` within a few minutes. Start it again with [the builds request](publish.md#build-from-the-repository-instead).
 

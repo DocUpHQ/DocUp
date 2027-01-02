@@ -165,6 +165,10 @@ final class ProjectController
             'mayChangeComposition' => $request->user()->can(Capability::ProjectUpdate->value, $project) === true,
             'compositionModeSaved' => $request->session()->get('composition_mode_saved'),
 
+            // §8.5.10's opt-in for pull requests from forks (RM-416), shown to those who may change it.
+            'forkBuilds' => (bool) $project->fork_builds_enabled,
+            'forkBuildsSaved' => $request->session()->get('fork_builds_saved'),
+
             // §8.7.7's ceilings that still refuse readers this project admits
             // (RM-278), and whether this person may open them.
             'locked' => (new LockedComponents)->in($project),

@@ -94,6 +94,7 @@ final class Schema
             'description' => 'string',
             'visibility' => 'string',
             'merge_policy' => 'string',
+            'fork_builds_enabled' => 'boolean',
             'versioning_scheme' => 'string',
             // §8.15's reader-chrome settings and §8.6.5's ordering.
             'reader_chrome' => 'object',

@@ -1134,6 +1134,13 @@ return [
         ],
         'save_composition_mode' => 'Save',
         'composition_mode_saved' => 'Saved: :mode.',
+        // RM-416: §8.5.10's opt-in for pull requests from forks.
+        'fork_builds' => 'Pull requests from forks',
+        'fork_builds_intro' => 'Off, a pull request from a fork gets no preview. Anybody can open one on a public repository, so building it runs a stranger’s commands on your build host. Either way it gets no secrets, and reaches only the servers on the build allowlist.',
+        'fork_builds_enabled' => 'Build pull requests from forks',
+        'save_fork_builds' => 'Save',
+        'fork_builds_on' => 'Pull requests from forks are built.',
+        'fork_builds_off' => 'Pull requests from forks are not built.',
         'mount_version' => 'Version',
         'mounted_at' => 'Mounted at',
         'primary' => '/ (primary)',

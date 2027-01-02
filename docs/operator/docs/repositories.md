@@ -92,12 +92,28 @@ A closed preview's files are deleted `DOCUP_PREVIEW_ARTIFACT_DAYS` days later,
 
 ### Pull requests from forks
 
-🛑 **A pull request from a fork is not built, and gets no preview.** Anybody can
-open one on a public repository, and building it would run a stranger's commands
-on your build host. DocUp refuses the build with `rejected.fork_builds_disabled`,
-and the pull request's status check shows that the preview failed. This release
-has no setting that allows it. To preview such a change, push it to a branch of
-your own repository and open a pull request from there.
+🛑 **By default, a pull request from a fork is not built, and gets no
+preview.** Anybody can open one on a public repository, and building it runs a
+stranger's commands on your build host. DocUp refuses the build with
+`rejected.fork_builds_disabled`, and the pull request's status check shows that
+the preview failed. To preview such a change without turning anything on, push
+it to a branch of your own repository and open a pull request from there.
+
+To build them for one project:
+
+1. Open the project's **Overview** page.
+2. Under **Pull requests from forks**, select **Build pull requests from forks**.
+3. Select **Save**.
+
+The page says **Pull requests from forks are built.** Through the API, send
+`fork_builds_enabled` to `PATCH /api/v3/projects/{project}`. Either way you
+need to be able to change the project's settings, and the audit log records
+the change as `project.updated`, with the value it was turned to.
+
+A fork's build still gets no token, no variables and no secrets. It reaches
+only the servers in `deploy/egress-allowlist.conf`, even where your other
+builds may reach more. What it can do is use your build host's time, reach
+those servers, and show its own pages in the preview.
 
 ## Connect an account
 
