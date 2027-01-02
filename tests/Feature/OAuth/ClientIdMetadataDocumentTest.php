@@ -10,7 +10,9 @@ namespace Tests\Feature\OAuth;
 use App\Egress\EgressOptions;
 use App\Egress\HardenedEgressClient;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\AbuseCorpus;
 use Tests\Support\AgentClients;
@@ -113,6 +115,57 @@ final class ClientIdMetadataDocumentTest extends TestCase
         $this->publish();
         $this->transport->json(self::AGENT, ['client_id' => self::AGENT], 404);
         $this->authorize(['client_id' => self::AGENT])->assertStatus(400);
+    }
+
+    /**
+     * 🛑 RM-420 (§8.24.11, §8.24.18): the operator learns why a description
+     * was refused, from the log; the person sees the same page whatever the
+     * reason; and nothing a stranger wrote reaches the log.
+     */
+    public function test_a_refusal_is_logged_with_its_reason_and_nothing_a_stranger_wrote(): void
+    {
+        /** @var list<array<string, mixed>> $lines */
+        $lines = [];
+        Log::listen(static function (MessageLogged $logged) use (&$lines): void {
+            if (str_contains($logged->message, 'RM-420')) {
+                $lines[] = $logged->context;
+            }
+        });
+
+        $pages = [];
+        $this->publish(['client_id' => 'https://agent.example.test/other.json?planted=<script>']);
+        $pages[] = $this->authorize(['client_id' => self::AGENT])->assertStatus(400)->getContent();
+        $this->transport->raw(self::AGENT, 'not json');
+        $pages[] = $this->authorize(['client_id' => self::AGENT])->assertStatus(400)->getContent();
+        $this->transport->json(self::AGENT, ['client_id' => self::AGENT], 404);
+        $pages[] = $this->authorize(['client_id' => self::AGENT])->assertStatus(400)->getContent();
+        $this->publish(['token_endpoint_auth_method' => 'private_key_jwt']);
+        $pages[] = $this->authorize(['client_id' => self::AGENT])->assertStatus(400)->getContent();
+        $this->publish(['redirect_uris' => ['javascript:alert(1)']]);
+        $pages[] = $this->authorize(['client_id' => self::AGENT])->assertStatus(400)->getContent();
+        $this->dns->stable('inside.example.test', ['169.254.169.254']);
+        $pages[] = $this->authorize(['client_id' => 'https://inside.example.test/client.json'])->assertStatus(400)->getContent();
+
+        $this->assertSame(
+            ['client_id_mismatch', 'not_json', 'not_ok', 'not_public', 'redirects_refused', 'unreachable'],
+            array_column($lines, 'reason'),
+        );
+        $this->assertSame(['agent.example.test', 'agent.example.test', 'agent.example.test', 'agent.example.test', 'agent.example.test', 'inside.example.test'], array_column($lines, 'host'));
+        $this->assertSame(404, $lines[2]['status'] ?? null, 'the status DocUp saw is said');
+        $this->assertNotSame('', (string) ($lines[5]['egress'] ?? ''), 'the egress refusal is named');
+
+        foreach ($lines as $context) {
+            $written = json_encode($context, JSON_THROW_ON_ERROR);
+            $this->assertStringNotContainsString('client.json', $written, '🛑 never the URL');
+            $this->assertStringNotContainsString('planted', $written, '🛑 never the document');
+        }
+
+        $this->assertCount(1, array_unique($pages), '🛑 one page for every reason: no oracle for what DocUp can reach');
+
+        // Anybody can cause a refusal without signing in: one line a minute per reason.
+        $this->publish(['client_id' => 'https://agent.example.test/other.json']);
+        $this->authorize(['client_id' => self::AGENT])->assertStatus(400);
+        $this->assertCount(6, $lines, 'a repeated reason was logged again within the minute');
     }
 
     /** 🛑 oauth-007: a sign-in link must not make DocUp read its own network. */

@@ -14,7 +14,9 @@ use App\Exceptions\OAuthError;
 use App\Support\Alphabet;
 use App\Support\Uuid;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /**
  * 🛑 §8.24.11's Client ID Metadata Documents: an unauthenticated visitor
@@ -141,16 +143,50 @@ final readonly class MetadataDocuments
     private function fetch(string $url): ?string
     {
         if ($this->options->permitsPrivateAddress((string) parse_url($url, PHP_URL_HOST))) {
-            return null;
+            return self::refused('internal_destination', $url);
         }
 
         try {
             $response = $this->egress->get($url, ['Accept' => 'application/json']);
-        } catch (EgressRefused) {
-            return null;
+        } catch (EgressRefused $refused) {
+            return self::refused('unreachable', $url, ['egress' => $refused->identifier()]);
         }
 
-        return $response->status === 200 && strlen($response->body) <= self::MAX_BYTES ? $response->body : null;
+        if ($response->status !== 200) {
+            return self::refused('not_ok', $url, ['status' => $response->status]);
+        }
+
+        return strlen($response->body) <= self::MAX_BYTES ? $response->body : self::refused('too_large', $url);
+    }
+
+    /**
+     * 🛑 Say why a client's description was refused, in the log only (RM-420,
+     * §8.24.11, §8.24.18).
+     *
+     * The person sees the same `invalid_client` page whatever the reason, so
+     * the page is no oracle for what this server can reach. The operator needs
+     * the reason: a server that cannot reach the internet and a description
+     * DocUp does not accept look identical from outside.
+     *
+     * Only what DocUp wrote is logged: a fixed reason code, the host rebuilt
+     * from a hostname's alphabet ({@see ClientIdentifier::host()}), and facts
+     * DocUp measured (a status, an egress refusal's identifier). Never the URL
+     * or anything in the document: a stranger wrote both. And at most one line
+     * per reason a minute, because anybody can cause one without signing in.
+     *
+     * @param  array<string, int|string>  $facts
+     */
+    private static function refused(string $reason, string $url, array $facts = []): null
+    {
+        if (Cache::add('docup:oauth:client-refused:'.$reason, true, 60)) {
+            Log::warning('An AI application\'s description was refused (RM-420).', [
+                'reason' => $reason,
+                'host' => ClientIdentifier::host($url) ?? '?',
+                ...$facts,
+            ]);
+        }
+
+        return null;
     }
 
     /**
@@ -160,18 +196,22 @@ final readonly class MetadataDocuments
     {
         $document = json_decode($body, true, 8);
 
+        if (! is_array($document)) {
+            return self::refused('not_json', $url);
+        }
+
         // 🛑 The document must claim the URL it was fetched from: a copy on another host is not this client.
-        if (! is_array($document) || ($document['client_id'] ?? null) !== $url) {
-            return null;
+        if (($document['client_id'] ?? null) !== $url) {
+            return self::refused('client_id_mismatch', $url);
         }
 
         if (! self::isPublic($document)) {
-            return null;
+            return self::refused('not_public', $url);
         }
 
         $redirects = self::redirects($document['redirect_uris'] ?? null);
 
-        return $redirects === null ? null : new OAuthClient($url, self::name($document['client_name'] ?? null, (string) ClientIdentifier::host($url)), $redirects);
+        return $redirects === null ? self::refused('redirects_refused', $url) : new OAuthClient($url, self::name($document['client_name'] ?? null, (string) ClientIdentifier::host($url)), $redirects);
     }
 
     /**
