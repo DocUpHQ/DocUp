@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Seo;
 
+use Illuminate\Validation\Rule;
 use Symfony\Component\Yaml\Yaml;
 
 /**
@@ -53,6 +54,24 @@ final class AiCrawlers
 
     /** @var array{reviewed: string, agents: list<array{token: string, category: string, operator: string, source: string}>}|null */
     private static ?array $list = null;
+
+    /**
+     * The rules for a change: any of the three kinds, each one of
+     * {@see self::CHOICES}. A static method so the API's OpenAPI document can
+     * declare the same fields the update validates (RM-831).
+     *
+     * @return array<string, list<mixed>>
+     */
+    public static function rules(): array
+    {
+        $rules = [];
+
+        foreach (array_keys(self::KINDS) as $kind) {
+            $rules[$kind] = ['sometimes', 'string', Rule::in(self::CHOICES)];
+        }
+
+        return $rules;
+    }
 
     /**
      * The shipped list, parsed once per process.

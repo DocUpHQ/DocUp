@@ -720,6 +720,28 @@ final class Schema
     ];
 
     /**
+     * 🛑 The write routes that take no body, each with why (RM-831, §8.19.1).
+     *
+     * Every POST, PUT or PATCH route either validates a body, which
+     * {@see RequestFields} declares, or is named here. `OpenApiRequestsTest`
+     * fails on a write route that is neither, so a new one cannot be
+     * published with its input undescribed.
+     *
+     * @var array<string, string> route name => why it takes no body
+     */
+    public const array NO_REQUEST_BODY = [
+        'api.v3.builds.cancel' => 'Cancels the build the path names.',
+        'api.v3.domain-claims.verify' => 'Checks the DNS record for the claim the path names.',
+        'api.v3.domains.verify' => 'Checks the DNS record for the domain the path names.',
+        'api.v3.organisation.bindings.probe' => 'Probes the sign-in method the path names, as it is stored.',
+        'api.v3.projects.bindings.probe' => 'Probes the sign-in method the path names, as it is stored.',
+        'api.v3.versions.builds.store' => 'Builds the version the path names, from what its components select.',
+        'api.v3.versions.default' => 'Makes the version the path names the project\'s default.',
+        'api.v3.webhook-endpoints.deliveries.replay' => 'Sends the delivery the path names again, as it was.',
+        'api.v3.webhook-endpoints.rotate' => 'Makes a new signing secret for the endpoint the path names, and answers it once.',
+    ];
+
+    /**
      * Which resource each route answers with, by route name.
      *
      * `name[]` is a list under `data`, `name` is a single one, `-` is 204 and
