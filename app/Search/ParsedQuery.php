@@ -38,12 +38,19 @@ final readonly class ParsedQuery
      * @param  string  $raw  what the reader typed, kept for §8.16.10's
      *                       round-trip assertion and for nothing else — no
      *                       driver reads it
+     * @param  list<string>  $boosts  🛑 phrases that may raise a result and
+     *                                never decide one (RM-810): each pair of
+     *                                neighbouring words the default engine
+     *                                cannot look up part of, such as "back up".
+     *                                Only {@see Engines\MysqlVocabulary} makes
+     *                                them, and only the MySQL driver reads them
      */
     public function __construct(
         public array $terms,
         public array $phrases,
         public array $scopes,
         public string $raw,
+        public array $boosts = [],
     ) {}
 
     /** Nothing to match on: no terms and no phrases. */

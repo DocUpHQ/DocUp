@@ -17,6 +17,7 @@ use App\Search\QueryParser;
 use App\Search\SearchQuery;
 use App\Search\SearchResult;
 use Illuminate\Database\Connection;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -84,6 +85,89 @@ final class MysqlVocabularyTest extends TestCase
             static fn (array $segment): string => mb_strtolower($segment['text']),
             array_filter($result->excerptSegments, static fn (array $segment): bool => $segment['mark']),
         ))));
+    }
+
+    /**
+     * 🛑 RM-810: a left-out word still orders, and never filters.
+     *
+     * "how do I back up DocUp?" put pages about "fall back" above "Back up
+     * and restore". Here the page that merely holds both words wins a tie on
+     * its position, and the one that says "back up" wins once the reader asks
+     * with the small word.
+     */
+    public function test_a_small_word_raises_the_section_that_holds_its_phrase(): void
+    {
+        $fixture = $this->searchFixture('boost');
+        $version = $fixture->version('v1');
+        $fixture->publish($version, [
+            'html/index.html' => '<html><body><main><h1 id="top">Home</h1><p>Start here.</p></main></body></html>',
+            // Both match in their text alone; this one earlier in its page, which wins a tie.
+            'html/cache.html' => '<html><body><main><h1 id="top">Caching</h1><p>When the cache is cold, quillword goes back to the origin.</p></main></body></html>',
+            'html/restore.html' => '<html><body><main><h1 id="top">Restore</h1><p>Stop the service first.</p><h2 id="steps">Steps</h2><p>Check the disk.</p><h2 id="copy">Copying the volume</h2><p>To back up quillword, copy its volume.</p></main></body></html>',
+        ]);
+        $fixture->channels(default: $version, stable: $version, latest: $version);
+        app(Indexer::class)->indexProject(Project::withoutGlobalScopes()->findOrFail($fixture->project->id));
+
+        $first = static function (string $asked) use ($fixture): string {
+            $results = app(SearchQuery::class)->forMount($asked, $fixture->mount('/'))->results;
+            self::assertNotSame([], $results, $asked);
+
+            return $results[0]->href;
+        };
+
+        $this->assertStringContainsString('cache', $first('back quillword'), 'the control: without the small word, the earlier section wins the tie');
+        $this->assertStringContainsString('restore', $first('how do I back up quillword?'), 'with it, the phrase does');
+        $this->assertCount(2, app(SearchQuery::class)->forMount('back up quillword', $fixture->mount('/'))->results, '🛑 never a filter: both still match');
+    }
+
+    /** @return iterable<string, array{string, list<string>}> */
+    public static function boosts(): iterable
+    {
+        yield 'a short word beside a kept one, on either side' => ['how do I back up DocUp', ['back up', 'up DocUp']];
+        yield 'no stopword, which the index holds nowhere' => ['the backup', []];
+        yield 'nothing left out' => ['back quillword', []];
+        yield 'nothing kept' => ['up to it', []];
+        yield 'at most three' => ['xa long xb longer xc longest xd', ['xa long', 'long xb', 'xb longer']];
+    }
+
+    /** @param  list<string>  $boosts */
+    #[DataProvider('boosts')]
+    public function test_each_pair_of_a_left_out_word_and_a_kept_one_is_a_boost(string $asked, array $boosts): void
+    {
+        $this->assertSame($boosts, (new MysqlVocabulary)->searchable((new QueryParser)->parse($asked))->boosts);
+    }
+
+    /** 🛑 Without a boost, the statement is the one it was: the measured budgets stand (§9.2), because they ask single words. */
+    public function test_a_query_with_no_boost_asks_what_it_asked_before(): void
+    {
+        $fixture = $this->searchFixture('plain');
+        $version = $fixture->version('v1');
+        $fixture->publish($version, ['html/index.html' => '<html><body><main><h1 id="top">Quillback</h1><p>Back up quillword.</p></main></body></html>']);
+        $fixture->channels(default: $version, stable: $version, latest: $version);
+        app(Indexer::class)->indexProject(Project::withoutGlobalScopes()->findOrFail($fixture->project->id));
+
+        $statements = [];
+        DB::listen(static function (QueryExecuted $query) use (&$statements): void {
+            if (str_contains($query->sql, 'AS relevance')) {
+                $statements[] = $query->sql;
+            }
+        });
+
+        app(SearchQuery::class)->forMount('back quillword', $fixture->mount('/'));
+        app(SearchQuery::class)->forMount('back up quillword', $fixture->mount('/'));
+
+        $this->assertCount(2, $statements);
+        $this->assertStringNotContainsString('LIKE', $statements[0], 'no boost, no extra test');
+        $this->assertStringNotContainsString('boost_', $statements[0], 'and the same columns');
+
+        // "back up quillword" boosts "back up" and "up quillword": the same statement inside, re-ranked outside.
+        $this->assertSame(2, substr_count($statements[1], "CONCAT_WS(' ', b.title, b.heading_path, b.content) LIKE ?"));
+        $inner = (string) preg_replace('/^.*?FROM \((.*)\) b\s.*$/s', '$1', $statements[1]);
+        $this->assertSame(
+            $statements[0],
+            str_replace(["\n                   d.position AS boost_position,", "\n                   d.id AS boost_id,"], '', $inner),
+            'the inner statement is the plain one with its tie-breaking columns',
+        );
     }
 
     /** @return iterable<string, array{string, list<string>, list<string>}> */
