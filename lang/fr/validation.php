@@ -209,6 +209,7 @@ return [
         'expires_on' => 'date d’expiration',
         'file' => 'fichier',
         'for_agents' => 'pour les agents IA',
+        'fork_builds_enabled' => 'construction des forks',
         'from' => 'début',
         'grant_days' => 'durée de l’autorisation',
         'host' => 'hôte',
