@@ -176,6 +176,7 @@ final class Schema
             'min_access' => 'string',
             'owner_team_id' => 'string',
             'default_base_url_mode' => 'string',
+            'suggested_mount_path' => 'string',
             'state' => 'string',
             'created_at' => 'string',
         ],

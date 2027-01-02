@@ -439,7 +439,17 @@ function wait(seconds) {
                 :text="t.composition_help.mounted_at"
               />
             </dt>
-            <dd>{{ mount.mount_path === '' ? t.primary : `/${mount.mount_path}` }}</dd>
+            <dd>
+              {{ mount.mount_path === '' ? t.primary : `/${mount.mount_path}` }}
+              <!-- SPEC 8.4.8 (RM-824): the repository's suggestion, offered and never applied. -->
+              <span
+                v-if="mount.suggested_mount_path"
+                class="text-muted-foreground block text-xs"
+                data-testid="suggested-mount-path"
+              >
+                {{ fill(t.suggested_mount_path, { path: `/${mount.suggested_mount_path}` }) }}
+              </span>
+            </dd>
             <dt class="flex items-center gap-1">
               {{ t.source }}
               <InfoTip

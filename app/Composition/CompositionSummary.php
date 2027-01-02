@@ -98,6 +98,13 @@ final readonly class CompositionSummary
             'component' => $component->key,
             'component_name' => $component->name,
             'mount_path' => $mount->mount_path,
+            /*
+             * §8.4.8's suggestion (RM-824), only where this mount is somewhere
+             * else: the page offers it, and the administrator's path stands.
+             */
+            'suggested_mount_path' => $component->suggested_mount_path !== null && $component->suggested_mount_path !== $mount->mount_path
+                ? $component->suggested_mount_path
+                : null,
             'is_primary' => $mount->is_primary,
 
             /*

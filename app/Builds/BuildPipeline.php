@@ -29,6 +29,7 @@ use App\Builds\Sandbox\SandboxPolicy;
 use App\Builds\Toolchain\ToolchainPlan;
 use App\Composition\CompositionRefused;
 use App\Composition\CompositionRejection;
+use App\Composition\MountSuggestions;
 use App\Composition\Navigation\NavFragment;
 use App\Composition\SelectorKind;
 use App\Composition\SinglePass\Composer;
@@ -1709,6 +1710,7 @@ final class BuildPipeline
 
         $this->recordDeclaredNavigation($build, $config);
         $this->recordSearchConfiguration($build, $config);
+        app(MountSuggestions::class)->record($build, $config);
 
         return $toolchain;
     }

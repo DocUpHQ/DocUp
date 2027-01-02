@@ -1151,6 +1151,8 @@ return [
         'anonymous_build_logs_off' => 'Only people who may see the project’s builds can read its build logs.',
         'mount_version' => 'Version',
         'mounted_at' => 'Mounted at',
+        // RM-824: §8.4.8's advisory key, shown and never applied.
+        'suggested_mount_path' => 'Its repository suggests :path. To use it, mount it there.',
         'primary' => '/ (primary)',
         'source' => 'Source',
         'repository_root' => 'repository root',

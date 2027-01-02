@@ -366,7 +366,7 @@
     },
 
     "suggested_mount_path": {
-      "description": "Where you suggest a project places this repository, such as `reference`. DocUp checks it and does not yet use it: the project's administrators choose where the repository goes when they add it.",
+      "description": "Where you suggest a project places this repository, such as `reference`. DocUp records it from your latest build and shows it to each project's administrators beside the repository's place in their project. It never moves the repository: they choose where it goes.",
       "$comment": "SPEC 8.4.8's one exception, and it is advisory: consumed ONCE at attach time and never read again. It is not where this component is mounted — a repository does not get to decide that, because the same repository is mounted at different paths by different projects, which is the entire reason the component model exists.",
       "type": "string",
       "maxLength": 255,
