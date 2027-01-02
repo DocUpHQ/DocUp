@@ -213,7 +213,7 @@ docker compose up -d
 docker compose exec -T app php artisan docup:doctor </dev/null
 ```
 
-Then the repository needs a `.docup.yaml`, which the documentation skills cover, and the person connects it in the dashboard under **Repositories**.
+Then the repository needs a `.docup.yaml`, which the documentation skills cover, and the person connects it in the dashboard under **Repositories**. For a GitLab repository, the webhook is added at GitLab by the person: tell them to choose a **signing token** there (GitLab 19.1 and later) rather than a secret token, and to paste it into **GitLab signing token** in DocUp's webhook steps. The secret token signs nothing, so a captured delivery can be replayed as any push. Check it took: the page says DocUp now checks the repository's deliveries against the signing token.
 
 A pull request from a fork is refused with `rejected.fork_builds_disabled` unless the project turned on **Pull requests from forks** on its **Overview** page (`fork_builds_enabled` in `PATCH /api/v3/projects/{project}`). It is off by default. Turning it on runs strangers' commands on the build host, without secrets, so it is the person's decision: never turn it on for them unasked. Releases up to 0.0.1 did build them. After an upgrade from one, ask the person to look through **Builds** for pull requests they do not recognise.
 

@@ -200,6 +200,10 @@ names some with `submodules.include` or leaves some out with
    Tick every event DocUp names. On GitLab that is **Push events**, **Tag push
    events** and **Merge request events**; without tag push events, a new tag
    becomes a version only at the next daily check.
+3. On GitLab 19.1 and later, choose a **signing token** instead of the secret
+   token, and paste it into **GitLab signing token** on DocUp's steps. Each
+   delivery is then signed. [Webhooks](webhooks.md#gitlab-use-the-signing-token)
+   says why.
 
 🛑 DocUp shows the secret once. If you lose it, select **Make a new secret**.
 The old secret stops working at once, so enter the new one at your provider

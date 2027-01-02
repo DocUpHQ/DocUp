@@ -115,6 +115,19 @@ function connectListed(repository) {
   )
 }
 
+/*
+ * RM-822: GitLab's signing token, taken where the API takes it. It is sent once
+ * and the field is emptied whatever the answer, as the account token is.
+ */
+const signingForm = useForm({ signing_token: '' })
+
+function useSigningToken() {
+  signingForm.post(`${page.value}/${webhook.value.id}/webhook`, {
+    preserveScroll: true,
+    onFinish: () => signingForm.reset('signing_token'),
+  })
+}
+
 function setUpWebhook(repository, newSecret) {
   router.post(
     `${page.value}/${repository.id}/webhook`,
@@ -178,6 +191,34 @@ function setUpWebhook(repository, newSecret) {
         </dd>
         <dd v-else>{{ t.manual_secret_kept }}</dd>
       </dl>
+      <form
+        v-if="webhook.provider === 'gitlab'"
+        class="mt-5 flex flex-col gap-3"
+        data-testid="signing-token-form"
+        @submit.prevent="useSigningToken"
+      >
+        <FormField
+          v-model="signingForm.signing_token"
+          name="signing_token"
+          type="password"
+          :label="t.signing_token"
+          :help="t.signing_token_help"
+          :error="signingForm.errors.signing_token"
+          required
+          maxlength="256"
+          autocomplete="new-password"
+          data-1p-ignore
+          data-lpignore="true"
+          data-bwignore
+          spellcheck="false"
+          class="[&_input]:font-mono"
+        />
+        <div>
+          <Button type="submit" variant="outline" :disabled="signingForm.processing">
+            {{ t.signing_token_use }}
+          </Button>
+        </div>
+      </form>
     </PagePanel>
 
     <PagePanel :title="t.connected_heading" flush>

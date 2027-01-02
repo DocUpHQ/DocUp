@@ -36,11 +36,14 @@ vi.mock('@inertiajs/vue3', () => ({
       },
       post(url, options) {
         const { provider, host, name, token, username, url: address, account } = this
+        // RM-822: the signing token's form sends that field alone, untransformed.
         const sent =
-          address === undefined
-            ? { provider, host, name, token, username }
-            : { url: address, account }
-        formPost(url, this.change(sent), options)
+          'signing_token' in this
+            ? { signing_token: this.signing_token }
+            : address === undefined
+              ? { provider, host, name, token, username }
+              : { url: address, account }
+        formPost(url, this.change ? this.change(sent) : sent, options)
       },
       reset(...names) {
         names.forEach((field) => (this[field] = ''))
@@ -291,6 +294,42 @@ describe('Repositories page', () => {
       ['/o/acme/repositories/r-2/webhook', { new_secret: false }],
       ['/o/acme/repositories/r-1/webhook', { new_secret: true }],
     ])
+  })
+
+  // RM-822 (§13.1): GitLab's signing token, where its steps are.
+  it('asks for a GitLab signing token only in GitLab steps, sends it, and forgets it', async () => {
+    const steps = {
+      id: 'r-1',
+      provider: 'github',
+      repository: 'github.com/acme/site',
+      state: 'manual_required',
+      reason: 'No token.',
+      url: 'https://docup.example/_/webhook/x',
+      events: ['push'],
+      content_type: 'application/json',
+      secret: null,
+    }
+    pageFlash.webhook = steps
+    page = await render()
+    expect(page.el.querySelector('[data-testid="signing-token-form"]')).toBeNull()
+    page.unmount()
+
+    pageFlash.webhook = { ...steps, provider: 'gitlab', repository: 'gitlab.com/acme/site' }
+    page = await render()
+    const field = page.el.querySelector('[data-testid="signing-token-form"] [name="signing_token"]')
+    expect(field.getAttribute('type')).toBe('password')
+    type(field, 'whsec_not-a-real-one')
+    await settle()
+
+    page.el.querySelector('[data-testid="signing-token-form"]').dispatchEvent(new Event('submit'))
+    await settle()
+
+    const [url, sent, options] = formPost.mock.calls.at(-1)
+    expect(url).toBe('/o/acme/repositories/r-1/webhook')
+    expect(sent).toEqual({ signing_token: 'whsec_not-a-real-one' })
+
+    options.onFinish()
+    expect(forms.find((form) => 'signing_token' in form).signing_token).toBe('')
   })
 
   it('shows the secret when there is one, and says where it went when there is not', async () => {
