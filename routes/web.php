@@ -97,6 +97,11 @@ use App\Http\Controllers\Readers\OidcStartController;
 use App\Http\Controllers\Readers\PasswordSignInController;
 use App\Http\Controllers\Readers\SamlAcsController;
 use App\Http\Controllers\Readers\SamlStartController;
+use App\Http\Controllers\SignInMethods\SignInMethodGroupMappingController;
+use App\Http\Controllers\SignInMethods\SignInMethodPasswordController;
+use App\Http\Controllers\SignInMethods\SignInMethodProbeController;
+use App\Http\Controllers\SignInMethods\SignInMethodsController;
+use App\Http\Controllers\SignInMethods\SignInMethodTestLoginController;
 use App\Http\Controllers\UnsubscribeController;
 use App\Http\Middleware\SeverOpener;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -210,6 +215,18 @@ Route::middleware('auth')
         Route::get('mcp', [McpController::class, 'show'])->name('dashboard.installation.mcp');
         // §8.14.1 and §8.14.12 (RM-660): the installation's theme, which sign-in pages show.
         Route::get('theme', [InstallationThemeController::class, 'show'])->name('dashboard.installation.theme');
+        // §8.12.3 (RM-411): the installation's own sign-in methods, which serve every organisation.
+        Route::get('sign-in-methods', [SignInMethodsController::class, 'show'])->name('dashboard.installation.sign-in-methods');
+        Route::middleware('stepup:'.Capability::InstallationIdpManage->value)->group(function (): void {
+            Route::post('sign-in-methods', [SignInMethodsController::class, 'store'])->name('dashboard.installation.sign-in-methods.store');
+            Route::patch('sign-in-methods/{binding}', [SignInMethodsController::class, 'update'])->name('dashboard.installation.sign-in-methods.update');
+            Route::delete('sign-in-methods/{binding}', [SignInMethodsController::class, 'destroy'])->name('dashboard.installation.sign-in-methods.destroy');
+            Route::post('sign-in-methods/{binding}/probe', SignInMethodProbeController::class)->name('dashboard.installation.sign-in-methods.probe');
+            Route::post('sign-in-methods/{binding}/test-login', SignInMethodTestLoginController::class)->name('dashboard.installation.sign-in-methods.test-login');
+            Route::put('sign-in-methods/{binding}/password', SignInMethodPasswordController::class)->name('dashboard.installation.sign-in-methods.password');
+            Route::post('sign-in-methods/{binding}/group-mappings', [SignInMethodGroupMappingController::class, 'store'])->name('dashboard.installation.sign-in-methods.group-mappings.store');
+            Route::delete('sign-in-methods/{binding}/group-mappings/{mapping}', [SignInMethodGroupMappingController::class, 'destroy'])->name('dashboard.installation.sign-in-methods.group-mappings.destroy');
+        });
         Route::middleware('stepup:'.Capability::InstallationSettingsUpdate->value)->group(function (): void {
             Route::post('theme', [InstallationThemeController::class, 'store'])->name('dashboard.installation.theme.draft');
             Route::post('theme/revisions/{revision}/publish', InstallationThemePublicationController::class)->name('dashboard.installation.theme.publish');
@@ -559,6 +576,24 @@ Route::middleware(['auth', 'tenant'])
          * as on API v3; every write in its step-up window, as a project
          * theme's is, because a publish restyles every project at once.
          */
+        /*
+         * §8.12.3 (RM-411): the organisation's own sign-in methods, which serve
+         * every project in it, and their group mappings (RM-817). Read and
+         * written with `organisation.update`, as on API v3; every write in its
+         * step-up window, because one changes who may read every project here.
+         */
+        Route::get('sign-in-methods', [SignInMethodsController::class, 'show'])->name('sign-in-methods');
+        Route::middleware('stepup:'.Capability::OrganisationUpdate->value)->group(function (): void {
+            Route::post('sign-in-methods', [SignInMethodsController::class, 'store'])->name('sign-in-methods.store');
+            Route::patch('sign-in-methods/{binding}', [SignInMethodsController::class, 'update'])->name('sign-in-methods.update');
+            Route::delete('sign-in-methods/{binding}', [SignInMethodsController::class, 'destroy'])->name('sign-in-methods.destroy');
+            Route::post('sign-in-methods/{binding}/probe', SignInMethodProbeController::class)->name('sign-in-methods.probe');
+            Route::post('sign-in-methods/{binding}/test-login', SignInMethodTestLoginController::class)->name('sign-in-methods.test-login');
+            Route::put('sign-in-methods/{binding}/password', SignInMethodPasswordController::class)->name('sign-in-methods.password');
+            Route::post('sign-in-methods/{binding}/group-mappings', [SignInMethodGroupMappingController::class, 'store'])->name('sign-in-methods.group-mappings.store');
+            Route::delete('sign-in-methods/{binding}/group-mappings/{mapping}', [SignInMethodGroupMappingController::class, 'destroy'])->name('sign-in-methods.group-mappings.destroy');
+        });
+
         Route::get('theme', [OrganisationThemeController::class, 'show'])->name('theme');
         Route::middleware('stepup:'.Capability::OrganisationUpdate->value)->group(function (): void {
             Route::post('theme', [OrganisationThemeController::class, 'store'])->name('theme.draft');

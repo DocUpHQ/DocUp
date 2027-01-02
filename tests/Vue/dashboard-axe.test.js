@@ -222,6 +222,46 @@ const PAGES = {
     t,
   },
   'Dashboard/Home': { organisations: [organisation], can_export_audit: true, t },
+  // RM-411: the installation's own sign-in methods, one with a group mapping for an organisation.
+  'SignInMethods/Index': {
+    scope: 'installation',
+    organisation: null,
+    base: '/installation/sign-in-methods',
+    bindings: [
+      {
+        id: 'bd-ldap',
+        name: 'Staff directory',
+        type: 'ldap',
+        state: 'verifying',
+        verified_at: null,
+        probe: { passed: true },
+        mappings: [
+          {
+            id: 'm-1',
+            binding_id: 'bd-ldap',
+            provider_group: 'cn=docs-readers,ou=groups,dc=example,dc=com',
+            reader_group: 'docs-readers',
+            role: null,
+            scope: null,
+            organisation_id: 'o-1',
+          },
+        ],
+      },
+      {
+        id: 'bd-pw',
+        name: 'Partners',
+        type: 'password',
+        state: 'draft',
+        verified_at: null,
+        probe: null,
+        mappings: [],
+      },
+    ],
+    types: ['ldap', 'mtls', 'header_trust', 'oidc', 'password'],
+    organisations: [{ id: 'o-1', name: 'Acme' }],
+    status: 'mapping-added',
+    t: tWith({ statuses: { 'mapping-added': 'Mapping added.' } }),
+  },
   'Installation/Mcp': {
     settings: { enabled: true, anonymous: false, origins: ['https://app.example.com'] },
     blocks: [{ id: 'b1', kind: 'host', value: 'agent.example.com', created_at: null }],

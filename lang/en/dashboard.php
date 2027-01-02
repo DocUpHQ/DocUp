@@ -539,6 +539,12 @@ return [
         'issue' => 'Issue',
         'no_share_bindings' => 'Create a share-link or reader-token binding to issue links.',
         // The flash statuses the access controllers send, by code (RM-71).
+        // RM-411: methods set up above the project, shown read-only.
+        'inherited_heading' => 'From the organisation and the installation',
+        'inherited_intro' => 'These sign-in methods were set up for the whole organisation or installation, and can serve this project too. Change them where they were set up.',
+        'inherited_from' => 'Set up for',
+        'inherited_scopes' => ['installation' => 'The installation', 'organisation' => 'The organisation'],
+        'change_there' => 'Change it there',
         'statuses' => [
             'binding-created' => 'Binding created. It starts as a draft: verify it before readers can use it.',
             'binding-draft' => 'Binding moved back to draft.',
@@ -557,6 +563,44 @@ return [
             'rule-added' => 'Rule added.',
             'rule-removed' => 'Rule removed.',
             'share-link-revoked' => 'Revoked. The link stops working on its next use.',
+        ],
+    ],
+
+    // §8.12.3 (RM-411): the installation's and an organisation's own sign-in
+    // methods, and their group mappings (RM-817). The Access page's words for
+    // a method are merged in; these are this page's own.
+    'sign_in_methods' => [
+        'installation_heading' => 'Sign-in methods',
+        'organisation_heading' => 'Sign-in methods',
+        'installation_intro' => 'Sign-in methods for the whole installation. Each one can serve every organisation, and LDAP, client certificates and a trusted header are set up only here. A project uses a method when its access rules name it.',
+        'organisation_intro' => 'Sign-in methods for :organisation. Each one can serve every project in the organisation. A project uses a method when its access rules name it.',
+        'type_names' => [
+            'public' => 'Public',
+            'portal_session' => 'DocUp account',
+            'password' => 'Shared password',
+            'shared_link' => 'Share link',
+            'reader_token' => 'Reader token',
+            'ip_allowlist' => 'IP allowlist',
+            'oidc' => 'OIDC',
+            'saml' => 'SAML',
+            'ldap' => 'LDAP',
+            'mtls' => 'Client certificate',
+            'header_trust' => 'Trusted header',
+        ],
+        'mappings_heading' => 'Group mappings: :binding',
+        'mappings_intro_installation' => 'A reader in a mapped group becomes a member of the organisation you choose, and of no other.',
+        'mappings_intro_organisation' => 'A reader in a mapped group becomes a member of this organisation.',
+        'provider_group' => 'Provider group',
+        'provider_group_help' => 'Exactly as the provider sends it. For LDAP memberOf, the group\'s full DN.',
+        'reader_group' => 'Reader group',
+        'for_organisation' => 'For organisation',
+        'add_mapping' => 'Add mapping',
+        'remove_mapping' => 'Remove',
+        'remove_mapping_question' => 'Remove the mapping for :group? Readers in it stop being members at their next request.',
+        'no_mappings' => 'No groups are mapped.',
+        'statuses' => [
+            'mapping-added' => 'Mapping added. It applies from the next request.',
+            'mapping-removed' => 'Mapping removed. It applies from the next request.',
         ],
     ],
 

@@ -42,6 +42,8 @@ return [
     'audit_export' => 'Audit export',
     'organisation_theme' => 'Theme',
     'installation_theme' => 'Theme',
+    'sign_in_methods' => 'Sign-in methods',
+    'installation_sign_in_methods' => 'Sign-in methods',
     'account_menu' => 'Account menu',
     'account' => 'Your account',
     'sign_out' => 'Sign out',

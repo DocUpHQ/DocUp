@@ -23,6 +23,7 @@ import {
   Globe,
   KeyRound,
   LayoutGrid,
+  LogIn,
   Palette,
   ScrollText,
   UserRound,
@@ -128,6 +129,10 @@ const sections = computed(() => {
     if (can.organisation_theme) {
       organisation.push({ key: 'organisation_theme', href: `${base}/theme`, icon: Palette })
     }
+    // SPEC 8.12.3 (RM-411): the organisation's own sign-in methods.
+    if (can.sign_in_methods) {
+      organisation.push({ key: 'sign_in_methods', href: `${base}/sign-in-methods`, icon: LogIn })
+    }
     if (can.audit) {
       organisation.push({ key: 'audit', href: `${base}/audit`, icon: ScrollText })
     }
@@ -153,6 +158,14 @@ const sections = computed(() => {
   // SPEC 8.14.12 (RM-660): the installation's theme, which sign-in pages show.
   if (can.installation_theme) {
     installation.push({ key: 'installation_theme', href: '/installation/theme', icon: Palette })
+  }
+  // SPEC 8.12.3 (RM-411): the installation's own sign-in methods.
+  if (can.installation_sign_in_methods) {
+    installation.push({
+      key: 'installation_sign_in_methods',
+      href: '/installation/sign-in-methods',
+      icon: LogIn,
+    })
   }
   if (can.audit_export) {
     installation.push({

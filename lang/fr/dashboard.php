@@ -529,6 +529,12 @@ return [
         'issue' => 'Émettre',
         'no_share_bindings' => 'Créez une liaison de type lien de partage ou jeton de lecteur pour émettre des liens.',
         // The flash statuses the access controllers send, by code (RM-71).
+        // RM-411 : méthodes définies au-dessus du projet, en lecture seule.
+        'inherited_heading' => "De l'organisation et de l'installation",
+        'inherited_intro' => "Ces méthodes de connexion ont été définies pour toute l'organisation ou l'installation, et peuvent aussi servir ce projet. Modifiez-les là où elles ont été définies.",
+        'inherited_from' => 'Définie pour',
+        'inherited_scopes' => ['installation' => "L'installation", 'organisation' => "L'organisation"],
+        'change_there' => 'La modifier là-bas',
         'statuses' => [
             'binding-created' => 'Liaison créée. Elle commence à l’état de brouillon : vérifiez-la avant que les lecteurs puissent l’utiliser.',
             'binding-draft' => 'Liaison repassée en brouillon.',
@@ -547,6 +553,43 @@ return [
             'rule-added' => 'Règle ajoutée.',
             'rule-removed' => 'Règle retirée.',
             'share-link-revoked' => 'Révoqué. Le lien cesse de fonctionner dès sa prochaine utilisation.',
+        ],
+    ],
+
+    // §8.12.3 (RM-411) : les méthodes de connexion de l'installation et d'une
+    // organisation, et leurs correspondances de groupes (RM-817).
+    'sign_in_methods' => [
+        'installation_heading' => 'Méthodes de connexion',
+        'organisation_heading' => 'Méthodes de connexion',
+        'installation_intro' => "Les méthodes de connexion de toute l'installation. Chacune peut servir toutes les organisations, et LDAP, les certificats client et l'en-tête de confiance ne se configurent qu'ici. Un projet utilise une méthode quand ses règles d'accès la nomment.",
+        'organisation_intro' => "Les méthodes de connexion de :organisation. Chacune peut servir tous les projets de l'organisation. Un projet utilise une méthode quand ses règles d'accès la nomment.",
+        'type_names' => [
+            'public' => 'Public',
+            'portal_session' => 'Compte DocUp',
+            'password' => 'Mot de passe partagé',
+            'shared_link' => 'Lien de partage',
+            'reader_token' => 'Jeton de lecteur',
+            'ip_allowlist' => "Liste d'adresses IP",
+            'oidc' => 'OIDC',
+            'saml' => 'SAML',
+            'ldap' => 'LDAP',
+            'mtls' => 'Certificat client',
+            'header_trust' => 'En-tête de confiance',
+        ],
+        'mappings_heading' => 'Correspondances de groupes : :binding',
+        'mappings_intro_installation' => "Un lecteur d'un groupe associé devient membre de l'organisation choisie, et d'aucune autre.",
+        'mappings_intro_organisation' => "Un lecteur d'un groupe associé devient membre de cette organisation.",
+        'provider_group' => 'Groupe du fournisseur',
+        'provider_group_help' => "Tel que le fournisseur l'envoie. Pour memberOf en LDAP, le DN complet du groupe.",
+        'reader_group' => 'Groupe de lecteurs',
+        'for_organisation' => 'Pour l\'organisation',
+        'add_mapping' => 'Ajouter la correspondance',
+        'remove_mapping' => 'Retirer',
+        'remove_mapping_question' => 'Retirer la correspondance de :group ? Ses lecteurs cessent d\'être membres à leur prochaine requête.',
+        'no_mappings' => "Aucun groupe n'est associé.",
+        'statuses' => [
+            'mapping-added' => "Correspondance ajoutée. Elle s'applique dès la prochaine requête.",
+            'mapping-removed' => "Correspondance retirée. Elle s'applique dès la prochaine requête.",
         ],
     ],
 

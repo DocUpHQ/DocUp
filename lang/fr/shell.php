@@ -39,6 +39,8 @@ return [
     'audit_export' => 'Export du journal d’audit',
     'organisation_theme' => 'Thème',
     'installation_theme' => 'Thème',
+    'sign_in_methods' => 'Méthodes de connexion',
+    'installation_sign_in_methods' => 'Méthodes de connexion',
     'account_menu' => 'Menu du compte',
     'account' => 'Votre compte',
     'sign_out' => 'Se déconnecter',

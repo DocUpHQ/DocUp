@@ -42,6 +42,8 @@ const props = defineProps({
   project: { type: Object, required: true },
   nav: { type: Object, required: true },
   bindings: { type: Array, required: true },
+  // RM-411: the installation's and the organisation's methods that also serve this project.
+  inheritedBindings: { type: Array, default: () => [] },
   policy: { type: Object, default: null },
   requirementChoices: { type: Array, required: true },
   shareLinks: { type: Array, required: true },
@@ -641,6 +643,48 @@ const nextStates = {
           <Button type="submit" :disabled="bindingForm.processing">{{ t.create_binding }}</Button>
         </div>
       </form>
+    </PagePanel>
+
+    <!-- RM-411: methods set up for the organisation or the installation, read-only here -->
+    <PagePanel
+      v-if="inheritedBindings.length"
+      :title="t.inherited_heading"
+      flush
+      data-testid="inherited-bindings"
+    >
+      <p class="text-muted-foreground px-5 pt-5 text-sm">{{ t.inherited_intro }}</p>
+      <Table :label="t.inherited_heading">
+        <thead>
+          <tr>
+            <th scope="col">{{ t.col_name }}</th>
+            <th scope="col">{{ t.type }}</th>
+            <th scope="col">{{ t.col_state }}</th>
+            <th scope="col">{{ t.inherited_from }}</th>
+            <th scope="col">
+              <span class="sr-only">{{ t.col_actions }}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="binding in inheritedBindings" :key="binding.id">
+            <th scope="row" class="break-words">{{ binding.name }}</th>
+            <td>
+              <code class="font-mono">{{ binding.type }}</code>
+            </td>
+            <td>
+              <StatusBadge :tone="STATE_TONES[binding.state] ?? 'neutral'">{{
+                binding.state
+              }}</StatusBadge>
+            </td>
+            <td>{{ t.inherited_scopes?.[binding.scope] ?? binding.scope }}</td>
+            <td class="text-right">
+              <a v-if="binding.href" :href="binding.href" class="underline underline-offset-2">{{
+                t.change_there
+              }}</a>
+            </td>
+          </tr>
+        </tbody>
+      </Table>
     </PagePanel>
 
     <!-- Policy -->
