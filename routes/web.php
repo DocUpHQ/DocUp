@@ -87,6 +87,7 @@ use App\Http\Controllers\Projects\ThemePublicationController;
 use App\Http\Controllers\Projects\VersionBuildController;
 use App\Http\Controllers\Projects\VersionDefaultController;
 use App\Http\Controllers\Projects\VersionHeldChangeController;
+use App\Http\Controllers\Projects\VersionScheduleController;
 use App\Http\Controllers\Projects\VersionsController;
 use App\Http\Controllers\Projects\VersionUploadController;
 use App\Http\Controllers\Projects\VersionVisibilityController;
@@ -652,6 +653,10 @@ Route::middleware(['auth', 'tenant'])
             Route::patch('projects/{project}/versions/{version}', [VersionsController::class, 'update'])->name('projects.versions.update');
             Route::put('projects/{project}/versions/{version}/default', VersionDefaultController::class)->name('projects.versions.default');
             Route::delete('projects/{project}/versions/{version}', [VersionsController::class, 'destroy'])->name('projects.versions.destroy');
+
+            // §8.5.3's build schedules (RM-418), the API's `api.v3.schedules.*` by the same service.
+            Route::post('projects/{project}/schedules', [VersionScheduleController::class, 'store'])->name('projects.schedules.store');
+            Route::delete('projects/{project}/schedules/{schedule}', [VersionScheduleController::class, 'destroy'])->name('projects.schedules.destroy');
         });
         Route::put('projects/{project}/versions/{version}/visibility', VersionVisibilityController::class)
             ->middleware('stepup:'.Capability::ProjectVisibilityUpdate->value)

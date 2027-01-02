@@ -88,6 +88,8 @@ const props = defineProps({
   may: { type: Object, required: true },
   levels: { type: Array, required: true },
   upload_limit_megabytes: { type: Number, required: true },
+  // SPEC 8.5.3's build schedules (RM-418), each with its next run in its own zone.
+  schedules: { type: Array, default: () => [] },
   status: { type: String, default: null },
   // §9.5.2: every string on the page, from lang/<locale>/dashboard.php (RM-71).
   t: { type: Object, required: true },
@@ -285,6 +287,23 @@ function rejectHeld(version) {
 // RM-408: "Build now", offered only where a build can start.
 function buildNow(version) {
   act('post', `${base.value}/${version.uuid}/build`, {}, version.uuid)
+}
+
+// ── SPEC 8.5.3's schedules (RM-418): the API's, through the same service ────
+const scheduleForm = useForm({ version: '', cron_expression: '', timezone: 'UTC' })
+const schedulesBase = computed(
+  () => `/o/${props.organisation.slug}/projects/${props.project.slug}/schedules`,
+)
+
+function addSchedule() {
+  scheduleForm.post(schedulesBase.value, {
+    preserveScroll: true,
+    onSuccess: () => scheduleForm.reset('cron_expression'),
+  })
+}
+
+function removeSchedule(schedule) {
+  act('delete', `${schedulesBase.value}/${schedule.uuid}`)
 }
 
 function destroy() {
@@ -508,6 +527,94 @@ function destroy() {
           </tr>
         </tbody>
       </Table>
+    </PagePanel>
+
+    <PagePanel :title="t.schedules" :intro="t.schedules_intro" data-testid="schedules">
+      <p v-if="schedules.length === 0" class="text-muted-foreground text-sm">
+        {{ t.schedules_empty }}
+      </p>
+      <ul v-else class="flex flex-col gap-2" data-testid="schedule-list">
+        <li
+          v-for="schedule in schedules"
+          :key="schedule.uuid"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-sm"
+          :data-schedule="schedule.uuid"
+        >
+          <span class="flex min-w-0 flex-col gap-1">
+            <span class="font-medium break-words">
+              {{ schedule.version ?? t.schedule_default_version }}
+            </span>
+            <span class="text-muted-foreground">
+              <code class="font-mono">{{ schedule.cron_expression }}</code>
+              · {{ schedule.timezone }} · {{ t.schedule_next_run }}:
+              {{ schedule.next_run ?? t.schedule_none }}
+            </span>
+          </span>
+          <ConfirmButton
+            v-if="may.update"
+            :label="t.schedule_remove"
+            :question="
+              fill(t.schedule_remove_question, {
+                version: schedule.version ?? t.schedule_default_version,
+                cron: schedule.cron_expression,
+              })
+            "
+            :cancel="t.cancel"
+            :data-schedule-remove="schedule.uuid"
+            @confirm="removeSchedule(schedule)"
+          />
+        </li>
+      </ul>
+      <form
+        v-if="may.update"
+        class="mt-4 flex flex-col gap-4"
+        data-testid="schedule-form"
+        @submit.prevent="addSchedule"
+      >
+        <LabelledField
+          id="schedule-version"
+          v-slot="{ field }"
+          :label="t.schedule_version"
+          :error="scheduleForm.errors.version"
+        >
+          <NativeSelect v-bind="field" v-model="scheduleForm.version" name="version">
+            <option value="">{{ t.schedule_default_version }}</option>
+            <option v-for="version in versions" :key="version.uuid" :value="version.uuid">
+              {{ version.slug }}
+            </option>
+          </NativeSelect>
+        </LabelledField>
+        <FormField
+          v-model="scheduleForm.cron_expression"
+          name="cron_expression"
+          :label="t.schedule_cron"
+          :help="t.schedule_cron_help"
+          :error="scheduleForm.errors.cron_expression"
+          required
+          maxlength="120"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          class="[&_input]:font-mono"
+        />
+        <FormField
+          v-model="scheduleForm.timezone"
+          name="timezone"
+          :label="t.schedule_timezone"
+          :help="t.schedule_timezone_help"
+          :error="scheduleForm.errors.timezone"
+          required
+          maxlength="64"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+        />
+        <div>
+          <Button type="submit" :disabled="scheduleForm.processing">
+            {{ t.schedule_add }}
+          </Button>
+        </div>
+      </form>
     </PagePanel>
 
     <!-- ─────────────────────────────── Add, upload, rename, who can read ── -->

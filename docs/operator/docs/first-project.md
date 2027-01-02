@@ -172,7 +172,8 @@ and `organisation.component.manage`. Then:
 
 A build starts when the repository's push webhook arrives; for a repository
 whose webhook is not set up, when DocUp's check of its branches and tags, every
-few minutes, finds a new commit; or on a schedule that you create with
+few minutes, finds a new commit; or on a schedule that you add on the
+project's **Versions** page, under **Scheduled builds**, or with
 `POST /api/v3/projects/{project}/schedules`. To start the first
 one yourself, select **Build now** on the project's **Versions** page.
 
