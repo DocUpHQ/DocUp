@@ -29,6 +29,12 @@ the sections that hold both `back` and `DocUp`, because `how`, `do`, `I` and
 still finds nothing. Every other word must be in the section, or it is not a
 result.
 
+A left-out word still helps order the results. A section that holds it beside
+the word next to it, such as `back up`, comes above one that only holds `back`
+and `DocUp` somewhere. It never makes a section a result, and it reorders only
+the best 200 matches, so a search for a word on nearly every page is ordered
+as before. A stopword such as `the` or `I` does not count.
+
 Each project's **Search** page in the dashboard shows these limits, read from
 the running database server rather than from this page. The shortest word is a
 MySQL setting, so changing it changes the answer.

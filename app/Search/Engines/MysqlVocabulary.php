@@ -50,6 +50,9 @@ final readonly class MysqlVocabulary
      */
     public const int CACHE_SECONDS = 300;
 
+    /** The most boost phrases one query carries (RM-810). */
+    public const int MAX_BOOSTS = 3;
+
     /** The query without the words this server has not indexed, or the query itself when nothing else is left. */
     public function searchable(ParsedQuery $query): ParsedQuery
     {
@@ -63,11 +66,47 @@ final readonly class MysqlVocabulary
             LiteralTerm::wordsOfAll($query->terms, count($query->phrases)),
         );
         ['min' => $min, 'stopwords' => $stopwords] = $this->server();
-        $kept = array_values(array_filter($words, static fn (string $word): bool => self::isIndexed($word, $min, $stopwords)));
+        $indexed = array_map(static fn (string $word): bool => self::isIndexed($word, $min, $stopwords), $words);
+        $kept = array_values(array_filter($words, static fn (string $word, int $at): bool => $indexed[$at], ARRAY_FILTER_USE_BOTH));
 
         return $kept === [] && $query->phrases === []
             ? $query
-            : new ParsedQuery(terms: $kept, phrases: $query->phrases, scopes: $query->scopes, raw: $query->raw);
+            : new ParsedQuery(terms: $kept, phrases: $query->phrases, scopes: $query->scopes, raw: $query->raw, boosts: self::boosts($words, $indexed, $stopwords));
+    }
+
+    /**
+     * RM-810: what a left-out word still says, as an order and never a filter.
+     *
+     * "how do I back up DocUp?" searches for "back" and "DocUp", and pages
+     * about "fall back" ranked above "Back up and restore". Each pair of
+     * neighbouring words where one was left out and the other kept, such as
+     * "back up", becomes a phrase that raises the sections holding it. MySQL
+     * matches such a phrase, small word and all (measured in RM-422). Two left
+     * out words together hold nothing indexed, so they make no phrase; nor
+     * does a stopword, which the index does not hold at any position, so
+     * "I back" would raise every section with "back" and spend a place.
+     *
+     * At most {@see self::MAX_BOOSTS}, because each is matched against every
+     * section the search scores.
+     *
+     * @param  list<string>  $words  the query's words, in the order typed
+     * @param  list<bool>  $indexed  whether each is indexed
+     * @param  array<string, true>  $stopwords  the server's, lower-cased
+     * @return list<string>
+     */
+    private static function boosts(array $words, array $indexed, array $stopwords): array
+    {
+        $boosts = [];
+
+        for ($at = 0; $at + 1 < count($words) && count($boosts) < self::MAX_BOOSTS; $at++) {
+            $leftOut = $indexed[$at] ? $words[$at + 1] : $words[$at];
+
+            if ($indexed[$at] !== $indexed[$at + 1] && ! isset($stopwords[mb_strtolower($leftOut)])) {
+                $boosts[] = $words[$at].' '.$words[$at + 1];
+            }
+        }
+
+        return $boosts;
     }
 
     /**

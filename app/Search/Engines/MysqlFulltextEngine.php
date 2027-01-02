@@ -97,6 +97,23 @@ final readonly class MysqlFulltextEngine implements SearchEngine
     private const float HEADING_WEIGHT = 1.0;
 
     /**
+     * RM-810: a section holding a phrase made with a word the index leaves
+     * out, such as "back up", counts as much as one whose title matches. One
+     * that merely holds "back" and "DocUp" is the wrong page as often as not.
+     */
+    private const float PHRASE_WEIGHT = 2.0;
+
+    /** RM-810: how many of the best rows a boost re-ranks; see {@see self::boosted()}. */
+    private const int BOOST_WINDOW = 200;
+
+    /**
+     * What the re-ranking orders by after the score, as the statement itself
+     * does. Only in a boosted statement: the inner one's columns are otherwise
+     * what they were.
+     */
+    private const string BOOST_COLUMNS = "\n                   d.position AS boost_position,\n                   d.id AS boost_id,";
+
+    /**
      * 🛑 The most (build, generation) pairs put into one scope predicate.
      *
      * A project-scoped search — the common case — has one pair per
@@ -328,6 +345,7 @@ final readonly class MysqlFulltextEngine implements SearchEngine
         }
 
         $expression = $this->booleanQuery($query);
+        $boosts = self::boostPatterns($query);
 
         if ($expression === '') {
             /*
@@ -409,7 +427,7 @@ final readonly class MysqlFulltextEngine implements SearchEngine
                    d.heading_path,
                    d.page_title,
                    d.content,
-                   d.page_rank,
+                   d.page_rank,%s
                    MATCH (d.title, d.heading_path, d.content) AGAINST (? IN BOOLEAN MODE) AS matched,
                    (
                        (
@@ -443,6 +461,17 @@ final readonly class MysqlFulltextEngine implements SearchEngine
             max(1, $limit),
         ];
 
+        if ($boosts !== []) {
+            // The outer statement's weight and patterns first, then the inner's own, its limit the window's.
+            $bindings = [
+                self::PHRASE_WEIGHT,
+                ...$boosts,
+                ...array_slice($bindings, 0, -1),
+                max($limit, self::BOOST_WINDOW),
+                max(1, $limit),
+            ];
+        }
+
         /*
          * 🛑 A database error is the engine refusing, not a 500. A syntax the
          * expression builder missed, or InnoDB's "FTS query exceeds result
@@ -450,7 +479,8 @@ final readonly class MysqlFulltextEngine implements SearchEngine
          * §8.16.12 asks for degradation without an error (RM-795, B27-15).
          */
         try {
-            $rows = DB::select(sprintf($sql, sprintf($condition, $pairs)), $bindings);
+            $statement = sprintf($sql, $boosts === [] ? '' : self::BOOST_COLUMNS, sprintf($condition, $pairs));
+            $rows = DB::select($boosts === [] ? $statement : self::boosted($statement, count($boosts)), $bindings);
         } catch (QueryException $failure) {
             SwallowedErrors::report(SwallowSite::SearchQueryRefused, $failure);
 
@@ -483,7 +513,7 @@ final readonly class MysqlFulltextEngine implements SearchEngine
                 pageTitle: is_string($row->page_title) ? $row->page_title : '',
                 content: is_string($row->content) ? $row->content : '',
                 rank: (int) $row->page_rank,
-                score: (float) $row->relevance,
+                score: (float) ($row->boosted ?? $row->relevance),
             );
         }
 
@@ -578,6 +608,62 @@ final readonly class MysqlFulltextEngine implements SearchEngine
         }
 
         return implode(' ', $parts);
+    }
+
+    /**
+     * RM-810: one `LIKE` pattern for each of the query's boost phrases.
+     *
+     * 🛑 Not a `MATCH`: InnoDB's phrase search skips a word shorter than its
+     * minimum token size, so `"back up"` is searched as `back`, and raised
+     * every section the search already found. `LIKE` reads the text itself.
+     * It is case-insensitive under the column's collation, and its wildcards
+     * are escaped, so a reader's `_` or `%` is a character and not a pattern.
+     *
+     * @return list<string>
+     */
+    private static function boostPatterns(ParsedQuery $query): array
+    {
+        $patterns = [];
+
+        foreach ($query->boosts as $boost) {
+            $clean = LiteralTerm::of($boost);
+
+            if ($clean !== '') {
+                $patterns[] = '%'.addcslashes($clean, '\\%_').'%';
+            }
+        }
+
+        return $patterns;
+    }
+
+    /**
+     * 🛑 RM-810: the statement, re-ranked with the boosts, over its best
+     * {@see self::BOOST_WINDOW} rows only.
+     *
+     * A `LIKE` reads the text itself. Measured on 50,000 sections that all
+     * held the common word: each pattern over every matched row added about
+     * 160 ms to a 340 ms query, and three doubled it. Over the best 200 rows
+     * by the score the search already gives, it adds about a millisecond, and
+     * the section that says "back up" is among them unless a word is on
+     * nearly every page, where it is ranked as before.
+     *
+     * The boost never filters: the inner statement decides what matches, and
+     * a section holding any pattern gains {@see self::PHRASE_WEIGHT}, scaled
+     * by its page's rank as the rest of the score is. A search with no boost
+     * never comes here, so it asks exactly what it asked before (§9.2's
+     * budgets were measured on it).
+     */
+    private static function boosted(string $statement, int $boosts): string
+    {
+        $tests = implode(' OR ', array_fill(0, $boosts, "CONCAT_WS(' ', b.title, b.heading_path, b.content) LIKE ?"));
+
+        return <<<SQL
+            SELECT b.*,
+                   b.relevance + ? * (1 + (b.page_rank / 10)) * ({$tests}) AS boosted
+              FROM ({$statement}) b
+             ORDER BY boosted DESC, b.page_rank DESC, b.boost_position ASC, b.boost_id ASC
+             LIMIT ?
+            SQL;
     }
 
     /** One InnoDB system variable as an int, or the stated default. */
