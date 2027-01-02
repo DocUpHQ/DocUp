@@ -892,6 +892,17 @@ const PAGES = {
     levels: ['public', 'authenticated', 'members', 'restricted'],
     upload_limit_megabytes: 1024,
     status: 'The version was added.',
+    // RM-418: a schedule, so the panel that lists and adds them is checked too.
+    schedules: [
+      {
+        uuid: 's-1',
+        version: 'latest',
+        cron_expression: '0 2 * * *',
+        timezone: 'Europe/London',
+        enabled: true,
+        next_run: '2027-01-03 02:00 GMT',
+      },
+    ],
     versions: [
       {
         uuid: 'v-latest',

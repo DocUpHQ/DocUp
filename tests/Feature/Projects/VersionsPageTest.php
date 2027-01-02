@@ -10,6 +10,8 @@ namespace Tests\Feature\Projects;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
 use App\Auth\SessionStamps;
+use App\Automation\BuildSchedules;
+use App\Models\BuildSchedule;
 use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -373,6 +375,94 @@ final class VersionsPageTest extends TestCase
 
         $this->assertSame('theirs', $elsewhere->refresh()->slug);
         $this->assertSame('members', $elsewhere->visibility->value);
+    }
+
+    /**
+     * RM-418: §8.5.3's schedule, added, listed with its next build in its
+     * own zone, and removed from the page, each audited by the API's service.
+     */
+    public function test_a_schedule_is_added_listed_and_removed(): void
+    {
+        $this->actingAs($this->personWith(Role::ProjectMaintainer, $this->project));
+
+        $this->from($this->url())
+            ->post($this->schedulesUrl(), ['version' => $this->older->uuid, 'cron_expression' => ' 0 2 * * * ', 'timezone' => 'Europe/London'])
+            ->assertRedirect($this->url())
+            ->assertSessionHas('status', __('dashboard.versions.schedule_added'));
+
+        $schedule = BuildSchedule::query()->withoutGlobalScopes()->where('project_id', $this->project->id)->sole();
+        $this->assertSame($this->older->id, $schedule->project_version_id);
+        $this->assertSame(['0 2 * * *', 'Europe/London'], [$schedule->cron_expression, $schedule->timezone], 'trimmed, as typed');
+        $this->assertNotNull($schedule->next_run_at);
+
+        $this->get($this->url())->assertOk()->assertInertia(
+            fn (AssertableInertia $inertia): AssertableInertia => $inertia
+                ->where('schedules.0.uuid', $schedule->uuid)
+                ->where('schedules.0.version', 'v1')
+                ->where('schedules.0.cron_expression', '0 2 * * *')
+                ->where('schedules.0.next_run', static fn (string $next): bool => preg_match('/^\d{4}-\d{2}-\d{2} 02:00 (GMT|BST)$/', $next) === 1),
+        );
+
+        $this->from($this->url())->delete($this->schedulesUrl('/'.$schedule->uuid))
+            ->assertRedirect($this->url())
+            ->assertSessionHas('status', __('dashboard.versions.schedule_removed'));
+
+        $this->assertSame(0, BuildSchedule::query()->withoutGlobalScopes()->where('project_id', $this->project->id)->count());
+        $this->assertSame(
+            ['schedule.created', 'schedule.deleted'],
+            DB::table('audit_events')->where('subject_id', $schedule->id)->orderBy('id')->pluck('action')->all(),
+        );
+    }
+
+    /** No version chosen is the default version, whichever that is when it fires. */
+    public function test_a_schedule_without_a_version_follows_the_default(): void
+    {
+        $this->actingAs($this->personWith(Role::ProjectMaintainer, $this->project));
+
+        $this->post($this->schedulesUrl(), ['version' => '', 'cron_expression' => '0 2 * * *', 'timezone' => 'UTC'])->assertRedirect();
+
+        $this->assertNull(BuildSchedule::query()->withoutGlobalScopes()->where('project_id', $this->project->id)->sole()->project_version_id);
+        $this->get($this->url())->assertInertia(fn (AssertableInertia $inertia): AssertableInertia => $inertia->where('schedules.0.version', null));
+    }
+
+    /** An expression or a zone DocUp cannot use comes back on its own field, in words, and nothing is added. */
+    public function test_a_refused_schedule_comes_back_on_its_field(): void
+    {
+        $this->actingAs($this->personWith(Role::ProjectMaintainer, $this->project));
+
+        $this->post($this->schedulesUrl(), ['cron_expression' => 'every night', 'timezone' => 'UTC'])
+            ->assertSessionHasErrors(['cron_expression' => __('dashboard.versions.schedule_cron_refused')]);
+        $this->post($this->schedulesUrl(), ['cron_expression' => '0 2 * * *', 'timezone' => 'Mars/Olympus'])
+            ->assertSessionHasErrors(['timezone' => __('dashboard.versions.schedule_timezone_refused')]);
+
+        $this->assertSame(0, BuildSchedule::query()->withoutGlobalScopes()->where('project_id', $this->project->id)->count());
+    }
+
+    /** 🛑 §8.2.2: a reader may not add or remove one, and another project's schedule or version is not found. */
+    public function test_schedules_are_the_project_administrators_and_this_projects(): void
+    {
+        $mine = $this->inContext(fn (): BuildSchedule => app(BuildSchedules::class)->create($this->project, null, '0 2 * * *'));
+        [$theirs, $theirVersion] = $this->inContext(function (): array {
+            $project = Project::query()->create(['slug' => 'other', 'name' => 'Other', 'visibility' => 'members']);
+
+            return [app(BuildSchedules::class)->create($project, null, '0 3 * * *'), $this->version($project, 'theirs', 'release')];
+        });
+
+        $this->actingAs($this->personWith(Role::ProjectReader, $this->project));
+        $this->post($this->schedulesUrl(), ['cron_expression' => '0 2 * * *', 'timezone' => 'UTC'])->assertNotFound();
+        $this->delete($this->schedulesUrl('/'.$mine->uuid))->assertNotFound();
+
+        $this->actingAs($this->personWith(Role::OrgAdmin, null));
+        $this->delete($this->schedulesUrl('/'.$theirs->uuid))->assertNotFound();
+        $this->delete($this->schedulesUrl('/not-a-schedule'))->assertNotFound();
+        $this->post($this->schedulesUrl(), ['version' => $theirVersion->uuid, 'cron_expression' => '0 2 * * *', 'timezone' => 'UTC'])->assertNotFound();
+
+        $this->assertSame(2, BuildSchedule::query()->withoutGlobalScopes()->whereKey([$mine->id, $theirs->id])->count());
+    }
+
+    private function schedulesUrl(string $path = ''): string
+    {
+        return '/o/'.$this->organisation->slug.'/projects/guide/schedules'.$path;
     }
 
     private function url(string $path = ''): string

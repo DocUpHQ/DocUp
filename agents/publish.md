@@ -128,6 +128,8 @@ curl --fail-with-body -sS -X POST "$DOCUP_URL/api/v3/projects/handbook/versions/
 
 It answers `202` before the build runs, and `422` with `build.disabled` when building is off or `build.no_source` when no component of the version has a repository. A site made from several repositories builds all of them, and is published when each has a build. The token needs `project.version.publish`. In the dashboard it is **Build now** on the project's **Versions** page.
 
+To rebuild on a schedule, such as nightly, `POST /api/v3/projects/{project}/schedules` with `cron_expression` (five fields, `0 2 * * *` is 02:00 daily), `timezone` (an IANA name such as `Europe/London`) and, for one version, `version`; without it the default version is built. The token needs `project.update`. In the dashboard it is **Scheduled builds** on the **Versions** page. A time the clocks skip is skipped that day and a time that happens twice runs once, so suggest a time outside 01:00–03:00 or `UTC`.
+
 A site made from several repositories has one menu section per repository unless the version has a layout. To arrange the menu by topic, set one; each item is `{"label", "children"}`, `{"label", "link"}` or `{"include": "<repository's short name>"}`, and every required repository must be included:
 
 ```sh

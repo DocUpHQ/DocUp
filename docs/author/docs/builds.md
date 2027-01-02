@@ -58,6 +58,39 @@ the others have requests of their own. DocUp answers `422` with
 `build.disabled` when building is off, and with `build.no_source` when the
 version has nothing to build from.
 
+## Build on a schedule
+
+To build a version again at set times, such as every night, to pick up a
+theme or a dependency that changed without a push:
+
+1. Open the project's **Versions** page.
+2. Under **Scheduled builds**, choose the **Version**. **The default version**
+   builds whichever version is the default when the time comes.
+3. In **When (cron)**, enter five fields: minute, hour, day of the month, month
+   and day of the week. `0 2 * * *` is every night at 02:00, and `30 3 * * 1`
+   is every Monday at 03:30.
+4. In **Time zone**, enter a name such as `Europe/London` or `UTC`.
+5. Select **Add the schedule**.
+
+The list shows each schedule's next build, in its own time zone. A build that
+finds nothing new since the last one publishes nothing. To stop one, select
+**Remove** beside it. Adding and removing need somebody who may change the
+project's settings, and the audit log records each as `schedule.created` or
+`schedule.deleted`.
+
+🛑 **Where the clocks change, a time can happen once, twice or not at all.**
+A time that does not exist on the day the clocks go forward, such as 02:30 in
+`Europe/London` on the last Sunday in March, is skipped that day. A time that
+happens twice on the day they go back runs once, the first time. To avoid both,
+pick a time outside the hour the clocks change, or use `UTC`.
+
+From the API, with a token that may change the project, send `cron_expression`,
+`timezone` and, for one version, `version` to
+`POST /api/v3/projects/{project}/schedules`. `GET` lists them, and `DELETE
+/api/v3/projects/{project}/schedules/{schedule}` removes one. DocUp answers
+`422` with `schedule.cron_expression_unusable` or `schedule.timezone_unknown`
+when it cannot use what was sent.
+
 ## Add your own steps
 
 Add commands to a step with the `build.jobs` key. A name that starts with

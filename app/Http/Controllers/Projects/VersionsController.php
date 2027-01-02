@@ -14,6 +14,7 @@ use App\Builds\ManualBuilds;
 use App\Composition\HeldChanges;
 use App\Http\Controllers\Projects\Concerns\ResolvesProjectSubjects;
 use App\Http\Middleware\ResolveOrganisation;
+use App\Models\BuildSchedule;
 use App\Models\DriftEvent;
 use App\Models\Project;
 use App\Models\ProjectVersion;
@@ -126,6 +127,12 @@ final class VersionsController
                 'buildable' => isset($buildable[$version->id]),
             ], $versions),
 
+            /*
+             * §8.5.3's per-version schedules (RM-418): the API makes them,
+             * and nothing on a page could. Each with its next
+             * run in its own zone, the one the person chose (§8.22.13).
+             */
+            'schedules' => $this->schedulesOf($project, $versions),
             // What the page offers. Each action's own route still checks.
             'may' => [
                 'update' => $actor->can(Capability::ProjectUpdate->value, $project) === true,
@@ -233,6 +240,31 @@ final class VersionsController
         $this->versions->delete($resolved, $actor->id);
 
         return back()->with('status', (string) __('dashboard.versions.deleted', ['version' => $slug]));
+    }
+
+    /**
+     * The project's build schedules, oldest first.
+     *
+     * @param  list<ProjectVersion>  $versions  the project's versions, to name each schedule's
+     * @return list<array{uuid: string, version: string|null, cron_expression: string, timezone: string, enabled: bool, next_run: string|null}>
+     */
+    private function schedulesOf(Project $project, array $versions): array
+    {
+        $slugs = [];
+
+        foreach ($versions as $version) {
+            $slugs[$version->id] = $version->slug;
+        }
+
+        return array_values(array_map(static fn (BuildSchedule $schedule): array => [
+            'uuid' => (string) $schedule->uuid,
+            // Null is the project's default version, whichever that is when it fires.
+            'version' => $schedule->project_version_id === null ? null : ($slugs[$schedule->project_version_id] ?? null),
+            'cron_expression' => $schedule->cron_expression,
+            'timezone' => $schedule->timezone,
+            'enabled' => $schedule->enabled,
+            'next_run' => $schedule->next_run_at?->setTimezone($schedule->timezone)->format('Y-m-d H:i T'),
+        ], BuildSchedule::query()->where('project_id', $project->id)->orderBy('id')->get()->all()));
     }
 
     /**

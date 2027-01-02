@@ -485,4 +485,83 @@ describe('Projects/Versions', () => {
 
     expect(view.el.querySelector('[data-testid="held-changes"]')).toBeNull()
   })
+  // RM-418: §8.5.3's build schedules, on the page.
+  describe('Scheduled builds', () => {
+    const schedules = [
+      {
+        uuid: 's-1',
+        version: null,
+        cron_expression: '0 2 * * *',
+        timezone: 'Europe/London',
+        enabled: true,
+        next_run: '2027-01-03 02:00 GMT',
+      },
+    ]
+    const scheduleForm = () => forms.find((form) => 'cron_expression' in form)
+
+    it('lists each schedule with its next build, and offers changes only to somebody who may', async () => {
+      view = await render({ schedules })
+      const item = view.el.querySelector('[data-schedule="s-1"]')
+      expect(item.textContent).toContain('[schedule_default_version]')
+      expect(item.textContent).toContain('0 2 * * *')
+      expect(item.textContent).toContain('2027-01-03 02:00 GMT')
+      expect(view.el.querySelector('[data-testid="schedule-form"]')).not.toBeNull()
+      view.unmount()
+
+      view = await render({ schedules, may: { update: false, publish: true, visibility: false } })
+      expect(view.el.querySelector('[data-schedule="s-1"]')).not.toBeNull()
+      expect(view.el.querySelector('[data-schedule-remove="s-1"]')).toBeNull()
+      expect(view.el.querySelector('[data-testid="schedule-form"]')).toBeNull()
+      view.unmount()
+
+      view = await render()
+      expect(view.el.querySelector('[data-testid="schedules"]').textContent).toContain(
+        '[schedules_empty]',
+      )
+    })
+
+    it('adds a schedule for the version chosen, from what was typed', async () => {
+      view = await render()
+      const form = view.el.querySelector('[data-testid="schedule-form"]')
+
+      const version = form.querySelector('select[name="version"]')
+      version.value = 'v-1'
+      version.dispatchEvent(new Event('change'))
+      const cron = form.querySelector('input[name="cron_expression"]')
+      cron.value = '30 3 * * 1'
+      cron.dispatchEvent(new Event('input'))
+      const zone = form.querySelector('input[name="timezone"]')
+      expect(zone.value).toBe('UTC')
+      zone.value = 'Europe/Paris'
+      zone.dispatchEvent(new Event('input'))
+      await settle()
+
+      form.dispatchEvent(new Event('submit'))
+      await settle()
+
+      const sent = scheduleForm()
+      expect(sent.post).toHaveBeenCalledWith('/o/acme/projects/guide/schedules', expect.any(Object))
+      expect([sent.version, sent.cron_expression, sent.timezone]).toEqual([
+        'v-1',
+        '30 3 * * 1',
+        'Europe/Paris',
+      ])
+    })
+
+    it('removes a schedule only once the person confirms', async () => {
+      view = await render({ schedules })
+
+      view.el.querySelector('[data-schedule-remove="s-1"]').click()
+      await settle()
+      expect(alertDialog().textContent).toContain('[schedule_remove_question]')
+      expect(router.delete).not.toHaveBeenCalled()
+
+      alertDialog().querySelector('[data-testid="confirm"]').click()
+      await settle()
+      expect(router.delete).toHaveBeenCalledWith(
+        '/o/acme/projects/guide/schedules/s-1',
+        expect.any(Object),
+      )
+    })
+  })
 })
