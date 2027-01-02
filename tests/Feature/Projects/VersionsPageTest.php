@@ -77,7 +77,7 @@ final class VersionsPageTest extends TestCase
                 ->where('organisation.slug', $this->organisation->slug)
                 ->where('project.slug', 'guide')
                 ->has('versions', 2)
-                ->where('may', ['update' => true, 'publish' => true, 'visibility' => true])
+                ->where('may', ['update' => true, 'publish' => true, 'visibility' => true, 'rollback' => true])
                 ->where('levels', ['public', 'authenticated', 'members', 'restricted'])
                 ->where('upload_limit_megabytes', static fn (mixed $megabytes): bool => is_int($megabytes) && $megabytes > 0)
                 ->where('t.title', __('dashboard.versions.title'))
@@ -148,7 +148,7 @@ final class VersionsPageTest extends TestCase
 
         $this->get($this->url())->assertOk()->assertInertia(
             fn (AssertableInertia $inertia): AssertableInertia => $inertia
-                ->where('may', ['update' => false, 'publish' => false, 'visibility' => false]),
+                ->where('may', ['update' => false, 'publish' => false, 'visibility' => false, 'rollback' => false]),
         );
 
         $version = '/'.$this->older->uuid;
@@ -291,7 +291,7 @@ final class VersionsPageTest extends TestCase
 
         $this->get($this->url())->assertInertia(
             fn (AssertableInertia $inertia): AssertableInertia => $inertia
-                ->where('may', ['update' => true, 'publish' => true, 'visibility' => false]),
+                ->where('may', ['update' => true, 'publish' => true, 'visibility' => false, 'rollback' => true]),
         );
 
         $this->put($this->url('/'.$this->older->uuid.'/visibility'), ['visibility' => 'public'])->assertNotFound();

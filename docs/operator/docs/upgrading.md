@@ -283,8 +283,9 @@ try the page's address as an anonymous reader.
 Releases after 0.0.1 stop an upload or a build requested with an API token from
 publishing over a **pinned** version, which is what a rollback leaves behind. A
 pipeline that kept publishing after a rollback now gets `202` and
-`"refusal": "pinned"`. To let it publish again, unpin the version with
-`DELETE /api/v3/projects/<project>/versions/<version>/pin`, using a token that
+`"refusal": "pinned"`. To let it publish again, unpin the version: select
+**Unpin** in its actions menu on the project's **Versions** page, or send
+`DELETE /api/v3/projects/<project>/versions/<version>/pin` with a token that
 has the `project.version.rollback` capability.
 
 Two other changes can alter what a version shows the next time it publishes:

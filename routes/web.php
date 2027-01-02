@@ -87,6 +87,8 @@ use App\Http\Controllers\Projects\ThemePublicationController;
 use App\Http\Controllers\Projects\VersionBuildController;
 use App\Http\Controllers\Projects\VersionDefaultController;
 use App\Http\Controllers\Projects\VersionHeldChangeController;
+use App\Http\Controllers\Projects\VersionPinController;
+use App\Http\Controllers\Projects\VersionRollbackController;
 use App\Http\Controllers\Projects\VersionScheduleController;
 use App\Http\Controllers\Projects\VersionsController;
 use App\Http\Controllers\Projects\VersionUploadController;
@@ -673,6 +675,12 @@ Route::middleware(['auth', 'tenant'])
             ->whereIn('decision', ['approve', 'reject'])
             ->middleware('stepup:'.Capability::ProjectVersionPublish->value)
             ->name('projects.versions.held-change');
+
+        // §8.8.5's rollback and unpin (RM-812), by whoever may roll back, as the API's are.
+        Route::middleware('stepup:'.Capability::ProjectVersionRollback->value)->group(function (): void {
+            Route::post('projects/{project}/versions/{version}/rollback', VersionRollbackController::class)->name('projects.versions.rollback');
+            Route::delete('projects/{project}/versions/{version}/pin', [VersionPinController::class, 'destroy'])->name('projects.versions.unpin');
+        });
 
         // RM-408: "Build now", by whoever may publish (§8.5.3's `manual` trigger).
         Route::post('projects/{project}/versions/{version}/build', VersionBuildController::class)

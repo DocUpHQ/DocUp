@@ -15,6 +15,7 @@ use App\Auth\ApiTokens;
 use App\Auth\Capability;
 use App\Auth\OrganisationContext;
 use App\Auth\Role;
+use App\Auth\SessionStamps;
 use App\Models\ApiToken;
 use App\Models\Build;
 use App\Models\Component;
@@ -33,6 +34,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia;
 use Tests\Support\ArchiveWriter;
 use Tests\TestCase;
 
@@ -530,6 +532,80 @@ final class PublishPointerTest extends TestCase
         $this->assertNotNull($version);
         $this->assertFalse($version->pinned);
         $this->assertNull($version->pinned_reason);
+    }
+
+    /**
+     * 🛑 RM-812 (§8.8.5): rolling back and unpinning from the Versions page,
+     * through the API's Publisher and capability. The page shows the pin and
+     * its reason, and nothing automatic publishes over it until it is released.
+     */
+    public function test_the_versions_page_rolls_back_shows_the_pin_and_unpins(): void
+    {
+        $this->publish($this->tree('one'))->assertCreated();
+        $this->publish($this->tree('two'))->assertCreated();
+        $page = '/o/'.$this->organisation->slug.'/projects/docs/versions';
+        $versionUrl = $page.'/'.$this->version->uuid;
+
+        $this->actingAs($this->writer)->withSession(SessionStamps::fresh());
+
+        $this->from($page)->post($versionUrl.'/rollback', ['reason' => ' two broke the search '])
+            ->assertRedirect($page)
+            ->assertSessionHas('status', __('dashboard.versions.rolled_back', ['version' => 'latest']));
+
+        $this->context->for($this->organisation->id);
+        $pinned = $this->version->fresh();
+        $this->assertNotNull($pinned);
+        $this->assertTrue($pinned->pinned);
+        $this->assertSame('two broke the search', $pinned->pinned_reason);
+        $this->assertSame(
+            ProjectVersionManifest::query()->where('project_version_id', $this->version->id)->orderBy('id')->value('id'),
+            $pinned->published_manifest_id,
+            'readers see the first revision again',
+        );
+        $this->context->forget();
+
+        $this->get($page)->assertOk()->assertInertia(static fn (AssertableInertia $inertia): AssertableInertia => $inertia
+            ->where('may.rollback', true)
+            ->where('versions.0.pinned', true)
+            ->where('versions.0.pinned_reason', 'two broke the search'));
+
+        // What the pin is for: an upload does not publish over it.
+        $this->assertSame('pinned', $this->publish($this->tree('three'))->json('refusal'));
+
+        $this->from($page)->delete($versionUrl.'/pin')
+            ->assertRedirect($page)
+            ->assertSessionHas('status', __('dashboard.versions.unpinned', ['version' => 'latest']));
+
+        $this->context->for($this->organisation->id);
+        $this->assertFalse($this->version->fresh()?->pinned);
+        $this->assertSame(
+            ['version.rolled_back', 'version.unpinned'],
+            DB::table('audit_events')->where('subject_id', $this->version->id)->whereIn('action', ['version.rolled_back', 'version.unpinned'])->orderBy('id')->pluck('action')->all(),
+            'audited as the API\'s are',
+        );
+    }
+
+    /** Nothing earlier to go back to comes back in words; a reader may do neither. */
+    public function test_the_versions_page_refuses_what_the_api_refuses(): void
+    {
+        $this->publish($this->tree('one'))->assertCreated();
+        $page = '/o/'.$this->organisation->slug.'/projects/docs/versions';
+        $versionUrl = $page.'/'.$this->version->uuid;
+
+        $this->actingAs($this->writer)->withSession(SessionStamps::fresh());
+        $this->from($page)->post($versionUrl.'/rollback')
+            ->assertSessionHasErrors(['rollback' => __('dashboard.versions.rollback_refused', ['version' => 'latest'])]);
+
+        $reader = User::query()->create(['name' => 'Reader', 'email' => 'reader-'.bin2hex(random_bytes(4)).'@example.test', 'password' => 'x']);
+        $this->grant($reader, Role::ProjectReader);
+        $this->actingAs($reader)->withSession(SessionStamps::fresh());
+
+        $this->get($page)->assertOk()->assertInertia(static fn (AssertableInertia $inertia): AssertableInertia => $inertia->where('may.rollback', false));
+        $this->post($versionUrl.'/rollback')->assertNotFound();
+        $this->delete($versionUrl.'/pin')->assertNotFound();
+
+        $this->context->for($this->organisation->id);
+        $this->assertFalse($this->version->fresh()?->pinned);
     }
 
     /** §8.8.5 and §10.4: a published manifest is never edited or removed. */

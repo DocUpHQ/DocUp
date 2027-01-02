@@ -108,7 +108,7 @@ final class VersionUploadPageTest extends TestCase
 
         $this->get($this->url())->assertOk()->assertInertia(
             fn (AssertableInertia $inertia): AssertableInertia => $inertia
-                ->where('may', ['update' => false, 'publish' => true, 'visibility' => false]),
+                ->where('may', ['update' => false, 'publish' => true, 'visibility' => false, 'rollback' => false]),
         );
 
         $this->from($this->url())

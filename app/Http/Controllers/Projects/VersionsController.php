@@ -125,6 +125,13 @@ final class VersionsController
                 'held' => isset($held[$version->id]) ? self::heldOn($held[$version->id]) : null,
                 // RM-408: "Build now", offered only where it can start.
                 'buildable' => isset($buildable[$version->id]),
+                /*
+                 * §8.8.5's pin (RM-812): it blocks every automatic publish
+                 * until a human unpins, so the page says so, and why. The
+                 * reason is what the person who rolled back wrote.
+                 */
+                'pinned' => $version->pinned,
+                'pinned_reason' => $version->pinned ? $version->pinned_reason : null,
             ], $versions),
 
             /*
@@ -138,6 +145,8 @@ final class VersionsController
                 'update' => $actor->can(Capability::ProjectUpdate->value, $project) === true,
                 'publish' => $actor->can(Capability::ProjectVersionPublish->value, $project) === true,
                 'visibility' => $actor->can(Capability::ProjectVisibilityUpdate->value, $project) === true,
+                // §8.8.5: rolling back withdraws what readers see, so it is its own capability.
+                'rollback' => $actor->can(Capability::ProjectVersionRollback->value, $project) === true,
             ],
 
             'levels' => array_map(static fn (AccessLevel $level): string => $level->value, AccessLevel::cases()),

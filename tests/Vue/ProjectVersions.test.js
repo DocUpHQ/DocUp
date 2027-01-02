@@ -485,6 +485,71 @@ describe('Projects/Versions', () => {
 
     expect(view.el.querySelector('[data-testid="held-changes"]')).toBeNull()
   })
+  // RM-812: §8.8.5's rollback and pin, on the page.
+  describe('Roll back and unpin', () => {
+    const mayRollBack = { ...everything, rollback: true }
+    const pinned = versions.map((version) =>
+      version.uuid === 'v-latest'
+        ? { ...version, pinned: true, pinned_reason: 'Search broke in 2.1' }
+        : { ...version, pinned: false, pinned_reason: null },
+    )
+
+    it('shows a pinned version and why, to everybody who can see the page', async () => {
+      view = await render({
+        versions: pinned,
+        may: { update: false, publish: false, visibility: false, rollback: false },
+      })
+
+      expect(row('latest').querySelector('[data-version-pinned]').textContent).toContain('[pinned]')
+      expect(
+        row('latest').querySelector('[data-version-pin-reason="v-latest"]').textContent,
+      ).toContain('[pinned_because]')
+      expect(row('v1').querySelector('[data-version-pinned]')).toBeNull()
+    })
+
+    it('offers roll back on a published version and unpin on a pinned one, only with the capability', async () => {
+      view = await render({ versions: pinned, may: mayRollBack })
+      expect(await offered('v-latest')).toEqual(expect.arrayContaining(['rollback', 'unpin']))
+      expect(await offered('v-1')).not.toContain('rollback')
+      view.unmount()
+
+      view = await render({ versions: pinned })
+      expect(await offered('v-latest')).not.toContain('rollback')
+      expect(await offered('v-latest')).not.toContain('unpin')
+    })
+
+    it('rolls back from a panel, with the reason typed', async () => {
+      view = await render({ versions: pinned, may: mayRollBack })
+      const rollbackForm = forms.find((form) => 'reason' in form)
+
+      await choose('v-latest', 'rollback')
+      expect(panel().textContent).toContain('[rollback_title]')
+      expect(panel().textContent).toContain('[rollback_help]')
+
+      const reason = panel().querySelector('input[name="reason"]')
+      reason.value = 'The new theme hides the menu'
+      reason.dispatchEvent(new Event('input'))
+      await settle()
+      panel()
+        .querySelector('form')
+        .dispatchEvent(new Event('submit', { cancelable: true }))
+
+      expect(rollbackForm.reason).toBe('The new theme hides the menu')
+      expect(rollbackForm.post).toHaveBeenCalledWith(
+        `${BASE}/v-latest/rollback`,
+        expect.any(Object),
+      )
+    })
+
+    it('unpins with the API’s route', async () => {
+      view = await render({ versions: pinned, may: mayRollBack })
+
+      await choose('v-latest', 'unpin')
+
+      expect(router.delete).toHaveBeenCalledWith(`${BASE}/v-latest/pin`, expect.any(Object))
+    })
+  })
+
   // RM-418: §8.5.3's build schedules, on the page.
   describe('Scheduled builds', () => {
     const schedules = [

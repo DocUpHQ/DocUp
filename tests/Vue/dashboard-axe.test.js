@@ -888,7 +888,7 @@ const PAGES = {
     organisation,
     project,
     nav: fullProjectNav,
-    may: { update: true, publish: true, visibility: true },
+    may: { update: true, publish: true, visibility: true, rollback: true },
     levels: ['public', 'authenticated', 'members', 'restricted'],
     upload_limit_megabytes: 1024,
     status: 'The version was added.',
@@ -931,6 +931,9 @@ const PAGES = {
         url: null,
         // RM-366: a held change, so the panel that decides it is checked too.
         held: { mounts_changed: 1, since: '2026-12-22T10:00:00+00:00' },
+        // RM-812: a pinned version, so the badge and its reason are checked too.
+        pinned: true,
+        pinned_reason: 'Search broke in 2.1',
       },
     ],
   },
