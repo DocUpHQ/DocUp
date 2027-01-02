@@ -26,6 +26,7 @@ use App\Composition\DriftGate;
 use App\Composition\Mounts;
 use App\Composition\Navigation\NavNode;
 use App\Composition\Promotion;
+use App\Composition\SelectorKind;
 use App\Models\ApiReference;
 use App\Models\Build;
 use App\Models\BuildOutput;
@@ -138,11 +139,13 @@ final class Publisher
         ?string $actorId = null,
         ?string $buildId = null,
         ?bool $deliberate = null,
+        ?Build $replacing = null,
     ): PublishOutcome {
         return $this->publishTree(
             $version, $archivePath, $actorId, $buildId,
             fromComponentSource: false,
             deliberate: $deliberate ?? $actorId !== null,
+            replacing: $replacing,
         );
     }
 
@@ -168,6 +171,7 @@ final class Publisher
         bool $fromComponentSource,
         bool $deliberate,
         ?PublishSource $source = null,
+        ?Build $replacing = null,
     ): PublishOutcome {
         /*
          * The component is resolved here, not supplied by the caller. §17 gives
@@ -274,6 +278,10 @@ final class Publisher
                 $this->recordProvenance($build, $source);
             }
 
+            if ($replacing instanceof Build) {
+                $this->inheritIdentity($version, $build, $replacing, $actorId);
+            }
+
             // §8.7.3's publish-time check is in flip(), for every publish (RM-790, B11-21).
 
             return $this->flip(
@@ -291,6 +299,56 @@ final class Publisher
             }
 
             throw $failure;
+        }
+    }
+
+    /**
+     * A re-ingested build takes the identity of the build it replaces
+     * (RM-834, §8.15.4, §8.7.5): its commit, its component source and its
+     * refs, so a mount selecting by ref, commit or tag selects it as it did
+     * the old one; and a `pinned_build` mount that named the old build names
+     * the new one, with an audit record saying why.
+     *
+     * 🛑 The bytes are the old build's with the chrome injected again, so
+     * they came from that commit and those refs: nothing is claimed that is
+     * not so. Without this a promoted release, whose mounts are pinned,
+     * kept the old chrome after every injector upgrade until someone rebuilt
+     * it.
+     */
+    private function inheritIdentity(ProjectVersion $version, Build $build, Build $replacing, ?string $actorId): void
+    {
+        $build->forceFill([
+            'commit_sha' => $replacing->commit_sha,
+            'component_source_id' => $replacing->component_source_id,
+        ])->save();
+
+        foreach (DB::table('build_sources')->where('build_id', $replacing->id)->get() as $row) {
+            $copy = (array) $row;
+            // `id_text` is generated from `id`; MySQL refuses a value for it.
+            unset($copy['id_text']);
+            DB::table('build_sources')->insert([...$copy, 'id' => Uuid::v7(), 'build_id' => $build->id, 'created_at' => now(), 'updated_at' => now()]);
+        }
+
+        $old = Uuid::toText($replacing->id);
+        $new = Uuid::toText($build->id);
+
+        foreach (ComponentMount::query()->where('project_version_id', $version->id)->where('selector_kind', SelectorKind::PinnedBuild->value)->get() as $mount) {
+            if (! is_string($mount->selector_value) || strcasecmp($mount->selector_value, $old) !== 0) {
+                continue;
+            }
+
+            $mount->forceFill(['selector_value' => $new])->save();
+
+            Audit::record(
+                action: 'component.mount_pinned',
+                actorType: $actorId === null ? ActorType::System : ActorType::User,
+                organisationId: $version->organisation_id,
+                actorId: $actorId,
+                subjectType: 'component_mount',
+                subjectId: $mount->id,
+                reasonCode: 'chrome_reingested',
+                payload: ['from_build' => $old, 'to_build' => $new],
+            );
         }
     }
 

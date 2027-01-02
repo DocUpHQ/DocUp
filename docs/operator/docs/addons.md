@@ -220,12 +220,17 @@ as `not done`, with the reason, and exits with status 1:
 | Reason | Why | What to do |
 |---|---|---|
 | `pinned` | A rollback pinned the version, which stops every automatic publish. | Unpin it, or publish its build again yourself. |
-| `not_selected` | Its main component is set to a branch, tag, commit or particular build, as a promoted release is. A re-applied build matches none of those. | Rebuild the version, or change what the component selects. |
+| `not_selected` | A component did not select the re-applied build. Rare: the re-applied build takes the old one's commit, branch or tag and pin, so a promoted release moves onto it. | Rebuild the version. |
 | `awaiting_approval` | The version publishes by hand. | Approve the new build. |
 | `not_primary` | A component mounted beside the main one, such as an API reference under `/api/`, carries the old chrome. Only that component's own build can replace it. | Rebuild the version. |
 
-Nothing is stored for a `pinned`, `not_selected` or `not_primary` version, so
-running the command again costs no space.
+Nothing is stored for a `pinned` or `not_primary` version, so running the
+command again costs no space.
+
+A promoted release, whose components are pinned to particular builds, moves
+onto the re-applied build like any other version. The pin moves with it, and
+the audit log records the move as `component.mount_pinned` with the reason
+`chrome_reingested`.
 
 On a version made of several components, each component's pages carry the
 chrome from that component's own build. The project page warns when any of

@@ -15,7 +15,6 @@ use App\Artifacts\StoredTree;
 use App\Artifacts\TarArchiveWriter;
 use App\Auth\OrganisationContext;
 use App\Models\Build;
-use App\Models\ComponentMount;
 use App\Models\ProjectVersion;
 use App\Support\Uuid;
 
@@ -154,8 +153,9 @@ final readonly class ChromeReingest
         try {
             return $this->context->withinOrganisation(
                 (string) $version->organisation_id,
-                function () use ($version, $archive): string {
-                    $outcome = $this->publisher->publishUpload($version, $archive);
+                function () use ($version, $archive, $build): string {
+                    // RM-834: the copy takes the old build's commit, refs and pins, so any selector finds it.
+                    $outcome = $this->publisher->publishUpload($version, $archive, replacing: $build);
                     $built = $outcome->build === null ? '' : Uuid::toText($outcome->build->id);
                     $served = $this->published->forVersion($version->refresh());
 
@@ -185,7 +185,7 @@ final readonly class ChromeReingest
     private const array REMEDIES = [
         'not_primary' => 'a component mounted beside the main one carries the old chrome, and only its own build can replace it: rebuild the version',
         'pinned' => 'pinned by a rollback: unpin it, or publish its build again deliberately',
-        'not_selected' => 'its primary mount selects by ref, commit or a pinned build, so it keeps the old build: change the selector, or rebuild it',
+        'not_selected' => 'a mount did not select the new build; rebuild the version',
         'awaiting_approval' => 'its publishing is manual: approve the new build',
         'awaiting_component' => 'a component it needs has no build yet',
         'lost_race' => 'another publish won; run again',
@@ -195,9 +195,9 @@ final readonly class ChromeReingest
      * Refuse a version a re-ingested build could not reach.
      *
      * 🛑 A rollback pin (§8.8.5) refuses every automatic publish, and this is
-     * one, so the pin is respected rather than overridden. A primary mount
-     * that selects anything but the latest successful build selects the old
-     * build again, because the re-ingested one carries no ref or commit.
+     * one, so the pin is respected rather than overridden. A mount's selector
+     * is not refused here (RM-834): the copy inherits what selected the old
+     * build.
      *
      * @throws ReingestRefused
      */
@@ -207,14 +207,13 @@ final readonly class ChromeReingest
             throw new ReingestRefused('pinned', self::REMEDIES['pinned']);
         }
 
-        $selector = ComponentMount::withoutGlobalScopes()
-            ->where('project_version_id', $version->id)
-            ->where('is_primary', true)
-            ->value('selector_kind');
-
-        if (is_string($selector) && $selector !== 'latest_success') {
-            throw new ReingestRefused('not_selected', self::REMEDIES['not_selected']);
-        }
+        /*
+         * RM-834: no selector is refused before the copy any more. The copy
+         * carries the old build's commit, refs and pinned mounts, so a mount
+         * selecting by ref, commit, tag or pinned build selects it as it did
+         * the old one. The check after publishing still says `not_selected`
+         * if a mount, against that, did not move.
+         */
 
         /*
          * 🛑 RM-658: a re-ingest republishes the primary build only. A stale
