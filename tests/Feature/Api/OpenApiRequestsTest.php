@@ -36,7 +36,8 @@ final class OpenApiRequestsTest extends TestCase
 
         if (getenv('DOCUP_WRITE_REQUEST_FIELDS') === '1') {
             file_put_contents(app_path('Api/RequestFields.php'), self::source($extracted));
-            $this->markTestSkipped('app/Api/RequestFields.php written: run Pint on it and read the diff.');
+            // Written, and failed rather than skipped: a skip would count against §9.4's ceiling, and this run checked nothing.
+            $this->fail('app/Api/RequestFields.php written: run Pint on it, read the diff, and run this test again without the variable.');
         }
 
         $this->assertSame($extracted, RequestFields::FIELDS, 'a validation rule changed and the declaration did not: regenerate it (see this class\'s docblock)');
