@@ -254,7 +254,7 @@ delete it from the application's service.
 | The address answers "not found" | Agents are off for the installation or the organisation, or the organisation's name in the address is wrong. All three look the same on purpose. |
 | **Waiting for approval** | An administrator has not approved the application yet. |
 | **This application is not allowed** | An administrator refused it, or an operator blocked it. |
-| **This sign-in link is not valid (invalid_client)** | DocUp could not fetch the description at the application's address, or does not accept what it says. Check that the server can reach the internet, then update DocUp. If it still happens, [register the application](#register-an-application-that-cannot-identify-itself). |
+| **This sign-in link is not valid (invalid_client)** | DocUp could not fetch the description at the application's address, or does not accept what it says. The application log says which, in a warning beginning `An AI application's description was refused`. See [Why a description was refused](#why-a-description-was-refused). |
 | It connects but finds nothing | No project is exposed, or this person may read none of the exposed ones. |
 | It says search covers too many projects | One search covers up to 25 projects. Ask it to name a project. |
 | Every application fails to sign in | Something in front of DocUp is in the way. See [Behind a proxy or a tunnel](#behind-a-proxy-or-a-tunnel). |
@@ -265,6 +265,28 @@ delete it from the application's service.
 To see what an agent would be told about one page, use the
 [policy simulator](access.md): it shows the answer for a reader and for that
 reader's agent.
+
+### Why a description was refused
+
+The person sees the same page for every reason, so the page tells nobody what
+your server can reach. The reason is in the application log instead, as a
+warning beginning `An AI application's description was refused`. It carries
+the application's host name and one of these reasons:
+
+| Reason | What it means | What to do |
+|---|---|---|
+| `unreachable` | DocUp could not fetch the description. `egress` says why, for example a private address or a failed connection. | Check that the server can reach the internet on port 443. |
+| `internal_destination` | The host is one you allowed DocUp to reach on your private network, in `deploy/internal-destinations.conf`. Those are never a place for an application. | Nothing: an application's description must be on the public internet. |
+| `not_ok` | The address answered with something other than 200, given in `status`. A redirect is never followed. | The application's publisher must fix it. [Register the application](#register-an-application-that-cannot-identify-itself) meanwhile. |
+| `too_large` | The description is over 5 KiB. | As for `not_ok`. |
+| `not_json` | The answer was not a JSON object. | As for `not_ok`. |
+| `client_id_mismatch` | The description names another address as its own. | As for `not_ok`. |
+| `not_public` | The application can only sign in with a secret or a signed key, which DocUp does not offer. | Update DocUp. If it still happens, [register the application](#register-an-application-that-cannot-identify-itself). |
+| `redirects_refused` | A return address is missing, not `https`, or not an address. | As for `not_ok`. |
+
+The log never holds the application's address or anything from its
+description, because a stranger wrote both. Anybody can cause a refusal
+without signing in, so each reason is logged at most once a minute.
 
 ## Next steps
 
