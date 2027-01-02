@@ -7,10 +7,9 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Projects;
 
-use App\Auth\Capability;
 use App\Builds\BuildAccess;
+use App\Http\Controllers\Projects\Concerns\SetsProjectOptIn;
 use App\Models\Project;
-use App\Models\User;
 use App\Projects\Projects;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,12 +22,12 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * §8.5.22 requires it to be a per-project setting defaulting to off, because
  * "build logs leak paths, dependency versions and sometimes content", and
  * nothing could turn it on. It applies only to a public project
- * ({@see BuildAccess}). The change goes through
- * {@see Projects::update()}, as the API's does, so it is audited as
- * `project.updated` with the value it was turned to.
+ * ({@see BuildAccess}).
  */
 final class AnonymousBuildLogsController
 {
+    use SetsProjectOptIn;
+
     /**
      * Let anonymous readers of a public project read its build logs, or stop them.
      *
@@ -38,17 +37,6 @@ final class AnonymousBuildLogsController
      */
     public function __invoke(Request $request, string $organisationSlug, Project $project, Projects $projects): RedirectResponse
     {
-        $actor = $request->user();
-
-        abort_unless($actor instanceof User && $actor->can(Capability::ProjectUpdate->value, $project), 404);
-
-        $validated = $request->validate([
-            'anonymous_build_logs' => ['required', 'boolean'],
-        ]);
-
-        $enabled = (bool) $validated['anonymous_build_logs'];
-        $projects->update($project, ['anonymous_build_logs' => $enabled], $actor->id);
-
-        return back()->with('anonymous_build_logs_saved', $enabled);
+        return $this->setOptIn($request, $project, $projects, 'anonymous_build_logs');
     }
 }
