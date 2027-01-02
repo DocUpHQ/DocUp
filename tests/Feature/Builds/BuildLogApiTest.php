@@ -22,6 +22,7 @@ use App\Models\Organisation;
 use App\Models\Project;
 use App\Models\ProjectVersion;
 use App\Models\User;
+use App\Projects\Projects;
 use App\Support\Uuid;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\JsonResponse;
@@ -235,11 +236,14 @@ final class BuildLogApiTest extends TestCase
         $this->getJson('/api/v3/builds/'.bin2hex($this->build->id).'/log')->assertNotFound();
     }
 
-    /** ...and get the log once the project's owner turns the setting on. */
+    /**
+     * ...and get the log once the project's owner turns the setting on,
+     * through the writer the API and the project page use (RM-845).
+     */
     public function test_an_anonymous_reader_is_served_when_the_project_opts_in(): void
     {
         $this->log()->append('public enough');
-        $this->project->forceFill(['anonymous_build_logs' => true])->save();
+        app(Projects::class)->update($this->project, ['anonymous_build_logs' => true]);
 
         $response = $this->getJson('/api/v3/builds/'.bin2hex($this->build->id).'/log');
 

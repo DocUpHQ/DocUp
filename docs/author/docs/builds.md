@@ -274,6 +274,16 @@ keeps its first and last lines, so you still see how a build with a million
 lines of output started and ended. Cancelling a build takes effect within
 seconds, not at the end of the current step.
 
+Only people who may see the project's builds can read its logs. To let
+anybody read them, without signing in, open the project's **Overview** page,
+select **Let anybody read this project's build logs** under **Build logs for
+everyone**, then select **Save**. It is off by default, and it applies only
+while the project is public: a log shows file paths, the versions of what the
+build installed, and sometimes parts of your pages. Through the API, send
+`anonymous_build_logs` to `PATCH /api/v3/projects/{project}`. You need to be
+able to change the project's settings, and the audit log records each change
+as `project.updated`, with the value it was turned to.
+
 ## Next steps
 
 - [Navigation](navigation.md): how your site's menu fits into a project made

@@ -120,6 +120,8 @@ final class Presenter
             'merge_policy' => $project->merge_policy,
             // §8.5.10's opt-in, readable because it is writable (RM-416).
             'fork_builds_enabled' => (bool) $project->fork_builds_enabled,
+            // §8.5.22's opt-in, readable because it is writable (RM-845).
+            'anonymous_build_logs' => (bool) $project->anonymous_build_logs,
             /*
              * §8.6.9's scheme, which decides how many segments of §7.3's
              * grammar this project's URLs carry. Readable because it is

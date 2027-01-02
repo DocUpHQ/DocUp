@@ -142,13 +142,15 @@ final class ProjectController
             'merge_policy' => ['sometimes', 'string', 'max:16'],
             // 🛑 §8.5.10's opt-in for pull requests from forks (RM-416).
             'fork_builds_enabled' => ['sometimes', 'boolean'],
+            // 🛑 §8.5.22's opt-in for anonymous readers of a public project's build logs (RM-845).
+            'anonymous_build_logs' => ['sometimes', 'boolean'],
         ]);
 
         $changes = [];
 
         foreach ($validated as $field => $value) {
             // `boolean` admits "1" and "true"; the writer takes a real bool.
-            $changes[$field] = in_array($field, ['notify_old_version', 'notify_development_version', 'notify_pull_request', 'addons_search_takeover', 'pin_channels_to_top', 'fork_builds_enabled'], true)
+            $changes[$field] = in_array($field, ['notify_old_version', 'notify_development_version', 'notify_pull_request', 'addons_search_takeover', 'pin_channels_to_top', 'fork_builds_enabled', 'anonymous_build_logs'], true)
                 ? (bool) $value
                 : $value;
         }

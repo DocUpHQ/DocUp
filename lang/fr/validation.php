@@ -183,6 +183,7 @@ return [
         'agent_access' => 'accès des agents IA',
         'analytics_enabled' => 'statistiques',
         'anonymous' => 'accès anonyme',
+        'anonymous_build_logs' => 'journaux de construction pour tous',
         'archive' => 'archive',
         'before' => 'avant',
         'binding_id' => 'liaison',

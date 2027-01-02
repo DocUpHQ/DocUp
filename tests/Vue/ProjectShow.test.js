@@ -256,6 +256,53 @@ describe('Project page: break-glass', () => {
     )
   })
 
+  // RM-845: §8.5.22's opt-in for anonymous readers of build logs.
+  it('offers public build logs to somebody who may, and says when the project is not public', async () => {
+    page = await mount(Show, base)
+    expect(page.el.querySelector('[data-testid="anonymous-build-logs"]')).toBeNull()
+    page.unmount()
+
+    const admin = { ...base, mayChangeComposition: true }
+    page = await mount(Show, { ...admin, project: { ...base.project, visibility: 'public' } })
+    expect(page.el.querySelector('[data-testid="anonymous-build-logs-not-public"]')).toBeNull()
+    expect(
+      page.el.querySelector('#anonymous-build-logs-enabled').getAttribute('aria-checked'),
+    ).toBe('false')
+    page.unmount()
+
+    page = await mount(Show, { ...admin, project: { ...base.project, visibility: 'members' } })
+    expect(
+      page.el.querySelector('[data-testid="anonymous-build-logs-not-public"]').textContent,
+    ).toContain('[anonymous_build_logs_not_public]')
+  })
+
+  it('sends the changed build-log setting to the project route', async () => {
+    page = await mount(Show, {
+      ...base,
+      mayChangeComposition: true,
+      project: { ...base.project, visibility: 'public' },
+    })
+    const save = page.el.querySelector(
+      '[data-testid="anonymous-build-logs-form"] button[type="submit"]',
+    )
+    expect(save.disabled).toBe(true)
+
+    page.el.querySelector('#anonymous-build-logs-enabled').click()
+    await settle()
+    expect(save.disabled).toBe(false)
+    save.click()
+    await settle()
+
+    expect(put).toHaveBeenCalledTimes(1)
+    expect(put.mock.calls[0][0]).toBe('/o/acme/projects/guide/anonymous-build-logs')
+    page.unmount()
+
+    page = await mount(Show, { ...base, mayChangeComposition: true, anonymousBuildLogsSaved: true })
+    expect(
+      page.el.querySelector('[data-testid="anonymous-build-logs-saved"]').textContent,
+    ).toContain('[anonymous_build_logs_on]')
+  })
+
   it('is not offered to somebody who is not an installation owner', async () => {
     page = await mount(Show, { ...base, breakGlass: null })
 

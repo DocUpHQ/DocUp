@@ -110,7 +110,7 @@ final class ForkBuildsSettingTest extends TestCase
         $this->as($admin)->from($this->pageUrl())
             ->put($this->pageUrl('/fork-builds'), ['fork_builds_enabled' => true])
             ->assertRedirect($this->pageUrl())
-            ->assertSessionHas('fork_builds_saved', true);
+            ->assertSessionHas('fork_builds_enabled_saved', true);
 
         $this->assertTrue($this->project->refresh()->fork_builds_enabled);
         $this->assertSame([true], $this->auditedValues());
