@@ -226,7 +226,18 @@ final class Projects
         'merge_policy',
         // 🛑 §8.5.10: off by default; turning it on is a project administrator's choice (RM-416).
         'fork_builds_enabled',
+        // 🛑 §8.5.22: off by default, for the same reason (RM-845).
+        'anonymous_build_logs',
     ];
+
+    /**
+     * 🛑 The settings whose audit event records the value, not only the name
+     * (RM-416, RM-845). Each opens something to people outside the project:
+     * a stranger's commands on the build host (§8.5.10), or the build logs
+     * to anybody (§8.5.22). An incident review must read which way one was
+     * turned, and a boolean is no free text.
+     */
+    private const array AUDITED_WITH_VALUE = ['fork_builds_enabled', 'anonymous_build_logs'];
 
     /** One or more lower-case path segments, with no leading or trailing slash. */
     public const string URL_PREFIX = '#^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$#';
@@ -263,6 +274,25 @@ final class Projects
 RE;
 
     /**
+     * 🛑 The new value of each of {@see self::AUDITED_WITH_VALUE} that moved.
+     *
+     * @param  list<string>  $applied  the fields this update changed
+     * @return array<string, bool>
+     */
+    private static function valuesOf(Project $project, array $applied): array
+    {
+        $values = [];
+
+        foreach (self::AUDITED_WITH_VALUE as $field) {
+            if (in_array($field, $applied, true)) {
+                $values[$field] = (bool) $project->getAttribute($field);
+            }
+        }
+
+        return $values;
+    }
+
+    /**
      * One setting, checked and in the form it is stored.
      *
      * @throws ProjectRefused
@@ -278,7 +308,8 @@ RE;
                 ? $value
                 : throw $refuse('one of '.implode(', ', self::CHROME_MODES)),
             'notify_old_version', 'notify_development_version', 'notify_pull_request',
-            'addons_search_takeover', 'pin_channels_to_top', 'fork_builds_enabled' => is_bool($value) ? $value : throw $refuse('a boolean'),
+            'addons_search_takeover', 'pin_channels_to_top', 'fork_builds_enabled',
+            'anonymous_build_logs' => is_bool($value) ? $value : throw $refuse('a boolean'),
             'addons_search_selector' => self::selector($value, $refuse),
             'version_comparator' => is_string($value) && VersionComparator::tryFrom($value) !== null
                 ? $value
@@ -419,16 +450,7 @@ RE;
                  * which fields moved answers an incident review's question
                  * without making the audit log a copy of the content.
                  */
-                payload: ['fields' => $applied] + (in_array('fork_builds_enabled', $applied, true)
-                    /*
-                     * 🛑 RM-416: and, for this one field, its new value. It
-                     * decides whether a stranger's commands run on the build
-                     * host (§8.5.10), so an incident review must read which
-                     * way it was turned, not only that it moved. A boolean is
-                     * no free text, so the reason above does not apply.
-                     */
-                    ? ['fork_builds_enabled' => $project->fork_builds_enabled]
-                    : []),
+                payload: ['fields' => $applied] + self::valuesOf($project, $applied),
             );
 
             /*

@@ -82,6 +82,7 @@ final class DashboardParityTest extends TestCase
         'access.share-links.store' => 'api.v3.projects.share-credentials.store',
         'agents.update' => 'api.v3.projects.agent-exposure.update',
         'analytics.update' => 'api.v3.projects.analytics.update',
+        'anonymous-build-logs.update' => 'api.v3.projects.update',
         'api-references.reference' => 'api.v3.projects.api-references.reference',
         'api-references.try-it-out' => 'api.v3.projects.api-references.try-it-out',
         'api-references.update' => 'api.v3.projects.api-references.renderer',

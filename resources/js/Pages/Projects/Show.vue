@@ -38,6 +38,8 @@ const props = defineProps({
   compositionModeSaved: { type: String, default: null },
   forkBuilds: { type: Boolean, default: false },
   forkBuildsSaved: { type: Boolean, default: null },
+  anonymousBuildLogs: { type: Boolean, default: false },
+  anonymousBuildLogsSaved: { type: Boolean, default: null },
 
   // SPEC 8.7.7: components whose own level still refuses readers this project
   // admits, decided by App\Composition\LockedComponents (RM-278).
@@ -100,6 +102,16 @@ function saveForkBuilds() {
   forkForm.put(`/o/${props.organisation.slug}/projects/${props.project.slug}/fork-builds`, {
     preserveScroll: true,
   })
+}
+
+// SPEC 8.5.22's opt-in for anonymous readers of build logs (RM-845), off by default.
+const logsForm = useForm({ anonymous_build_logs: props.anonymousBuildLogs })
+
+function saveAnonymousBuildLogs() {
+  logsForm.put(
+    `/o/${props.organisation.slug}/projects/${props.project.slug}/anonymous-build-logs`,
+    { preserveScroll: true },
+  )
 }
 
 const openForm = useForm({ min_access: '' })
@@ -541,6 +553,48 @@ function wait(seconds) {
           :disabled="forkForm.processing || forkForm.fork_builds_enabled === forkBuilds"
         >
           {{ t.save_fork_builds }}
+        </Button>
+      </form>
+    </PagePanel>
+
+    <PagePanel
+      v-if="mayChangeComposition"
+      :title="t.anonymous_build_logs"
+      :intro="t.anonymous_build_logs_intro"
+      data-testid="anonymous-build-logs"
+    >
+      <PageNotice
+        v-if="anonymousBuildLogsSaved !== null"
+        tone="success"
+        class="mb-4"
+        data-testid="anonymous-build-logs-saved"
+      >
+        {{ anonymousBuildLogsSaved ? t.anonymous_build_logs_on : t.anonymous_build_logs_off }}
+      </PageNotice>
+      <p
+        v-if="project.visibility !== 'public'"
+        class="text-muted-foreground mb-3 text-sm"
+        data-testid="anonymous-build-logs-not-public"
+      >
+        {{ t.anonymous_build_logs_not_public }}
+      </p>
+      <form
+        class="flex flex-wrap items-center gap-3"
+        data-testid="anonymous-build-logs-form"
+        @submit.prevent="saveAnonymousBuildLogs"
+      >
+        <CheckField
+          id="anonymous-build-logs-enabled"
+          v-model="logsForm.anonymous_build_logs"
+          name="anonymous_build_logs"
+          >{{ t.anonymous_build_logs_enabled }}</CheckField
+        >
+        <Button
+          type="submit"
+          variant="outline"
+          :disabled="logsForm.processing || logsForm.anonymous_build_logs === anonymousBuildLogs"
+        >
+          {{ t.save_anonymous_build_logs }}
         </Button>
       </form>
     </PagePanel>

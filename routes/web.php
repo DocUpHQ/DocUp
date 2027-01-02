@@ -69,6 +69,7 @@ use App\Http\Controllers\Projects\AccessReaderSessionsController;
 use App\Http\Controllers\Projects\AccessShareLinkController;
 use App\Http\Controllers\Projects\AgentsController;
 use App\Http\Controllers\Projects\AnalyticsController;
+use App\Http\Controllers\Projects\AnonymousBuildLogsController;
 use App\Http\Controllers\Projects\ApiReferenceRendererController;
 use App\Http\Controllers\Projects\ApiReferencesController;
 use App\Http\Controllers\Projects\ApiReferenceTryItOutController;
@@ -832,6 +833,11 @@ Route::middleware(['auth', 'tenant'])
         Route::put('projects/{project}/fork-builds', ForkBuildsController::class)
             ->middleware('stepup:'.Capability::ProjectUpdate->value)
             ->name('projects.fork-builds.update');
+
+        // §8.5.22's opt-in for anonymous readers of build logs (RM-845), the same kind of setting.
+        Route::put('projects/{project}/anonymous-build-logs', AnonymousBuildLogsController::class)
+            ->middleware('stepup:'.Capability::ProjectUpdate->value)
+            ->name('projects.anonymous-build-logs.update');
 
         Route::get('projects/{project}/theme', [ThemeController::class, 'show'])
             ->name('projects.theme');

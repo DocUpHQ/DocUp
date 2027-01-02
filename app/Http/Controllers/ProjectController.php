@@ -167,6 +167,9 @@ final class ProjectController
 
             // §8.5.10's opt-in for pull requests from forks (RM-416), shown to those who may change it.
             'forkBuilds' => (bool) $project->fork_builds_enabled,
+            // §8.5.22's opt-in for anonymous readers of build logs (RM-845), and its result.
+            'anonymousBuildLogs' => (bool) $project->anonymous_build_logs,
+            'anonymousBuildLogsSaved' => $request->session()->get('anonymous_build_logs_saved'),
             'forkBuildsSaved' => $request->session()->get('fork_builds_saved'),
 
             // §8.7.7's ceilings that still refuse readers this project admits
