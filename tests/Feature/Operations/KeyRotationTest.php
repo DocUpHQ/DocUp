@@ -46,16 +46,18 @@ final class KeyRotationTest extends TestCase
         $a = random_bytes(32);
         $b = random_bytes(32);
 
+        $rotated = new EnvelopeCipher($b, [$a]);
+        $strandedAlready = $this->strandedBefore($rotated);
+
         $kid = $this->seal(new EnvelopeCipher($a));
         $before = $this->row($kid);
 
-        $rotated = new EnvelopeCipher($b, [$a]);
         $report = (new KeyRotation($rotated))->run(commit: true);
 
         $after = $this->row($kid);
 
         $this->assertSame(1, $this->familyOf($report, SealedRecord::GrantSigningKeys)['rewrapped']);
-        $this->assertSame(0, $report['stranded']);
+        $this->assertSame($strandedAlready, $report['stranded'], 'this record was stranded');
         $this->assertNotSame($before['wrapped_key'], $after['wrapped_key'], 'the data key was not re-wrapped');
         $this->assertSame($rotated->currentFingerprint(), $after['kek_fingerprint']);
 
@@ -129,13 +131,17 @@ final class KeyRotationTest extends TestCase
      */
     public function test_a_record_no_key_opens_is_stranded_and_untouched(): void
     {
+        $rotation = new EnvelopeCipher(random_bytes(32), [random_bytes(32)]);
+        $strandedAlready = $this->strandedBefore($rotation);
+        $familyAlready = $this->familyOf((new KeyRotation($rotation))->run(commit: false), SealedRecord::GrantSigningKeys)['stranded'];
+
         $kid = $this->seal(new EnvelopeCipher(random_bytes(32)));
         $before = $this->row($kid);
 
-        $report = (new KeyRotation(new EnvelopeCipher(random_bytes(32), [random_bytes(32)])))->run(commit: true);
+        $report = (new KeyRotation($rotation))->run(commit: true);
 
-        $this->assertSame(1, $this->familyOf($report, SealedRecord::GrantSigningKeys)['stranded']);
-        $this->assertSame(1, $report['stranded']);
+        $this->assertSame($familyAlready + 1, $this->familyOf($report, SealedRecord::GrantSigningKeys)['stranded']);
+        $this->assertSame($strandedAlready + 1, $report['stranded']);
 
         $after = $this->row($kid);
 
@@ -260,6 +266,17 @@ final class KeyRotationTest extends TestCase
             wrappedKey: (string) $row['wrapped_key'],
             ciphertext: (string) $row['ciphertext'],
         );
+    }
+
+    /**
+     * 🛑 RM-823: what the rotation already strands before this test seals
+     * anything, from a dry run. A test database may hold sealed rows another
+     * run committed, which no key here opens; counted absolutely, they made
+     * this file fail after any test that left one behind.
+     */
+    private function strandedBefore(EnvelopeCipher $cipher): int
+    {
+        return (new KeyRotation($cipher))->run(commit: false)['stranded'];
     }
 
     /**
