@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Search;
 
+use App\Metrics\Exposition;
 use App\Search\SearchPlaces;
 use App\Search\SearchRefused;
 use App\Search\SearchRejection;
@@ -125,6 +126,33 @@ final class SearchPlacesTest extends TestCase
         $refuse();
 
         $this->assertCount(2, $logged, 'and another once the minute has passed');
+    }
+
+    /**
+     * RM-419: every refusal is counted on `/metrics`, which the log line,
+     * once a minute, cannot say; and the counter is there at zero before the
+     * first, so `increase()` sees the first one.
+     */
+    public function test_every_refusal_is_counted_on_the_metrics_endpoint(): void
+    {
+        $this->assertStringContainsString("\ndocup_search_busy_total 0\n", app(Exposition::class)->render());
+
+        $this->assertTrue($this->place(0)->get());
+        $places = new SearchPlaces(1);
+
+        for ($i = 0; $i < 3; $i++) {
+            try {
+                $places->run(static fn (): null => null);
+            } catch (SearchRefused) {
+                // Busy, as expected.
+            }
+        }
+
+        $this->place(0)->forceRelease();
+        $places->run(static fn (): null => null);
+
+        $body = app(Exposition::class)->render();
+        $this->assertStringContainsString("# TYPE docup_search_busy_total counter\ndocup_search_busy_total 3\n", $body, 'three refusals, and the search that ran is not one');
     }
 
     public function test_any_free_place_is_taken(): void

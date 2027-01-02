@@ -79,6 +79,9 @@ here, by the `site` that caught it, and logged once a minute as
 `a fail-open path swallowed an error`. Every site publishes a zero until its
 first failure, so `increase()` sees the first one.
 
+`docup_search_busy_total` counts searches answered busy because every place
+for one was taken. It too publishes a zero before the first.
+
 ### Work out percentiles
 
 There is no metric called `p95`. The histograms publish buckets, and you choose
@@ -122,12 +125,13 @@ These are worth an alert, roughly in order of how likely they are to matter:
   AI application reached its limit for a whole organisation, so everybody there
   who uses it is being refused. `docup:limits` shows the limits and changes one
   organisation's.
-- **The log line `Searches are being answered busy`, every minute.** Readers
-  are being told search is busy, because the default engine was already
-  running as many searches as `DOCUP_SEARCH_CONCURRENCY` allows. It is logged
-  at most once a minute, so a line every minute means it is happening all the
-  time. [Search](search.md#how-many-searches-run-at-once) says what raising
-  the limit costs. There is no metric for it yet.
+- **`rate(docup_search_busy_total[15m]) > 0`, for an hour.** Readers are
+  being told search is busy, because the default engine was already running
+  as many searches as `DOCUP_SEARCH_CONCURRENCY` allows. A burst now and then
+  is normal; a rate that stays up means the limit is too low for your readers.
+  [Search](search.md#how-many-searches-run-at-once) says what raising the
+  limit costs. The log line `Searches are being answered busy` says the same,
+  at most once a minute.
 - **`increase(docup_swallowed_errors_total[15m]) > 0`.** Something that must not
   fail a request did fail, and DocUp kept serving. `site="access_decision_log"`
   means refusals are not being recorded, and the log line beside it says why.
