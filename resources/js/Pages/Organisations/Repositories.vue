@@ -206,7 +206,10 @@ function setUpWebhook(repository, newSecret) {
           :error="signingForm.errors.signing_token"
           required
           maxlength="256"
-          autocomplete="off"
+          autocomplete="new-password"
+          data-1p-ignore
+          data-lpignore="true"
+          data-bwignore
           spellcheck="false"
           class="[&_input]:font-mono"
         />
