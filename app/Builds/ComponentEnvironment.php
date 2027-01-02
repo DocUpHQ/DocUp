@@ -54,6 +54,34 @@ final readonly class ComponentEnvironment
     }
 
     /**
+     * What a component's variables contribute to the build's content key,
+     * opening nothing (RM-825).
+     *
+     * A public variable by its value. A secret one by a digest of its
+     * ciphertext, never its value: the ciphertext is new each time the value
+     * is set, so a changed secret rebuilds, while a key rotation, which
+     * re-wraps the data key and leaves the ciphertext alone, does not.
+     * Reading them through {@see self::forComponent()} would open every
+     * sealed one to throw it away.
+     *
+     * @return array<string, string> name => value, and `secret:<name>` => ciphertext digest
+     */
+    public static function keyMaterialOf(Component $component): array
+    {
+        $material = [];
+
+        foreach (ComponentVariable::query()->where('component_id', $component->id)->orderBy('name')->get() as $row) {
+            if ($row->is_public) {
+                $material[(string) $row->name] = (string) $row->public_value;
+            } elseif (is_string($row->ciphertext) && $row->ciphertext !== '') {
+                $material['secret:'.$row->name] = hash('sha256', $row->ciphertext);
+            }
+        }
+
+        return $material;
+    }
+
+    /**
      * Read a component's variables.
      *
      * @param  bool  $fromFork  §8.5.10: a fork build receives nothing

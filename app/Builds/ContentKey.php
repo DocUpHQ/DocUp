@@ -71,6 +71,7 @@ final readonly class ContentKey
      * @param  string  $envDigest  §8.5.2's, which §8.5.14 makes carry the image digest
      * @param  int  $pipelineVersion  the "builder version" of §8.7.9
      * @param  string|null  $servedPath  🛑 the address, ONLY where {@see self::servedPathFor()} gives one
+     * @param  string|null  $publicVariables  RM-825: {@see self::publicVariablesDigest()}, or null when the component has none
      * @param  bool  $untrustedSource  §8.5.10: whether this build was withheld credentials and variables
      */
     public static function compute(
@@ -83,8 +84,9 @@ final readonly class ContentKey
         int $pipelineVersion,
         bool $untrustedSource,
         ?string $servedPath = null,
+        ?string $publicVariables = null,
     ): string {
-        return hash('sha256', (string) json_encode([
+        $key = [
             'schema' => self::SCHEMA,
 
             /*
@@ -156,7 +158,40 @@ final readonly class ContentKey
              * than it delivers.
              */
             'untrusted_source' => $untrustedSource,
-        ], JSON_THROW_ON_ERROR));
+        ];
+
+        /*
+         * 🛑 RM-825 (§8.7.9): a component variable is in the build's
+         * environment, so its value decides the output as the commit does.
+         * Without it a changed value answered `unchanged` until the next
+         * commit. Added only when there is one, so a component with none
+         * keeps the key it had, and nothing rebuilds merely because this
+         * was added. A secret is present only as a digest of its
+         * ciphertext ({@see ComponentEnvironment::keyMaterialOf()}), never
+         * its value.
+         */
+        if ($publicVariables !== null) {
+            $key['public_variables'] = $publicVariables;
+        }
+
+        return hash('sha256', (string) json_encode($key, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * The digest of a component's variables' key material, by name, or null
+     * when it has none (RM-825).
+     *
+     * @param  array<string, string>  $public  {@see ComponentEnvironment::keyMaterialOf()}
+     */
+    public static function publicVariablesDigest(array $public): ?string
+    {
+        if ($public === []) {
+            return null;
+        }
+
+        ksort($public, SORT_STRING);
+
+        return hash('sha256', (string) json_encode($public, JSON_THROW_ON_ERROR));
     }
 
     /**

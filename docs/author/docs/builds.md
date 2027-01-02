@@ -138,6 +138,9 @@ A value must fit on one line: DocUp refuses one with a line break
 (`variable.value_has_line_break`). To pass a key or a JSON document, encode it,
 for example in base64, and decode it in the build.
 
+When a variable's value changes, public or secret, the next **Build now**
+builds again, even at the same commit, so the site picks up the new value.
+
 ## Produce PDF, EPUB and HTMLZip
 
 List the offline formats to build alongside the HTML site:

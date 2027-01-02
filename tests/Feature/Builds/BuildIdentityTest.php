@@ -12,6 +12,7 @@ use App\Artifacts\ArtifactStore;
 use App\Auth\OrganisationContext;
 use App\Builds\BuildIdentity;
 use App\Builds\BuildPlan;
+use App\Builds\ComponentVariables;
 use App\Builds\ServedAddress;
 use App\Builds\Toolchain\ToolchainPresets;
 use App\Models\Build;
@@ -136,6 +137,42 @@ final class BuildIdentityTest extends TestCase
         $this->assertSame($first->id, $this->identity($otherVersion)->reusable()?->id);
     }
 
+    /**
+     * 🛑 RM-825 (§8.7.9): a public variable's value is in the key, so a changed
+     * one rebuilds at the same commit, and a no-op save does not; a secret is
+     * in it by its ciphertext, so setting one rebuilds and its value is never
+     * hashed; and a fork build, which gets no variables, keys as if there
+     * were none.
+     */
+    public function test_a_changed_variable_changes_the_key(): void
+    {
+        $key = fn (bool $fork = false): string => $this->identity(fromFork: $fork)->opening(Uuid::v7())['content_key'];
+        $variables = app(ComponentVariables::class);
+
+        $none = $key();
+        $forkWithNone = $key(fork: true);
+        $variables->set($this->component, 'DOCS_TITLE', 'One', isPublic: true);
+        $one = $key();
+
+        $this->assertNotSame($none, $one, 'a public variable did not reach the key, so a build after setting it answered unchanged');
+
+        $variables->set($this->component, 'DOCS_TITLE', 'One', isPublic: true);
+        $this->assertSame($one, $key(), 'saving the same value changed the key');
+
+        $variables->set($this->component, 'DOCS_TITLE', 'Two', isPublic: true);
+        $two = $key();
+        $this->assertNotSame($one, $two, 'a changed public value kept the key');
+
+        $variables->set($this->component, 'API_TOKEN', 'secret-value', isPublic: false);
+        $secret = $key();
+        $this->assertNotSame($two, $secret, 'a new secret did not rebuild');
+
+        $variables->set($this->component, 'API_TOKEN', 'another-secret', isPublic: false);
+        $this->assertNotSame($secret, $key(), 'a changed secret kept the key');
+
+        $this->assertSame($forkWithNone, $key(fork: true), 'a fork build, which gets no variables, keyed on them');
+    }
+
     /** A wrong guess is put right in both directions (§8.7.11). */
     public function test_a_component_that_changed_generator_stops_being_given_an_address(): void
     {
@@ -249,11 +286,11 @@ final class BuildIdentityTest extends TestCase
         $this->assertSame('/docs/en/v2/', ServedAddress::of($this->version, $this->mount));
     }
 
-    private function identity(?ProjectVersion $version = null, bool $composed = false, string $commit = 'a1b2c3d4'): BuildIdentity
+    private function identity(?ProjectVersion $version = null, bool $composed = false, string $commit = 'a1b2c3d4', bool $fromFork = false): BuildIdentity
     {
         $version ??= $this->version;
         $request = new BuildRequest;
-        $request->forceFill(['project_version_id' => $version->id, 'trigger' => 'manual']);
+        $request->forceFill(['project_version_id' => $version->id, 'trigger' => 'manual', 'from_fork' => $fromFork]);
 
         return BuildIdentity::of($request, $version, $this->component, new BuildPlan(
             versionId: $version->id,
