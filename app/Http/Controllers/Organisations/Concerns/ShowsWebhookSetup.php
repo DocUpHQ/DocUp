@@ -29,6 +29,9 @@ trait ShowsWebhookSetup
 
         return back()->with('repositories.webhook', [
             'repository' => $repository->normalised_url,
+            // RM-822: which repository the steps are for, and whether they offer GitLab's signing token.
+            'id' => $repository->uuid,
+            'provider' => $repository->provider->value,
             'state' => $setup->state,
             'reason' => (new HostingRefused($setup->refusal))->userMessage(),
             'url' => $setup->address,

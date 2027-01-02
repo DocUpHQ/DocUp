@@ -1317,11 +1317,17 @@ return [
         'manual_secret' => 'Secret',
         'manual_secret_once' => 'Copiez-le maintenant. Il ne sera plus affiché.',
         'manual_secret_kept' => 'Celui qui vous a déjà été donné. Si vous ne l’avez plus, créez-en un nouveau.',
+        // RM-822 : le jeton de signature de GitLab, qui signe chaque livraison (§13.1).
+        'signing_token' => 'Jeton de signature GitLab',
+        'signing_token_help' => 'Sur GitLab 19.1 et ultérieur, choisissez un jeton de signature dans les réglages du webhook au lieu d’un jeton secret, et collez-le ici. Il commence par whsec_. Chaque livraison est alors signée : une livraison interceptée ne peut être ni modifiée ni renvoyée.',
+        'signing_token_use' => 'Utiliser le jeton de signature',
+        'signing_token_refused' => 'Ce n’est pas un jeton de signature GitLab. Il commence par whsec_, et seul un dépôt GitLab en accepte un.',
         'statuses' => [
             'connection_added' => 'Le compte est connecté.',
             'connection_removed' => 'Le compte est supprimé, et son jeton est effacé.',
             'repository_connected' => 'Le dépôt est connecté.',
             'webhook_provisioned' => 'Le webhook est configuré.',
+            'signing_token_saved' => 'DocUp vérifie désormais les livraisons de ce dépôt avec le jeton de signature.',
         ],
         'address_refused' => 'DocUp a refusé cette adresse : :code',
         'address_reused' => 'Un autre dépôt porte maintenant cette adresse : celui que DocUp connaît a été supprimé chez le fournisseur et un nouveau créé sous son nom. Déconnectez d’abord l’ancien dépôt ici, ce qui demande que ses composants cessent de le lire, puis connectez celui-ci. (:code)',

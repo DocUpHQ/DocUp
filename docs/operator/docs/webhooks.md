@@ -222,7 +222,14 @@ delivery and its identifier are signed. Use the signing token:
 
 1. In the webhook's settings at GitLab, choose a signing token and copy it. It
     starts with `whsec_`.
-2. Give it to DocUp, with a token that may manage repositories:
+2. In DocUp's dashboard, open **Repositories** and, in the repository's row,
+    select **Set up the webhook**.
+3. Under **GitLab signing token**, paste it, then select **Use the signing
+    token**. The page says **DocUp now checks this repository's deliveries
+    against the signing token.**
+
+Or give it to DocUp through the API, with a token that may manage
+repositories:
 
     ```bash
     curl -s -X POST https://docs-admin.example.com/api/v3/repositories/$REPOSITORY/webhook \
@@ -231,9 +238,9 @@ delivery and its identifier are signed. Use the signing token:
     ```
 
 Replace `docs-admin.example.com` with your dashboard's hostname. DocUp answers
-`422` if the token is not a signing token or the repository is not on GitLab.
-Making a new secret later keeps signed deliveries on. The dashboard has no field
-for the signing token yet.
+`422` if the token is not a signing token or the repository is not on GitLab;
+the dashboard says the same beside the field. Making a new secret later keeps
+signed deliveries on.
 
 🛑 **Bitbucket sends no timestamp.** For Bitbucket, and any provider that sends
 none, replay protection rests on the delivery's identifier alone, which lasts

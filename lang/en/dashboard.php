@@ -1337,11 +1337,17 @@ return [
         'manual_secret' => 'Secret',
         'manual_secret_once' => 'Copy it now. It is not shown again.',
         'manual_secret_kept' => 'The one you were given before. If you no longer have it, make a new one.',
+        // RM-822: GitLab's signing token, which signs each delivery (§13.1).
+        'signing_token' => 'GitLab signing token',
+        'signing_token_help' => 'On GitLab 19.1 and later, choose a signing token in the webhook’s settings instead of a secret token, and paste it here. It starts with whsec_. Each delivery is then signed, so a captured one cannot be changed and sent again.',
+        'signing_token_use' => 'Use the signing token',
+        'signing_token_refused' => 'That is not a GitLab signing token. It starts with whsec_, and only a GitLab repository takes one.',
         'statuses' => [
             'connection_added' => 'The account is connected.',
             'connection_removed' => 'The account is removed, and its token is deleted.',
             'repository_connected' => 'The repository is connected.',
             'webhook_provisioned' => 'The webhook is set up.',
+            'signing_token_saved' => 'DocUp now checks this repository’s deliveries against the signing token.',
         ],
         'address_refused' => 'DocUp refused this address: :code',
         'address_reused' => 'A different repository now has this address: the one DocUp knows was deleted at the provider and a new one made with its name. Disconnect the old repository here first, which needs its components to stop reading from it, then connect this one. (:code)',

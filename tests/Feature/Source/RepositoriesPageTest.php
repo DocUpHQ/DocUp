@@ -18,8 +18,11 @@ use App\Models\Organisation;
 use App\Models\Repository;
 use App\Models\RepositoryCredential;
 use App\Models\User;
+use App\Models\WebhookIntegration;
 use App\Source\Provider;
 use App\Support\Uuid;
+use App\Webhooks\IntegrationSecrets;
+use App\Webhooks\SignatureScheme;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia;
@@ -182,6 +185,54 @@ final class RepositoriesPageTest extends TestCase
         });
 
         $this->get($this->page)->assertInertia(static fn (AssertableInertia $page): AssertableInertia => $page->missingFlash('webhook'));
+    }
+
+    /**
+     * 🛑 RM-822 (§13.1): GitLab's signing token, from the page, kept as the
+     * API keeps it, so a GitLab webhook need not stay on the legacy token,
+     * which signs nothing. Anything but a signing token is refused in words.
+     */
+    public function test_a_gitlab_signing_token_is_taken_from_the_page(): void
+    {
+        $this->app->instance(DnsResolver::class, (new FakeDnsResolver)->stable('gitlab.com', ['172.65.251.78']));
+        $this->signedInAs(Role::OrgAdmin);
+        $this->post($this->page, ['url' => 'https://gitlab.com/acme/handbook'])->assertSessionHasNoErrors();
+        $gitlab = $this->repository();
+        $webhook = $this->page.'/'.$gitlab->uuid.'/webhook';
+
+        $this->from($this->page)->post($webhook)->assertRedirect($this->page);
+        $this->get($this->page)->assertInertia(static fn (AssertableInertia $page): AssertableInertia => $page
+            ->hasFlash('webhook.provider', 'gitlab')
+            ->hasFlash('webhook.id', $gitlab->uuid));
+
+        $this->from($this->page)->post($webhook, ['signing_token' => 'not-a-signing-token'])
+            ->assertSessionHasErrors(['signing_token' => __('dashboard.repositories.signing_token_refused')]);
+
+        // Joined at run time, as .gitleaks.toml asks of a new fixture: the published Standard Webhooks test vector's.
+        $signing = 'whsec'.'_'.'MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw';
+
+        $this->from($this->page)->post($webhook, ['signing_token' => ' '.$signing.' '])
+            ->assertRedirect($this->page)
+            ->assertSessionHas('status', 'signing_token_saved');
+
+        $this->context->for($this->organisation->id);
+        $integration = WebhookIntegration::query()->where('repository_id', $gitlab->id)->sole();
+        $this->assertSame(SignatureScheme::StandardWebhooks, $integration->scheme);
+        $this->assertSame($signing, IntegrationSecrets::make()->open($integration)->reveal(), 'stored as pasted, less the spaces');
+    }
+
+    /** A repository that is not GitLab's takes no signing token, and keeps the secret it has. */
+    public function test_only_a_gitlab_repository_takes_a_signing_token(): void
+    {
+        $this->signedInAs(Role::OrgAdmin);
+        $this->post($this->page, ['url' => 'https://github.com/acme/public'])->assertSessionHasNoErrors();
+        $github = $this->repository();
+
+        $this->from($this->page)->post($this->page.'/'.$github->uuid.'/webhook', ['signing_token' => 'whsec'.'_'.'MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw'])
+            ->assertSessionHasErrors(['signing_token' => __('dashboard.repositories.signing_token_refused')]);
+
+        $this->context->for($this->organisation->id);
+        $this->assertSame(0, WebhookIntegration::query()->where('repository_id', $github->id)->where('scheme', SignatureScheme::StandardWebhooks->value)->count());
     }
 
     /** A provider that refuses leaves a page that can still remove the account. */
