@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Search;
 
+use App\Metrics\MetricStore;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -160,6 +161,9 @@ final class SearchPlaces
      */
     private function report(): void
     {
+        // Every refusal counted; only the log line is limited to one a minute.
+        app(MetricStore::class)->countSearchBusy();
+
         if (Cache::add(self::LOGGED_KEY, true, self::LOG_INTERVAL_SECONDS)) {
             Log::warning(self::BUSY_MESSAGE, ['identifier' => SearchRejection::Busy->value, 'places' => $this->places]);
         }

@@ -86,6 +86,10 @@ final readonly class Exposition
             $lines[] = $line;
         }
 
+        foreach ($this->searchBusyLines() as $line) {
+            $lines[] = $line;
+        }
+
         $unread = SwallowedErrors::count(SwallowSite::MetricStoreRead) - $unreadBefore;
 
         foreach ($this->selfDescription($pulled['errors'] + $unread, $startedAt) as $line) {
@@ -276,6 +280,34 @@ final readonly class Exposition
         }
 
         return $lines;
+    }
+
+    /**
+     * `docup_search_busy_total`: searches answered busy because every place
+     * for one was taken (RM-419, §8.16.6).
+     *
+     * Not a tenth SLI, for the same reason as {@see self::swallowedLines()}:
+     * §15.1's list is nine entries, and this counts a limit an operator set
+     * rather than the service readers get. The log line says once a minute
+     * that the limit is biting; this says how often, so it can be graphed and
+     * alerted on as a rate.
+     *
+     * 🛑 Published as zero before the first refusal, for the reason
+     * {@see self::swallowedLines()} pads: `increase()` over a series that
+     * first appears at 1 sees no increase. Nothing when the store could not
+     * say, and the read is counted as a collection error.
+     *
+     * @return list<string>
+     */
+    private function searchBusyLines(): array
+    {
+        $value = $this->store->searchBusy();
+
+        return $value === null ? [] : [
+            '# HELP docup_search_busy_total Searches answered busy because every place for one was taken',
+            '# TYPE docup_search_busy_total counter',
+            'docup_search_busy_total '.$value,
+        ];
     }
 
     /**

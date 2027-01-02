@@ -9,6 +9,7 @@ namespace App\Metrics;
 
 use App\Builds\FailureClass;
 use App\Console\Commands\DoctorCommand;
+use App\Search\SearchPlaces;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -84,6 +85,9 @@ final readonly class MetricStore
 
     /** Microseconds, so the sum can live in an integer counter. */
     private const int SUM_SCALE = 1_000_000;
+
+    /** Under the prefix, so the never-evict requirement covers it too. */
+    private const string SEARCH_BUSY_KEY = self::PREFIX.'search:busy';
 
     /**
      * Add to a counter.
@@ -247,6 +251,34 @@ final readonly class MetricStore
     {
         try {
             return self::integer(Cache::get(self::swallowedKey($site)));
+        } catch (\Throwable $unreadable) {
+            SwallowedErrors::report(SwallowSite::MetricStoreRead, $unreadable);
+
+            return null;
+        }
+    }
+
+    /**
+     * Count one search answered busy (RM-419).
+     *
+     * Only {@see SearchPlaces} calls this. Fail-open like every
+     * write here: a store that cannot count must not turn a busy answer into
+     * an error.
+     */
+    public function countSearchBusy(): void
+    {
+        $this->add(self::SEARCH_BUSY_KEY, 1);
+    }
+
+    /**
+     * How many searches have been answered busy, or null when the store could
+     * not say. Null and not zero, for the reason {@see self::swallowed()}
+     * gives.
+     */
+    public function searchBusy(): ?int
+    {
+        try {
+            return self::integer(Cache::get(self::SEARCH_BUSY_KEY));
         } catch (\Throwable $unreadable) {
             SwallowedErrors::report(SwallowSite::MetricStoreRead, $unreadable);
 
