@@ -34,14 +34,31 @@ An upload to a channel version, such as `latest`, is published straight
 away. The dashboard's **Versions** page can upload the same archive by hand:
 select **Upload** in the version's row.
 
+### Roll a version back
+
+If a publish went wrong, put the version back as it was before it:
+
+1. On the project's **Versions** page, open the version's actions menu and
+   select **Roll back**.
+2. Optionally, enter a **Reason**. It is shown beside the pin.
+3. Select **Roll back**.
+
+Readers see the earlier pages at once. The row shows **Pinned**, with the
+reason. You need the `project.version.rollback` capability, which project
+maintainers and administrators have. Through the API, it is
+`POST /api/v3/projects/{project}/versions/{version}/rollback` with an optional
+`reason`. DocUp refuses a rollback when no earlier published state's files are
+still kept.
+
 ### Upload to a version that was rolled back
 
 A rollback **pins** the version, so that the next push does not publish the bad
 release again. DocUp still stores each upload from a pipeline, and answers
 `202` with `"published": false` and `"refusal": "pinned"`.
 
-To let uploads publish again, unpin the version. The token needs the
-`project.version.rollback` capability:
+To let uploads publish again, unpin the version: on the **Versions** page,
+select **Unpin** in the version's actions menu. Through the API, the token
+needs the `project.version.rollback` capability:
 
 ```bash
 curl -s -X DELETE https://docs-admin.example.com/api/v3/projects/$PROJECT/versions/$VERSION/pin -H "Authorization: Bearer $DOCUP_TOKEN"

@@ -96,7 +96,7 @@ jobs:
           DOCUP_TOKEN: ${{ secrets.DOCUP_TOKEN }}
 ```
 
-If the script says that the version is pinned, somebody rolled it back or withdrew it on purpose. Tell the person, who decides whether to unpin it with `DELETE /api/v3/projects/<project>/versions/<version>/pin` and a token that has `project.version.rollback`. Do not work round it.
+If the script says that the version is pinned, somebody rolled it back or withdrew it on purpose. Tell the person, who decides whether to unpin it: **Unpin** in the version's actions menu on the project's **Versions** page, which also shows why it was pinned, or `DELETE /api/v3/projects/<project>/versions/<version>/pin` with a token that has `project.version.rollback`. Do not work round it.
 
 Publish from the main branch only. If the repository pins its actions to a commit, pin these too.
 

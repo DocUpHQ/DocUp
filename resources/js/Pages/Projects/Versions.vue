@@ -31,6 +31,7 @@ import {
   Globe,
   Hammer,
   Lock,
+  Pin,
   Plus,
   Star,
   Upload,
@@ -102,10 +103,12 @@ const LEVEL_ICONS = { public: Globe, authenticated: UserRound, members: Users, r
 const CREATABLE_KINDS = ['channel', 'release']
 
 const base = computed(() => `/o/${props.organisation.slug}/projects/${props.project.slug}/versions`)
-const mayAnything = computed(() => props.may.update || props.may.publish || props.may.visibility)
+const mayAnything = computed(
+  () => props.may.update || props.may.publish || props.may.visibility || props.may.rollback,
+)
 // The menu holds what changes a version. Somebody who may only upload has the
 // upload button and no menu, so no menu ever opens empty.
-const hasMenu = computed(() => props.may.update || props.may.visibility)
+const hasMenu = computed(() => props.may.update || props.may.visibility || props.may.rollback)
 
 /* Published, switched on with nothing in it, or switched off: one word each. */
 function stateOf(version) {
@@ -130,6 +133,8 @@ const addForm = useForm({ slug: '', kind: 'channel', language: 'en' })
 const uploadForm = useForm({ archive: null })
 const renameForm = useForm({ slug: '' })
 const readingForm = useForm({ visibility: '' })
+// SPEC 8.8.5's rollback (RM-812), with the reason the pin carries.
+const rollbackForm = useForm({ reason: '' })
 
 function open(kind, version = null) {
   opener.value = !version
@@ -149,6 +154,10 @@ function open(kind, version = null) {
   if (kind === 'reading') {
     readingForm.visibility = version.visibility
     readingForm.clearErrors()
+  }
+  if (kind === 'rollback') {
+    rollbackForm.reset()
+    rollbackForm.clearErrors()
   }
 
   panel.value = { kind, version }
@@ -189,6 +198,7 @@ const panelTitle = computed(() => {
     upload: fill(props.t.upload_title, { version }),
     rename: fill(props.t.rename_title, { version }),
     reading: fill(props.t.reading_title, { version }),
+    rollback: fill(props.t.rollback_title, { version }),
   }[panel.value.kind]
 })
 
@@ -215,6 +225,10 @@ function rename() {
 
 function saveReading() {
   readingForm.put(`${base.value}/${panel.value.version.uuid}/visibility`, submitted)
+}
+
+function rollBack() {
+  rollbackForm.post(`${base.value}/${panel.value.version.uuid}/rollback`, submitted)
 }
 
 // ── What needs no form: one press, and the server's answer above the list ───
@@ -285,6 +299,11 @@ function rejectHeld(version) {
 }
 
 // RM-408: "Build now", offered only where a build can start.
+// SPEC 8.8.5: releasing the pin is its own deliberate act, as the API's DELETE .../pin is.
+function unpin(version) {
+  act('delete', `${base.value}/${version.uuid}/pin`, {}, version.uuid)
+}
+
 function buildNow(version) {
   act('post', `${base.value}/${version.uuid}/build`, {}, version.uuid)
 }
@@ -428,6 +447,16 @@ function destroy() {
                 <StatusBadge v-if="!version.listed" tone="neutral" :icon="EyeOff">
                   {{ t.hidden }}
                 </StatusBadge>
+                <StatusBadge v-if="version.pinned" tone="warning" :icon="Pin" data-version-pinned>
+                  {{ t.pinned }}
+                </StatusBadge>
+              </span>
+              <span
+                v-if="version.pinned && version.pinned_reason"
+                class="text-muted-foreground mt-1 block text-[0.8125rem] break-words"
+                :data-version-pin-reason="version.uuid"
+              >
+                {{ fill(t.pinned_because, { reason: version.pinned_reason }) }}
               </span>
             </td>
             <td>
@@ -510,6 +539,23 @@ function destroy() {
                     >
                       {{ t.change_reading }}
                     </DropdownMenuItem>
+                    <template v-if="may.rollback && (version.published || version.pinned)">
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        v-if="version.published"
+                        data-action="rollback"
+                        @select="open('rollback', version)"
+                      >
+                        {{ t.rollback }}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        v-if="version.pinned"
+                        data-action="unpin"
+                        @select="unpin(version)"
+                      >
+                        {{ t.unpin }}
+                      </DropdownMenuItem>
+                    </template>
                     <template v-if="may.update">
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
@@ -634,6 +680,9 @@ function destroy() {
             {{ t.rename_help }}
           </SheetDescription>
           <SheetDescription v-else-if="panel?.kind === 'add'">{{ t.add_help }}</SheetDescription>
+          <SheetDescription v-else-if="panel?.kind === 'rollback'">
+            {{ t.rollback_help }}
+          </SheetDescription>
           <SheetDescription v-else>{{ t.reading_help }}</SheetDescription>
         </SheetHeader>
 
@@ -795,6 +844,29 @@ function destroy() {
           </p>
           <div class="flex flex-wrap gap-3">
             <Button type="submit" :disabled="readingForm.processing">{{ t.reading_submit }}</Button>
+            <Button type="button" variant="outline" @click="close">{{ t.cancel }}</Button>
+          </div>
+        </form>
+
+        <form
+          v-else-if="panel?.kind === 'rollback'"
+          class="flex flex-col gap-5 p-5"
+          data-testid="rollback-version"
+          @submit.prevent="rollBack"
+        >
+          <FormField
+            v-model="rollbackForm.reason"
+            name="reason"
+            :label="t.rollback_reason"
+            :help="t.rollback_reason_help"
+            :error="rollbackForm.errors.reason || rollbackForm.errors.rollback"
+            maxlength="255"
+            autocomplete="off"
+          />
+          <div class="flex flex-wrap gap-3">
+            <Button type="submit" variant="destructive" :disabled="rollbackForm.processing">
+              {{ t.rollback_submit }}
+            </Button>
             <Button type="button" variant="outline" @click="close">{{ t.cancel }}</Button>
           </div>
         </form>
